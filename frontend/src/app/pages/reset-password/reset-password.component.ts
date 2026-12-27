@@ -21,6 +21,7 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { ActivatedRoute, RouterModule } from '@angular/router';
+import { AnimatedBackdropComponent } from '@components/animated-backdrop/animated-backdrop.component';
 import { LegalLinksComponent } from '@components/legal-links/legal-links.component';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { PasswordResetService } from '@services/auth/password-reset.service';
@@ -45,6 +46,7 @@ interface ResetPasswordFormValue {
 @Component({
   selector: 'app-reset-password',
   imports: [
+    AnimatedBackdropComponent,
     LegalLinksComponent,
     FormField,
     FormRoot,

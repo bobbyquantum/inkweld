@@ -8,8 +8,9 @@
  * resolve), the other the panel and replies; each owns one project.
  */
 
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 
+import { Finger } from '../common/finger';
 import {
   createProjectWithTwoSteps,
   pressShortcut,
@@ -197,6 +198,59 @@ test.describe('Comments — Local Mode', () => {
 
       await expect(thread).toContainText('Popover reply');
       await expect(thread).toContainText('Panel reply');
+
+      await input.fill('Sent with the button');
+      await page.getByTestId('panel-reply-btn').click();
+      await expect(thread).toContainText('Sent with the button');
+    });
+  });
+
+  test.describe('on a touch screen', () => {
+    test.use({ hasTouch: true, viewport: { width: 1280, height: 480 } });
+
+    test('the panel goes down to the comments on the last lines', async ({
+      localPage: page,
+    }) => {
+      await openEditorInProject(page, 'comment-last-lines');
+      const editor = page.getByTestId('document-editor');
+      const paragraphs = editor.locator('p');
+      await expect.poll(() => paragraphs.count()).toBeGreaterThan(10);
+      const last = (await paragraphs.count()) - 1;
+      for (const index of [last - 2, last - 1, last]) {
+        await addCommentViaShortcut(page, `Comment on line ${index}`, index);
+      }
+      await page.getByTestId('toolbar-comments').click();
+      const box = await page.getByTestId('comment-panel').boundingBox();
+      const middle = {
+        x: box!.x + box!.width / 2,
+        y: box!.y + box!.height / 2,
+      };
+
+      await test.step('by the wheel, below the end of the text as well', async () => {
+        await page.mouse.move(middle.x, middle.y);
+        const wheelDownTo = (target: Locator) =>
+          expect(async () => {
+            await page.mouse.wheel(0, 9000);
+            await expect(target).toBeInViewport({ ratio: 1, timeout: 500 });
+          }).toPass({ timeout: 10_000 });
+
+        const lastThread = page.getByTestId('comment-panel-thread').last();
+        await wheelDownTo(lastThread);
+        await lastThread.click();
+        await wheelDownTo(page.getByTestId('panel-reply-input'));
+      });
+
+      await test.step('and back by a finger, which moves the text along', async () => {
+        const text = editor.locator('.ProseMirror');
+        const place = () => text.evaluate(element => element.scrollTop);
+        const end = await place();
+        expect(end).toBeGreaterThan(0);
+
+        const finger = await Finger.on(page);
+        await finger.swipe(middle, { x: middle.x, y: middle.y + 150 });
+        await finger.swipe(middle, { x: middle.x, y: middle.y + 150 });
+        await expect.poll(place).toBeLessThan(end);
+      });
     });
   });
 });

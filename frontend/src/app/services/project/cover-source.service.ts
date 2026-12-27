@@ -7,11 +7,13 @@ import {
   signal,
   untracked,
 } from '@angular/core';
+import { canvasObjectsShown } from '@inkweld/canvas';
 import { type CanvasFrame, LIGHT_PAGE } from '@models/canvas.model';
 import {
-  CANVAS_CONFIG_META_KEY,
   type CanvasContents,
+  canvasMetadataKey,
   parseCanvasContents,
+  parseCanvasId,
 } from '@models/canvas-edit';
 import {
   type CoverSource,
@@ -53,6 +55,16 @@ const COVER_RASTER = {
 
 export type CoverSourceStatus = 'idle' | 'pending' | 'rendering' | 'error';
 
+/** `lastError` when an image of the cover is not on this device. */
+export const COVER_IMAGE_MISSING = 'image-missing';
+
+interface RenderOptions {
+  /** Render even if the stored cover is up to date. */
+  force?: boolean;
+  /** Store the result even then. */
+  store?: boolean;
+}
+
 /** A frame and the canvas contents it belongs to, ready to render. */
 interface RenderInput {
   source: CoverSource;
@@ -68,9 +80,15 @@ interface RenderInput {
  * Three triggers regenerate the raster:
  * - local canvas edits, debounced ({@link COVER_RENDER_IDLE_MS}) and flushed
  *   when the canvas tab closes;
- * - project open, when the stored hash no longer matches the canvas (a
- *   collaborator edited it, or an archive was imported);
+ * - project open, when the stored hash no longer matches the canvas (the app
+ *   was closed before it could render an edit, an agent edited the canvas on
+ *   the server, or an archive was imported). Only on the owner's devices, as
+ *   the server takes covers from nobody else. The project page starts this
+ *   service for it;
  * - publish/export, which always renders fresh via {@link freshCoverBlob}.
+ *
+ * A cover with an image that is not on this device is never stored: a coloured
+ * box would stand in its place.
  *
  * The raster is uploaded through the normal cover pipeline, so every
  * consumer of `coverMediaId` (home cards, other devices, EPUB, website) keeps
@@ -111,7 +129,8 @@ export class CoverSourceService {
   private readonly sourceElementPresent = computed(() => {
     const source = this.source();
     if (!source) return false;
-    return this.projectState.elements().some(e => e.id === source.elementId);
+    const { elementId } = parseCanvasId(source.elementId);
+    return this.projectState.elements().some(e => e.id === elementId);
   });
 
   private debounceTimer: ReturnType<typeof setTimeout> | null = null;
@@ -134,9 +153,10 @@ export class CoverSourceService {
     effect(() => {
       const source = this.source();
       const present = this.sourceElementPresent();
+      const isOwner = this.projectState.isOwner();
       this.mediaSync.mediaSyncVersion();
       untracked(() => {
-        if (!source || !present) {
+        if (!source || !present || !isOwner) {
           this.clearStaleTimer();
           return;
         }
@@ -198,7 +218,7 @@ export class CoverSourceService {
     }
 
     const hash = coverSourceHash(contents, frame);
-    if (hash === source.renderedHash) {
+    if (this.isUpToDate(source, contents, hash)) {
       this.clearDebounce();
       this.pendingContents = null;
       if (this.status() === 'pending') this.show('idle');
@@ -224,33 +244,53 @@ export class CoverSourceService {
 
   /**
    * A freshly rendered cover for publishing, or null when the cover is not
-   * canvas-linked (callers fall back to the stored image). Also refreshes the
-   * stored raster when it was stale.
+   * canvas-linked or can't be rendered here (callers fall back to the stored
+   * image; {@link lastError} is set if that one is out of date). Also refreshes
+   * the stored raster when it was stale.
    */
   freshCoverBlob(): Promise<Blob | null> {
     if (!this.source()) return Promise.resolve(null);
     return this.renderCurrent({ force: true });
   }
 
+  /**
+   * Render the cover now and store it, even over one that seems to be up to
+   * date. Resolves to it, or to null when it could not be rendered.
+   */
+  async redraw(): Promise<Blob | null> {
+    if (!this.source()) return null;
+    // It may have started before the last change, or store nothing.
+    const { visit, run } = this.inFlight ?? {};
+    if (visit === this.projectState.connectionSession()) await run;
+    return this.renderCurrent({ force: true, store: true });
+  }
+
   // ── Rendering ────────────────────────────────────────────────────────────
 
   /**
-   * Render the linked frame and, when its hash differs from the stored one
-   * (or `force`), upload it as the project cover. Resolves to the rendered
-   * blob, or null when nothing could be rendered.
+   * Render the linked frame when the stored cover is out of date (or `force`),
+   * and upload it as the project cover when it was (or `store`). Resolves to
+   * the rendered blob, or null when nothing could be rendered.
    */
-  private renderCurrent(options?: { force?: boolean }): Promise<Blob | null> {
+  private renderCurrent(options: RenderOptions = {}): Promise<Blob | null> {
     // A run of the project that was open before has its picture, not this one's.
     const visit = this.projectState.connectionSession();
     if (this.inFlight?.visit === visit) return this.inFlight.run;
-    const run = this.doRender(options?.force ?? false, visit).finally(() => {
+    const run = this.doRender(options, visit).finally(() => {
       if (this.inFlight?.run === run) this.inFlight = null;
     });
     this.inFlight = { visit, run };
     return run;
   }
 
-  private async doRender(force: boolean, visit: number): Promise<Blob | null> {
+  /**
+   * What to draw, and whether the stored cover already shows it. Null when
+   * there is nothing to draw, or no need to.
+   */
+  private nextRender(
+    visit: number,
+    force?: boolean
+  ): { input: RenderInput; upToDate: boolean } | null {
     const input = this.resolveInput(visit);
     this.pendingContents = null;
     if (!input) {
@@ -258,7 +298,7 @@ export class CoverSourceService {
       return null;
     }
 
-    const upToDate = input.hash === input.source.renderedHash;
+    const upToDate = this.isUpToDate(input.source, input.contents, input.hash);
     if (upToDate && !force) {
       this.show('idle');
       return null;
@@ -277,8 +317,20 @@ export class CoverSourceService {
       this.show('idle');
       return null;
     }
+    return { input, upToDate };
+  }
+
+  private async doRender(
+    { force, store }: RenderOptions,
+    visit: number
+  ): Promise<Blob | null> {
+    const pending = this.nextRender(visit, force);
+    if (!pending) return null;
+    const { input, upToDate } = pending;
 
     this.show('rendering');
+    const mediaVersion = this.mediaSync.mediaSyncVersion();
+    let missing: string[] = [];
     try {
       const pixelRatio = clampPixelRatio(
         input.frame,
@@ -291,10 +343,22 @@ export class CoverSourceService {
           ...COVER_RASTER,
           background: input.contents.background ?? LIGHT_PAGE.background,
           pixelRatio,
-        }
+        },
+        { onFailedImages: ids => (missing = ids) }
       );
       if (!blob) {
         this.show('error', 'render-failed', visit);
+        return null;
+      }
+      const shown = canvasObjectsShown(input.contents, input.frame);
+      if (shown.some(({ id }) => missing.includes(id))) {
+        // Worth another try once more images have arrived, or if some have.
+        this.lastAttempt = null;
+        if (this.mediaSync.mediaSyncVersion() !== mediaVersion) {
+          this.scheduleStaleCheck();
+        }
+        if (upToDate && !store) this.show('idle', null, visit);
+        else this.show('error', COVER_IMAGE_MISSING, visit);
         return null;
       }
 
@@ -304,9 +368,15 @@ export class CoverSourceService {
         return blob;
       }
 
-      // Without a connection the new id could not be stored, and the upload
-      // deletes the picture that the stored one stands for.
-      if (!upToDate && this.projectState.openProjectKey()) {
+      // The server takes covers from the owner only; from anybody else the id
+      // of a picture that no other device can get would be stored. Without a
+      // connection the new id could not be stored, and the upload deletes the
+      // picture that the stored one stands for.
+      if (
+        (store || !upToDate) &&
+        this.projectState.isOwner() &&
+        this.projectState.openProjectKey()
+      ) {
         await this.upload(blob, input, visit);
       }
       this.show('idle', null, visit);
@@ -364,12 +434,28 @@ export class CoverSourceService {
     this.projectState.setRenderedCover(coverMediaId, {
       ...input.source,
       renderedHash: input.hash,
+      drawnHash: input.hash,
       renderedAt: new Date().toISOString(),
     });
     this.logger.debug(
       'CoverSource',
       `Cover re-rendered from canvas ${input.source.elementId} (${coverMediaId})`
     );
+  }
+
+  /**
+   * Whether the stored cover shows these contents. Earlier versions could draw a
+   * background picture over the rest, or a box for an image that was not on the
+   * device, so a cover of theirs with images is drawn again.
+   */
+  private isUpToDate(
+    source: CoverSource,
+    contents: CanvasContents,
+    hash: string
+  ): boolean {
+    if (hash !== source.renderedHash) return false;
+    if (hash === source.drawnHash) return true;
+    return !contents.objects.some(o => o.visible && o.type === 'image');
   }
 
   /**
@@ -420,13 +506,16 @@ export class CoverSourceService {
    * `canvasConfig` metadata for canvases that have never been opened since
    * import.
    */
-  private readContents(elementId: string): CanvasContents | null {
-    const synced = this.projectState.getCanvasContents(elementId);
+  private readContents(canvasId: string): CanvasContents | null {
+    const synced = this.projectState.getCanvasContents(canvasId);
     if (synced && (synced.layers.length > 0 || synced.objects.length > 0)) {
       return synced;
     }
+    const { elementId } = parseCanvasId(canvasId);
     const element = this.projectState.elements().find(e => e.id === elementId);
-    return parseCanvasContents(element?.metadata?.[CANVAS_CONFIG_META_KEY]);
+    return parseCanvasContents(
+      element?.metadata?.[canvasMetadataKey(canvasId)]
+    );
   }
 
   private scheduleStaleCheck(): void {

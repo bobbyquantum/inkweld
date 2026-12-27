@@ -48,6 +48,7 @@ import {
   type RemoteFileInfo,
   RemoteRateLimitError,
   RemoteReauthRequiredError,
+  type RemoteStore,
 } from './remote-store.interface';
 import { InMemoryRemoteStore } from './testing/in-memory-remote-store';
 
@@ -75,7 +76,7 @@ describe('CloudSyncEngineService', () => {
     >;
     indexFiles: (list: RemoteFileInfo[]) => Map<string, RemoteFileInfo>;
     pullCover: ReturnType<typeof vi.fn>;
-    deleteRemoteProject: ReturnType<typeof vi.fn>;
+    deleteRemoteProject: Mock<(store: RemoteStore) => Promise<void>>;
   };
   let googleAuth: {
     renewals: ReturnType<typeof signal<number>>;
@@ -97,10 +98,11 @@ describe('CloudSyncEngineService', () => {
     deactivate: ReturnType<typeof vi.fn>;
   };
   let projectSync: {
-    getAllTombstones: ReturnType<typeof vi.fn>;
+    getAllTombstones: Mock<() => Promise<typeof tombstones>>;
     removeTombstone: ReturnType<typeof vi.fn>;
   };
   let state: { deleteByPrefix: ReturnType<typeof vi.fn> };
+  let activeConfigId: string;
 
   const config = {
     id: 'cloud-dropbox-abc',
@@ -152,6 +154,7 @@ describe('CloudSyncEngineService', () => {
     store = new InMemoryRemoteStore();
     mode = 'cloud';
     hasCredentials = true;
+    activeConfigId = config.id;
     projects = signal<Project[]>([project('novel')]);
     currentProject = signal<Project | undefined>(undefined);
     activated = new Set(['bobby/novel']);
@@ -205,7 +208,7 @@ describe('CloudSyncEngineService', () => {
         {
           provide: StorageContextService,
           useValue: {
-            getActiveConfig: () => config,
+            getActiveConfig: () => ({ ...config, id: activeConfigId }),
             getPrefix: () => 'cloud-dropbox-abc:',
           },
         },
@@ -216,14 +219,23 @@ describe('CloudSyncEngineService', () => {
         { provide: LocalProjectService, useValue: localProjects },
         {
           provide: LocalProjectElementsService,
-          useValue: { getYjsDocument: vi.fn().mockResolvedValue(elementsDoc) },
+          useValue: {
+            getYjsDocument: vi.fn().mockResolvedValue(elementsDoc),
+            closeConnection: vi.fn().mockResolvedValue(undefined),
+          },
         },
         { provide: LocalStorageService, useValue: media },
         { provide: ProjectActivationService, useValue: activation },
         { provide: ProjectSyncService, useValue: projectSync },
         { provide: ProjectStateService, useValue: { project: currentProject } },
         { provide: LiveDocumentRegistryService, useValue: { localEdit$ } },
-        { provide: WorldbuildingService, useValue: { localEdit$: wbEdit$ } },
+        {
+          provide: WorldbuildingService,
+          useValue: {
+            localEdit$: wbEdit$,
+            closeProject: vi.fn().mockResolvedValue(undefined),
+          },
+        },
         {
           provide: LoggerService,
           useValue: {
@@ -278,7 +290,7 @@ describe('CloudSyncEngineService', () => {
       'cloud-dropbox-abc'
     );
     expect(mirror.syncProject).toHaveBeenCalledWith(
-      store,
+      expect.anything(),
       'bobby',
       'novel',
       expect.any(Map)
@@ -321,6 +333,7 @@ describe('CloudSyncEngineService', () => {
       updatedAt: '2026-02-02T00:00:00.000Z',
     });
     store.seed(CLOUD_MANIFEST_PATH, JSON.stringify(manifest));
+    store.seed('/projects/bobby/from-phone/project.json', '{}');
 
     engine.initialize();
     await engine.syncNow();
@@ -336,7 +349,7 @@ describe('CloudSyncEngineService', () => {
       coverImage: 'cover-9',
     });
     expect(mirror.pullCover).toHaveBeenCalledWith(
-      store,
+      expect.anything(),
       'bobby',
       'from-phone',
       'cover-9'
@@ -353,6 +366,52 @@ describe('CloudSyncEngineService', () => {
     ).toEqual(['bobby/from-phone', 'bobby/novel']);
   });
 
+  it('lists its new projects before it uploads them', async () => {
+    projects.set([project('novel'), project('dormant')]);
+    const during: unknown[] = [];
+    mirror.syncProject.mockImplementation((_s, username, slug) => {
+      during.push(remoteManifest()?.projects.map(p => [p.key, p.title]));
+      return Promise.resolve(summaryFor(`${username}/${slug}`));
+    });
+
+    engine.initialize();
+    await engine.syncNow();
+
+    // The one that isn't activated here isn't uploaded either
+    expect(during[0]).toEqual([['bobby/novel', 'Title novel']]);
+    // What only the upload knows still gets in afterwards
+    expect(remoteManifest()!.projects[0]).toMatchObject({
+      coverMediaId: 'cover-1',
+      updatedAt: '2026-01-02T00:00:00.000Z',
+    });
+  });
+
+  it('shows no card for a project another device is still uploading', async () => {
+    const manifest = createCloudManifest(
+      { provider: 'dropbox', accountId: 'dbid:abc' },
+      { name: 'Bobby', username: 'bobby' }
+    );
+    manifest.projects.push({
+      key: 'bobby/from-laptop',
+      slug: 'from-laptop',
+      title: 'On its way',
+      createdAt: '2026-02-01T00:00:00.000Z',
+      updatedAt: '2026-02-02T00:00:00.000Z',
+    });
+    store.seed(CLOUD_MANIFEST_PATH, JSON.stringify(manifest));
+    store.seed('/projects/bobby/from-laptop/elements.yjs', 'tree');
+
+    engine.initialize();
+    await engine.syncNow();
+    expect(localProjects.importProjects).not.toHaveBeenCalled();
+
+    store.seed('/projects/bobby/from-laptop/project.json', '{}');
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(localProjects.importProjects).toHaveBeenCalledExactlyOnceWith([
+      expect.objectContaining({ slug: 'from-laptop', title: 'On its way' }),
+    ]);
+  });
+
   it('propagates local deletions as tombstones and removes the remote folder', async () => {
     tombstones = [
       { projectKey: 'bobby/old', deletedAt: '2026-03-01T00:00:00.000Z' },
@@ -362,7 +421,7 @@ describe('CloudSyncEngineService', () => {
     await engine.syncNow();
 
     expect(mirror.deleteRemoteProject).toHaveBeenCalledWith(
-      store,
+      expect.anything(),
       'bobby',
       'old'
     );
@@ -400,6 +459,13 @@ describe('CloudSyncEngineService', () => {
     expect(activation.deactivate).toHaveBeenCalledWith('bobby/gone');
     expect(state.deleteByPrefix).toHaveBeenCalledWith('/projects/bobby/gone/');
     expect(mirror.syncProject.mock.calls.map(c => c[2])).not.toContain('gone');
+    // Or the documents kept in memory would answer when it comes back
+    expect(
+      TestBed.inject(LocalProjectElementsService).closeConnection
+    ).toHaveBeenCalledWith('bobby', 'gone');
+    expect(
+      TestBed.inject(WorldbuildingService).closeProject
+    ).toHaveBeenCalledWith('bobby', 'gone');
   });
 
   it('forgets what it synced for a project removed from this device', async () => {
@@ -433,6 +499,71 @@ describe('CloudSyncEngineService', () => {
     expect(localProjects.deleteProject).not.toHaveBeenCalled();
   });
 
+  // A Browser profile keeps its books after "Connect to sync", under the
+  // same addresses as the Cloud Sync profile they were copied into.
+  describe('when the page switches to another profile', () => {
+    const deletedAt = '2026-03-01T00:00:00.000Z';
+
+    beforeEach(() => {
+      const manifest = createCloudManifest(
+        { provider: 'dropbox', accountId: 'dbid:abc' },
+        { name: 'Bobby', username: 'bobby' }
+      );
+      manifest.projects.push({
+        key: 'bobby/novel',
+        slug: 'novel',
+        title: '',
+        createdAt: '2026-01-01T00:00:00.000Z',
+        updatedAt: deletedAt,
+        deletedAt,
+      });
+      store.seed(CLOUD_MANIFEST_PATH, JSON.stringify(manifest));
+      engine.initialize({ runStartupPass: false });
+    });
+
+    it('starts no sync there', async () => {
+      activeConfigId = 'local';
+      await engine.syncNow();
+      await engine.syncProject('bobby/novel');
+
+      expect(store.log).toEqual([]);
+    });
+
+    it.each([
+      [
+        'a deletion of that profile in the cloud',
+        [{ projectKey: 'bobby/novel', deletedAt }],
+      ],
+      ['a deletion from the cloud in that profile', []],
+    ])('does not carry out %s', async (_, deletedThere) => {
+      projectSync.getAllTombstones.mockImplementation(() => {
+        activeConfigId = 'local';
+        return Promise.resolve(deletedThere);
+      });
+      mirror.deleteRemoteProject.mockImplementation(cloud =>
+        cloud.delete('/projects/bobby/novel')
+      );
+      await engine.syncNow();
+
+      expect(store.log).not.toContain('delete /projects/bobby/novel');
+      expect(localProjects.deleteProject).not.toHaveBeenCalled();
+    });
+
+    it('stops in the middle of a project', async () => {
+      const received: string[] = [];
+      mirror.syncProject.mockImplementation(async cloud => {
+        const answer = (cloud as RemoteStore).get(CLOUD_MANIFEST_PATH);
+        activeConfigId = 'local';
+        received.push((await answer).path);
+        return summaryFor('bobby/novel');
+      });
+      await engine.syncProject('bobby/novel');
+
+      expect(mirror.syncProject).toHaveBeenCalled();
+      expect(received).toEqual([]);
+    });
+  });
+
   it('debounces local edits into a single project sync', async () => {
     engine.initialize();
     await engine.syncNow();
@@ -447,7 +578,11 @@ describe('CloudSyncEngineService', () => {
     await vi.advanceTimersByTimeAsync(4_500);
 
     expect(mirror.syncProject).toHaveBeenCalledTimes(1);
-    expect(mirror.syncProject).toHaveBeenCalledWith(store, 'bobby', 'novel');
+    expect(mirror.syncProject).toHaveBeenCalledWith(
+      expect.anything(),
+      'bobby',
+      'novel'
+    );
     expect(engine.pendingProjects().size).toBe(0);
   });
 
@@ -459,7 +594,11 @@ describe('CloudSyncEngineService', () => {
     currentProject.set(project('novel'));
     TestBed.tick();
     await vi.advanceTimersByTimeAsync(0);
-    expect(mirror.syncProject).toHaveBeenCalledWith(store, 'bobby', 'novel');
+    expect(mirror.syncProject).toHaveBeenCalledWith(
+      expect.anything(),
+      'bobby',
+      'novel'
+    );
 
     mirror.syncProject.mockClear();
     elementsDoc.getArray('elements').push([{ id: 'new' }]);
@@ -647,15 +786,36 @@ describe('CloudSyncEngineService', () => {
     expect(connect.disconnect).not.toHaveBeenCalled();
   });
 
+  it('says whether a project went through', async () => {
+    expect(await engine.syncProject('bobby/novel')).toBe(false);
+
+    engine.initialize({ runStartupPass: false });
+    expect(await engine.syncProject('bobby/novel')).toBe(true);
+
+    // Calls for a pause aren't an error for the status, but nothing is saved.
+    mirror.syncProject.mockRejectedValueOnce(new RemoteRateLimitError(60_000));
+    expect(await engine.syncProject('bobby/novel')).toBe(false);
+    expect(engine.status()).toBe('synced');
+
+    // Without its entry in the manifest no other device finds the project.
+    vi.spyOn(store, 'put').mockRejectedValueOnce(new Error('folder full'));
+    mirror.syncProject.mockResolvedValueOnce({
+      ...summaryFor('bobby/novel'),
+      updatedAt: '2026-01-03T00:00:00.000Z',
+    });
+    expect(await engine.syncProject('bobby/novel')).toBe(false);
+  });
+
   it('does not push an unchanged manifest twice', async () => {
     engine.initialize();
     await engine.syncNow();
     const puts = () =>
       store.log.filter(l => l === `put ${CLOUD_MANIFEST_PATH}`);
-    expect(puts()).toHaveLength(1);
+    // Once to list the new project, once with what its upload brought
+    expect(puts()).toHaveLength(2);
 
     await engine.syncNow();
-    expect(puts()).toHaveLength(1);
+    expect(puts()).toHaveLength(2);
   });
 
   it('merges with a manifest written concurrently by another device', async () => {

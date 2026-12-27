@@ -78,6 +78,58 @@ to shared schema") get the shared schema copied in on first open by
   removing a relationship field removes its type and relationships). Keep them
   in step when either side changes.
 
+## How an element's values are stored
+
+Two devices can fill in the same element without knowing of each other. Of two
+values under one Y.Map key Yjs keeps that of the writer with the higher client
+id, with everything set on top of it later, and the ids are random: a blank
+sheet prepared on one device could erase what was filled in on another.
+`entry-values.ts` prevents that. Write to an element's `worldbuilding`,
+`identity` and `schema` maps with its functions:
+
+- **Empty fields are not stored.** A field without a key is an empty one, and
+  `storeValue` writes only what differs from that. A field that was emptied
+  keeps its key, with an empty value.
+- **What the app fills in by itself** (template copy, name, defaults) goes in
+  with `writePrepared`: under a client id so low that it loses against
+  anything a person entered, on the server too, and with an origin that keeps
+  it from counting as an edit.
+- **What a person enters** goes in with `storeValue` or `enterValue`. A plain
+  `map.set` on top of a prepared value would rank as low as that one.
+- **Blank sheets of older versions** are still on people's devices, under
+  random ids. A document from `createEntryDoc` puts a value back that such a
+  sheet displaced, so wherever two copies of an element are merged (its
+  socket, "Sync all", Cloud Sync) the document must be one of those, never a
+  plain `Y.Doc`. The root map `seen` holds what a value had replaced on
+  purpose, so that an older text doesn't return in place of a newer one.
+  `enterValue` adds to it when somebody empties a field or sets it back to the
+  default or the name, because such a value looks like one of the app's own.
+  After a value was put back, `lastModified` is stored again as it is: the open
+  form of an older version hears of the outer keys only, and would save its
+  empty fields over the texts in groups. One
+  race stays: where such a sheet meets texts of two people who didn't know of
+  each other, an outdated one can remain if one of them was just correcting
+  theirs.
+- **All devices write the very same.** The client ids of a group of fields
+  (`openGroup`) and of a value put back (`putBack`) are computed from what is
+  stored, so devices that do this without knowing of each other write one
+  struct instead of two that compete. The computation, the ranges of the ids
+  and what is written under them must therefore stay the same in every
+  version: of one id with two contents, each device would go on showing its
+  own, and no later message repairs that.
+
+Its spec has a test for each rule. After a change, also try random programs of
+several devices with old and new versions: which rule applies depends on the
+order in which updates arrive.
+
+**An element whose content has not reached this device is not an empty one.**
+`isContentKnown` tells them apart: its content is here, or the server was
+asked and has none, which is noted in the element's own database
+(`noteKnownEmpty`). Until then the tab says that the element isn't synced yet,
+and nothing may prepare a sheet for it. With Cloud Sync nobody can be asked, so
+there the tab lets the writer open an empty sheet (`openAsEmpty`). The stored
+copy counts as missing only once it has been read, however long that takes.
+
 ## Identity images are media references
 
 `identity.image` holds a `media://<id>.<ext>` reference, never a base64

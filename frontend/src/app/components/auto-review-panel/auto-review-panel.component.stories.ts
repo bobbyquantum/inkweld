@@ -95,8 +95,6 @@ const meta: Meta<AutoReviewPanelComponent> = {
     isOpen: true,
     canWrite: true,
     suggestionPositions: { 'review-1': 16, 'review-2': 180, 'review-3': 300 },
-    editorScrollTop: 0,
-    editorContentHeight: 600,
     closed: fn(),
   },
 };

@@ -355,7 +355,9 @@ browser's first run. `assets/CHANGELOG.md` is served `no-cache` (in
 `assets/CHANGELOG.md?v=<version>`, so the changelog page is never out of
 date. The query matters because releases up to 1.0.0-beta.1 served the file
 `immutable` for a year: browsers that opened the changelog then would keep
-showing that copy.
+showing that copy. Translations and project templates also keep their names
+from release to release, and are served and fetched the same way
+(`frontend/src/app/utils/versioned-asset.ts`).
 
 Nothing in a release needs doing by hand for the in-app changelog:
 release-please writes the new section into `CHANGELOG.md` in the release PR,

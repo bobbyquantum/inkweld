@@ -1,8 +1,10 @@
 import { inject, Injectable } from '@angular/core';
 import { forEachConcurrent } from '@inkweld/async';
+import { mayHideImagePart, type SvgImagePart } from '@inkweld/canvas';
 import {
   type CanvasConfig,
   type CanvasFrame,
+  type CanvasImage,
   canvasSizeFrame,
 } from '@models/canvas.model';
 import { CanvasService } from '@services/canvas/canvas.service';
@@ -14,9 +16,11 @@ import type Konva from 'konva';
 import {
   croppedToRegion,
   downloadSvg,
+  type EmbeddedImages,
   type SvgExportRegion,
 } from '../../pages/project/tabs/canvas/canvas-svg-export';
 import { layersContentBounds } from './canvas-bounds';
+import { cutImages } from './canvas-image-cut';
 import {
   clampPixelRatio,
   dataUrlToBlob,
@@ -133,44 +137,99 @@ export class CanvasExportService {
     await this.saveSvg(config, frame.name, frame);
   }
 
+  /** Save an SVG that holds only what shows in the region, if there is one. */
   private async saveSvg(
     config: CanvasConfig,
     name: string,
     region?: ExportRect
   ): Promise<void> {
     const shown = region ? croppedToRegion(config, region) : config;
-    const images = await this.embeddedImages(shown);
+    const images = await this.embeddedImages(shown, region);
     downloadSvg(shown, name, region, images);
   }
 
   /**
    * The canvas's images as data URLs by source, since an SVG file cannot reach
-   * the project's media. One that cannot be read is left out.
+   * the project's media. One that cannot be read is left out, and one that the
+   * region cuts is cut in the file too.
    */
   private async embeddedImages(
-    config: CanvasConfig
-  ): Promise<Map<string, string>> {
-    const sources = new Set(
-      config.objects.flatMap(o => (o.type === 'image' ? [o.src] : []))
-    );
-    const embedded = new Map<string, string>();
+    config: CanvasConfig,
+    region?: ExportRect
+  ): Promise<EmbeddedImages> {
+    const bySource = new Map<string, CanvasImage[]>();
+    for (const object of config.objects) {
+      if (object.type !== 'image') continue;
+      const sharing = bySource.get(object.src);
+      if (sharing) sharing.push(object);
+      else bySource.set(object.src, [object]);
+    }
+    const embedded = {
+      whole: new Map<string, string>(),
+      parts: new Map<string, SvgImagePart | null>(),
+    };
     // Another project can be opened while the images are still being read.
     const project = this.projectState.project();
-    await forEachConcurrent([...sources], IMAGE_CONCURRENCY, async src => {
-      try {
-        const url = await this.renderer.resolveImageSrc(src, project);
-        if (!url || url.startsWith('data:')) return;
-        const response = await fetch(url, {
-          signal: AbortSignal.timeout(IMAGE_TIMEOUT_MS),
-        });
-        if (!response.ok) return;
-        const blob = await response.blob();
-        if (mayBeImage(blob)) embedded.set(src, await blobToDataUrl(blob));
-      } catch {
-        // Exported as the placeholder the builder draws
+    await forEachConcurrent(
+      [...bySource],
+      IMAGE_CONCURRENCY,
+      async ([src, images]) => {
+        try {
+          const url = await this.renderer.resolveImageSrc(src, project);
+          if (url) await this.embedImage(url, src, images, embedded, region);
+        } catch {
+          // Exported as the placeholder the builder draws
+        }
       }
-    });
+    );
     return embedded;
+  }
+
+  /** Add one image file to an export: whole, or the parts its objects show. */
+  private async embedImage(
+    url: string,
+    src: string,
+    images: readonly CanvasImage[],
+    embedded: {
+      whole: Map<string, string>;
+      parts: Map<string, SvgImagePart | null>;
+    },
+    region?: ExportRect
+  ): Promise<void> {
+    const addParts = async (fileUrl: string, type: string): Promise<void> => {
+      if (!region) return;
+      const cut = images.filter(image => mayHideImagePart(image, region));
+      if (cut.length === 0) return;
+      const parts = await cutImages(fileUrl, type, cut, region);
+      parts.forEach((part, id) => embedded.parts.set(id, part));
+    };
+
+    if (url.startsWith('data:')) {
+      // The object itself carries the whole image
+      await addParts(url, /^data:([^;,]*)/.exec(url)?.[1] ?? '');
+      return;
+    }
+
+    const blob = await this.readImage(url);
+    if (!blob) return;
+    const blobUrl = URL.createObjectURL(blob);
+    try {
+      await addParts(blobUrl, blob.type);
+    } finally {
+      URL.revokeObjectURL(blobUrl);
+    }
+    if (images.some(image => !embedded.parts.has(image.id))) {
+      embedded.whole.set(src, await blobToDataUrl(blob));
+    }
+  }
+
+  private async readImage(url: string): Promise<Blob | null> {
+    const response = await fetch(url, {
+      signal: AbortSignal.timeout(IMAGE_TIMEOUT_MS),
+    });
+    if (!response.ok) return null;
+    const blob = await response.blob();
+    return mayBeImage(blob) ? blob : null;
   }
 
   /** Render a region to a Blob (used by the set-as-cover flow). */

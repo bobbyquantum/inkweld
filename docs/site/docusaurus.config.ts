@@ -139,6 +139,17 @@ const config: Config = {
   },
 
   themeConfig: {
+    // Shown on top of every page. Remove it, and the warning under "Quick
+    // Start" in README.md, a few releases after 1.0.0-beta.12. Readers who
+    // closed the bar see it again when the id changes.
+    announcementBar: {
+      id: 'docker-texts-beta-12',
+      content:
+        '⚠️ <strong>Updating Docker from 1.0.0-beta.11 or earlier?</strong> You could lose your texts. <a href="/docs/installation/docker#updating">Check where they are first</a>',
+      backgroundColor: '#fde68a',
+      textColor: '#1a1a1a',
+      isCloseable: true,
+    },
     // Mermaid theme configuration
     mermaid: {
       theme: { light: 'default', dark: 'forest' },

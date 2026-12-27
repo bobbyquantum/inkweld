@@ -120,12 +120,12 @@ function addFieldDefault(
 }
 
 /**
- * The empty field skeleton a new element of this schema starts with,
- * mirroring the frontend's `initializeWorldbuildingElement`: schema default
- * values, an empty value for every template field (a nested map for dotted
- * keys, `[]` for arrays), and the schema's default appearance and image.
- * Relationship fields live in the relationships store and are skipped, a
- * default value for one included.
+ * The empty field skeleton a new element of this schema starts with: schema
+ * default values, an empty value for every template field (a nested map for
+ * dotted keys, `[]` for arrays), and the schema's default appearance and
+ * image. The frontend's `initializeWorldbuildingElement` stores the same but
+ * for the empty values. Relationship fields live in the relationships store
+ * and are skipped, a default value for one included.
  */
 export function worldbuildingDefaults(schema: unknown): WorldbuildingDefaults {
   const s = (schema ?? {}) as {

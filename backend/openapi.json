@@ -678,6 +678,10 @@
             "type": "string",
             "enum": [
               "bundled",
+              "foundry",
+              "orrery",
+              "highlands",
+              "ink",
               "midnight",
               "dusk",
               "forest",
@@ -2306,6 +2310,10 @@
             "type": "string",
             "enum": [
               "bundled",
+              "foundry",
+              "orrery",
+              "highlands",
+              "ink",
               "midnight",
               "dusk",
               "forest",
@@ -9360,6 +9368,13 @@
                           "revision"
                         ]
                       }
+                    },
+                    "unsaved": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "Documents whose latest changes are only in the server's memory, because writing them failed"
                     }
                   },
                   "required": [

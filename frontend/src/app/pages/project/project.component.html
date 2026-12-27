@@ -17,7 +17,8 @@
 
   <!-- Zen mode overlay -->
   @if (isZenMode()) {
-    <div class="zen-mode-overlay">
+    <!-- Dark whatever the theme, so its text wears the dark theme's colours -->
+    <div class="zen-mode-overlay dark-theme">
       <div class="zen-mode-editor-container">
         <button
           [attr.aria-label]="'project.nav.exitZenMode' | transloco"
@@ -46,7 +47,9 @@
     </div>
   }
 
-  <mat-sidenav-container class="main-container">
+  <mat-sidenav-container
+    class="main-container"
+    [attr.inert]="isBehindZenMode() ? '' : null">
     <!-- Mobile sidenav -->
     @if (isMobile() && !isPopout()) {
       <mat-sidenav

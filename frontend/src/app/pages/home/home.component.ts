@@ -24,9 +24,11 @@ import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { ActivatedRoute, Router, RouterModule } from '@angular/router';
+import { AnimatedBackdropComponent } from '@components/animated-backdrop/animated-backdrop.component';
 import { AnnouncementFeedComponent } from '@components/announcement-feed/announcement-feed.component';
 import { InstallAppBannerComponent } from '@components/install-app-banner/install-app-banner.component';
 import { LegalLinksComponent } from '@components/legal-links/legal-links.component';
+import { MovedProjectsBannerComponent } from '@components/moved-projects-banner/moved-projects-banner.component';
 import { ProjectCardComponent } from '@components/project-card/project-card.component';
 import { ServerInfoBubbleComponent } from '@components/server-info-bubble/server-info-bubble.component';
 import { StorageMeterComponent } from '@components/storage-meter/storage-meter.component';
@@ -66,8 +68,10 @@ import { ProjectSyncService } from '@services/local/project-sync.service';
 import { UnifiedProjectService } from '@services/local/unified-project.service';
 import { ProjectServiceError } from '@services/project/project.service';
 import { CoverSyncService } from '@services/sync/cover-sync.service';
+import { LocalCopyCheckService } from '@services/sync/local-copy-check.service';
 import { SyncQueueService } from '@services/sync/sync-queue.service';
 import { UnifiedUserService } from '@services/user/unified-user.service';
+import { WorldbuildingService } from '@services/worldbuilding/worldbuilding.service';
 import { formatBytes } from '@utils/format-bytes';
 import { firstValueFrom, Subject } from 'rxjs';
 import { takeUntil } from 'rxjs/operators';
@@ -97,6 +101,7 @@ const VISIBLE_REFRESH_MIN_INTERVAL_MS = 60_000;
 @Component({
   selector: 'app-home',
   imports: [
+    AnimatedBackdropComponent,
     TooltipAriaLabelDirective,
     LegalLinksComponent,
     FormField,
@@ -113,6 +118,7 @@ const VISIBLE_REFRESH_MIN_INTERVAL_MS = 60_000;
     TranslocoModule,
     AnnouncementFeedComponent,
     InstallAppBannerComponent,
+    MovedProjectsBannerComponent,
     ProjectCardComponent,
     ServerInfoBubbleComponent,
     UserMenuComponent,
@@ -147,8 +153,10 @@ export class HomeComponent implements OnInit, OnDestroy {
   private readonly localStorageService = inject(LocalStorageService);
   private readonly localSnapshotService = inject(LocalSnapshotService);
   private readonly localElementsService = inject(LocalProjectElementsService);
+  private readonly localCopyCheck = inject(LocalCopyCheckService);
   private readonly tutorialService = inject(TutorialService);
   private readonly network = inject(NetworkStatusService);
+  private readonly worldbuilding = inject(WorldbuildingService);
 
   /** True when the app is running in local-only mode (no backend). */
   protected readonly isLocalMode = this.storageContext.isLocalMode;
@@ -852,7 +860,8 @@ export class HomeComponent implements OnInit, OnDestroy {
    * once the answer has been acted on, so a lifted cover can show the project
    * as gone from this device the moment it is.
    *
-   * Dropping a project only makes sense where something else is holding it.
+   * Dropping a project only makes sense where something else is holding it,
+   * so whatever only this device has is sent before the question is asked.
    * A browser-only profile has no server behind it, so there the purge would
    * take the only copy there is — the menus do not offer it, and neither
    * does this.
@@ -870,6 +879,8 @@ export class HomeComponent implements OnInit, OnDestroy {
         }),
         confirmText: this.transloco.translate('home.dialogs.deactivate'),
         cancelText: this.transloco.translate('cancel'),
+        check: onProgress =>
+          this.localCopyCheck.checkProject(project, onProgress),
       } satisfies ConfirmationDialogData,
     });
 
@@ -954,11 +965,13 @@ export class HomeComponent implements OnInit, OnDestroy {
     const prefix = this.storageContext.getPrefix();
     const projectKey = `${username}/${slug}`;
 
-    // Close the in-memory elements Y.Doc/provider so its IndexedDB connection
-    // doesn't block database deletion.
+    // Close the in-memory documents so their IndexedDB connections don't block
+    // database deletion, and nobody writes into a document that isn't stored
+    // when the project is downloaded or imported again.
     await this.localElementsService
       .closeConnection(username, slug)
       .catch(() => {});
+    await this.worldbuilding.closeProject(username, slug);
 
     // Delete every IndexedDB database that belongs to this project:
     //  - elements/metadata:  {prefix}username:slug:elements

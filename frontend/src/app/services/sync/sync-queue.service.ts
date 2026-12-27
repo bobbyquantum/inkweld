@@ -338,7 +338,7 @@ export class SyncQueueService {
     try {
       // Stage 1: Metadata
       updateStatus(SyncStage.Metadata, 0);
-      await this.syncMetadata(projectKey);
+      const project = await this.syncMetadata(projectKey);
       updateStatus(SyncStage.Metadata, 100);
 
       // Stage 2: Elements (project structure)
@@ -348,7 +348,7 @@ export class SyncQueueService {
 
       // Stage 3: Documents
       updateStatus(SyncStage.Documents, 0);
-      await this.syncDocuments(projectKey);
+      await this.syncDocuments(projectKey, project.id);
       updateStatus(SyncStage.Documents, 100);
 
       // Stage 4: Media
@@ -389,13 +389,16 @@ export class SyncQueueService {
   /**
    * Sync project metadata (title, description, settings)
    */
-  private async syncMetadata(projectKey: string): Promise<void> {
+  private async syncMetadata(projectKey: string): Promise<Project> {
     const [username, slug] = projectKey.split('/');
 
     // Fetch latest project from server to ensure we have up-to-date data
-    await firstValueFrom(this.projectsApi.getProject(username, slug));
+    const project = await firstValueFrom(
+      this.projectsApi.getProject(username, slug)
+    );
 
     this.logger.debug('SyncQueueService', `[${projectKey}] Metadata synced`);
+    return project;
   }
 
   /**
@@ -413,7 +416,10 @@ export class SyncQueueService {
    * Discovers ITEM elements from the local elements Yjs doc, then syncs each prose document.
    * If a priority document ID is set, that document is synced first.
    */
-  private async syncDocuments(projectKey: string): Promise<void> {
+  private async syncDocuments(
+    projectKey: string,
+    projectId: string
+  ): Promise<void> {
     const [username, slug] = projectKey.split('/');
     const elements = await this.loadElementsFromIndexedDB(username, slug);
 
@@ -474,7 +480,13 @@ export class SyncQueueService {
 
     // Checkpoint successful documents so the next sync can skip them. Only
     // revisions that stayed stable across the run are recorded (see planner).
-    await this.syncPlanner.record(username, slug, plan.before, result.digests);
+    await this.syncPlanner.record(
+      username,
+      slug,
+      plan.before,
+      result.digests,
+      projectId
+    );
 
     this.logger.debug(
       'SyncQueueService',
@@ -529,11 +541,13 @@ export class SyncQueueService {
     const [username, slug] = projectKey.split('/');
     const elements = await this.loadElementsFromIndexedDB(username, slug);
 
-    const worldbuildingIds = elements
-      .filter(el => el.type === ElementType.Worldbuilding)
-      .map(el => `worldbuilding:${username}:${slug}:${el.id}`);
+    const rowNames = new Map(
+      elements
+        .filter(el => el.type === ElementType.Worldbuilding)
+        .map(el => [`worldbuilding:${username}:${slug}:${el.id}`, el.name])
+    );
 
-    if (worldbuildingIds.length === 0) {
+    if (rowNames.size === 0) {
       this.logger.debug(
         'SyncQueueService',
         `[${projectKey}] No worldbuilding elements to sync`
@@ -541,10 +555,13 @@ export class SyncQueueService {
       return;
     }
 
-    const result =
-      await this.documentService.syncWorldbuildingToServerBatch(
-        worldbuildingIds
-      );
+    const result = await this.documentService.syncWorldbuildingToServerBatch(
+      [...rowNames.keys()],
+      undefined,
+      undefined,
+      undefined,
+      rowNames
+    );
     this.logger.debug(
       'SyncQueueService',
       `[${projectKey}] Worldbuilding synced: ${result.success.length} ok, ${result.failed.length} failed`

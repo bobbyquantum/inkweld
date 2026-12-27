@@ -11,4 +11,8 @@ import { GetProjectDocumentSyncManifest200ResponseDocumentsInner } from './get-p
 
 export interface GetProjectDocumentSyncManifest200Response {
   documents: Array<GetProjectDocumentSyncManifest200ResponseDocumentsInner>;
+  /**
+   * Documents whose latest changes are only in the server\'s memory, because writing them failed
+   */
+  unsaved?: Array<string>;
 }

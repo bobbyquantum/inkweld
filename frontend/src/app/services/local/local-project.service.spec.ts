@@ -809,67 +809,6 @@ describe('LocalProjectService', () => {
       expect(service.isProjectMigrated('novel')).toBe(false);
     });
 
-    it('should filter out migrated projects from getNonMigratedProjects', () => {
-      const projects: Project[] = [
-        {
-          id: '1',
-          title: 'Project 1',
-          slug: 'project-1',
-          username: 'testuser',
-          createdDate: '2024-01-01',
-          updatedDate: '2024-01-01',
-        },
-        {
-          id: '2',
-          title: 'Project 2',
-          slug: 'project-2',
-          username: 'testuser',
-          createdDate: '2024-01-01',
-          updatedDate: '2024-01-01',
-        },
-      ];
-
-      // Set up localStorage to return our projects
-      mockLocalStorage.getItem.mockImplementation((key: string) => {
-        if (key === PREFIXED_PROJECTS_KEY) {
-          return JSON.stringify(projects);
-        }
-        if (key === PREFIXED_MIGRATED_KEY) {
-          return JSON.stringify([
-            {
-              originalSlug: 'project-1',
-              migratedSlug: 'project-1',
-              serverUrl: '',
-              migratedAt: new Date().toISOString(),
-              migratedUsername: 'testuser',
-            },
-          ]);
-        }
-        return null;
-      });
-
-      // Create new service to load from storage
-      TestBed.resetTestingModule();
-      TestBed.configureTestingModule({
-        providers: [
-          provideZonelessChangeDetection(),
-          LocalProjectService,
-          { provide: SetupService, useValue: mockSetupService },
-          { provide: StorageContextService, useValue: mockStorageContext },
-          {
-            provide: LocalProjectElementsService,
-            useValue: mockElementsService,
-          },
-        ],
-      });
-
-      const newService = TestBed.inject(LocalProjectService);
-
-      const nonMigrated = newService.getNonMigratedProjects('local');
-      expect(nonMigrated).toHaveLength(1);
-      expect(nonMigrated[0].slug).toBe('project-2');
-    });
-
     it('reads the projects of the profile it is asked about', () => {
       const project: Project = {
         id: '3',
@@ -885,8 +824,8 @@ describe('LocalProjectService', () => {
           : '[]'
       );
 
-      expect(service.getNonMigratedProjects('local-abc')).toEqual([project]);
-      expect(service.getNonMigratedProjects('local')).toEqual([]);
+      expect(service.getProjectsInConfig('local-abc')).toEqual([project]);
+      expect(service.getProjectsInConfig('local')).toEqual([]);
     });
 
     it('treats an unreadable list as empty', () => {

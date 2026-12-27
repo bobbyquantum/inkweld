@@ -11,7 +11,7 @@ import { ElementType, type Project, ProjectsService } from '@inkweld/index';
 import { createDefaultPublishStyles } from '@models/publish-style';
 import JSZip from '@progress/jszip-esm';
 import { type Observable, of } from 'rxjs';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { type DeepMockProxy, mockDeep } from 'vitest-mock-extended';
 
 import { skipTimerWaits } from '../../../testing/skip-timer-waits';
@@ -29,7 +29,9 @@ import { LocalProjectService } from '../local/local-project.service';
 import { LocalProjectElementsService } from '../local/local-project-elements.service';
 import { LocalSnapshotService } from '../local/local-snapshot.service';
 import { LocalStorageService } from '../local/local-storage.service';
+import { ProjectActivationService } from '../local/project-activation.service';
 import { ElementSyncProviderFactory } from '../sync/element-sync-provider.factory';
+import { ProjectUploadService } from '../sync/project-upload.service';
 import { DocumentImportService } from './document-import.service';
 import { ProjectService } from './project.service';
 import { ProjectImportService } from './project-import.service';
@@ -100,6 +102,8 @@ describe('ProjectImportService', () => {
   let documentImport: DeepMockProxy<DocumentImportService>;
   let projectService: DeepMockProxy<ProjectService>;
   let serverProjects: WritableSignal<Project[]>;
+  const projectUpload = { send: vi.fn(), describe: vi.fn() };
+  const projectActivation = { activate: vi.fn() };
 
   const mockManifest: ArchiveManifest = {
     version: ARCHIVE_VERSION,
@@ -218,6 +222,13 @@ describe('ProjectImportService', () => {
       'cover-1800000000000.jpg'
     );
     localElements.saveProjectMeta.mockResolvedValue(undefined);
+    projectActivation.activate.mockReset().mockResolvedValue(undefined);
+    projectUpload.send
+      .mockReset()
+      .mockResolvedValue({ reached: true, missing: [] });
+    projectUpload.describe.mockImplementation(
+      (title: string, missing: string[]) => `${title}: ${missing.join(', ')}`
+    );
 
     TestBed.configureTestingModule({
       imports: [translocoTestProvider()],
@@ -236,6 +247,8 @@ describe('ProjectImportService', () => {
         { provide: ProjectsService, useValue: projectsService },
         { provide: DocumentImportService, useValue: documentImport },
         { provide: ProjectService, useValue: projectService },
+        { provide: ProjectUploadService, useValue: projectUpload },
+        { provide: ProjectActivationService, useValue: projectActivation },
       ],
     });
 
@@ -544,6 +557,74 @@ describe('ProjectImportService', () => {
       }
     );
 
+    describe('sending the project', () => {
+      const importIt = async () =>
+        service.importProject(await createTestArchive(mockArchive), {
+          slug: 'imported-project',
+        });
+
+      it('sends all of it to the server once it is imported', async () => {
+        syncFactory.isLocalMode.mockReturnValue(false);
+        projectUpload.send.mockImplementation(
+          (_key: string, onProgress: (step: string) => void) => {
+            expect(documentImport.writeDocumentContent).toHaveBeenCalled();
+            onProgress('Sending chapters');
+            expect(service.progress().message).toBe('Sending chapters');
+            return Promise.resolve({ reached: true, missing: [] });
+          }
+        );
+
+        await importIt();
+
+        expect(projectUpload.send).toHaveBeenCalledWith(
+          'testuser/imported-project',
+          expect.any(Function)
+        );
+        expect(service.unsent()).toBeUndefined();
+      });
+
+      it.each([
+        { reached: true, missing: ['Scene 1'] },
+        { reached: false, missing: [] },
+      ])('keeps the project and says so when it gets %o', async result => {
+        syncFactory.isLocalMode.mockReturnValue(false);
+        projectUpload.send.mockResolvedValue(result);
+
+        await expect(importIt()).resolves.toEqual(mockCreatedProject);
+
+        expect(service.unsent()).toBe(
+          `Test Project: ${result.missing.join(', ')}`
+        );
+        expect(projectsService.deleteProject).not.toHaveBeenCalled();
+      });
+
+      it('puts it on the bookshelf before, as sending can be cut short', async () => {
+        syncFactory.isLocalMode.mockReturnValue(false);
+        projectUpload.send.mockImplementation(() => {
+          expect(projectActivation.activate).toHaveBeenCalledWith(
+            'testuser/imported-project'
+          );
+          return Promise.resolve({ reached: true, missing: [] });
+        });
+
+        await importIt();
+
+        expect(projectUpload.send).toHaveBeenCalledTimes(1);
+      });
+
+      it('goes on when it cannot be put on the bookshelf', async () => {
+        projectActivation.activate.mockRejectedValue(new Error('no storage'));
+
+        await expect(importIt()).resolves.toEqual(mockCreatedProject);
+      });
+
+      it('sends nothing from a profile without a server', async () => {
+        await importIt();
+
+        expect(projectUpload.send).not.toHaveBeenCalled();
+      });
+    });
+
     describe('media', () => {
       const coverArchive: ProjectArchive = {
         ...mockArchive,
@@ -777,6 +858,44 @@ describe('ProjectImportService', () => {
           expect.objectContaining({ id: 'elem-1', name: 'Chapter 1' }),
           expect.objectContaining({ id: 'elem-2', name: 'Scene 1' }),
         ])
+      );
+    });
+
+    it('should keep tab canvases and prose tabs under a new slug', async () => {
+      const metadata = { 'canvasConfig#map%20tab': '{"layers":[]}' };
+      const mira = {
+        elementId: 'elem-mira',
+        schemaId: 'character-v1',
+        data: { name: 'Mira' },
+        prose: { journal: '<paragraph>Day one</paragraph>' },
+      };
+      const file = await createTestArchive({
+        ...mockArchive,
+        elements: [
+          {
+            id: 'elem-mira',
+            name: 'Mira',
+            type: ElementType.Worldbuilding,
+            order: 0,
+            level: 0,
+            parentId: null,
+            metadata,
+          },
+        ],
+        worldbuilding: [mira],
+      });
+
+      await service.importProject(file, { slug: 'imported-project' });
+
+      expect(localElements.saveElements).toHaveBeenCalledWith(
+        'testuser',
+        'imported-project',
+        [expect.objectContaining({ id: 'elem-mira', metadata })]
+      );
+      expect(documentImport.writeWorldbuildingData).toHaveBeenCalledWith(
+        mira,
+        'testuser',
+        'imported-project'
       );
     });
 
@@ -1287,29 +1406,38 @@ describe('ProjectImportService', () => {
   });
 
   describe('archive version', () => {
-    it('should import an archive at the current version', async () => {
-      const file = await createTestArchive(mockArchive);
+    it.each([1, ARCHIVE_VERSION])(
+      'should import an archive at version %i',
+      async version => {
+        const file = await createTestArchive({
+          ...mockArchive,
+          manifest: { ...mockManifest, version },
+        });
 
-      const result = await service.importProject(file, {
-        slug: 'imported-project',
-      });
+        const result = await service.importProject(file, {
+          slug: 'imported-project',
+        });
 
-      expect(result).toEqual(mockCreatedProject);
-    });
+        expect(result).toEqual(mockCreatedProject);
+      }
+    );
 
-    it('should reject an archive older than ARCHIVE_VERSION', async () => {
-      const oldArchive: ProjectArchive = {
-        ...mockArchive,
-        manifest: { ...mockManifest, version: ARCHIVE_VERSION - 1 },
-      };
-      const file = await createTestArchive(oldArchive);
+    it.each([0, 1.5, '1', undefined])(
+      'should reject a version that never existed: %s',
+      async version => {
+        const oldArchive: ProjectArchive = {
+          ...mockArchive,
+          manifest: { ...mockManifest, version: version as number },
+        };
+        const file = await createTestArchive(oldArchive);
 
-      await expect(
-        service.importProject(file, { slug: 'test' })
-      ).rejects.toMatchObject({
-        type: ProjectArchiveErrorType.VersionMismatch,
-      });
-    });
+        await expect(
+          service.importProject(file, { slug: 'test' })
+        ).rejects.toMatchObject({
+          type: ProjectArchiveErrorType.VersionMismatch,
+        });
+      }
+    );
 
     it('should reject archive version above ARCHIVE_VERSION', async () => {
       const futureArchive: ProjectArchive = {

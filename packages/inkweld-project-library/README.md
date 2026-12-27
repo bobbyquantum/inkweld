@@ -24,11 +24,22 @@ the project elements Yjs document, next to schemas and tags.
   of the elements document holding deleted subtrees until they are restored
   or deleted for good (`TrashEntryRecord`, `isTrashEntryRecord`,
   `trashedElementIds`).
+- **Element tags** (`element-tag.ts`): `taggedElementId` gives the bare
+  element id of a stored tag assignment. Older builds stored tags put on a
+  document under `username:slug:elementId`.
+- **Worldbuilding tabs** (`worldbuilding-tab.ts`): what a template's tab holds
+  (`worldbuildingTabType`: fields, prose or a canvas) and the Yjs fragment a
+  prose tab's text is stored in (`proseTabFragmentName`).
 - **Rows** (`rows.ts`): how every list in the elements document (`elements`,
   `relationships`, `schemas`, `publishPlans`, tags, ...) is read and written.
   `writeRows` / `writeElementRows` write only the rows that changed, so
   simultaneous edits merge instead of duplicating the list, and `readRows` /
   `readElementRows` keep one row per id.
+- **Texts of publish plans** (`plan-texts.ts`): what is typed into a plan's
+  front and back matter is stored in the `planTexts` Y.Map, not in the plan's
+  row, so a setting changed elsewhere can't undo it. `readPlanRows` and
+  `writePlanRows` take the place of `readRows` and `writeRows` for
+  `publishPlans`, and `withPlanTexts` completes one stored plan.
 
 The app's Settings → Time Systems and Settings → Generators pages and the MCP
 time system and generator tools (`backend/src/mcp/tools/`) both use these, so

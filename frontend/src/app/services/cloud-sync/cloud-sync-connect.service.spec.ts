@@ -958,6 +958,79 @@ describe('CloudSyncConnectService', () => {
     });
   });
 
+  describe('registerAuthor', () => {
+    const pending = {
+      provider: 'dropbox' as const,
+      accountId: 'dbid:abc',
+      accountLabel: 'ann@example.com',
+      suggestedName: 'x',
+      suggestedUsername: 'x',
+    };
+    const ann = { name: 'Ann', username: 'ann' };
+
+    beforeEach(() => {
+      session['inkweld-cloud-sync-pending-connection'] =
+        JSON.stringify(pending);
+      tokenStore.set(buildCloudConfigId('dropbox', 'dbid:abc'), {
+        provider: 'dropbox',
+        accountId: 'dbid:abc',
+        accessToken: 'at',
+        expiresAt: Date.now() + 3_600_000,
+      });
+    });
+
+    it('tells which addresses the author has, and only reads when they are listed', async () => {
+      const project = (key: string, deletedAt?: string) => ({
+        key,
+        slug: key.split('/')[1],
+        title: key,
+        createdAt: '2026-01-01T00:00:00.000Z',
+        updatedAt: '2026-01-01T00:00:00.000Z',
+        deletedAt,
+      });
+      const tomorrow = new Date(Date.now() + 86_400_000).toISOString();
+      routeManifestDownload(
+        JSON.stringify({
+          ...createCloudManifest(
+            { provider: 'dropbox', accountId: 'dbid:abc' },
+            ann
+          ),
+          projects: [
+            project('ann/novel'),
+            project('Ann/poems'),
+            project('bo/diary'),
+            project('ann/deleted', '2026-02-01T00:00:00.000Z'),
+            project('ann/deleted-by-a-fast-clock', tomorrow),
+          ],
+        })
+      );
+
+      const slugs = await service.registerAuthor(pending, ann);
+
+      expect(slugs).toEqual(['novel', 'poems', 'deleted-by-a-fast-clock']);
+      expect(callsTo('/files/upload')).toEqual([]);
+    });
+
+    it('lists a new author without adding a profile to this device', async () => {
+      routeManifestDownload(null);
+      routes.push(url =>
+        url.includes('/files/upload')
+          ? jsonResponse({ '.tag': 'file', name: 'manifest.json', rev: 'r1' })
+          : undefined
+      );
+
+      expect(await service.registerAuthor(pending, ann)).toEqual([]);
+
+      const [, upload] = callsTo('/files/upload')[0];
+      const written = JSON.parse(
+        new TextDecoder().decode(upload.body as Uint8Array)
+      ) as { profiles: unknown };
+      expect(written.profiles).toEqual([ann]);
+      expect(setupService.configureCloudMode).not.toHaveBeenCalled();
+      expect(service.getPendingConnection()).toEqual(pending);
+    });
+  });
+
   describe('token refresh', () => {
     it('refreshes an expired access token before calling the API', async () => {
       const configId = buildCloudConfigId('dropbox', 'dbid:abc');

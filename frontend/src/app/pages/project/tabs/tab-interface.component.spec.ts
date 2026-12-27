@@ -1,6 +1,10 @@
 import { CdkContextMenuTrigger, CdkMenu, CdkMenuItem } from '@angular/cdk/menu';
 import { CommonModule } from '@angular/common';
-import { provideZonelessChangeDetection, signal } from '@angular/core';
+import {
+  Component,
+  provideZonelessChangeDetection,
+  signal,
+} from '@angular/core';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { MatButtonModule } from '@angular/material/button';
 import { MatDialog } from '@angular/material/dialog';
@@ -12,8 +16,10 @@ import {
   convertToParamMap,
   NavigationEnd,
   NavigationStart,
+  provideRouter,
   Router,
   RouterModule,
+  withRouterConfig,
 } from '@angular/router';
 import { ElementType } from '@inkweld/index';
 import { type Element, type Project } from '@inkweld/index';
@@ -31,6 +37,9 @@ import {
 } from '../../../services/project/project-state.service';
 import { WorldbuildingService } from '../../../services/worldbuilding/worldbuilding.service';
 import { TabInterfaceComponent } from './tab-interface.component';
+
+@Component({ selector: 'app-page-stub', template: '' })
+class PageStubComponent {}
 
 describe('TabInterfaceComponent', () => {
   let component: TabInterfaceComponent;
@@ -484,6 +493,75 @@ describe('TabInterfaceComponent', () => {
     fixture.detectChanges();
     await new Promise(res => setTimeout(res, 0));
     expect(router.navigate).toHaveBeenCalled();
+  });
+
+  describe('a page whose code cannot be loaded', () => {
+    const loadPage = vi.fn();
+
+    /** The component with a real router, on the first of the two tabs. */
+    async function openFirstTab(): Promise<Router> {
+      TestBed.resetTestingModule();
+      setupMockServices();
+      loadPage.mockReset();
+      TestBed.configureTestingModule({
+        imports: [translocoTestProvider(), TabInterfaceComponent],
+        providers: [
+          provideZonelessChangeDetection(),
+          { provide: ProjectStateService, useValue: projectStateService },
+          { provide: DocumentService, useValue: documentService },
+          { provide: DialogGatewayService, useValue: dialogGatewayService },
+          { provide: WorldbuildingService, useValue: worldbuildingService },
+          provideRouter(
+            [
+              {
+                path: ':username/:slug/document/:tabId',
+                component: PageStubComponent,
+              },
+              {
+                path: ':username/:slug/folder/:tabId',
+                loadComponent: loadPage,
+              },
+            ],
+            withRouterConfig({ resolveNavigationPromiseOnError: true })
+          ),
+        ],
+      });
+      const realRouter = TestBed.inject(Router);
+      await realRouter.navigateByUrl('/testuser/test-project/document/doc1');
+      fixture = TestBed.createComponent(TabInterfaceComponent);
+      await fixture.whenStable();
+      return realRouter;
+    }
+
+    /** Long enough for hundreds of navigations, if one led to the next. */
+    const aWhile = () => new Promise(resolve => setTimeout(resolve, 50));
+
+    it('is asked for once, and the tab of the address is selected again', async () => {
+      const realRouter = await openFirstTab();
+      loadPage.mockRejectedValue(new TypeError('Failed to fetch'));
+
+      projectStateService.selectTab!(1);
+      await aWhile();
+
+      expect(loadPage).toHaveBeenCalledOnce();
+      expect(realRouter.url).toBe('/testuser/test-project/document/doc1');
+      expect(projectStateService.selectedTabIndex!()).toBe(0);
+    });
+
+    it('opens with the next click once it can be loaded', async () => {
+      const realRouter = await openFirstTab();
+      loadPage.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+      loadPage.mockResolvedValue(PageStubComponent);
+
+      projectStateService.selectTab!(1);
+      await aWhile();
+      projectStateService.selectTab!(1);
+      await aWhile();
+
+      expect(loadPage).toHaveBeenCalledTimes(2);
+      expect(realRouter.url).toBe('/testuser/test-project/folder/doc2');
+      expect(projectStateService.selectedTabIndex!()).toBe(1);
+    });
   });
 
   it('should clean up subscriptions on destroy', () => {

@@ -321,8 +321,14 @@ export class TabInterfaceComponent implements OnInit, OnDestroy, AfterViewInit {
       .subscribe(event => {
         if (event instanceof NavigationStart) {
           this.pendingNavigationCount.update(count => count + 1);
-        } else {
-          this.pendingNavigationCount.update(count => Math.max(0, count - 1));
+          return;
+        }
+        this.pendingNavigationCount.update(count => Math.max(0, count - 1));
+        // The page's code couldn't be loaded, so the address is still that of
+        // the tab before. Select it again: the navigation effect above would
+        // otherwise ask for the page over and over, hundreds of times a second.
+        if (event instanceof NavigationError && this.initialSyncDone) {
+          this.updateSelectedTabFromUrl();
         }
       });
 

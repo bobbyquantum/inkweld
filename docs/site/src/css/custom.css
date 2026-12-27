@@ -37,6 +37,40 @@
   --ifm-card-background-color: #1a1a1a;
 }
 
+/* Infima puts near-black labels on colored buttons in dark mode. Use the
+   deeper red there, so that white labels stay readable at every size. */
+.button--primary:not(.button--outline) {
+  --ifm-button-color: #ffffff;
+}
+
+[data-theme='dark'] .button--primary:not(.button--outline) {
+  --ifm-button-background-color: var(--ifm-color-primary-dark);
+  --ifm-button-border-color: var(--ifm-color-primary-dark);
+}
+
+[data-theme='dark'] .button--primary:not(.button--outline):hover {
+  --ifm-button-background-color: var(--ifm-color-primary-darker);
+  --ifm-button-border-color: var(--ifm-color-primary-darker);
+}
+
+/* An outline button without a color variant has no border color of its own */
+.button--outline {
+  --ifm-button-border-color: var(--ifm-color-emphasis-600);
+  --ifm-button-color: var(--ifm-font-color-base);
+}
+
+.button--outline:hover,
+.button--outline:active {
+  --ifm-button-background-color: var(--ifm-color-emphasis-200);
+  --ifm-button-color: var(--ifm-font-color-base);
+}
+
+/* MDX wraps a label written on its own line in a paragraph, whose bottom
+   margin pushes the label off center */
+.button > p {
+  margin: 0;
+}
+
 /* Fix Mermaid diagram visibility in dark mode with light background */
 [data-theme='dark'] .mermaid,
 [data-theme='dark'] .mermaid svg {

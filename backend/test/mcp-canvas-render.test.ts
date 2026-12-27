@@ -9,6 +9,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   CANVAS_BUNDLED_FONTS,
+  tabCanvasId,
   writeCanvasEdit,
   type CanvasEdit,
   type CanvasObject,
@@ -1221,6 +1222,52 @@ describe('render_canvas', () => {
       call('render_canvas', { maxSize: 200 })
     );
     for (const json of results) expect(json.result?.isError).toBeUndefined();
+  });
+});
+
+describe('a canvas tab of a worldbuilding element', () => {
+  function seedTab() {
+    const doc = new Y.Doc();
+    doc
+      .getArray('elements')
+      .insert(0, [{ id: 'town', name: 'Town', type: 'WORLDBUILDING', level: 0, order: 0 }]);
+    writeCanvasEdit(Y, doc, tabCanvasId('town', 'plan'), {
+      layers: [LAYER],
+      frames: [PAGE],
+      background: '#00ff00',
+    });
+    const town = new Y.Doc();
+    town.getMap('schema').set('snapshot', {
+      id: 'place',
+      tabs: [{ key: 'plan', label: 'Plan', type: 'canvas', fields: [] }],
+    });
+    spies.push(
+      spyOn(yjsService, 'getDocument').mockImplementation(((docId: string) =>
+        Promise.resolve({ doc: docId === 'alice:novel:town/' ? town : doc })) as never)
+    );
+  }
+  const target = { elementId: 'town', tabKey: 'plan' };
+
+  it('is drawn by render_canvas', async () => {
+    seedTab();
+    const json = await call('render_canvas', { ...target, maxSize: 64 });
+    expect(json.result?.structuredContent).toMatchObject({ ...target, elementName: 'Town' });
+    const { channels } = await sharp(imageOf(json)).stats();
+    expect(channels.slice(0, 3).map((c) => c.mean)).toEqual([0, 255, 0]);
+  });
+
+  it('is kept by save_canvas_image', async () => {
+    stubProject();
+    spies.push(
+      spyOn(quotaService, 'assertCanStore').mockResolvedValue(1234),
+      spyOn(FileStorageService.prototype, 'createProjectFile').mockResolvedValue(true as never)
+    );
+    seedTab();
+    const json = await call('save_canvas_image', { ...target, maxSize: 64 }, WRITE);
+    expect(json.result?.structuredContent).toMatchObject({
+      ...target,
+      mediaUrl: expect.stringMatching(/^media:\/\//),
+    });
   });
 });
 

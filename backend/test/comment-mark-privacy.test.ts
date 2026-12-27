@@ -46,9 +46,11 @@ const LOCAL_ID = '22222222-2222-4222-8222-222222222222';
 const AUTHOR = 'Private Author Name';
 const PREVIEW = 'legal says cut this chapter';
 const LOCAL_TEXT = 'offline note';
+/** Where the text of a worldbuilding element's prose tab is kept. */
+const PROSE_TAB = 'prose:back%20story';
 
 /** Write a paragraph with a stored comment as older versions marked it. */
-function addOldComment(doc: Y.Doc): void {
+function addOldComment(doc: Y.Doc, fragment = 'prosemirror'): void {
   const text = new Y.XmlText();
   text.insert(0, 'Commented words', {
     'comment--abc': {
@@ -64,7 +66,7 @@ function addOldComment(doc: Y.Doc): void {
   });
   const paragraph = new Y.XmlElement('paragraph');
   paragraph.insert(0, [text]);
-  doc.getXmlFragment('prosemirror').insert(0, [paragraph]);
+  doc.getXmlFragment(fragment).insert(0, [paragraph]);
 }
 
 /** Write a paragraph with a comment that exists only in its mark. */
@@ -90,8 +92,8 @@ function holds(bytes: Uint8Array, text: string): boolean {
   return Buffer.from(bytes).includes(text);
 }
 
-function markOf(doc: Y.Doc, commentId: string) {
-  return findCommentAnchors(doc.getXmlFragment('prosemirror')).get(commentId);
+function markOf(doc: Y.Doc, commentId: string, fragment = 'prosemirror') {
+  return findCommentAnchors(doc.getXmlFragment(fragment)).get(commentId);
 }
 
 /** The text of the document's first paragraph, without its marks. */
@@ -154,6 +156,29 @@ describe('clearCommentMarkText', () => {
     clearCommentMarkText(doc);
     expect(shape()).toEqual(before);
     expect(holds(Y.encodeStateAsUpdate(doc), PREVIEW)).toBe(false);
+  });
+
+  it('cleans every prose tab, in a document that was only received', () => {
+    const source = new Y.Doc();
+    source.getMap('worldbuilding').set('name', 'Elena');
+    addOldComment(source, PROSE_TAB);
+    addOldComment(source, 'prose:notes');
+    const doc = new Y.Doc();
+    Y.applyUpdate(doc, Y.encodeStateAsUpdate(source));
+
+    expect(clearCommentMarkText(doc)).toBe(true);
+
+    const synced = Y.encodeStateAsUpdate(doc);
+    expect(holds(synced, PREVIEW)).toBe(false);
+    expect(holds(synced, AUTHOR)).toBe(false);
+    expect(doc.getMap('worldbuilding').get('name')).toBe('Elena');
+    for (const fragment of [PROSE_TAB, 'prose:notes']) {
+      expect(markOf(doc, THREAD_ID, fragment)).toMatchObject({
+        text: 'Commented words',
+        attrs: { messageCount: 3 },
+      });
+    }
+    expect(clearCommentMarkText(doc)).toBe(false);
   });
 
   it('keeps a comment that exists only in its mark', () => {
@@ -236,6 +261,17 @@ describe('public readers on the Bun route', () => {
     expect(holds(received, AUTHOR)).toBe(false);
   });
 
+  it('sends no comment text of a prose tab while comments are hidden', async () => {
+    const documentId = `${OWNER}:${SLUG}:hidden-tab/`;
+    addOldComment((await yjsService.getDocument(documentId)).doc, PROSE_TAB);
+    await share(false);
+
+    const received = await readAsPublic(documentId);
+    expect(holds(received, 'Commented words')).toBe(true);
+    expect(holds(received, PREVIEW)).toBe(false);
+    expect(holds(received, AUTHOR)).toBe(false);
+  });
+
   it('leaves the document alone while comments are shown', async () => {
     const documentId = `${OWNER}:${SLUG}:shown/`;
     addOldComment((await yjsService.getDocument(documentId)).doc);
@@ -255,6 +291,7 @@ describe('public readers on the Durable Object', () => {
     const { YjsProject } = await import('../src/durable-objects/yjs-project.do');
     const doc = new Y.Doc();
     addOldComment(doc);
+    addOldComment(doc, PROSE_TAB);
     spies.push(
       spyOn(projectService, 'findById').mockResolvedValue({
         isPublic: true,
@@ -271,8 +308,13 @@ describe('public readers on the Durable Object', () => {
   }
 
   it('clears comment text only for a public reader of hidden comments', async () => {
-    expect(markOf(await admit(true, false), THREAD_ID)?.attrs.preview).toBe('');
-    expect(markOf(await admit(true, true), THREAD_ID)?.attrs.preview).toBe(PREVIEW);
-    expect(markOf(await admit(false, false), THREAD_ID)?.attrs.preview).toBe(PREVIEW);
+    const hidden = await admit(true, false);
+    const shown = await admit(true, true);
+    const member = await admit(false, false);
+    for (const fragment of ['prosemirror', PROSE_TAB]) {
+      expect(markOf(hidden, THREAD_ID, fragment)?.attrs.preview).toBe('');
+      expect(markOf(shown, THREAD_ID, fragment)?.attrs.preview).toBe(PREVIEW);
+      expect(markOf(member, THREAD_ID, fragment)?.attrs.preview).toBe(PREVIEW);
+    }
   });
 });

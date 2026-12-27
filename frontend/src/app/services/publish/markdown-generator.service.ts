@@ -37,6 +37,7 @@ import {
 import { flattenConversation } from './conversation-publish';
 import { mediaIdFromSrc } from './html-generator.service';
 import { emptyMatterWarning, matterContent } from './matter-content';
+import { nestHeadings, TAB_HEADING_LEVEL } from './nested-headings';
 import { shrinkImageToJpeg } from './publish-image-shrink';
 import { countTextWords } from './publish-word-count';
 import {
@@ -507,7 +508,10 @@ export class MarkdownGeneratorService {
           ? undefined
           : await this.inlineImageRef(entry.imageRef);
       lines.push(
-        ...this.renderWorldbuildingEntryMarkdown({ ...entry, imageRef }, item)
+        ...(await this.renderWorldbuildingEntryMarkdown(
+          { ...entry, imageRef },
+          item
+        ))
       );
     });
     return lines.join('\n').trimEnd();
@@ -587,10 +591,10 @@ export class MarkdownGeneratorService {
     }
   }
 
-  private renderWorldbuildingEntryMarkdown(
+  private async renderWorldbuildingEntryMarkdown(
     entry: RenderedWorldbuildingEntry,
     item: WorldbuildingItem
-  ): string[] {
+  ): Promise<string[]> {
     const lines: string[] = [];
     const includeIdentity = item.includeIdentity !== false;
     const includeImages = item.includeImages !== false;
@@ -606,8 +610,26 @@ export class MarkdownGeneratorService {
       lines.push(`![${entry.title}](${entry.imageRef})`, '');
     }
 
-    for (const tab of entry.tabs) {
-      if (!tab.fields.length) continue;
+    // Sequential: tabs render in order.
+    await forEachSequential(entry.tabs, async tab => {
+      if (tab.proseDocumentId) {
+        const text = await this.getDocumentContent(
+          tab.proseDocumentId,
+          TAB_HEADING_LEVEL + 1
+        );
+        lines.push(`#### ${tab.label}`, '', text.trim(), '');
+        return;
+      }
+      if (tab.canvasImage) {
+        lines.push(
+          `#### ${tab.label}`,
+          '',
+          `![${entry.title}: ${tab.label}](${tab.canvasImage})`,
+          ''
+        );
+        return;
+      }
+      if (!tab.fields.length) return;
       lines.push(`#### ${tab.label}`, '');
       for (const field of tab.fields) {
         const value = field.displayValue || '';
@@ -615,7 +637,7 @@ export class MarkdownGeneratorService {
         lines.push(`- **${field.label}:** ${value}`);
       }
       lines.push('');
-    }
+    });
     return lines;
   }
 
@@ -636,7 +658,10 @@ export class MarkdownGeneratorService {
     return `${project.username}:${project.slug}:${elementId}`;
   }
 
-  private async getDocumentContent(elementId: string): Promise<string> {
+  private async getDocumentContent(
+    elementId: string,
+    headingLevel?: number
+  ): Promise<string> {
     const fullDocId = this.getFullDocumentId(elementId);
 
     try {
@@ -649,7 +674,9 @@ export class MarkdownGeneratorService {
         ? smartenDocument(content, this.typography)
         : content;
       await this.resolveDocumentImages(typeset);
-      return this.prosemirrorToMarkdown(typeset);
+      return this.prosemirrorToMarkdown(
+        headingLevel ? nestHeadings(typeset, headingLevel) : typeset
+      );
     } catch {
       return '*Content unavailable*';
     }

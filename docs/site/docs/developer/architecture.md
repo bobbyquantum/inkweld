@@ -78,6 +78,7 @@ export class MyComponent {
 - **WorldbuildingService** - Template/schema system
 - **UserService** (`services/user/`) - Current user, sign-in state and account actions; passkey, recovery, password-reset and policy-acceptance helpers live in `services/auth/`
 - **DocumentSyncPlannerService** (`services/sync/`) - Decides which documents "Sync All" can skip (see [Bulk Sync Fast Path](#bulk-sync-fast-path))
+- **ProjectUploadService** (`services/sync/`) - Sends a whole project to the server and names what is missing there (see [Sending a Whole Project](#sending-a-whole-project))
 
 ### Public live project sharing
 
@@ -324,6 +325,13 @@ one element, or two moves of it, leave one of the two. Its folder is the one
 level. Projects that an earlier version left with every element twice are
 repaired the same way.
 
+What somebody types into the front or back matter of a publish plan is kept out
+of the plan's row, in the `planTexts` Y.Map: one entry per text, with the ids of
+the plan and the page in its key (`plan-texts.ts`). So a page written on one
+device and a setting changed on another both stay. The texts of a deleted page
+or plan stay in the map, unseen, as another device may still bring its row back.
+The app, the archives and the MCP tools still get whole plans.
+
 Versions up to 1.0.0-beta.11 replace the whole list instead. While someone
 still uses one, its copy can hide a change made elsewhere at the same moment,
 and that version can itself show duplicates.
@@ -365,7 +373,7 @@ transaction, and two people trashing different elements write different keys.
 - A restore whose parent is gone (deleted for good, or itself in the Trash)
   goes to the end of the project root.
 - Archives (`.inkweld.zip`) leave the Trash out, with the relationships and
-  tags of trashed elements, so the format (`ARCHIVE_VERSION` 1) is unchanged
+  tags of trashed elements, so the Trash needs no `ARCHIVE_VERSION` of its own
   and every build can import them.
 
 The shape lives in `@inkweld/project-library` (`trash.ts`); the planning is
@@ -414,7 +422,7 @@ Both runtimes read the document id with one parser, `utils/yjs-document-id.ts`, 
 The socket URL also carries the client's sync protocol and app version. Before any token or document work, both runtimes refuse a client whose protocol differs from `PROTOCOL_VERSION`, or whose version is below `MIN_CLIENT_VERSION` (`config/protocol.ts`, checked by `utils/sync-client-gate.ts`), with `access-denied:version-mismatch` (code 4426), because an old build that can't read newer content would delete it for everyone. The version check compares `MAJOR.MINOR.PATCH` only, so it can't tell betas of one version apart, and it skips clients that send no version. To lock out older betas, raise `PROTOCOL_VERSION`.
 
 - **Bun / Node** - `services/yjs.service.ts` keeps `WSSharedDoc` instances in memory, persists every update to the project's LevelDB, compacts a document after 50 incremental updates (`LEVELDB_COMPACT_THRESHOLD`), and evicts idle documents. `services/presence.service.ts` holds the in-process presence registry. Every socket handler in `routes/yjs.routes.ts` catches its own errors, so a problem with one socket's input only affects that socket, and binary frames whose message type cannot be read are dropped. `bun-runner.ts` and `node-runner.ts` log any promise rejection nothing handled (`utils/unhandled-rejection.ts`) and keep running.
-- **Cloudflare Workers** - `durable-objects/yjs-project.do.ts` is one Durable Object per `username:slug` that manages all of the project's documents (rather than one object per document, which is far cheaper). It uses WebSocket hibernation, keeps connection state in socket attachments, enforces the auth deadline with an alarm, persists update frames in batches (`yjs-do-write-batch.ts`: the first update after a pause at once, then the rest merged into one row a second) and a compacted snapshot through `yjs-do-storage.ts`, and owns its own presence registry. `durable-objects/ws-rate-limiter.ts` throttles reconnect storms per document, and `utils/ws-guards.ts` holds the guards for its asynchronous auth step.
+- **Cloudflare Workers** - `durable-objects/yjs-project.do.ts` is one Durable Object per `username:slug` that manages all of the project's documents (rather than one object per document, which is far cheaper). It uses WebSocket hibernation, keeps connection state in socket attachments, enforces the auth deadline with an alarm, persists update frames in batches (`yjs-do-write-batch.ts`: the first update after a pause at once, then the rest merged into one row a second) and a compacted snapshot through `yjs-do-storage.ts`, and owns its own presence registry. `durable-objects/ws-rate-limiter.ts` throttles reconnect storms per document and account (readers of a public project share a larger budget), and `utils/ws-guards.ts` holds the guards for its asynchronous auth step.
 - **Access** - Access is resolved once when a socket authenticates, so a collaborator removal or role change closes that user's open sockets (`utils/collaborator-revocation.ts`) and the client's reconnect re-runs the access check, after which the app asks for the user's access again and switches the open project between editable and read-only.
 
 ### Bulk Sync Fast Path
@@ -443,6 +451,41 @@ document. Instead it first asks the server which documents have changed:
 
 The planner is deliberately conservative: a bug can only cause an extra sync,
 never a missed edit. The priority (currently open) document is always synced.
+
+### Sending a Whole Project
+
+A move to a server, an import and the deletion of a copy on this device all
+need the server to have everything. `ProjectUploadService` (`services/sync/`)
+sends a project whether or not it is open:
+
+1. the project itself, its details and its cover, if they still wait
+   (`BackgroundSyncService`),
+2. the tree and every chapter and entry on this device, also those in the
+   Trash,
+3. the media files and snapshots that only this device has. Published files
+   are kept among the media, but aren't sent: they have a route of their own.
+
+It returns what the server still lacks, in words for the writer.
+
+- A document counts as sent when the server's own copy, asked for on the same
+  socket after the sync, contains every insertion and every deletion of the
+  local one (`server-copy.ts`). The finished handshake doesn't prove that: the
+  server drops a viewer's edits and messages over its limits without a reply.
+- What the server confirmed is remembered in the checkpoint of the bulk sync,
+  with the id of the server's project. A document that hasn't changed since
+  isn't opened again, so a second run takes a few requests however long the
+  project is.
+- A project that isn't complete on the server keeps a mark in its sync state
+  (`contentPending`). The app goes on with those when it starts, when the
+  connection returns and after a sign-in. This also covers projects made
+  offline or from a template, and projects moved by versions that didn't send
+  their content.
+
+**Deactivate on this device**, **Reset Local Data** and the removal of a
+profile run `LocalCopyCheckService` before they ask. If everything is safe, the
+question is the plain one. Otherwise it lists what exists only on this device
+and asks for `DELETE` to be typed. With Cloud Sync the check syncs the project
+with the cloud folder instead.
 
 ## Database Schema
 
@@ -836,7 +879,7 @@ GitHub Actions workflow:
 - **LevelDB handles and in-memory documents** are opened on demand and evicted when idle
 - **Database indexing** on foreign keys
 - **Pagination** for large result sets
-- **Per-document WebSocket reconnect throttling** to protect against reconnect storms
+- **WebSocket reconnect throttling** per document and account, to protect against reconnect storms
 
 ### Real-Time
 

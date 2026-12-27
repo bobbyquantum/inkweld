@@ -2,6 +2,13 @@ import { provideZonelessChangeDetection } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ElementType } from '@inkweld/index';
 import { type Element } from '@inkweld/index';
+import { PLAN_TEXTS_MAP_KEY } from '@inkweld/project-library';
+import {
+  BackmatterType,
+  createDefaultPublishPlan,
+  type PublishPlan,
+  PublishPlanItemType,
+} from '@models/publish-plan';
 import { type TrashEntry } from '@models/trash';
 import { IDBFactory } from 'fake-indexeddb';
 import { vi } from 'vitest';
@@ -946,6 +953,43 @@ describe('LocalProjectElementsService', () => {
       ];
       await service.saveMediaProjectTags(TEST_USERNAME, TEST_SLUG, second);
       expect(service.mediaProjectTags()).toEqual(second);
+    });
+  });
+
+  describe('publish plans', () => {
+    const thanks = (customContent: string) => ({
+      id: 'thanks',
+      type: PublishPlanItemType.Backmatter as const,
+      contentType: BackmatterType.Acknowledgments,
+      customContent,
+    });
+    const plan = (customContent: string): PublishPlan => ({
+      ...createDefaultPublishPlan('Novel', 'Ann'),
+      id: 'epub',
+      items: [thanks(customContent)],
+    });
+
+    it('stores what was typed into a page apart, and puts it back in', async () => {
+      const mine = plan('To Mira.');
+      await service.savePublishPlans(TEST_USERNAME, TEST_SLUG, [mine]);
+
+      const doc = await service.getYjsDocument(TEST_USERNAME, TEST_SLUG);
+      expect(JSON.stringify(doc.getArray('publishPlans'))).not.toContain(
+        'Mira'
+      );
+      service.publishPlans.set([]);
+      await service.loadElements(TEST_USERNAME, TEST_SLUG);
+      expect(service.publishPlans()).toEqual([mine]);
+    });
+
+    it('follows what is typed in another window', async () => {
+      await service.savePublishPlans(TEST_USERNAME, TEST_SLUG, [plan('To M')]);
+      const doc = await service.getYjsDocument(TEST_USERNAME, TEST_SLUG);
+      const texts = doc.getMap<string>(PLAN_TEXTS_MAP_KEY);
+
+      texts.set([...texts.keys()][0], 'To Mira');
+
+      expect(service.publishPlans()[0].items).toEqual([thanks('To Mira')]);
     });
   });
 

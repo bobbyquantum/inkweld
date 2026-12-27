@@ -57,6 +57,7 @@ import {
   type ProjectMeta,
 } from '../sync/index';
 import { UnifiedUserService } from '../user/unified-user.service';
+import { WorldbuildingService } from '../worldbuilding/worldbuilding.service';
 import {
   type ProjectAccessUpdate,
   ProjectRenamedError,
@@ -183,7 +184,7 @@ function createMockSyncProvider(): MockedObject<IElementSyncProvider> & {
     canvasContents$: vi.fn(() => EMPTY),
     applyCanvasEdit: vi.fn(),
     seedCanvasContents: vi.fn(),
-    listCanvasElementIds: vi.fn().mockReturnValue([]),
+    listCanvasIds: vi.fn().mockReturnValue([]),
     deleteCanvas: vi.fn(),
     updateProjectMeta: vi.fn((meta: Partial<ProjectMeta>) => {
       const current = projectMetaSubject.getValue();
@@ -249,6 +250,13 @@ describe('ProjectStateService', () => {
     username: 'testuser',
     createdDate: mockDate.toISOString(),
     updatedDate: mockDate.toISOString(),
+    access: {
+      canRead: true,
+      canWrite: true,
+      canAdmin: true,
+      isOwner: true,
+      role: null,
+    },
   };
 
   const mockElementDto: Element = {
@@ -645,6 +653,29 @@ describe('ProjectStateService', () => {
       expect(service.openDocuments()).toHaveLength(0);
       expect(service.selectedTabIndex()).toBe(0);
     });
+
+    it('prepares a worldbuilding element when it is made, not when it is opened', async () => {
+      await service.loadProject('testuser', 'test-project');
+      const prepare = vi
+        .spyOn(
+          TestBed.inject(WorldbuildingService),
+          'initializeWorldbuildingElement'
+        )
+        .mockResolvedValue();
+
+      const id = service.addElement(ElementType.Worldbuilding, 'Mira');
+      const element = service.elements().find(el => el.id === id)!;
+      expect(prepare).toHaveBeenCalledExactlyOnceWith(
+        element,
+        'testuser',
+        'test-project',
+        true
+      );
+
+      service.openDocument(element);
+      expect(service.openDocuments()).toContainEqual(element);
+      expect(prepare).toHaveBeenCalledOnce();
+    });
   });
 
   describe('Sync State Management', () => {
@@ -691,6 +722,26 @@ describe('ProjectStateService', () => {
       expect(calledElements).toHaveLength(1);
       expect(calledElements[0].name).toBe('New Folder');
       expect(calledElements[0].level).toBe(0);
+    });
+
+    it('changes no metadata for somebody who may only read', () => {
+      mockSyncProvider._elementsSubject.next([mockElementDto]);
+      service.project.set({
+        ...mockProject,
+        username: 'author',
+        access: {
+          canRead: true,
+          canWrite: false,
+          canAdmin: false,
+          isOwner: false,
+          role: ProjectAccessRole.Viewer,
+        },
+      });
+
+      service.updateElementMetadata('element-1', { key: 'value' });
+
+      expect(mockSyncProvider.updateElements).not.toHaveBeenCalled();
+      expect(service.elements()[0].metadata).toEqual({});
     });
 
     describe('setDocumentRole', () => {
@@ -903,7 +954,7 @@ describe('ProjectStateService', () => {
           updatedAt: '',
         },
       ]);
-      mockSyncProvider.listCanvasElementIds.mockReturnValue(['canvas-elem']);
+      mockSyncProvider.listCanvasIds.mockReturnValue(['canvas-elem']);
       mockSyncProvider.getCanvasContents.mockReturnValue({
         layers: [],
         objects: [
@@ -965,11 +1016,19 @@ describe('ProjectStateService', () => {
       };
       mockSyncProvider._elementsSubject.next([canvas]);
       mockSyncProvider.getRelationships.mockReturnValue([]);
-      mockSyncProvider.listCanvasElementIds.mockReturnValue(['canvas-elem']);
+      mockSyncProvider.listCanvasIds.mockReturnValue([
+        'canvas-elem',
+        'canvas-elem#map',
+        'other#map',
+      ]);
 
       service.deleteElement('canvas-elem');
 
-      expect(mockSyncProvider.deleteCanvas).toHaveBeenCalledWith('canvas-elem');
+      // Its own canvas, and those in its worldbuilding tabs.
+      expect(mockSyncProvider.deleteCanvas.mock.calls).toEqual([
+        ['canvas-elem'],
+        ['canvas-elem#map'],
+      ]);
       expect(mockSyncProvider.applyCanvasEdit).not.toHaveBeenCalled();
     });
 
@@ -1399,7 +1458,7 @@ describe('ProjectStateService', () => {
           updatedAt: '',
         },
       ]);
-      mockSyncProvider.listCanvasElementIds.mockReturnValue(['map']);
+      mockSyncProvider.listCanvasIds.mockReturnValue(['map']);
       service.pinElement('doc');
       service.pinElement('other');
       service.setExpanded('folder', true);
@@ -1430,7 +1489,7 @@ describe('ProjectStateService', () => {
           updatedAt: '',
         },
       ]);
-      mockSyncProvider.listCanvasElementIds.mockReturnValue(['map']);
+      mockSyncProvider.listCanvasIds.mockReturnValue(['map']);
       service.pinElement('doc');
       await service.moveToTrash('folder');
       mockSyncProvider.updateTrash.mockResolvedValue(false);
@@ -1637,33 +1696,35 @@ describe('ProjectStateService', () => {
       vi.restoreAllMocks();
     });
 
-    it('should use worldbuilding DB key format when elementType is worldbuilding', async () => {
-      const mockDb = {
-        objectStoreNames: { length: 2 },
-        close: vi.fn(),
-      };
-      const mockRequest = {
-        onsuccess: null as ((event: Event) => void) | null,
-        onerror: null as ((event: Event) => void) | null,
-        result: mockDb,
-      };
-      const openSpy = vi
-        .spyOn(indexedDB, 'open')
-        .mockReturnValue(mockRequest as unknown as IDBOpenDBRequest);
+    describe('for a worldbuilding element', () => {
+      const isUnavailable = () =>
+        service.isDocumentUnavailable('wb-element', 'worldbuilding');
 
-      const promise = service.isDocumentUnavailable(
-        'wb-element',
-        'worldbuilding'
-      );
-      queueMicrotask(() => mockRequest.onsuccess?.({} as Event));
+      it.each(['server', 'cloud'] as const)(
+        'goes by whether its content is known (%s)',
+        async mode => {
+          mockSetupService.getMode.mockReturnValue(mode);
+          const isContentKnown = vi
+            .spyOn(TestBed.inject(WorldbuildingService), 'isContentKnown')
+            .mockResolvedValue(false);
 
-      await promise;
-      // Worldbuilding docs also live under the active profile's prefix
-      expect(openSpy).toHaveBeenCalledWith(
-        'local:worldbuilding:testuser:test-project:wb-element'
+          expect(await isUnavailable()).toBe(true);
+          expect(isContentKnown).toHaveBeenCalledWith(
+            'wb-element',
+            'testuser',
+            'test-project'
+          );
+
+          isContentKnown.mockResolvedValue(true);
+          expect(await isUnavailable()).toBe(false);
+        }
       );
 
-      vi.restoreAllMocks();
+      it('never is unavailable in a Browser profile', async () => {
+        mockSetupService.getMode.mockReturnValue('local');
+
+        expect(await isUnavailable()).toBe(false);
+      });
     });
 
     it('should use default document DB key format when elementType is document', async () => {

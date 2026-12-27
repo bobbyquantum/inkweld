@@ -83,7 +83,7 @@
                   "type": "paragraph",
                   "content": [
                     { "type": "elementRef", "attrs": { "elementId": "loc-silverhollow", "elementType": "WORLDBUILDING", "displayText": "Silverhollow", "originalName": "Silverhollow", "relationshipTypeId": "referenced-in" } },
-                    { "type": "text", "text": " - A bustling trade town at the forest's edge" }
+                    { "type": "text", "text": " - A bustling trade town at the forest's edge; open its Map tab and click a pin" }
                   ]
                 }
               ]

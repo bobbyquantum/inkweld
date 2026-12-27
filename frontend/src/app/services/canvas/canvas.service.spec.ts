@@ -141,9 +141,6 @@ describe('CanvasService', () => {
         )
       );
     }),
-    seedCanvasContents: vi.fn((elementId: string, contents: CanvasContents) => {
-      if (!canvasStore.has(elementId)) canvasStore.set(elementId, contents);
-    }),
   };
 
   const mockLogger = {
@@ -430,7 +427,6 @@ describe('CanvasService', () => {
       mockElements.set([]);
       const config = service.loadConfig('canvas-1');
       expect(config.objects).toHaveLength(0);
-      expect(mockProjectState.seedCanvasContents).not.toHaveBeenCalled();
 
       // Elements arrive; only now is the canvas read.
       mockElements.set([
@@ -463,7 +459,7 @@ describe('CanvasService', () => {
       ]);
 
       const config = service.loadConfig('canvas-1');
-
+      TestBed.flushEffects();
       expect(config.layers[0].name).toBe('Imported');
       expect(config.objects.map(o => o.id)).toEqual(['legacy']);
       expect(canvasStore.has('canvas-1')).toBe(false);
@@ -472,6 +468,36 @@ describe('CanvasService', () => {
       const stored = canvasStore.get('canvas-1')!;
       expect(stored.layers[0].name).toBe('Imported');
       expect(stored.objects.map(o => o.id)).toEqual(['legacy', 'first']);
+    });
+
+    it('stores the deletion when that is the first change of an imported canvas', () => {
+      mockElements.set([
+        makeElement({
+          id: 'canvas-1',
+          metadata: {
+            canvasConfig: JSON.stringify({
+              layers: [layer('Base'), { ...layer('Borders'), id: 'old' }],
+              objects: [
+                makeTextObject({ id: 'coast', layerId: 'l-Base' }),
+                makeTextObject({ id: 'border', layerId: 'old' }),
+              ],
+            }),
+          },
+        }),
+      ]);
+      service.loadConfig('canvas-1');
+
+      service.removeLayer('old');
+
+      // Another device may store the same canvas, so leaving the object out of
+      // what is stored is not enough.
+      const edits = mockProjectState.applyCanvasEdit.mock.calls.map(c => c[1]);
+      expect(edits[0].upserts?.map(o => o.id)).toEqual(['coast', 'border']);
+      expect(edits[1].deletes).toEqual(['border']);
+      expect(edits[1].upserts).toBeUndefined();
+      const stored = canvasStore.get('canvas-1')!;
+      expect(stored.layers.map(l => l.name)).toEqual(['Base']);
+      expect(stored.objects.map(o => o.id)).toEqual(['coast']);
     });
 
     it('does not store an imported canvas to tidy up a dangling link', () => {
@@ -536,7 +562,6 @@ describe('CanvasService', () => {
       ]);
 
       expect(service.loadConfig('canvas-1').layers[0].name).toBe('Synced');
-      expect(mockProjectState.seedCanvasContents).not.toHaveBeenCalled();
     });
   });
 
@@ -1144,6 +1169,11 @@ describe('CanvasService', () => {
     it('should return null for corrupt localStorage data', () => {
       localStorage.setItem('inkweld-canvas-state:bad', '{invalid}}}');
       expect(service.loadViewport('bad')).toBeNull();
+    });
+
+    it('should not bring back a view that mirrors the canvas', () => {
+      service.saveViewport('canvas-1', { x: 0, y: 0, zoom: -0.07 });
+      expect(service.loadViewport('canvas-1')).toBeNull();
     });
   });
 

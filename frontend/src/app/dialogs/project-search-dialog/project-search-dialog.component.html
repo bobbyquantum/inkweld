@@ -1,4 +1,68 @@
 <div class="project-search-container" data-testid="project-search-dialog">
+  <!-- Small screens: a screen of its own to look for a tag or a template -->
+  @if (picker(); as kind) {
+    <section
+      #pickerPanel
+      class="picker"
+      tabindex="-1"
+      [attr.aria-label]="'dialogs.projectSearch.picker.' + kind | transloco"
+      (keydown.escape)="onPickerEscape($event)"
+      data-testid="filter-picker">
+      <div class="search-wrapper">
+        <button
+          mat-icon-button
+          (click)="closePicker()"
+          [attr.aria-label]="'dialogs.projectSearch.picker.back' | transloco"
+          data-testid="filter-picker-back">
+          <mat-icon>arrow_back</mat-icon>
+        </button>
+        <input
+          #pickerInput
+          type="text"
+          class="search-input"
+          [value]="pickerQuery()"
+          (input)="pickerQuery.set(pickerInput.value)"
+          [placeholder]="'dialogs.projectSearch.picker.' + kind | transloco"
+          [attr.aria-label]="'dialogs.projectSearch.picker.' + kind | transloco"
+          autocomplete="off"
+          spellcheck="false"
+          data-testid="filter-picker-input" />
+        <button
+          mat-button
+          (click)="closePicker()"
+          data-testid="filter-picker-done">
+          {{ 'dialogs.projectSearch.picker.done' | transloco }}
+        </button>
+      </div>
+      <div class="picker-list">
+        @for (item of pickerItems(); track item.id) {
+          <button
+            class="picker-item"
+            [class.tag-chip]="item.color"
+            [class.selected]="item.selected"
+            [style.--tag-color]="item.color"
+            [style.--tag-text-color]="item.color && contrastText(item.color)"
+            [attr.aria-pressed]="item.selected"
+            (click)="togglePickerItem(item.id)"
+            [attr.data-testid]="'filter-picker-item-' + item.id">
+            <mat-icon class="chip-icon">{{ item.icon }}</mat-icon>
+            <span class="picker-name">{{ item.name }}</span>
+            @if (item.selected) {
+              <mat-icon class="picker-check">check</mat-icon>
+            }
+          </button>
+        } @empty {
+          <p class="picker-empty">
+            {{
+              'dialogs.projectSearch.picker.none'
+                | transloco: { query: pickerQuery() }
+            }}
+          </p>
+        }
+      </div>
+    </section>
+  }
+
   <!-- Search Input Row -->
   <div class="search-wrapper">
     <mat-icon class="search-icon">manage_search</mat-icon>
@@ -55,7 +119,7 @@
         <span class="filter-label">{{
           'dialogs.projectSearch.typeFilter' | transloco
         }}</span>
-        <div class="filter-chips">
+        <div class="filter-chips" appScrollHint #typeRow="appScrollHint">
           @for (opt of elementTypeOptions; track opt.type) {
             <button
               class="filter-chip"
@@ -67,15 +131,31 @@
             </button>
           }
         </div>
+        <button
+          class="more-button before"
+          tabindex="-1"
+          (mousedown)="$event.preventDefault()"
+          (click)="typeRow.scrollPage(-1)"
+          [attr.aria-label]="'dialogs.projectSearch.scrollBack' | transloco">
+          <mat-icon>chevron_left</mat-icon>
+        </button>
+        <button
+          class="more-button after"
+          tabindex="-1"
+          (mousedown)="$event.preventDefault()"
+          (click)="typeRow.scrollPage(1)"
+          [attr.aria-label]="'dialogs.projectSearch.scrollOn' | transloco">
+          <mat-icon>chevron_right</mat-icon>
+        </button>
       </div>
 
       <!-- Worldbuilding Schema Filter -->
       @if (hasSchemas()) {
-        <div class="filter-section">
+        <div class="filter-section" #section>
           <span class="filter-label">{{
             'dialogs.projectSearch.schemaFilter' | transloco
           }}</span>
-          <div class="filter-chips">
+          <div class="filter-chips" appScrollHint #schemaRow="appScrollHint">
             @for (schema of availableSchemas(); track schema.id) {
               <button
                 class="filter-chip schema-chip"
@@ -87,21 +167,50 @@
               </button>
             }
           </div>
+          <button
+            class="more-button before"
+            tabindex="-1"
+            (mousedown)="$event.preventDefault()"
+            (click)="schemaRow.scrollPage(-1)"
+            [attr.aria-label]="'dialogs.projectSearch.scrollBack' | transloco">
+            <mat-icon>chevron_left</mat-icon>
+          </button>
+          <button
+            class="more-button after"
+            tabindex="-1"
+            (mousedown)="$event.preventDefault()"
+            (click)="schemaRow.scrollPage(1)"
+            [attr.aria-label]="'dialogs.projectSearch.scrollOn' | transloco">
+            <mat-icon>chevron_right</mat-icon>
+          </button>
+          <button
+            class="find-button"
+            (click)="openPicker('schemas', section)"
+            data-testid="find-schemas">
+            <mat-icon>search</mat-icon>
+            <span class="find-text">{{
+              'dialogs.projectSearch.picker.schemas' | transloco
+            }}</span>
+          </button>
         </div>
       }
 
       <!-- Tag Filter -->
       @if (hasTags()) {
-        <div class="filter-section">
+        <div class="filter-section" #section>
           <span class="filter-label">{{
             'dialogs.projectSearch.tagsFilter' | transloco
           }}</span>
-          <div class="filter-chips">
+          <div
+            class="filter-chips tag-chips"
+            appScrollHint
+            #tagRow="appScrollHint">
             @for (tag of availableTags(); track tag.id) {
               <button
                 class="filter-chip tag-chip"
                 [class.selected]="isTagSelected(tag.id)"
                 [style.--tag-color]="tag.color"
+                [style.--tag-text-color]="contrastText(tag.color)"
                 (click)="toggleTag(tag.id)"
                 [attr.data-testid]="'filter-tag-' + tag.id">
                 <mat-icon class="chip-icon">{{ tag.icon }}</mat-icon>
@@ -109,6 +218,31 @@
               </button>
             }
           </div>
+          <button
+            class="more-button before"
+            tabindex="-1"
+            (mousedown)="$event.preventDefault()"
+            (click)="tagRow.scrollPage(-1)"
+            [attr.aria-label]="'dialogs.projectSearch.scrollBack' | transloco">
+            <mat-icon>chevron_left</mat-icon>
+          </button>
+          <button
+            class="more-button after"
+            tabindex="-1"
+            (mousedown)="$event.preventDefault()"
+            (click)="tagRow.scrollPage(1)"
+            [attr.aria-label]="'dialogs.projectSearch.scrollOn' | transloco">
+            <mat-icon>chevron_right</mat-icon>
+          </button>
+          <button
+            class="find-button"
+            (click)="openPicker('tags', section)"
+            data-testid="find-tags">
+            <mat-icon>search</mat-icon>
+            <span class="find-text">{{
+              'dialogs.projectSearch.picker.tags' | transloco
+            }}</span>
+          </button>
         </div>
       }
 
@@ -121,15 +255,18 @@
           <div class="filter-chips">
             <select
               class="relationship-select"
-              [value]="relatedToElementId()"
               (change)="setRelatedToElement($any($event.target).value)"
               data-testid="filter-related-to"
               id="project-search-related-to-select">
-              <option value="">
+              <option value="" [selected]="!relatedToElementId()">
                 {{ 'dialogs.projectSearch.anyElement' | transloco }}
               </option>
               @for (el of relatedElements(); track el.id) {
-                <option [value]="el.id">{{ el.name }}</option>
+                <option
+                  [value]="el.id"
+                  [selected]="el.id === relatedToElementId()">
+                  {{ el.name }}
+                </option>
               }
             </select>
           </div>
@@ -204,6 +341,16 @@
             @if (result.path) {
               <span class="result-path">{{ result.path }}</span>
             }
+            @if (result.tabs) {
+              <span
+                class="result-tabs"
+                data-testid="project-search-result-tabs">
+                {{
+                  'dialogs.projectSearch.inTabs'
+                    | transloco: { tabs: result.tabs.join(', ') }
+                }}
+              </span>
+            }
             @if (result.matchCount > 0) {
               <span
                 class="match-count"
@@ -237,6 +384,14 @@
             </p>
           } @else {
             <p>{{ 'dialogs.projectSearch.noFilterResults' | transloco }}</p>
+          }
+          @if (activeFilterCount() > 0) {
+            <button
+              mat-button
+              (click)="clearFilters()"
+              data-testid="empty-clear-filters">
+              {{ 'dialogs.projectSearch.clearAllFilters' | transloco }}
+            </button>
           }
         </div>
       }

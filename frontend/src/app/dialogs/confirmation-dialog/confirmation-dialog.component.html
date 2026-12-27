@@ -1,8 +1,18 @@
 <h2 mat-dialog-title data-testid="confirmation-dialog-title">
   {{ data.title }}
 </h2>
-<mat-dialog-content>
-  <p data-testid="confirm-dialog-message">{{ data.message }}</p>
+<mat-dialog-content [attr.aria-live]="data.check ? 'polite' : null">
+  <div [class.checking]="checkStep() !== null">
+    @if (checkStep() !== null) {
+      <mat-spinner
+        diameter="24"
+        [attr.aria-label]="'loading' | transloco"
+        data-testid="confirmation-dialog-checking" />
+    }
+    <p data-testid="confirm-dialog-message">
+      {{ checkStep() ?? data.message }}
+    </p>
+  </div>
 
   @if (details() && details().length > 0) {
     <ul class="details-list" data-testid="confirmation-dialog-details">
@@ -40,8 +50,9 @@
     (click)="onConfirm()"
     data-testid="confirm-delete-button"
     [disabled]="
-      data.requireConfirmationText &&
-      model().confirmationInput !== data.requireConfirmationText
+      checkStep() !== null ||
+      (data.requireConfirmationText &&
+        model().confirmationInput !== data.requireConfirmationText)
     ">
     {{ data.confirmText || ('confirm' | transloco) }}
   </button>

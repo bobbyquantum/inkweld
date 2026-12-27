@@ -35,7 +35,7 @@ import { registerTool } from '../mcp.handler';
 import type { McpContext, McpToolResult } from '../mcp.types';
 import { MCP_PERMISSIONS } from '../mcp-permissions';
 import { IDEMPOTENT_WRITE_TOOL, READ_ONLY_TOOL } from '../tool-annotations';
-import { errorResult, readElementId } from './canvas.tools';
+import { errorResult } from './canvas.tools';
 import { parseProjectParam } from './search.tools';
 import { getElements, replaceAllElements } from './yjs-runtime';
 
@@ -56,6 +56,10 @@ const toolProperties = {
       'ID of the VISUAL_NOVEL element. Create one with create_element, type VISUAL_NOVEL.',
   },
 } as const;
+
+function readElementId(args: Record<string, unknown>): string {
+  return (typeof args.elementId === 'string' ? args.elementId : '').trim();
+}
 
 function findNovel(elements: Element[], elementId: string): Element | { error: string } {
   const element = elements.find((e) => e.id === elementId);

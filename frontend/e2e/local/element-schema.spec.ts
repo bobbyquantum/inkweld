@@ -170,4 +170,37 @@ test.describe('Per-element schema', () => {
       await expect(page.getByTestId('identity-panel')).toContainText(ELEMENT_A);
     });
   });
+
+  test('tabs can be added and removed on a phone', async ({
+    localPageWithProject: page,
+  }) => {
+    await openProjectFromGrid(page);
+    await expect(page).toHaveURL(/\/.+\/.+/);
+    await createCharacter(page, ELEMENT_A);
+    await openElement(page, ELEMENT_A);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(page.getByTestId('wb-accordion')).toBeVisible();
+    await expect(page.getByTestId('add-tab-button')).toHaveCount(0);
+
+    await openChipMenuItem(page, 'schema-menu-edit');
+    await page.getByTestId('add-tab-button').click();
+    const added = page.locator('[data-testid^="accordion-tab_"]');
+    await expect(added).toHaveClass(/mat-expanded/);
+    await added.locator('[data-testid^="tab-label-input-"]').fill('Sketches');
+    await added.locator('[data-testid^="tab-type-select-"]').click();
+    await page.getByTestId('tab-type-option-canvas').click();
+    await page.getByTestId('element-schema-done').click();
+
+    await expect(added).toContainText('Sketches');
+    await added.locator('mat-expansion-panel-header').click();
+    await expect(page.getByTestId('canvas-tab-editor')).toBeVisible();
+    await expect(page.getByTestId('canvas-tab-editor')).toBeInViewport({
+      ratio: 0.9,
+    });
+
+    await openChipMenuItem(page, 'schema-menu-edit');
+    await added.locator('[data-testid^="remove-tab-button-"]').click();
+    await confirmDialog(page);
+    await expect(added).toHaveCount(0);
+  });
 });

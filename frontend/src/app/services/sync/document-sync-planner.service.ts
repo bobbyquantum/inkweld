@@ -10,6 +10,8 @@ import {
   type DocumentSyncRecord,
   DocumentSyncStateService,
 } from '@services/sync/document-sync-state.service';
+import { yjsStateDigest } from '@utils/yjs-state-digest';
+import * as Y from 'yjs';
 
 /**
  * Concurrent local IndexedDB digest reads while planning. Matches the bulk
@@ -17,6 +19,9 @@ import {
  * pressure to the browser's storage layer.
  */
 const DOCUMENT_DIGEST_CONCURRENCY = 3;
+
+/** Digest of a document in which nothing was ever written. */
+const EMPTY_DIGEST = yjsStateDigest(new Y.Doc());
 
 /** Result of planning which documents a bulk sync actually needs to open. */
 export interface DocumentSyncPlan {
@@ -174,6 +179,68 @@ export class DocumentSyncPlannerService {
   }
 
   /**
+   * Which of these stored documents hold something the server isn't known to
+   * hold. Needs no connection: a document counts as held only when the server
+   * was asked before and nothing was written here since.
+   *
+   * `projectId` is the project's id on the server, if it could be asked: what
+   * an earlier project at the same address held says nothing about this one.
+   */
+  async findUnconfirmed(
+    documentIds: string[],
+    projectId?: string
+  ): Promise<string[]> {
+    const records = await this.readRecords(documentIds);
+    const unconfirmed: string[] = [];
+    // Sequential batches: each batch reads concurrently, the next starts after.
+    await forEachSequential(
+      chunk(documentIds, DOCUMENT_DIGEST_CONCURRENCY),
+      async batch => {
+        const digests = await Promise.all(
+          batch.map(id => this.documentService.getLocalStateDigest(id))
+        );
+        batch.forEach((documentId, index) => {
+          const digest = digests[index];
+          if (digest === EMPTY_DIGEST) return;
+          const record = records.get(documentId);
+          const held =
+            record?.projectId !== undefined &&
+            record.projectId === (projectId ?? record.projectId) &&
+            record.stateDigest === digest;
+          if (!held) unconfirmed.push(documentId);
+        });
+      }
+    );
+    return unconfirmed;
+  }
+
+  /** Whether this server project ever held the document as it was here. */
+  async wasHeldBy(projectId: string, documentId: string): Promise<boolean> {
+    const records = await this.readRecords([documentId]);
+    return records.get(documentId)?.projectId === projectId;
+  }
+
+  /**
+   * Remember that the server project holds these documents as they are here.
+   * No revision is known, so the next bulk sync still opens them.
+   */
+  async confirm(
+    projectId: string,
+    digests: ReadonlyMap<string, string>
+  ): Promise<void> {
+    const syncedAt = new Date().toISOString();
+    await this.store(
+      Array.from(digests, ([documentId, stateDigest]) => ({
+        documentId,
+        serverRevision: null,
+        stateDigest,
+        syncedAt,
+        projectId,
+      }))
+    );
+  }
+
+  /**
    * Persist sync checkpoints after a batch sync.
    *
    * `digests` maps each successfully synced document to its post-merge local
@@ -181,7 +248,8 @@ export class DocumentSyncPlannerService {
    * **identical before and after** the sync run — that proves no third party
    * edited the document while we were syncing, so the digest is a safe
    * checkpoint. Documents whose revision moved are left uncheckpointed and will
-   * sync again next time (conservative, never stale).
+   * sync again next time (conservative, never stale). Nor is anything noted
+   * that the server could not store: it loses that at the next restart.
    *
    * A `before` of `null` (manifest was unavailable) disables checkpointing
    * entirely. Never rejects: the documents are already synced, so a failed
@@ -191,7 +259,8 @@ export class DocumentSyncPlannerService {
     username: string,
     slug: string,
     before: Map<string, DocumentRevisionEntry> | null,
-    digests: ReadonlyMap<string, string>
+    digests: ReadonlyMap<string, string>,
+    projectId?: string
   ): Promise<void> {
     if (!before || digests.size === 0) return;
 
@@ -204,6 +273,8 @@ export class DocumentSyncPlannerService {
       afterManifest.documents.map(entry => [entry.documentId, entry])
     );
 
+    const unsaved = new Set(afterManifest.unsaved);
+
     const syncedAt = new Date().toISOString();
     const records: DocumentSyncRecord[] = [];
     for (const [documentId, digest] of digests) {
@@ -215,7 +286,8 @@ export class DocumentSyncPlannerService {
         beforeEntry.unknown ||
         afterEntry.unknown ||
         beforeEntry.revision === null ||
-        beforeEntry.revision !== afterEntry.revision
+        beforeEntry.revision !== afterEntry.revision ||
+        unsaved.has(documentId)
       ) {
         continue;
       }
@@ -224,16 +296,20 @@ export class DocumentSyncPlannerService {
         serverRevision: afterEntry.revision,
         stateDigest: digest,
         syncedAt,
+        projectId,
       });
     }
+    await this.store(records);
+  }
 
+  private async store(records: DocumentSyncRecord[]): Promise<void> {
     if (records.length === 0) return;
     try {
       await this.syncState.setMany(records);
     } catch (error) {
       this.logger.warn(
         'DocumentSyncPlanner',
-        `[${username}/${slug}] Could not persist sync checkpoints`,
+        'Could not persist sync checkpoints',
         error
       );
     }

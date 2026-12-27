@@ -50,6 +50,7 @@ import {
   type RelationshipFieldDefinition,
   relationshipFieldLinkErrors,
   relationshipFieldsOfSchema,
+  PROSE_TABS_SNAPSHOT_KEY,
 } from '@inkweld/project-library';
 import { STORY_XML_HELP, VISUAL_NOVEL_ELEMENT_TYPE } from '@inkweld/visual-novel';
 import {
@@ -58,6 +59,13 @@ import {
   splitRelationshipUpdates,
   worldbuildingDefaults,
 } from './worldbuilding-fields';
+import {
+  checkWritableProse,
+  proseTabKeyProperty,
+  readTabKey,
+  replaceProseTab,
+} from './element-tabs';
+import { proseTabFragmentNames, withProseTabs, type ProseTabSource } from '../../utils/prose-tabs';
 
 const mcpMutLog = logger.child('MCP-Mutation');
 
@@ -117,9 +125,10 @@ import {
   getSubtree,
   findParentByPosition,
 } from './tree-helpers';
+import { describeUnreadableXml } from '@inkweld/prosemirror/xml';
 import { xmlContentToText, yjsFragmentToXml } from '../../utils/xml-utils';
 import { schemaContentHash } from '../../utils/schema-hash';
-import { markdownInputToXml } from './document-sections';
+import { countXmlWords, markdownInputToXml } from './document-sections';
 import { DESTRUCTIVE_TOOL, IDEMPOTENT_WRITE_TOOL, WRITE_TOOL } from '../tool-annotations';
 
 /**
@@ -414,10 +423,10 @@ Use move_elements or reorder_element to reposition after creation.`,
 
 /**
  * Bind a freshly created WORLDBUILDING element to its template, give it the
- * template's empty field skeleton (as the frontend does for elements created
- * in the UI) and copy the shared schema into the element doc. Elements own a
- * copy of their schema (see frontend WorldbuildingService.getElementSchemaState);
- * copying it at creation avoids the recovery path on first open.
+ * template's empty field skeleton and copy the shared schema into the element
+ * doc. Elements own a copy of their schema (see frontend
+ * WorldbuildingService.getElementSchemaState); copying it at creation avoids
+ * the recovery path on first open.
  */
 async function initializeWorldbuildingDoc(
   ctx: McpContext,
@@ -1650,12 +1659,43 @@ registerTool({
 // update_document_content tool
 // ============================================
 
+/**
+ * Replace the text of a document, or of a prose tab, and return the word count
+ * it had, so the activity event records a real delta. The count of a document
+ * is best effort: when it can't be read it is 0 and `reliable` is false, which
+ * the event's metadata tells the activity feed and the stats widget.
+ */
+async function replaceProse(
+  ctx: McpContext,
+  username: string,
+  slug: string,
+  elementId: string,
+  tabKey: string | null,
+  xmlContent: string
+): Promise<{ preWordCount: number; reliable: boolean }> {
+  if (tabKey !== null) {
+    const preWordCount = await replaceProseTab(ctx, username, slug, elementId, tabKey, xmlContent);
+    return { preWordCount, reliable: true };
+  }
+  const before = await readPreUpdateWordCount(ctx, username, slug, elementId);
+  await runtimeUpdateDocumentContent(ctx, username, slug, elementId, xmlContent);
+  return before;
+}
+
+/**
+ * The canonical XML of an assistant's text. In Markdown, `inkweld://` links
+ * become `<elementRef>` nodes again.
+ */
+function proseInputToXml(content: string, format: 'prosemirror_xml' | 'markdown'): string {
+  return format === 'markdown' ? markdownInputToXml(content) : content;
+}
+
 registerTool({
   tool: {
     name: 'update_document_content',
     title: 'Update Document Content',
     annotations: IDEMPOTENT_WRITE_TOOL,
-    description: `Replace the prose content of a document element. Potentially destructive: the whole existing text is overwritten, so anything not in the new content is lost. For a change to part of a document, use update_document_section; call create_snapshot first if the old text may be needed. Supports two input formats:
+    description: `Replace the prose content of a document element, or of a worldbuilding element's prose tab (tabKey). Potentially destructive: the whole existing text is overwritten, so anything not in the new content is lost. For a change to part of a document, use update_document_section; call create_snapshot first if the old text may be needed. Supports two input formats:
 
 - "prosemirror_xml" (default): Inkweld's canonical XML format. Use tags like <paragraph>, <heading level="1">, <blockquote>, <bullet_list><list_item>...</list_item></bullet_list>, <table><table_row><table_header>...</table_header></table_row></table>, etc.
   Example: <paragraph>Hello <bold>world</bold></paragraph>
@@ -1671,8 +1711,10 @@ The content replaces the entire document. To change one part of a long document,
         project: projectPropertySchema,
         elementId: {
           type: 'string',
-          description: 'ID of the document element to update',
+          description:
+            'ID of the document element to update, or of a worldbuilding element with tabKey',
         },
+        tabKey: proseTabKeyProperty,
         content: {
           type: 'string',
           description:
@@ -1705,6 +1747,10 @@ The content replaces the entire document. To change one part of a long document,
         isError: true,
       };
     }
+    const tab = readTabKey(args);
+    if ('error' in tab) return toErrorResult(`Error: ${tab.error}`);
+    const { tabKey } = tab;
+    const tabInfo = tabKey === null ? {} : { tabKey };
     const content = args.content;
     // 'text' is not supported on the write side: callers can trivially
     // produce a single-paragraph XML / Markdown payload themselves, and
@@ -1741,43 +1787,25 @@ The content replaces the entire document. To change one part of a long document,
       };
     }
 
-    // Only allow updating ITEM (document) elements
-    if (element.type !== 'ITEM') {
-      return {
-        content: [
-          {
-            type: 'text',
-            text: `Error: element "${elementId}" is type "${element.type}", not a document (ITEM). Only document elements have prose content.`,
-          },
-        ],
-        isError: true,
-      };
-    }
-
     try {
-      // Convert markdown to canonical XML if needed (inkweld:// links become
-      // <element_ref> nodes again).
-      const xmlContent = format === 'markdown' ? markdownInputToXml(content) : content;
+      const problem = await checkWritableProse(ctx, username, slug, element, tabKey);
+      if (problem) return toErrorResult(`Error: ${problem}`);
 
-      // Read the pre-update word count so the activity event records a real
-      // delta instead of always 0. Best-effort: on failure the prior count
-      // defaults to 0 and `preWordCountReliable` is false, which we flag in
-      // the recorded metadata so downstream consumers (activity feed, stats
-      // widget) can distinguish a real delta from a fallback estimate.
-      const { preWordCount, reliable: preWordCountReliable } = await readPreUpdateWordCount(
+      const xmlContent = proseInputToXml(content, format);
+      const unreadable = describeUnreadableXml(xmlContent);
+      if (unreadable) return toErrorResult(`Error: ${unreadable}`);
+
+      const { preWordCount, reliable: preWordCountReliable } = await replaceProse(
         ctx,
         username,
         slug,
-        elementId
+        elementId,
+        tabKey,
+        xmlContent
       );
 
-      // Apply the content update via Yjs
-      await runtimeUpdateDocumentContent(ctx, username, slug, elementId, xmlContent);
-
       // Calculate word count from the new content
-      const textContent = xmlContentToText(xmlContent);
-
-      const wordCount = textContent.split(/\s+/).filter((w) => w.length > 0).length;
+      const wordCount = countWords(xmlContentToText(xmlContent));
       const wordsDelta = wordCount - preWordCount;
 
       await activityService.recordOrCoalesceEdit(db, {
@@ -1791,6 +1819,7 @@ The content replaces the entire document. To change one part of a long document,
         metadata: {
           source: 'mcp',
           format,
+          ...tabInfo,
           ...(preWordCountReliable ? {} : { previousWordCountEstimated: true }),
         },
       });
@@ -1799,15 +1828,14 @@ The content replaces the entire document. To change one part of a long document,
         content: [
           {
             type: 'text',
-            text: `Updated content for "${element.name}" (${wordCount} words, ${
-              wordsDelta >= 0 ? '+' : ''
-            }${wordsDelta} vs. previous)`,
+            text: `Updated content for "${element.name}" (${wordCount} words, ${signed(wordsDelta)} vs. previous)`,
           },
         ],
         structuredContent: {
           success: true,
           elementId,
           elementName: element.name,
+          ...tabInfo,
           wordCount,
           previousWordCount: preWordCount,
           wordsDelta,
@@ -2067,14 +2095,14 @@ registerTool({
     title: 'Create Snapshot',
     annotations: WRITE_TOOL,
     description:
-      'Create a snapshot of a document to save its current state. Snapshots can be used to restore content or compare versions.',
+      'Create a snapshot of a document or worldbuilding element (fields and prose tabs, not canvases) to save its current state. Snapshots can be used to restore content or compare versions.',
     inputSchema: {
       type: 'object',
       properties: {
         project: projectPropertySchema,
         elementId: {
           type: 'string',
-          description: 'The ID of the document element to snapshot',
+          description: 'The ID of the document or worldbuilding element to snapshot',
         },
         name: {
           type: 'string',
@@ -2306,9 +2334,15 @@ async function extractSnapshotContentOnWorkers(
 
   return {
     xmlContent: '',
-    wordCount: 0,
+    wordCount: countSnapshotProseWords(worldbuildingData),
     worldbuildingData,
   };
+}
+
+/** The words in the prose tabs of an element's snapshot data. */
+function countSnapshotProseWords(worldbuildingData: Record<string, unknown>): number {
+  const tabs = (worldbuildingData[PROSE_TABS_SNAPSHOT_KEY] ?? {}) as Record<string, string>;
+  return Object.values(tabs).reduce((sum, xml) => sum + countXmlWords(xml), 0);
 }
 
 async function readWorldbuildingDataFromWorkers(
@@ -2346,9 +2380,11 @@ async function extractSnapshotContentOnBun(
 
     const xmlFragment = contentDoc.doc.getXmlFragment('prosemirror');
     const xmlContent = yjsFragmentToXml(xmlFragment);
-    const wordCount = countWords(extractTextContent(xmlFragment));
+    const wordCount = countDocumentWords(contentDoc.doc);
     const worldbuildingData =
-      elementType === 'WORLDBUILDING' ? contentDoc.doc.getMap('worldbuilding').toJSON() : null;
+      elementType === 'WORLDBUILDING'
+        ? withProseTabs(contentDoc.doc.getMap('worldbuilding').toJSON(), contentDoc.doc)
+        : null;
 
     return { xmlContent, wordCount, worldbuildingData };
   } catch (err: unknown) {
@@ -2357,8 +2393,22 @@ async function extractSnapshotContentOnBun(
   }
 }
 
+/** A change in words with its sign: `+12`, `-3`, `+0`. */
+function signed(delta: number): string {
+  return delta >= 0 ? `+${delta}` : `${delta}`;
+}
+
 export function countWords(text: string): number {
   return text.split(/\s+/).filter((w) => w.length > 0).length;
+}
+
+/** The words of a document: its own text and that of its prose tabs. */
+export function countDocumentWords(doc: ProseTabSource): number {
+  const names = ['prosemirror', ...proseTabFragmentNames(doc)];
+  return names.reduce(
+    (words, name) => words + countWords(extractTextContent(doc.getXmlFragment(name))),
+    0
+  );
 }
 
 /**

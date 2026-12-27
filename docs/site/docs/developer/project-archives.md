@@ -58,7 +58,7 @@ Archive metadata including version information.
 
 ```typescript
 interface ArchiveManifest {
-  /** Archive format version (currently 1) */
+  /** Archive format version (1 or 2, see Version Compatibility) */
   version: number;
   /** ISO timestamp when archive was created */
   exportedAt: string;
@@ -176,10 +176,14 @@ interface ArchiveWorldbuildingData {
   schemaBaseHash?: string;
   /** Per-element background appearance (menu / content regions) */
   appearance?: ElementAppearance;
+  /** Text of the element's prose tabs as Inkweld XML, by tab key */
+  prose?: Record<string, string>;
 }
 ```
 
 `appearance` is stored in the element's identity map, not in `data`, because schemas such as Character already use an `appearance` field group there.
+
+`prose` is written only when a prose tab has text. It includes the text of tabs since removed from the template, which the element still stores. The canvases of canvas tabs are not here: like a canvas element's drawing, they are in the element's `metadata` in `elements.json`, under `canvasConfig#<tab key>` (the key URI-encoded).
 
 Grouped fields are nested objects, the way the editor stores them as nested
 Y.Maps (e.g., `"appearance": { "height": "180cm" }`). Import also accepts
@@ -257,19 +261,24 @@ interface ArchiveMediaFile {
 
 ### Current Version
 
-The current archive format version is **1** (defined in `ARCHIVE_VERSION`).
+The current archive format version is **2** (defined in `ARCHIVE_VERSION`).
 
-| Version | Change         |
-| ------- | -------------- |
-| 1       | Initial format |
+| Version | Change                                                                                                                                                                    |
+| ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1       | Initial format                                                                                                                                                            |
+| 2       | Contents of tabs: `prose` in `worldbuilding.json` and `canvasConfig#<tab key>` metadata in `elements.json`. An importer of version 1 drops them and still reports success |
+
+An archive states the oldest version that holds all of its contents (`archiveVersionFor`), so one without written prose tabs or drawn canvas tabs still says 1 and can be imported by every version of Inkweld.
 
 ### Optional Files and Compatibility
 
-`manifest.json`, `project.json`, `elements.json`, `documents.json` and `worldbuilding.json` are required: without one of them the import stops with `CorruptedArchive`. The other files, such as `time-systems.json`, `generators.json`, `media-tags.json` and `relationship-types.json`, are optional. Some were added later without a version bump, and a missing one is read as an empty list, so older archives still import. The same holds for the `appearance`, `schema` and `schemaBaseHash` fields of a worldbuilding entry.
+`manifest.json`, `project.json`, `elements.json`, `documents.json` and `worldbuilding.json` are required: without one of them the import stops with `CorruptedArchive`. The other files, such as `time-systems.json`, `generators.json`, `media-tags.json` and `relationship-types.json`, are optional. Some were added later without a version bump, and a missing one is read as an empty list, so older archives still import. The same holds for the `appearance`, `prose`, `schema` and `schemaBaseHash` fields of a worldbuilding entry.
+
+That says nothing about the other direction: an older version of Inkweld that doesn't know a file or field drops it without a word. If that would lose something the writer made, the archive needs a new version number.
 
 ### Version Checking on Import
 
-Import accepts only archives whose version equals `ARCHIVE_VERSION`:
+Import accepts archives from version 1 up to `ARCHIVE_VERSION`:
 
 1. **Version greater than ARCHIVE_VERSION**: Rejected with `UnsupportedVersion`. The user must update Inkweld.
 2. **Any other version**: Rejected with `VersionMismatch`.
@@ -280,8 +289,10 @@ When making a breaking change to the archive format:
 
 1. Increment `ARCHIVE_VERSION` in `project-archive.ts`
 2. Document the change in the version table above and the JSDoc on `ARCHIVE_VERSION`
-3. Decide whether archives at the previous version should still import; if so,
-   add an upgrade step to `project-import.service.ts` before validation, with tests
+3. Let `archiveVersionFor` state the new version only for archives that need it
+4. Archives at every earlier version must still import: if the new structure
+   can't be read from them, add an upgrade step to `project-import.service.ts`
+   before validation, with tests
 
 ## Implementation Details
 
@@ -312,9 +323,13 @@ The import process (`project-import.service.ts`):
    becomes the project cover the way choosing one in project settings does:
    uploaded in server mode, saved locally otherwise, and recorded as the
    project's `coverMediaId`. A cover that can't be set doesn't fail the import
+8. **Sending** (server mode): Send the whole project to the server
+   ([Sending a Whole Project](./architecture.md#sending-a-whole-project)). What
+   doesn't arrive is named in the dialog and sent the next time the app starts;
+   it doesn't fail the import
 
-If a step fails after the project was created, the partly imported project is
-deleted.
+If a step before that one fails after the project was created, the partly
+imported project is deleted.
 
 ### Error Handling
 

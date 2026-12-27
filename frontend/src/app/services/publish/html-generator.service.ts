@@ -3,7 +3,7 @@ import {
   extractMediaId,
   isMediaUrl,
 } from '@components/image-paste/image-paste-plugin';
-import { firstResultSequential, forEachSequential } from '@inkweld/async';
+import { forEachSequential } from '@inkweld/async';
 import { type Element, ElementType } from '@inkweld/index';
 import { TranslocoService } from '@jsverse/transloco';
 import { type BackgroundSetting } from '@models/element-appearance';
@@ -35,13 +35,14 @@ import {
 } from '../../models/publish-plan';
 import { LoggerService } from '../core/logger.service';
 import { LocalStorageService } from '../local/local-storage.service';
-import { CoverSourceService } from '../project/cover-source.service';
 import { DocumentService } from '../project/document.service';
 import { ProjectStateService } from '../project/project-state.service';
+import { BookCoverService } from './book-cover.service';
 import { chapterHeadingFor, withChapterHeading } from './chapter-heading';
 import { flattenConversation } from './conversation-publish';
 import { IconSvgService } from './icon-svg.service';
 import { emptyMatterWarning, matterContent } from './matter-content';
+import { nestHeadings, TAB_HEADING_LEVEL } from './nested-headings';
 import { PublishCssEmitterService } from './publish-css-emitter.service';
 import {
   packFieldRows,
@@ -60,6 +61,7 @@ import {
 import {
   type RenderedWorldbuildingEntry,
   type RenderedWorldbuildingField,
+  type RenderedWorldbuildingTab,
   WorldbuildingPublishRendererService,
 } from './worldbuilding-publish-renderer.service';
 
@@ -200,8 +202,8 @@ export class HtmlGeneratorService {
   private readonly transloco = inject(TranslocoService);
   private readonly documentService = inject(DocumentService);
   private readonly projectStateService = inject(ProjectStateService);
-  private readonly coverSourceService = inject(CoverSourceService);
   private readonly localStorage = inject(LocalStorageService);
+  private readonly bookCover = inject(BookCoverService);
   private readonly cssEmitter = inject(PublishCssEmitterService);
   private readonly styleResolver = inject(PublishStyleResolverService);
   private readonly iconSvg = inject(IconSvgService);
@@ -397,11 +399,8 @@ export class HtmlGeneratorService {
   }
 
   private async loadCoverImage(): Promise<void> {
-    const project = this.projectStateService.project();
-    if (!project) return;
-
     try {
-      const coverBlob = await this.loadCoverBlob(project);
+      const coverBlob = await this.bookCover.load(this.pendingWarnings);
       if (coverBlob) {
         this.coverImageData = await this.blobToBase64(
           await this.shrinkForEmbedding(coverBlob)
@@ -410,39 +409,6 @@ export class HtmlGeneratorService {
     } catch (error) {
       this.logger.warn('HtmlGenerator', 'Failed to load cover', error);
     }
-  }
-
-  /**
-   * Try multiple media IDs to find the cover blob:
-   * 1. coverMediaId from Yjs
-   * 2. project.coverImage filename stem (DB value)
-   */
-  /** Shared with {@link HtmlSiteGeneratorService}. */
-  async loadCoverBlob(project: {
-    username: string;
-    slug: string;
-    coverImage?: string | null;
-  }): Promise<Blob | null> {
-    // A live canvas cover renders fresh so the export never ships a stale
-    // raster; falls through to the stored image when not canvas-linked.
-    const live = await this.coverSourceService.freshCoverBlob();
-    if (live) return live;
-
-    const projectKey = `${project.username}/${project.slug}`;
-    const idsToTry: string[] = [];
-
-    const coverMediaId = this.projectStateService.coverMediaId();
-    if (coverMediaId) idsToTry.push(coverMediaId);
-
-    const stem = project.coverImage?.replace(/\.[^.]+$/, '');
-    if (stem && !idsToTry.includes(stem)) idsToTry.push(stem);
-
-    // Sequential: candidates are tried in priority order; first hit wins.
-    const found = await firstResultSequential(idsToTry, async id => {
-      const blob = await this.localStorage.getMedia(projectKey, id);
-      return blob ?? undefined;
-    });
-    return found ?? null;
   }
 
   /**
@@ -638,7 +604,9 @@ export class HtmlGeneratorService {
       const background = await this.resolveEntryBackground(
         entry.appearance?.content
       );
-      parts.push(this.renderWorldbuildingEntry(entry, imageHref, background));
+      parts.push(
+        await this.renderWorldbuildingEntry(entry, imageHref, background)
+      );
     });
     parts.push('</section>');
     return parts.join('\n');
@@ -721,11 +689,11 @@ export class HtmlGeneratorService {
     }
   }
 
-  private renderWorldbuildingEntry(
+  private async renderWorldbuildingEntry(
     entry: RenderedWorldbuildingEntry,
     imageHref: string | null,
     background: { css: string; isImage: boolean } | null
-  ): string {
+  ): Promise<string> {
     const esc = (v: string): string => this.escapeHtml(v);
     const classes = [
       'ink-wb-entry',
@@ -780,24 +748,50 @@ export class HtmlGeneratorService {
         `<p class="ink-wb-entry-description">${esc(entry.description)}</p>`
       );
     }
-    for (const tab of entry.tabs) {
+    // Sequential: headings take their anchors in the order they are read, and
+    // images resolve into a shared cache.
+    await forEachSequential(entry.tabs, async tab => {
       const tabId = this.uniqueHeadingId(`${entry.title} ${tab.label}`);
       this.renderedHeadings.push({ level: 3, id: tabId, text: tab.label });
       parts.push(
         `<section class="ink-wb-tab" id="${tabId}" data-tab="${this.cssSafe(tab.key)}">`,
         `<h4 class="ink-wb-tab-heading">${this.renderIcon(tab.icon)}${esc(tab.label)}</h4>`,
-        '<dl class="ink-wb-fields">'
+        await this.renderWorldbuildingTabBody(entry, tab),
+        '</section>'
       );
-      const spans = tab.fields.map(f => fieldSpanOf(f));
-      const starts = packFieldRows(spans);
-      tab.fields.forEach((f, index) => {
-        // A full-width field starts its own row in CSS anyway.
-        const rowStart = starts[index] > 0 && spans[index] < 12;
-        parts.push(this.renderWorldbuildingField(f, rowStart));
-      });
-      parts.push('</dl>', '</section>');
-    }
+    });
     parts.push('</article>');
+    return parts.join('\n');
+  }
+
+  /** A tab below its heading: its text, a picture of its canvas or its fields. */
+  private async renderWorldbuildingTabBody(
+    entry: RenderedWorldbuildingEntry,
+    tab: RenderedWorldbuildingTab
+  ): Promise<string> {
+    if (tab.proseDocumentId) {
+      const html = await this.getDocumentContent(
+        tab.proseDocumentId,
+        TAB_HEADING_LEVEL + 1
+      );
+      return `<div class="ink-wb-prose">${html}</div>`;
+    }
+    if (tab.canvasImage) {
+      const href = await this.resolveImageHref(tab.canvasImage);
+      const alt = this.escapeHtml(`${entry.title}: ${tab.label}`);
+      return href
+        ? `<img class="ink-wb-canvas" src="${this.escapeHtml(href)}" alt="${alt}" loading="lazy" />`
+        : '';
+    }
+    const parts = ['<dl class="ink-wb-fields">'];
+    const spans = tab.fields.map(f => fieldSpanOf(f));
+    const starts = packFieldRows(spans);
+    tab.fields.forEach((f, index) => {
+      // A full-width field starts its own row in CSS anyway.
+      const rowStart = starts[index] > 0 && spans[index] < 12;
+      parts.push(this.renderWorldbuildingField(f, rowStart));
+    });
+    parts.push('</dl>');
     return parts.join('\n');
   }
 
@@ -1149,8 +1143,14 @@ export class HtmlGeneratorService {
   /**
    * Load a document and convert it to HTML.
    * Shared with {@link HtmlSiteGeneratorService}.
+   *
+   * @param headingLevel Level the shallowest heading should have, when the
+   *   document is published under a heading of its own.
    */
-  async getDocumentContent(elementId: string): Promise<string> {
+  async getDocumentContent(
+    elementId: string,
+    headingLevel?: number
+  ): Promise<string> {
     const fullDocId = this.getFullDocumentId(elementId);
 
     try {
@@ -1163,7 +1163,9 @@ export class HtmlGeneratorService {
         ? smartenDocument(content, this.typography)
         : content;
       await this.resolveDocumentImages(typeset);
-      return this.prosemirrorToHtml(typeset);
+      return this.prosemirrorToHtml(
+        headingLevel ? nestHeadings(typeset, headingLevel) : typeset
+      );
     } catch {
       return '<p>Content unavailable</p>';
     }

@@ -127,6 +127,8 @@ export class ImportProjectDialogComponent {
   readonly importStatus = signal('');
   readonly importError = signal<string | null>(null);
   readonly importedSlug = signal<string | null>(null);
+  /** What the server didn't get of the imported project */
+  readonly unsent = this.importService.unsent;
 
   readonly slugTaken = signal(false);
 

@@ -136,5 +136,83 @@ test.describe('Project Search', () => {
       await firstResult.click();
       await expect(dialog).not.toBeVisible();
     });
+
+    await test.step('a tag put on a document finds it, with and without text', async () => {
+      await page.getByTestId('element-Dragon Story').click();
+      await page.getByTestId('status-bar-tags-button').click();
+      await page.getByTestId('tag-chip-input').fill('Winged');
+      await page.getByRole('option', { name: 'Winged' }).click();
+      await page.keyboard.press('Escape');
+      await expect(page.getByTestId('tag-chip-input')).toBeHidden();
+
+      await pressShortcut(page, 'Shift+f');
+      await page.getByTestId('project-search-filter-toggle').click();
+      await page
+        .locator('[data-testid^="filter-tag-"]')
+        .filter({ hasText: 'Winged' })
+        .click();
+      await expect(results.getByRole('option')).toHaveCount(1);
+      await expect(results).toContainText('Dragon Story');
+
+      await input.fill('knight');
+      await expect(results).toContainText('fearless knight');
+      await input.fill('zebrafish');
+      await expect(page.getByTestId('project-search-empty')).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(dialog).not.toBeVisible();
+    });
+
+    await test.step('the filters are still on when search opens again', async () => {
+      await pressShortcut(page, 'Shift+f');
+      await expect(results.getByRole('option')).toHaveCount(1);
+      await expect(results).toContainText('Dragon Story');
+      await page.getByTestId('clear-filters').click();
+      await expect(results.getByRole('option')).not.toHaveCount(1);
+    });
+
+    await test.step('a small window works with a mouse, and Escape leaves only its list of tags', async () => {
+      const size = page.viewportSize()!;
+      await page.setViewportSize({ width: 390, height: 800 });
+
+      // A mouse has no swipe: the arrows and the wheel move the rows
+      const types = page
+        .getByTestId('project-search-filters')
+        .locator('.filter-section')
+        .first();
+      const last = types.getByRole('button', { name: 'Timelines' });
+      const first = types.getByRole('button', { name: 'Documents' });
+      await expect(last).not.toBeInViewport({ ratio: 0.9 });
+      await types.getByRole('button', { name: 'Show more filters' }).click();
+      await expect(last).toBeInViewport({ ratio: 0.9 });
+      await last.hover();
+      await page.mouse.wheel(0, -1000);
+      await expect(first).toBeInViewport({ ratio: 0.9 });
+
+      await page.getByTestId('find-tags').click();
+      await page.getByTestId('filter-picker-input').fill('wing');
+      await page
+        .locator('[data-testid^="filter-picker-item-"]')
+        .filter({ hasText: 'Winged' })
+        .click();
+      await page.keyboard.press('Escape');
+      await expect(page.getByTestId('filter-picker')).toBeHidden();
+      await expect(page.getByTestId('find-tags')).toBeFocused();
+      await expect(results.getByRole('option')).toHaveCount(1);
+
+      await page.keyboard.press('Escape');
+      await expect(dialog).not.toBeVisible();
+      await page.setViewportSize(size);
+    });
+
+    await test.step("a tag's count in the settings lists the document", async () => {
+      await page.getByTestId('sidebar-settings-button').click();
+      await page.getByTestId('nav-tags').click();
+      await page
+        .locator('[data-testid^="tag-row-"]')
+        .filter({ hasText: 'Winged' })
+        .getByRole('button', { name: '1 element' })
+        .click();
+      await expect(results).toContainText('Dragon Story');
+    });
   });
 });

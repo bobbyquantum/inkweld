@@ -21,7 +21,7 @@ Inkweld is pre-1.0. Export an archive before upgrading your server or clearing b
 | Home page            | The project's [custom home page](./project-home-page), if it has one        |
 | Project tree         | Every folder, document, and worldbuilding element, in order                 |
 | Document content     | Full rich text for each document                                            |
-| Worldbuilding data   | All field values, plus the templates (schemas) they use                     |
+| Worldbuilding data   | Field values, prose and canvas tabs, and the templates (schemas) they use   |
 | Time systems         | The calendars and time systems installed in the project                     |
 | Generators           | Random name and idea generators defined in the project                      |
 | Relationships & tags | Relationship types, links between elements, tag definitions and assignments |
@@ -80,6 +80,8 @@ Choose a **project slug** — the short name used in the project's URL. Inkweld 
 
 Click **Import** and watch the progress bar. Elements are created first, then documents, worldbuilding data, snapshots, and finally media. If anything fails, the partially created project is removed so you can fix the problem and try again.
 
+With a Server profile, the whole project is then sent to the server, so that your other devices have it too. If some of it doesn't arrive, the dialog names what is missing. The project is complete on this device all the same, and Inkweld sends the rest every time it starts here.
+
 ### Step 4 — Done
 
 The new project appears on your Bookshelf. Elements keep their original internal IDs, so the copy is independent of the original because it has its own slug (and, on a server, its own project), not because its IDs were regenerated.
@@ -110,21 +112,19 @@ Send the archive to a co-author or editor. They get an independent copy of the w
 
 Each archive records the format version it was written with, and the dialog shows it next to the export date.
 
-- An archive can only be imported by a version of Inkweld that uses the **same** archive format. Archives from an **older** format are **not** converted automatically: the import fails with a message that the archive can no longer be imported.
-- Archives from a **newer** format than the one you're running are rejected too, with a message asking you to update Inkweld.
-
-If an old archive no longer imports, open it in the Inkweld version that created it and export it again from there, or ask your administrator which release you need.
+- Archives from an **older** format can always be imported.
+- Archives from a **newer** format than the one you're running are rejected, with a message asking you to update Inkweld. For example, an archive with writing or drawings in [prose and canvas tabs](../worldbuilding/elements#prose-and-canvas-tabs) can only be imported by a version that has these tabs. Without any, the archive still imports everywhere.
 
 ## Troubleshooting
 
-| Message                                                                         | What to do                                                                                       |
-| ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| _Please select a ZIP file_                                                      | Only `.zip` files (normally `.inkweld.zip`) are accepted.                                        |
-| _This file isn't an Inkweld project archive, or it is damaged._                 | Choose another file, or re-export from the source.                                               |
-| _This slug is already taken_                                                    | Choose a different slug; the import never replaces an existing project.                          |
-| _This archive was made by a newer version of Inkweld…_                          | Update your instance, then try again.                                                            |
-| _This archive was made by a version of Inkweld that can no longer be imported._ | The archive uses an older format that this version cannot read. See Version compatibility above. |
-| _The following documents have unsynced changes…_                                | Wait for sync to finish (check the connection indicator), then export again.                     |
+| Message                                                                         | What to do                                                                      |
+| ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| _Please select a ZIP file_                                                      | Only `.zip` files (normally `.inkweld.zip`) are accepted.                       |
+| _This file isn't an Inkweld project archive, or it is damaged._                 | Choose another file, or re-export from the source.                              |
+| _This slug is already taken_                                                    | Choose a different slug; the import never replaces an existing project.         |
+| _This archive was made by a newer version of Inkweld…_                          | Update your instance, then try again.                                           |
+| _This archive was made by a version of Inkweld that can no longer be imported._ | The archive names a format that never existed. Export it again from the source. |
+| _The following documents have unsynced changes…_                                | Wait for sync to finish (check the connection indicator), then export again.    |
 
 ---
 

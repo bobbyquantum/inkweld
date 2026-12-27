@@ -9,6 +9,7 @@ import {
 import { type ElementTag, type TagDefinition } from '@models/tag.model';
 import { BehaviorSubject, EMPTY, Subject } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { IndexeddbPersistence } from 'y-indexeddb';
 import * as Y from 'yjs';
 
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
@@ -30,7 +31,11 @@ import {
   type IElementSyncProvider,
   type ProjectMeta,
 } from '../sync/element-sync-provider.interface';
-import { WorldbuildingService } from './worldbuilding.service';
+import { ReconnectScheduler } from '../sync/reconnect-scheduler';
+import {
+  type WorldbuildingIdentity,
+  WorldbuildingService,
+} from './worldbuilding.service';
 
 /**
  * Creates a mock IElementSyncProvider for schema tests.
@@ -122,7 +127,7 @@ function createMockSyncProvider(): IElementSyncProvider & {
     canvasContents$: vi.fn(() => EMPTY),
     applyCanvasEdit: vi.fn(),
     seedCanvasContents: vi.fn(),
-    listCanvasElementIds: vi.fn().mockReturnValue([]),
+    listCanvasIds: vi.fn().mockReturnValue([]),
     deleteCanvas: vi.fn(),
   };
 }
@@ -702,7 +707,7 @@ describe('WorldbuildingService', () => {
         'testuser',
         'occ'
       );
-      expect(data?.['occupation']).toBe('');
+      expect(data?.['occupation']).toBeUndefined();
     });
 
     it('keeps a schema default for the name field', async () => {
@@ -1568,6 +1573,106 @@ describe('WorldbuildingService', () => {
       expect(onlineService.getYDoc('denied-public', username, slug)).toBeNull();
     });
 
+    describe('when the server cannot be reached at first', () => {
+      const provider = {
+        synced: true,
+        ws: null,
+        on: vi.fn(),
+        off: vi.fn(),
+        destroy: vi.fn(),
+      };
+
+      afterEach(() => {
+        vi.useRealTimers();
+        vi.restoreAllMocks();
+      });
+
+      async function openOffline(id: string, error: Error) {
+        vi.spyOn(console, 'error').mockImplementation(() => {});
+        const connect = vi.fn().mockRejectedValue(error);
+        Object.assign(onlineService, { createAuthWsProvider: connect });
+        const start = vi.spyOn(ReconnectScheduler.prototype, 'start');
+        const opened = await onlineService.openElementDocument(
+          id,
+          username,
+          slug
+        );
+        return { connect, start, opened: opened! };
+      }
+
+      it('connects once it can, and says so', async () => {
+        const { connect, start, opened } = await openOffline(
+          'late-el',
+          new Error('unreachable')
+        );
+        expect(opened.provider).toBeNull();
+        const listener = vi.fn();
+        const stopped = vi.fn();
+        opened.onProvider(listener);
+        opened.onProvider(stopped)();
+
+        connect.mockResolvedValue(provider);
+        const scheduler = start.mock.contexts[0] as ReconnectScheduler;
+        scheduler.retryNow();
+        await vi.waitFor(() => expect(listener).toHaveBeenCalledWith(provider));
+
+        expect(stopped).not.toHaveBeenCalled();
+        expect(connect).toHaveBeenCalledTimes(2);
+        expect(connect.mock.calls[1][0]).toBe(connect.mock.calls[0][0]);
+        const again = await onlineService.openElementDocument(
+          'late-el',
+          username,
+          slug
+        );
+        expect(again?.provider).toBe(provider);
+        expect(scheduler.isActive).toBe(false);
+      });
+
+      it('waits while a public project is open', async () => {
+        const { connect, start } = await openOffline(
+          'waiting-el',
+          new Error('unreachable')
+        );
+        vi.spyOn(
+          TestBed.inject(PublicProjectContextService),
+          'active'
+        ).mockReturnValue(true);
+        const scheduler = start.mock.contexts[0] as ReconnectScheduler;
+        scheduler.retryNow();
+        await vi.waitFor(() => expect(scheduler.isAttemptInFlight).toBe(false));
+
+        expect(connect).toHaveBeenCalledTimes(1);
+        expect(scheduler.isActive).toBe(true);
+        scheduler.stop();
+      });
+
+      it('does not connect an element whose project was closed', async () => {
+        const { connect, start } = await openOffline(
+          'closed-el',
+          new Error('unreachable')
+        );
+        let answer!: (opened: typeof provider) => void;
+        connect.mockReturnValue(new Promise(resolve => (answer = resolve)));
+        const scheduler = start.mock.contexts[0] as ReconnectScheduler;
+        scheduler.retryNow();
+        await vi.waitFor(() => expect(connect).toHaveBeenCalledTimes(2));
+
+        await onlineService.closeProject(username, slug);
+        answer(provider);
+
+        await vi.waitFor(() => expect(scheduler.isActive).toBe(false));
+        expect(provider.destroy).toHaveBeenCalledOnce();
+      });
+
+      it('does not try again when the server refuses', async () => {
+        const { start } = await openOffline(
+          'refused-el',
+          new Error('WebSocket authentication denied: forbidden')
+        );
+        expect(start).not.toHaveBeenCalled();
+      });
+    });
+
     describe('public project connections', () => {
       function fakeProvider() {
         return {
@@ -1896,12 +2001,224 @@ describe('WorldbuildingService', () => {
       );
 
       expect(data).toBeDefined();
-      // on('sync') should NOT have been called since provider was already synced
-      expect(mockWsProvider.on).not.toHaveBeenCalledWith(
-        'sync',
-        expect.any(Function)
-      );
+      // A wait would have taken its listener off again
+      expect(mockWsProvider.off).not.toHaveBeenCalled();
     });
+
+    describe('while the server is away', () => {
+      const createAuthWsProvider = vi.fn();
+
+      /** A socket whose first sync is still to come. */
+      function openSocket() {
+        const listeners = new Set<(isSynced: boolean) => void>();
+        const socket = {
+          synced: false,
+          on: (event: string, listener: (isSynced: boolean) => void) => {
+            if (event === 'sync') listeners.add(listener);
+          },
+          off: (_event: string, listener: (isSynced: boolean) => void) => {
+            listeners.delete(listener);
+          },
+          destroy: vi.fn(),
+          sync: () => {
+            socket.synced = true;
+            for (const listener of listeners) listener(true);
+          },
+        };
+        return socket;
+      }
+
+      function open(elementId: string) {
+        return onlineService.getWorldbuildingData(elementId, username, slug);
+      }
+
+      function isKnown(elementId: string) {
+        return onlineService.isContentKnown(elementId, username, slug);
+      }
+
+      beforeEach(() => {
+        vi.useFakeTimers();
+        createAuthWsProvider
+          .mockReset()
+          .mockRejectedValue(new Error('WebSocket connection error'));
+        Object.assign(onlineService, { createAuthWsProvider });
+      });
+
+      it('opens an element, and connects that same document later', async () => {
+        await open('away');
+        const ydoc = onlineService.getYDoc('away', username, slug);
+        await vi.advanceTimersByTimeAsync(10_000);
+        const attempts = createAuthWsProvider.mock.calls.length;
+        expect(attempts).toBeGreaterThan(1);
+
+        createAuthWsProvider.mockImplementation(() =>
+          Promise.resolve(openSocket())
+        );
+        await vi.advanceTimersByTimeAsync(600_000);
+
+        expect(createAuthWsProvider).toHaveBeenCalledTimes(attempts + 1);
+        expect(createAuthWsProvider.mock.lastCall![2]).toBe(ydoc);
+      });
+
+      it('stores a new element before the server answers', async () => {
+        // Packets that vanish: the attempt hangs until the browser gives up.
+        createAuthWsProvider.mockReturnValue(new Promise(() => {}));
+        const element = {
+          id: 'made-here',
+          type: ElementType.Worldbuilding,
+          name: 'Mira',
+          schemaId: 'character-v1',
+        } as Element;
+
+        await onlineService.initializeWorldbuildingElement(
+          element,
+          username,
+          slug,
+          true
+        );
+
+        expect(await open('made-here')).toMatchObject({ name: 'Mira' });
+        expect(await isKnown('made-here')).toBe(true);
+        expect(createAuthWsProvider).toHaveBeenCalledOnce();
+      });
+
+      it('opens at most four sockets at once when it is back', async () => {
+        const ids = Array.from({ length: 10 }, (_, index) => `away-${index}`);
+        await Promise.all(ids.map(open));
+        createAuthWsProvider.mockClear();
+        let connecting = 0;
+        let most = 0;
+        createAuthWsProvider.mockImplementation(async () => {
+          most = Math.max(most, ++connecting);
+          await new Promise(resolve => setTimeout(resolve, 100));
+          connecting--;
+          return openSocket();
+        });
+
+        await vi.advanceTimersByTimeAsync(10_000);
+
+        expect(createAuthWsProvider).toHaveBeenCalledTimes(ids.length);
+        expect(most).toBe(4);
+      });
+
+      it('leaves sockets for the chapters after an export of many elements', async () => {
+        const ids = Array.from({ length: 102 }, (_, index) => `read-${index}`);
+        await Promise.all(ids.map(open));
+        await isKnown('shown');
+        createAuthWsProvider.mockClear();
+        createAuthWsProvider.mockImplementation(() =>
+          Promise.resolve(openSocket())
+        );
+
+        await vi.advanceTimersByTimeAsync(600_000);
+        expect(createAuthWsProvider).toHaveBeenCalledTimes(101);
+        expect(createAuthWsProvider.mock.calls[0][0]).toContain(':shown/');
+
+        // The other two are connected once somebody uses them.
+        await onlineService.saveWorldbuildingData(
+          'read-100',
+          { age: 42 },
+          username,
+          slug
+        );
+        await vi.advanceTimersByTimeAsync(10_000);
+        expect(createAuthWsProvider).toHaveBeenCalledTimes(102);
+        expect(createAuthWsProvider.mock.lastCall![0]).toContain(':read-100/');
+        void isKnown('read-101');
+        await vi.advanceTimersByTimeAsync(10_000);
+        expect(createAuthWsProvider).toHaveBeenCalledTimes(103);
+      });
+
+      it('does not ask again once the server has refused an element', async () => {
+        await open('refused');
+        createAuthWsProvider.mockRejectedValue(
+          new Error('WebSocket authentication denied: forbidden')
+        );
+        await vi.advanceTimersByTimeAsync(10_000);
+        createAuthWsProvider.mockClear();
+
+        await vi.advanceTimersByTimeAsync(600_000);
+
+        expect(createAuthWsProvider).not.toHaveBeenCalled();
+      });
+
+      it('knows an element whose content is on this device', async () => {
+        await open('filled-in');
+        await onlineService.saveWorldbuildingData(
+          'filled-in',
+          { age: 42 },
+          username,
+          slug
+        );
+
+        expect(await isKnown('filled-in')).toBe(true);
+      });
+
+      it('knows no other one, until it can ask the server', async () => {
+        expect(await isKnown('unknown')).toBe(false);
+        const arrivals = onlineService.contentArrivals();
+        const socket = openSocket();
+        createAuthWsProvider.mockResolvedValue(socket);
+
+        const known = isKnown('unknown');
+        await vi.advanceTimersByTimeAsync(100);
+        socket.sync();
+
+        expect(await known).toBe(true);
+        expect(onlineService.contentArrivals()).toBe(arrivals + 1);
+      });
+
+      it('remembers that the server has no content for an element', async () => {
+        const socket = openSocket();
+        createAuthWsProvider.mockResolvedValue(socket);
+        const known = isKnown('blank');
+        await vi.advanceTimersByTimeAsync(100);
+        socket.sync();
+        await known;
+        const { indexeddbProvider } = (onlineService as any).connections.get(
+          `${username}:${slug}:blank`
+        );
+
+        // The next session, without a connection.
+        createAuthWsProvider.mockRejectedValue(new Error('offline'));
+        const later = TestBed.runInInjectionContext(
+          () => new WorldbuildingService()
+        );
+        Object.assign(later, { createAuthWsProvider });
+        vi.spyOn(
+          Object.getPrototypeOf(indexeddbProvider) as IndexeddbPersistence,
+          'get'
+        ).mockImplementation(key => indexeddbProvider._custom.get(key));
+
+        expect(await later.isContentKnown('blank', username, slug)).toBe(true);
+      });
+
+      it('tells when the content of an open, empty element arrives', async () => {
+        await open('empty');
+        const arrivals = onlineService.contentArrivals();
+
+        const elsewhere = new Y.Doc();
+        elsewhere.getMap('worldbuilding').set('age', 42);
+        Y.applyUpdate(
+          onlineService.getYDoc('empty', username, slug)!,
+          Y.encodeStateAsUpdate(elsewhere)
+        );
+
+        expect(onlineService.contentArrivals()).toBe(arrivals + 1);
+        expect(await isKnown('empty')).toBe(true);
+      });
+    });
+  });
+
+  it('opens an empty sheet for an element without content when somebody wants one', async () => {
+    const isKnown = () => service.isContentKnown('arriving', username, slug);
+    expect(await isKnown()).toBe(false);
+    const arrivals = service.contentArrivals();
+
+    await service.openAsEmpty('arriving', username, slug);
+
+    expect(service.contentArrivals()).toBe(arrivals + 1);
+    expect(await isKnown()).toBe(true);
   });
 
   describe('localEdit$', () => {
@@ -1927,7 +2244,251 @@ describe('WorldbuildingService', () => {
     });
   });
 
-  describe('setYjsNestedObject – reuse existing Y.Map branch', () => {
+  describe('an element on two devices', () => {
+    const element = {
+      id: 'shared-element',
+      type: ElementType.Worldbuilding,
+      schemaId: 'character-v1',
+      name: 'Mira',
+    } as Element;
+
+    /** The same app on another device, which has not heard of this one. */
+    function otherDevice(): WorldbuildingService {
+      const other = TestBed.runInInjectionContext(
+        () => new WorldbuildingService()
+      );
+      other.setSyncProvider(mockSyncProvider);
+      return other;
+    }
+
+    async function openOn(device: WorldbuildingService): Promise<Y.Doc> {
+      await device.getWorldbuildingData(element.id, username, slug);
+      return device.getYDoc(element.id, username, slug)!;
+    }
+
+    function save(
+      device: WorldbuildingService,
+      data: Record<string, unknown>
+    ): Promise<void> {
+      return device.saveWorldbuildingData(element.id, data, username, slug);
+    }
+
+    function connect(...ydocs: Y.Doc[]): void {
+      for (const from of [...ydocs, ...ydocs]) {
+        for (const to of ydocs) {
+          Y.applyUpdate(to, Y.encodeStateAsUpdate(from), 'socket');
+        }
+      }
+    }
+
+    beforeEach(() => {
+      service.saveSchemaToLibrary(mockCharacterSchema);
+    });
+
+    it('never replaces what the other one filled in with a look at it', async () => {
+      const other = otherDevice();
+      const there = await openOn(other);
+      // The lowest id of a device: of two values Yjs keeps that of the higher.
+      there.clientID = 2 ** 24;
+      await save(other, { age: 42, looks: { hair: 'red' } });
+
+      await service.initializeWorldbuildingElement(element, username, slug);
+      connect(await openOn(service), there);
+
+      const filledIn = { age: 42, looks: { hair: 'red' }, name: 'Mira' };
+      expect(there.getMap('worldbuilding').toJSON()).toMatchObject(filledIn);
+      expect(
+        await service.getWorldbuildingData(element.id, username, slug)
+      ).toMatchObject(filledIn);
+    });
+
+    it('keeps what each filled in, in one group too', async () => {
+      const other = otherDevice();
+      await save(service, { age: 42, looks: { hair: 'red', eyes: '' } });
+      await save(other, { job: 'pilot', looks: { hair: '', eyes: 'green' } });
+
+      connect(await openOn(service), await openOn(other));
+
+      expect(
+        await service.getWorldbuildingData(element.id, username, slug)
+      ).toMatchObject({
+        age: 42,
+        job: 'pilot',
+        looks: { hair: 'red', eyes: 'green' },
+      });
+    });
+
+    it('keeps the look and the picture that the other one gave it', async () => {
+      const other = otherDevice();
+      const there = await openOn(other);
+      there.clientID = 2 ** 24;
+      await other.initializeWorldbuildingElement(element, username, slug);
+      const identity = {
+        image: 'media://portrait.png',
+        description: 'A smuggler',
+        appearance: { menu: { type: 'color', mode: 'auto', value: '#abcdef' } },
+      } as WorldbuildingIdentity;
+      await other.saveIdentityData(element.id, identity, username, slug);
+
+      await service.initializeWorldbuildingElement(element, username, slug);
+      connect(await openOn(service), there);
+
+      expect(
+        await service.getIdentityData(element.id, username, slug)
+      ).toMatchObject(identity);
+    });
+
+    it('keeps the backgrounds that both gave it in different places', async () => {
+      const other = otherDevice();
+      for (const device of [service, other]) {
+        await device.initializeWorldbuildingElement(element, username, slug);
+      }
+      const menu = { type: 'color', mode: 'manual', value: '#abcdef' };
+      const content = { type: 'color', mode: 'manual', value: '#fedcba' };
+      // The form sends what it shows: here also the template's own menu.
+      const shown = await other.getIdentityData(element.id, username, slug);
+      const saveOn = (device: WorldbuildingService, appearance: unknown) =>
+        device.saveIdentityData(
+          element.id,
+          { appearance } as WorldbuildingIdentity,
+          username,
+          slug
+        );
+      await saveOn(service, { menu });
+      await saveOn(other, { ...shown.appearance, content });
+
+      // The server only merges.
+      const server = new Y.Doc();
+      for (const device of [service, other]) {
+        const update = Y.encodeStateAsUpdate(await openOn(device));
+        Y.applyUpdate(server, update);
+      }
+
+      expect(server.getMap('identity').toJSON()).toMatchObject({
+        appearance: { menu, content },
+      });
+    });
+
+    it('shows an open form the text that a blank copy had displaced', async () => {
+      await save(service, { looks: { hair: 'red' } });
+      const onChange = vi.fn();
+      await service.observeChanges(element.id, onChange, username, slug);
+      // Stored by an older version: a look at an unknown element.
+      const older = new Y.Doc();
+      older.clientID = 2 ** 32 - 1;
+      older.getMap('worldbuilding').set('looks', new Y.Map([['hair', '']]));
+
+      connect(await openOn(service), older);
+
+      expect(onChange).toHaveBeenLastCalledWith(
+        expect.objectContaining({ looks: { hair: 'red' } })
+      );
+    });
+  });
+
+  it('counts a look at an element as no edit, and stores only what differs', async () => {
+    service.saveSchemaToLibrary(mockCharacterSchema);
+    const element = {
+      id: 'looked-at',
+      type: ElementType.Worldbuilding,
+      schemaId: 'character-v1',
+      name: 'Mira',
+    } as Element;
+    const edits: string[] = [];
+    const sub = service.localEdit$.subscribe(key => edits.push(key));
+
+    await service.initializeWorldbuildingElement(element, username, slug);
+    await service.getElementSchemaState(element.id, username, slug);
+    const form = { name: 'Mira', age: 0, looks: { hair: '' }, aliases: [] };
+    await service.saveWorldbuildingData(element.id, form, username, slug);
+    expect(edits).toEqual([]);
+
+    await service.saveWorldbuildingData(
+      element.id,
+      { ...form, age: 42 },
+      username,
+      slug
+    );
+    expect(edits).toEqual([`${username}:${slug}:looked-at`]);
+    sub.unsubscribe();
+  });
+
+  describe('the stored copy of an element', () => {
+    /**
+     * Lets the databases opened from now on answer and load like this. A
+     * transaction of ours gets its turn once theirs is over.
+     */
+    async function openDatabases(
+      answer: () => Promise<unknown>,
+      whenSynced: Promise<IndexeddbPersistence>,
+      isOver: Promise<unknown> = whenSynced
+    ): Promise<void> {
+      await service.getWorldbuildingData('any', username, slug);
+      const { indexeddbProvider } = (service as any).connections.get(
+        `${username}:${slug}:any`
+      );
+      vi.spyOn(
+        Object.getPrototypeOf(indexeddbProvider) as IndexeddbPersistence,
+        'get'
+      ).mockImplementation(function (this: IndexeddbPersistence) {
+        this.whenSynced = whenSynced;
+        const count = () => {
+          const request = { onsuccess: () => {} };
+          void isOver.then(() => request.onsuccess());
+          return request;
+        };
+        this.db = {
+          transaction: () => ({ objectStore: () => ({ count }) }),
+        } as unknown as IDBDatabase;
+        return answer();
+      });
+    }
+
+    afterEach(() => {
+      vi.useRealTimers();
+      vi.restoreAllMocks();
+    });
+
+    it('is waited for, however long it takes to load', async () => {
+      vi.useFakeTimers();
+      await openDatabases(
+        () => Promise.resolve(undefined),
+        new Promise(resolve => setTimeout(resolve, 20_000))
+      );
+      const onOpen = vi.fn();
+      void service.getWorldbuildingData('slow', username, slug).then(onOpen);
+
+      await vi.advanceTimersByTimeAsync(19_000);
+      expect(onOpen).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(onOpen).toHaveBeenCalled();
+    });
+
+    it('does not hold the element up when it cannot be read', async () => {
+      await openDatabases(
+        () => Promise.resolve(undefined),
+        new Promise(() => {}),
+        Promise.resolve()
+      );
+
+      expect(
+        await service.getWorldbuildingData('unreadable', username, slug)
+      ).toEqual({});
+    });
+
+    it('does not hold the element up when it cannot be opened', async () => {
+      await openDatabases(
+        () => Promise.reject(new Error('no storage')),
+        new Promise(() => {})
+      );
+
+      expect(
+        await service.getWorldbuildingData('no-storage', username, slug)
+      ).toEqual({});
+    });
+  });
+
+  describe('groups of fields', () => {
     it('should reuse an existing Y.Map when saving nested object data twice', async () => {
       const elementId = 'nested-reuse-element';
 
@@ -1939,8 +2500,12 @@ describe('WorldbuildingService', () => {
         slug
       );
 
-      // Second save: the Y.Map for 'appearance' already exists — exercises the
-      // `existingMap instanceof Y.Map` true branch in setYjsNestedObject.
+      const created = service
+        .getYDoc(elementId, username, slug)!
+        .getMap('worldbuilding')
+        .get('appearance');
+
+      // Second save: the Y.Map for 'appearance' already exists
       await service.saveWorldbuildingData(
         elementId,
         { appearance: { height: '185cm', weight: '80kg' } },
@@ -1957,16 +2522,20 @@ describe('WorldbuildingService', () => {
         height: '185cm',
         weight: '80kg',
       });
+      expect(
+        service
+          .getYDoc(elementId, username, slug)!
+          .getMap('worldbuilding')
+          .get('appearance')
+      ).toBe(created);
     });
-  });
 
-  describe('initializeWorldbuildingElement – reuse existing parent Y.Map branch', () => {
-    it('should reuse an existing parent Y.Map for dotted fields sharing a parent', async () => {
+    it('stores no empty fields for a new element', async () => {
       const schemaWithDottedFields: ElementTypeSchema = {
         id: 'dotted-schema-v1',
         name: 'Dotted Schema',
         icon: 'person',
-        description: 'Schema with multiple dotted fields sharing a parent',
+        description: 'Schema with every kind of empty field',
         version: 1,
         tabs: [
           {
@@ -1975,10 +2544,11 @@ describe('WorldbuildingService', () => {
             icon: 'body',
             order: 1,
             fields: [
-              // Two fields share the 'appearance' parent — the second one
-              // exercises the `existingParent instanceof Y.Map` true branch.
               { key: 'appearance.height', label: 'Height', type: 'text' },
-              { key: 'appearance.weight', label: 'Weight', type: 'text' },
+              { key: 'appearance.marks', label: 'Marks', type: 'array' },
+              { key: 'occupation', label: 'Occupation', type: 'text' },
+              { key: 'aliases', label: 'Aliases', type: 'array' },
+              { key: 'secret', label: 'Secret', type: 'checkbox' },
             ],
           },
         ],
@@ -1994,7 +2564,6 @@ describe('WorldbuildingService', () => {
         name: 'Test Entity',
       } as Element;
 
-      // Should complete without errors and create 'appearance' parent only once
       await service.initializeWorldbuildingElement(element, username, slug);
 
       const data = await service.getWorldbuildingData(
@@ -2002,7 +2571,85 @@ describe('WorldbuildingService', () => {
         username,
         slug
       );
-      expect(data?.['appearance']).toEqual({ height: '', weight: '' });
+      expect(Object.keys(data!).sort()).toEqual([
+        'createdDate',
+        'id',
+        'name',
+        'schemaId',
+      ]);
+    });
+  });
+
+  describe('closeProject', () => {
+    const open = (id: string, project = slug) =>
+      service.getWorldbuildingData(id, username, project);
+    const documentOf = (id: string, project = slug) =>
+      service.getYDoc(id, username, project);
+    const closingOf = (id: string) =>
+      vi.spyOn(
+        service['connections'].get(`${username}:${slug}:${id}`)!
+          .indexeddbProvider!,
+        'destroy'
+      );
+
+    it('lets go of its entries, so that they are read anew', async () => {
+      await open('hero');
+      await open('villain');
+      const closing = ['hero', 'villain'].map(closingOf);
+      const old = documentOf('hero')!;
+
+      await service.closeProject(username, slug);
+
+      for (const close of closing) expect(close).toHaveBeenCalledOnce();
+      expect(documentOf('hero')).toBeNull();
+      await open('hero');
+      expect(documentOf('hero')).not.toBe(old);
+    });
+
+    it('also closes one that was still being opened', async () => {
+      const opening = open('late');
+
+      await service.closeProject(username, slug);
+
+      await opening;
+      expect(documentOf('late')).toBeNull();
+    });
+
+    it("leaves other projects' entries open", async () => {
+      await open('hero', `${slug}-2`);
+      const other = documentOf('hero', `${slug}-2`);
+
+      await service.closeProject(username, slug);
+
+      expect(documentOf('hero', `${slug}-2`)).toBe(other);
+    });
+
+    it('closes the others when a database fails', async () => {
+      await open('broken');
+      await open('hero');
+      closingOf('broken').mockRejectedValueOnce(new Error('no database'));
+      const close = closingOf('hero');
+
+      await service.closeProject(username, slug);
+
+      expect(close).toHaveBeenCalledOnce();
+      expect(documentOf('broken')).toBeNull();
+    });
+  });
+
+  describe('openElementDocument', () => {
+    it("opens the document that holds the element's fields", async () => {
+      await service.saveWorldbuildingData(
+        'hero',
+        { name: 'Ada' },
+        username,
+        slug
+      );
+      const opened = await service.openElementDocument('hero', username, slug);
+
+      expect(opened?.ydoc.getMap('worldbuilding').get('name')).toBe('Ada');
+      const again = await service.openElementDocument('hero', username, slug);
+      expect(again?.ydoc).toBe(opened?.ydoc);
     });
   });
 });

@@ -21,7 +21,9 @@ import {
   SeparatorStyle,
 } from '../../models/publish-plan';
 import { LoggerService } from '../core/logger.service';
+import { SetupService } from '../core/setup.service';
 import { LocalStorageService } from '../local/local-storage.service';
+import { MediaSyncService } from '../local/media-sync.service';
 import { DocumentService } from '../project/document.service';
 import { ProjectStateService } from '../project/project-state.service';
 import { HtmlGeneratorService } from './html-generator.service';
@@ -251,6 +253,8 @@ describe('HtmlSiteGeneratorService', () => {
         { provide: ProjectStateService, useValue: projectStateMock },
         { provide: CoverSourceService, useValue: createCoverSourceMock() },
         { provide: LocalStorageService, useValue: localStorageMock },
+        { provide: SetupService, useValue: { getMode: () => 'local' } },
+        { provide: MediaSyncService, useValue: {} },
         {
           provide: WorldbuildingPublishRendererService,
           useValue: wbRendererMock,
@@ -549,6 +553,12 @@ describe('HtmlSiteGeneratorService', () => {
       expect(await read('index.html')).toContain(
         '<img src="assets/cover.png" alt="Cover" class="cover-image" />'
       );
+
+      localStorageMock.getMedia.mockResolvedValue(null);
+      const without = await service.generateSite(plan);
+      expect(without.warnings).toEqual([
+        "The cover image isn't on this device, so it was left out",
+      ]);
     });
 
     it('should move the reading column from body to the article in the stylesheet', async () => {

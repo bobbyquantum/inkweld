@@ -54,6 +54,51 @@ export function firstCanvasLayer(): CanvasLayer {
   };
 }
 
+/**
+ * The layers of a stored canvas, with a stand-in for each one that is missing.
+ *
+ * The layer list is stored whole, so when two devices change it while they are
+ * apart only one list is kept. Artwork on a layer that only the other list had
+ * is still stored but would be shown nowhere. A stand-in goes in front, where
+ * nothing hides what is on it, but behind the others when a background picture
+ * is on it, which would hide all of them. It has the missing layer's id, so
+ * every reader finds the artwork. It is not stored before the layers next
+ * change: looking at a canvas must not write to it.
+ */
+export function withMissingLayers(
+  layers: CanvasLayer[],
+  objects: CanvasObject[],
+): CanvasLayer[] {
+  // A damaged entry, here or among the objects, must not make the rest of the
+  // canvas unreadable.
+  const usable = layers.filter(Boolean);
+  const listed = new Set(usable.map((l) => l.id));
+  const missing = new Set<string>();
+  const backdrops = new Set<string>();
+  for (const object of objects) {
+    // Pins sit on an annotations overlay; their layerId is vestigial.
+    if (!object?.layerId || object.type === 'pin') continue;
+    if (listed.has(object.layerId)) continue;
+    missing.add(object.layerId);
+    if (isBackgroundImage(object)) backdrops.add(object.layerId);
+  }
+  if (missing.size === 0) return usable;
+
+  const orders = usable.map((l) => l.order);
+  let front = Math.max(-1, ...orders);
+  let back = Math.min(0, ...orders);
+  // By id, because the order of the objects changes when somebody restacks them.
+  // Not localeCompare: its order depends on the device's language.
+  const ids = [...missing].sort((a, b) => (a < b ? -1 : 1));
+  const standIns = ids.map((id) => ({
+    ...firstCanvasLayer(),
+    id,
+    name: 'Recovered layer',
+    order: backdrops.has(id) ? --back : ++front,
+  }));
+  return [...usable, ...standIns];
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Canvas Objects
 // ─────────────────────────────────────────────────────────────────────────────

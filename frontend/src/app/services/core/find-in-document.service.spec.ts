@@ -93,6 +93,64 @@ describe('FindInDocumentService', () => {
 
       expect(service.isOpen()).toBe(false);
     });
+
+    it('should end the search when another editor comes in front', () => {
+      const first = createMockEditorView('test test');
+      service.setEditor({ view: first } as unknown as Editor);
+      service.open();
+      service.search('test');
+      expect(first.dom.querySelectorAll('.find-match')).toHaveLength(2);
+
+      const second = createMockEditorView('test');
+      service.setEditor({ view: second } as unknown as Editor);
+
+      expect(service.isOpen()).toBe(false);
+      expect(service.matchCount()).toBe(0);
+      expect(first.dom.querySelectorAll('.find-match')).toHaveLength(0);
+    });
+
+    it('should keep the search when the same editor registers again', () => {
+      const editor = {
+        view: createMockEditorView('test'),
+      } as unknown as Editor;
+      service.setEditor(editor);
+      service.open();
+      service.search('test');
+
+      service.setEditor(editor);
+
+      expect(service.isOpen()).toBe(true);
+      expect(service.matchCount()).toBe(1);
+    });
+
+    it('should let go of the editor it has, but of no other', () => {
+      const editor = { view: createMockEditorView() } as unknown as Editor;
+      service.setEditor(editor);
+      service.open();
+
+      service.releaseEditor({
+        view: createMockEditorView(),
+      } as unknown as Editor);
+      expect(service.isOpen()).toBe(true);
+
+      service.releaseEditor(editor);
+      expect(service.isOpen()).toBe(false);
+      service.open();
+      expect(service.isOpen()).toBe(false);
+    });
+
+    it('should let go of an editor that is gone already', () => {
+      const view = createMockEditorView('test');
+      const editor = { view } as unknown as Editor;
+      service.setEditor(editor);
+      service.open();
+      service.search('test');
+      view.destroy();
+
+      service.releaseEditor(editor);
+
+      expect(service.isOpen()).toBe(false);
+    });
   });
 
   it('offers replacing once the document becomes editable', () => {

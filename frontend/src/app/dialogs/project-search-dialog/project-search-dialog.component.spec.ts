@@ -1,4 +1,8 @@
-import { provideZonelessChangeDetection, signal } from '@angular/core';
+import {
+  provideZonelessChangeDetection,
+  signal,
+  type WritableSignal,
+} from '@angular/core';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import {
   MAT_DIALOG_DATA,
@@ -6,6 +10,7 @@ import {
   MatDialogRef,
 } from '@angular/material/dialog';
 import { type Element, ElementType } from '@inkweld/index';
+import { type TagDefinition } from '@models/tag.model';
 import { type MockedObject, vi } from 'vitest';
 
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
@@ -53,6 +58,8 @@ describe('ProjectSearchDialogComponent', () => {
   let mockProjectState: MockedObject<ProjectStateService>;
   let mockFindInDocument: MockedObject<FindInDocumentService>;
   let mockTagService: Partial<TagService>;
+  let allTags: WritableSignal<TagDefinition[]>;
+  let elements: WritableSignal<Element[]>;
   let mockRelationshipService: Partial<RelationshipService>;
   let mockWorldbuildingService: Partial<WorldbuildingService>;
 
@@ -69,13 +76,16 @@ describe('ProjectSearchDialogComponent', () => {
         .mockResolvedValue(
           undefined
         ) as MockedObject<ProjectSearchService>['search'],
+      rememberedFilters: vi.fn().mockReturnValue(null),
+      rememberFilters: vi.fn(),
     } as Partial<
       MockedObject<ProjectSearchService>
     > as MockedObject<ProjectSearchService>;
 
+    elements = signal<Element[]>([]);
     mockProjectState = {
       openDocument: vi.fn(),
-      elements: signal<Element[]>([]),
+      elements,
       project: signal(undefined),
     } as Partial<
       MockedObject<ProjectStateService>
@@ -88,8 +98,9 @@ describe('ProjectSearchDialogComponent', () => {
       MockedObject<FindInDocumentService>
     > as MockedObject<FindInDocumentService>;
 
+    allTags = signal<TagDefinition[]>([]);
     mockTagService = {
-      allTags: signal([]),
+      allTags,
       elementTags: signal([]),
       getElementsWithTag: vi.fn().mockReturnValue([]),
     };
@@ -338,6 +349,176 @@ describe('ProjectSearchDialogComponent', () => {
         expect.any(AbortSignal),
         expect.objectContaining({ tagIds: ['tag-1'] })
       );
+    });
+
+    it('should list the given tags first, each in its own colour', () => {
+      const tag = (id: string, color: string) => ({
+        id,
+        name: id,
+        icon: 'label',
+        color,
+      });
+      allTags.set([tag('tag-0', '#212121'), tag('tag-1', '#ffd600')]);
+      fixture.detectChanges();
+
+      const chips = [
+        ...(fixture.nativeElement as HTMLElement).querySelectorAll<HTMLElement>(
+          '.tag-chip'
+        ),
+      ];
+      expect(
+        chips.map(chip => [
+          chip.dataset['testid'],
+          chip.style.getPropertyValue('--tag-color'),
+          chip.style.getPropertyValue('--tag-text-color'),
+        ])
+      ).toEqual([
+        ['filter-tag-tag-1', '#ffd600', '#000000'],
+        ['filter-tag-tag-0', '#212121', '#ffffff'],
+      ]);
+    });
+  });
+
+  describe('remembered filters', () => {
+    const tag = (id: string) => ({
+      id,
+      name: id,
+      icon: 'label',
+      color: '#000',
+    });
+
+    it('should open with the filters it was closed with', () => {
+      allTags.set([tag('tag-0'), tag('tag-1')]);
+      mockProjectSearchService.rememberedFilters.mockReturnValue({
+        tagIds: ['tag-1', 'deleted-tag'],
+        elementTypes: [ElementType.Item],
+        schemaIds: ['deleted-schema'],
+        relatedToElementId: 'deleted-element',
+        panelOpen: true,
+      });
+
+      const reopened = TestBed.createComponent(
+        ProjectSearchDialogComponent
+      ).componentInstance;
+
+      expect(reopened.selectedTagIds()).toEqual(['tag-1']);
+      expect(reopened.selectedElementTypes()).toEqual([ElementType.Item]);
+      expect(reopened.selectedSchemaIds()).toEqual([]);
+      expect(reopened.relatedToElementId()).toBe('');
+      expect(reopened.showFilters()).toBe(true);
+      expect(reopened.availableTags().map(t => t.id)).toEqual([
+        'tag-1',
+        'tag-0',
+      ]);
+    });
+
+    it('should show whom the elements are related to', () => {
+      mockRelationshipService.hasRelationships = () => true;
+      elements.set([makeElement('el-1', 'Ada'), makeElement('el-2', 'Ben')]);
+      mockProjectSearchService.rememberedFilters.mockReturnValue({
+        relatedToElementId: 'el-2',
+        panelOpen: true,
+      });
+
+      const reopened = TestBed.createComponent(ProjectSearchDialogComponent);
+      reopened.detectChanges();
+      const select = (
+        reopened.nativeElement as HTMLElement
+      ).querySelector<HTMLSelectElement>('[data-testid="filter-related-to"]')!;
+      expect(select.value).toBe('el-2');
+
+      reopened.componentInstance.clearFilters();
+      reopened.detectChanges();
+      expect(select.value).toBe('');
+    });
+
+    it('should hand over its filters when it closes', () => {
+      component.toggleFilters();
+      component.toggleTag('tag-1');
+      fixture.destroy();
+
+      expect(mockProjectSearchService.rememberFilters).toHaveBeenCalledWith(
+        expect.objectContaining({ tagIds: ['tag-1'], panelOpen: true })
+      );
+    });
+  });
+
+  describe('picker', () => {
+    const find = (id: string) =>
+      (fixture.nativeElement as HTMLElement).querySelector<HTMLElement>(
+        `[data-testid="${id}"]`
+      );
+
+    beforeEach(() => {
+      allTags.set([
+        { id: 'tag-0', name: 'Hero', icon: 'label', color: '#212121' },
+        { id: 'tag-1', name: 'Villain', icon: 'label', color: '#ffd600' },
+      ]);
+      component.toggleFilters();
+      fixture.detectChanges();
+      find('find-tags')!.click();
+      fixture.detectChanges();
+    });
+
+    it('should list the tags that match what is typed', () => {
+      const input = find('filter-picker-input') as HTMLInputElement;
+      input.value = 'vil';
+      input.dispatchEvent(new Event('input'));
+      fixture.detectChanges();
+
+      expect(find('filter-picker-item-tag-1')).not.toBeNull();
+      expect(find('filter-picker-item-tag-0')).toBeNull();
+    });
+
+    it('should filter by the tapped tag and list it first afterwards', () => {
+      find('filter-picker-item-tag-1')!.click();
+      fixture.detectChanges();
+      expect(component.selectedTagIds()).toEqual(['tag-1']);
+      expect(
+        find('filter-picker-item-tag-1')!.getAttribute('aria-pressed')
+      ).toBe('true');
+
+      find('filter-picker-done')!.click();
+      fixture.detectChanges();
+      expect(find('filter-picker')).toBeNull();
+      expect(component.availableTags()[0].id).toBe('tag-1');
+    });
+
+    it('should pick schemas too', () => {
+      component.openPicker('schemas', document.createElement('div'));
+      component.togglePickerItem('schema-1');
+      expect(component.selectedSchemaIds()).toEqual(['schema-1']);
+    });
+
+    it('should take the focus from the button that it covers', () => {
+      expect(document.activeElement).toBe(find('filter-picker'));
+    });
+
+    it('should show the start of the row afterwards, where the chosen are', () => {
+      const row = find('filter-tag-tag-0')!.parentElement!;
+      row.scrollLeft = 50;
+      find('filter-picker-done')!.click();
+      fixture.detectChanges();
+      expect(row.scrollLeft).toBe(0);
+    });
+
+    it('should not open the result behind it on Enter', () => {
+      component.onDocumentKeydown(
+        new KeyboardEvent('keydown', { key: 'Enter' })
+      );
+      expect(component.picker()).toBe('tags');
+      expect(mockDialogRef.close).not.toHaveBeenCalled();
+    });
+
+    it('should go back on Escape, and not pass it on to the dialog', () => {
+      const passedOn = vi.fn();
+      fixture.nativeElement.addEventListener('keydown', passedOn);
+      find('filter-picker-input')!.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })
+      );
+
+      expect(component.picker()).toBeNull();
+      expect(passedOn).not.toHaveBeenCalled();
     });
   });
 

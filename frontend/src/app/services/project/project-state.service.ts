@@ -21,7 +21,11 @@ import {
   isLinkableObject,
   LIGHT_PAGE,
 } from '@models/canvas.model';
-import { type CanvasContents, type CanvasEdit } from '@models/canvas-edit';
+import {
+  type CanvasContents,
+  type CanvasEdit,
+  parseCanvasId,
+} from '@models/canvas-edit';
 import type { CoverSource } from '@models/cover-source';
 import type { HomePage } from '@models/home-page';
 import { type ProjectElement } from '@models/project-element';
@@ -1131,8 +1135,13 @@ export class ProjectStateService implements OnDestroy {
    * A canvas is stored per object rather than as a blob on its element, so
    * concurrent drawing merges instead of overwriting.
    */
-  getCanvasContents(elementId: string): CanvasContents | null {
-    return this.syncProvider?.getCanvasContents(elementId) ?? null;
+  getCanvasContents(canvasId: string): CanvasContents | null {
+    return this.syncProvider?.getCanvasContents(canvasId) ?? null;
+  }
+
+  /** Ids of every canvas that has synced contents, those in tabs included. */
+  listCanvasIds(): string[] {
+    return this.syncProvider?.listCanvasIds() ?? [];
   }
 
   /**
@@ -1140,15 +1149,15 @@ export class ProjectStateService implements OnDestroy {
    * canvas opened while the project is still connecting starts receiving
    * updates as soon as it does.
    */
-  canvasContents$(elementId: string): Observable<CanvasContents> {
+  canvasContents$(canvasId: string): Observable<CanvasContents> {
     return this.syncProviderSubject.pipe(
-      switchMap(provider => provider?.canvasContents$(elementId) ?? EMPTY)
+      switchMap(provider => provider?.canvasContents$(canvasId) ?? EMPTY)
     );
   }
 
   /** Apply a granular canvas change (added, changed and removed objects). */
   applyCanvasEdit(
-    elementId: string,
+    canvasId: string,
     edit: CanvasEdit,
     options?: ApplyCanvasEditOptions
   ): void {
@@ -1160,12 +1169,7 @@ export class ProjectStateService implements OnDestroy {
       this.logger.warn('ProjectState', 'Cannot edit canvas - no sync provider');
       return;
     }
-    this.syncProvider.applyCanvasEdit(elementId, edit, options);
-  }
-
-  /** Seed a canvas that has no synced contents yet (e.g. from an archive). */
-  seedCanvasContents(elementId: string, contents: CanvasContents): void {
-    this.syncProvider?.seedCanvasContents(elementId, contents);
+    this.syncProvider.applyCanvasEdit(canvasId, edit, options);
   }
 
   // ─────────────────────────────────────────────────────────────────────────────
@@ -1254,7 +1258,8 @@ export class ProjectStateService implements OnDestroy {
     void this.worldbuildingService.initializeWorldbuildingElement(
       newElement,
       project.username,
-      project.slug
+      project.slug,
+      true
     );
 
     return newElement.id;
@@ -1483,12 +1488,12 @@ export class ProjectStateService implements OnDestroy {
     // A deleted canvas can no longer be the cover's source; the last raster
     // stays as a plain cover.
     const source = this.coverSource();
-    if (source && deletedIds.has(source.elementId)) {
+    if (source && deletedIds.has(parseCanvasId(source.elementId).elementId)) {
       this.setCoverSource(undefined);
     }
 
-    for (const canvasId of provider.listCanvasElementIds()) {
-      if (deletedIds.has(canvasId)) {
+    for (const canvasId of provider.listCanvasIds()) {
+      if (deletedIds.has(parseCanvasId(canvasId).elementId)) {
         provider.deleteCanvas(canvasId);
         continue;
       }
@@ -1557,7 +1562,7 @@ export class ProjectStateService implements OnDestroy {
     elementId: string,
     metadata: Record<string, string>
   ): void {
-    if (this.publicContext.active()) {
+    if (!this.canWrite()) {
       this.logger.warn(
         'ProjectState',
         'Cannot edit read-only element metadata'
@@ -1838,24 +1843,23 @@ export class ProjectStateService implements OnDestroy {
 
     const result = this.tabManager.openDocument(element);
 
-    // Initialize worldbuilding data if needed
-    if (result.wasCreated && result.tab.type === 'worldbuilding') {
-      void this.initializeWorldbuildingForElement(element);
-
-      // Cache icon for custom types
-      if (element.type.startsWith('CUSTOM_')) {
-        try {
-          const icon = this.worldbuildingService.getIconForType(
-            element.type,
-            project.username,
-            project.slug
-          );
-          const updatedElement = { ...element };
-          updatedElement.metadata = { ...element.metadata, icon };
-          this.tabManager.updateTabElement(element.id, updatedElement);
-        } catch (err) {
-          console.warn(`Failed to load icon for ${element.type}:`, err);
-        }
+    // Cache icon for custom types
+    if (
+      result.wasCreated &&
+      result.tab.type === 'worldbuilding' &&
+      element.type.startsWith('CUSTOM_')
+    ) {
+      try {
+        const icon = this.worldbuildingService.getIconForType(
+          element.type,
+          project.username,
+          project.slug
+        );
+        const updatedElement = { ...element };
+        updatedElement.metadata = { ...element.metadata, icon };
+        this.tabManager.updateTabElement(element.id, updatedElement);
+      } catch (err) {
+        console.warn(`Failed to load icon for ${element.type}:`, err);
       }
     }
 
@@ -2106,6 +2110,8 @@ export class ProjectStateService implements OnDestroy {
    * Check if a document should show an unavailable warning.
    * Returns true if the document is a remote element that hasn't been synced yet
    * (i.e. it's in server mode, wasn't created locally, and has no IndexedDB data).
+   * A worldbuilding element is also checked in cloud mode, and by its content: a
+   * look at its form must not turn it into a blank one.
    *
    * @param elementType - 'worldbuilding' for worldbuilding elements (which use
    *   a different IndexedDB key format), or 'document' (default) for regular documents.
@@ -2116,20 +2122,31 @@ export class ProjectStateService implements OnDestroy {
   ): Promise<boolean> {
     if (this.publicContext.active()) return false;
     // In local mode, all documents are available locally
-    if (this.setupService.getMode() !== 'server') return false;
+    const mode = this.setupService.getMode();
+    const isWorldbuilding = elementType === 'worldbuilding';
+    if (mode !== 'server' && !(mode === 'cloud' && isWorldbuilding)) {
+      return false;
+    }
 
     // Locally created documents are always available (they're genuinely new)
     if (this.locallyCreatedElementIds.has(elementId)) return false;
 
-    // Check if the document has content in IndexedDB
     const project = this.project();
     if (!project) return false;
+    const { username, slug } = project;
 
-    // Worldbuilding elements use a different doc id format; both kinds are
-    // stored under a profile-scoped name
-    const docId = `${project.username}:${project.slug}:${elementId}`;
+    if (isWorldbuilding) {
+      return !(await this.worldbuildingService.isContentKnown(
+        elementId,
+        username,
+        slug
+      ));
+    }
+
+    // Check if the document has content in IndexedDB, where it is stored under
+    // a profile-scoped name
     const dbName = this.storageContext.prefixDocumentId(
-      elementType === 'worldbuilding' ? `worldbuilding:${docId}` : docId
+      `${username}:${slug}:${elementId}`
     );
     const hasContent = await this.checkDocumentInIndexedDB(dbName);
     return !hasContent;
@@ -2651,19 +2668,6 @@ export class ProjectStateService implements OnDestroy {
   // ─────────────────────────────────────────────────────────────────────────────
   // Worldbuilding
   // ─────────────────────────────────────────────────────────────────────────────
-
-  private async initializeWorldbuildingForElement(
-    element: Element
-  ): Promise<void> {
-    const project = this.project();
-    if (element.id && project) {
-      await this.worldbuildingService.initializeWorldbuildingElement(
-        element,
-        project.username,
-        project.slug
-      );
-    }
-  }
 
   private enrichElementsWithIcons(elements: Element[]): void {
     const project = this.project();

@@ -299,17 +299,15 @@ describe('CommentPanelComponent', () => {
       const spy = vi.fn();
       component.localReply.subscribe(spy);
 
-      const input = document.createElement('input');
-      input.value = '  Local reply  ';
-
-      await component.onReply(makeThread(), input);
+      component.setDraft('thread-1', '  Local reply  ');
+      await component.onReply(makeThread());
 
       expect(spy).toHaveBeenCalledWith({
         commentId: 'thread-1',
         text: 'Local reply',
       });
       expect(mockCommentService.addMessage).not.toHaveBeenCalled();
-      expect(input.value).toBe('');
+      expect(component.draftOf('thread-1')).toBe('');
     });
 
     it('should show the reply input for an expanded local thread', () => {
@@ -453,14 +451,11 @@ describe('CommentPanelComponent', () => {
       component.threads.set([thread]);
       fixture.detectChanges();
 
-      // Create a mock input element
-      const mockInput = document.createElement('input');
-      mockInput.value = 'Server reply';
-
       const updatedSpy = vi.fn();
       component.commentUpdated.subscribe(updatedSpy);
 
-      await component.onReply(thread, mockInput);
+      component.setDraft('thread-1', 'Server reply');
+      await component.onReply(thread);
 
       expect(updatedSpy).toHaveBeenCalledWith({
         commentId: 'thread-1',
@@ -472,7 +467,98 @@ describe('CommentPanelComponent', () => {
         'thread-1',
         'Server reply'
       );
-      expect(mockInput.value).toBe('');
+      expect(component.draftOf('thread-1')).toBe('');
+    });
+  });
+
+  describe('writing a reply on a server', () => {
+    const query = <T extends HTMLElement>(testId: string) =>
+      fixture.nativeElement.querySelector(`[data-testid="${testId}"]`) as T;
+    const field = () => query<HTMLInputElement>('panel-reply-input');
+    const sendButton = () => query<HTMLButtonElement>('panel-reply-btn');
+    const write = (text: string) => {
+      field().value = text;
+      field().dispatchEvent(new Event('input'));
+      fixture.detectChanges();
+    };
+
+    beforeEach(async () => {
+      mockCommentService.isServerMode = true;
+      mockCommentService.listDocumentComments.mockResolvedValue([
+        makeThread(),
+        makeThread({ id: 'thread-2' }),
+      ]);
+      fixture.componentRef.setInput('documentId', 'doc-1');
+      fixture.componentRef.setInput('canWrite', true);
+      fixture.componentRef.setInput('isOpen', true);
+      await fixture.whenStable();
+      component.expandedThreadId.set('thread-1');
+      fixture.detectChanges();
+    });
+
+    it('sends it with the button, which waits for a text', async () => {
+      expect(sendButton().disabled).toBe(true);
+      write('  ');
+      expect(sendButton().disabled).toBe(true);
+
+      write('By the button');
+      expect(sendButton().disabled).toBe(false);
+      sendButton().click();
+      await fixture.whenStable();
+
+      expect(mockCommentService.addMessage).toHaveBeenCalledWith(
+        'alice',
+        'my-story',
+        'thread-1',
+        'By the button'
+      );
+      expect(component.expandedThreadId()).toBe('thread-1');
+      expect(field().value).toBe('');
+    });
+
+    it('sends it once when Enter is pressed twice', async () => {
+      write('Only once');
+      const enter = () =>
+        field().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+      enter();
+      enter();
+      await fixture.whenStable();
+
+      expect(mockCommentService.addMessage).toHaveBeenCalledOnce();
+    });
+
+    it('gives the text back when it could not be sent', async () => {
+      mockCommentService.addMessage.mockRejectedValueOnce(new Error('offline'));
+      write('A long answer');
+      sendButton().click();
+      await fixture.whenStable();
+
+      expect(field().value).toBe('A long answer');
+      expect(sendButton().disabled).toBe(false);
+    });
+
+    it('keeps it while another thread is open', () => {
+      write('Half a sent');
+      component.expandedThreadId.set('thread-2');
+      fixture.detectChanges();
+      expect(field().value).toBe('');
+
+      component.expandedThreadId.set('thread-1');
+      fixture.detectChanges();
+      expect(field().value).toBe('Half a sent');
+    });
+
+    it('leaves the list on the page while it is loaded again', async () => {
+      const list = () =>
+        fixture.nativeElement.querySelector('.comment-panel__gutter');
+      const before = list();
+      const reloaded = component['fetchThreads']();
+      fixture.detectChanges();
+      expect(list()).toBe(before);
+
+      await reloaded;
+      fixture.detectChanges();
+      expect(list()).toBe(before);
     });
   });
 

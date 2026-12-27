@@ -61,6 +61,16 @@ export function rectsIntersect(
   );
 }
 
+/**
+ * Whether a Konva event came from the middle or the right mouse button. Konva
+ * reports presses and clicks of every button, but only the left one, a finger
+ * or a pen selects, opens and draws; the right one is for the context menu.
+ */
+export function isMiddleOrRightButton({ evt }: { evt?: unknown }): boolean {
+  const button = (evt as Partial<MouseEvent> | undefined)?.button;
+  return button === 1 || button === 2;
+}
+
 /** The CSS font shorthand for a text object, as `document.fonts` wants it. */
 export function canvasFontQuery(
   obj: Pick<CanvasText, 'fontFamily' | 'fontSize' | 'fontStyle'>

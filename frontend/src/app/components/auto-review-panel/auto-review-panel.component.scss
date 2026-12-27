@@ -149,18 +149,19 @@
     width: 100%;
   }
 
+  // Scrolls with the text, whose own scrollbar stands beside it
   &__gutter {
     flex: 1;
-    overflow: hidden;
+    min-height: 0;
     position: relative;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: none;
   }
 
   &__gutter-inner {
-    position: absolute;
-    top: 0;
-    left: 0;
-    right: 0;
-    will-change: transform;
+    position: relative;
+    min-height: var(--scroll-with-height, 100%);
   }
 
   &__suggestion {

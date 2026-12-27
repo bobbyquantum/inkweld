@@ -10,12 +10,17 @@ online/visibility handlers, so the first handshake's failure must not be the
 end. `YjsElementSyncProvider` and `DocumentService` (open editors) retry it
 with `ReconnectScheduler` (`reconnect-scheduler.ts`: equal-jitter backoff to
 60 s, waits for `online` while the browser is offline, one attempt at a time,
-stops on a hard denial or teardown). `SystemConfigService` (features),
-`UserService` (`/users/me`) and `VersionCompatibilityService` (`/health`)
-re-run a fetch that failed at startup the same way, only for server profiles.
-These three check `destroyRef.destroyed` before starting a scheduler: the fetch
-can fail after the service is gone (a spec's TestBed reset), and nothing would
-ever stop a scheduler started then.
+stops on a hard denial or teardown). `WorldbuildingService` keeps the document
+of every element that was read, and an export or a publication reads them all,
+so there one scheduler retries for all of them, four sockets at a time. Those
+that were only read get at most 100 sockets this way: a browser opens 200 to
+255, and without room a chapter would not sync.
+`SystemConfigService` (features), `UserService` (`/users/me`) and
+`VersionCompatibilityService` (`/health`) re-run a fetch that failed at
+startup the same way, only for server profiles. These three check
+`destroyRef.destroyed` before starting a scheduler: the fetch can fail after
+the service is gone (a spec's TestBed reset), and nothing would ever stop a
+scheduler started then.
 An unreachable `/health` leaves compatibility unknown; never store it as
 incompatible, or `syncBlocked` keeps every connection local after the network
 is back. `createAuthenticatedWebsocketProvider` destroys its provider on any
@@ -114,6 +119,11 @@ offline, merge into two copies of everything.
   is the order within a folder. The stored `order` can repeat, and after a
   merge even decrease: rows whose `order` alone changed are not rewritten.
   `readElementRows` fills in the index.
+- A row is written as a whole, so of two changes to one row only one stays. What
+  people type into the pages of a publish plan is therefore not in its row but
+  in the `planTexts` map (`plan-texts.ts`): use `readPlanRows` and
+  `writePlanRows` for `publishPlans`. No release could edit these texts while
+  they were in the row, so this needed no protocol bump.
 - No sync protocol bump: older builds read what this writes. One that is still
   open replaces the whole list with each edit, so an edit made at the same
   moment elsewhere can lose to its copy, but updated clients never show
@@ -146,3 +156,23 @@ server side (revision tokens on Bun and Workers) is in `backend/AGENTS.md` and
 The planner is deliberately conservative: a bug can only cause extra syncs,
 never a missed edit. Keep it that way. The priority document is always
 force-synced.
+
+## Sending a whole project
+
+Design: `docs/site/docs/developer/architecture.md` → "Sending a Whole Project".
+
+- **Only `ProjectUploadService.send()` may call a project moved, sent or safe
+  to delete.** A finished handshake proves nothing, because the server drops a
+  viewer's edits and messages over its limits without a reply. `confirm` in
+  `DocumentService` asks for the server's own copy and compares.
+- `reached: false` means that the server couldn't be asked: `missing` is then
+  what isn't known to be there, even when it is empty.
+- `projectId` in a checkpoint is the id of the server's project that confirmed
+  the document. Never replace it with the address: a project deleted and made
+  again at the same address holds nothing yet. Checkpoints of older versions
+  have none and count as not confirmed.
+- **Every button that deletes the copy on this device** gives the confirmation
+  dialog a `check` from `LocalCopyCheckService`. The answer may need typing but
+  must stay possible: the server may be gone for good.
+- Both services bring `DocumentService` and the whole editor with them, so the
+  app shell loads them with `import()` only (as `BackgroundSyncService` does).
