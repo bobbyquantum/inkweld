@@ -3127,6 +3127,35 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
     return true;
   }
 
+  /**
+   * Rate-limits reconnections per document and account (server-side DoS
+   * immunity). Runs AFTER auth so callers without access can't use up
+   * anybody's budget; public viewers have one of their own. A single
+   * old/buggy/malicious client can otherwise reconnect every ~100ms, each
+   * reconnect re-loading the full document from storage + re-running queries.
+   * Closes the socket and returns true when the budget is used up.
+   */
+  private closeIfOpenedTooOften(
+    ws: WebSocket,
+    documentId: string,
+    userId: string,
+    isPublicViewer: boolean
+  ): boolean {
+    const rateLimit = checkWsRateLimit(
+      this.wsRateBudgets,
+      `${documentId}|${userId}`,
+      Date.now(),
+      isPublicViewer ? PUBLIC_WS_LIMIT : ACCOUNT_WS_LIMIT
+    );
+    if (rateLimit.allowed) return false;
+    projDOLog.warn(
+      `Rate-limited WS reconnect for ${documentId} (${rateLimit.retryAfterMs}ms cooldown remaining)`
+    );
+    safeSend(ws, 'access-denied:rate-limited');
+    safeClose(ws, WS_CLOSE_RATE_LIMITED, 'access-denied:rate-limited');
+    return true;
+  }
+
   private async handleAuthMessage(
     ws: WebSocket,
     connInfo: ConnectionInfo,
@@ -3209,26 +3238,7 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
         return;
       }
 
-      // ────────────────────────────────────────────────────────────────────
-      // Rate-limit reconnections per document and account (server-side DoS
-      // immunity). Applied AFTER auth so callers without access can't use up
-      // anybody's budget; public viewers have one of their own. A single
-      // old/buggy/malicious client can otherwise reconnect every ~100ms, each
-      // reconnect re-loading the full document from storage + re-running
-      // queries.
-      // ────────────────────────────────────────────────────────────────────
-      const rateLimit = checkWsRateLimit(
-        this.wsRateBudgets,
-        `${connInfo.documentId}|${identity.userId}`,
-        Date.now(),
-        isPublicViewer ? PUBLIC_WS_LIMIT : ACCOUNT_WS_LIMIT
-      );
-      if (!rateLimit.allowed) {
-        projDOLog.warn(
-          `Rate-limited WS reconnect for ${connInfo.documentId} (${rateLimit.retryAfterMs}ms cooldown remaining)`
-        );
-        safeSend(ws, 'access-denied:rate-limited');
-        safeClose(ws, WS_CLOSE_RATE_LIMITED, 'access-denied:rate-limited');
+      if (this.closeIfOpenedTooOften(ws, connInfo.documentId, identity.userId, isPublicViewer)) {
         return;
       }
 
