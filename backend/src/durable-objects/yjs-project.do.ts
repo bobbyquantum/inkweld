@@ -140,7 +140,12 @@ const FLUSH_BEFORE_ROUTES: ReadonlySet<string> = new Set([
   '/api/storage-keys',
   '/api/storage-size',
 ]);
-import { checkWsRateLimit } from './ws-rate-limiter';
+import {
+  ACCOUNT_WS_LIMIT,
+  checkWsRateLimit,
+  PUBLIC_WS_LIMIT,
+  type WsRateBudget,
+} from './ws-rate-limiter';
 import { SESSION_RECHECK_MS } from '../utils/session-validity';
 import { recheckSocketSessions } from '../utils/socket-session-recheck';
 import {
@@ -409,14 +414,12 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
   private readonly docStorage: YjsDocStorage;
   private projectId: string = '';
   /**
-   * Per-document WS reconnect timestamps (unix ms). Used to rate-limit
-   * reconnections so a single buggy/old/malicious client can't DoS the DO
-   * with rapid reconnect cycles — each cycle re-loads the document from
-   * storage (thousands of row reads) and re-runs auth DB queries. Sliding
-   * window: allows up to 3 quick reconnects in 10s (legitimate multi-tab /
-   * page navigation), then throttles at 5s intervals.
+   * How often each account may still open each document. Rate-limits
+   * reconnections so a single buggy/old/malicious client can't DoS the DO with
+   * rapid reconnect cycles — each cycle re-loads the document from storage
+   * (thousands of row reads) and re-runs auth DB queries.
    */
-  private readonly lastWsAcceptMs = new Map<string, number[]>();
+  private readonly wsRateBudgets = new Map<string, WsRateBudget>();
   /** Per-doc element snapshots used for CRUD activity event diffing. */
   private readonly elementSnapshots: Map<string, ElementsSnapshot> = new Map();
 
@@ -3124,6 +3127,35 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
     return true;
   }
 
+  /**
+   * Rate-limits reconnections per document and account (server-side DoS
+   * immunity). Runs AFTER auth so callers without access can't use up
+   * anybody's budget; public viewers have one of their own. A single
+   * old/buggy/malicious client can otherwise reconnect every ~100ms, each
+   * reconnect re-loading the full document from storage + re-running queries.
+   * Closes the socket and returns true when the budget is used up.
+   */
+  private closeIfOpenedTooOften(
+    ws: WebSocket,
+    documentId: string,
+    userId: string,
+    isPublicViewer: boolean
+  ): boolean {
+    const rateLimit = checkWsRateLimit(
+      this.wsRateBudgets,
+      `${documentId}|${userId}`,
+      Date.now(),
+      isPublicViewer ? PUBLIC_WS_LIMIT : ACCOUNT_WS_LIMIT
+    );
+    if (rateLimit.allowed) return false;
+    projDOLog.warn(
+      `Rate-limited WS reconnect for ${documentId} (${rateLimit.retryAfterMs}ms cooldown remaining)`
+    );
+    safeSend(ws, 'access-denied:rate-limited');
+    safeClose(ws, WS_CLOSE_RATE_LIMITED, 'access-denied:rate-limited');
+    return true;
+  }
+
   private async handleAuthMessage(
     ws: WebSocket,
     connInfo: ConnectionInfo,
@@ -3206,22 +3238,7 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
         return;
       }
 
-      // ────────────────────────────────────────────────────────────────────
-      // Rate-limit reconnections per documentId (server-side DoS immunity).
-      // Applied AFTER auth so unauthenticated callers can't exhaust the
-      // cooldown for legitimate clients. A single old/buggy/malicious client
-      // can otherwise reconnect every ~100ms, each reconnect re-loading the
-      // full document from storage + re-running queries. The sliding window
-      // allows 3 rapid reconnects in 10s (legitimate multi-tab / page
-      // navigation), then throttles at 5s intervals.
-      // ────────────────────────────────────────────────────────────────────
-      const rateLimit = checkWsRateLimit(this.lastWsAcceptMs, connInfo.documentId, Date.now());
-      if (!rateLimit.allowed) {
-        projDOLog.warn(
-          `Rate-limited WS reconnect for ${connInfo.documentId} (${rateLimit.retryAfterMs}ms cooldown remaining)`
-        );
-        safeSend(ws, 'access-denied:rate-limited');
-        safeClose(ws, WS_CLOSE_RATE_LIMITED, 'access-denied:rate-limited');
+      if (this.closeIfOpenedTooOften(ws, connInfo.documentId, identity.userId, isPublicViewer)) {
         return;
       }
 

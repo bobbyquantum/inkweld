@@ -29,6 +29,7 @@ import { BackgroundService } from './services/core/background.service';
 import { DialogGatewayService } from './services/core/dialog-gateway.service';
 import { GlobalCommandsService } from './services/core/global-commands.service';
 import { GlobalShortcutService } from './services/core/global-shortcut.service';
+import { LoadFailureService } from './services/core/load-failure.service';
 import { LocaleService } from './services/core/locale.service';
 import { PublicProjectContextService } from './services/core/public-project-context.service';
 import { PwaInstallService } from './services/core/pwa-install.service';
@@ -72,6 +73,7 @@ export class AppComponent implements OnInit {
   private readonly localeService = inject(LocaleService);
   protected readonly updateService = inject(UpdateService);
   private readonly whatsNew = inject(WhatsNewService);
+  private readonly loadFailure = inject(LoadFailureService);
   private readonly pwaInstall = inject(PwaInstallService);
   protected readonly versionCompatibility = inject(VersionCompatibilityService);
   protected readonly viewportService = inject(ViewportService);
@@ -127,6 +129,8 @@ export class AppComponent implements OnInit {
     this.updateService.initialize();
     // Once per version: "Updated to Inkweld X · What's new".
     this.whatsNew.initialize();
+    // Pages and dialogs whose code can't be loaded, e.g. after an update.
+    this.loadFailure.initialize();
     this.pwaInstall.initialize();
     // Registers WebMCP tools for browser AI agents once the user opts in.
     this.webMcp.start();
