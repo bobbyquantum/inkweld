@@ -116,16 +116,13 @@ function parseAstElement(xml: string, pos: number, marks: MarkMap): ParseResult 
 
   // Structural element
   const tagName = NODE_TAG_ALIASES[lowerTagName] ?? rawTagName;
-  const parsedAttrs: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(rawAttrs)) {
-    parsedAttrs[k] = parseAttrValue(v);
-  }
+  const attrs = typedNodeAttrs(tagName, rawAttrs);
 
   const selfClosing = xml[cursor] === '/' && xml[cursor + 1] === '>';
   if (selfClosing) {
     cursor += 2;
     return {
-      nodes: [{ type: 'element', name: tagName, attrs: typedNodeAttrs(tagName, parsedAttrs), children: [] }],
+      nodes: [{ type: 'element', name: tagName, attrs, children: [] }],
       pos: cursor,
     };
   }
@@ -133,7 +130,7 @@ function parseAstElement(xml: string, pos: number, marks: MarkMap): ParseResult 
 
   const { children, cursor: afterChildren } = parseChildren(xml, cursor, rawTagName, marks);
   return {
-    nodes: [{ type: 'element', name: tagName, attrs: typedNodeAttrs(tagName, parsedAttrs), children }],
+    nodes: [{ type: 'element', name: tagName, attrs, children }],
     pos: afterChildren,
   };
 }
@@ -167,12 +164,7 @@ function parseGenericMark(
   attrs: Record<string, string>,
   marks: MarkMap
 ): ParseResult {
-  const markName = attrs['data-mark'];
-  const markAttrs: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(attrs)) {
-    if (k === 'data-mark') continue;
-    markAttrs[k] = parseAttrValue(v);
-  }
+  const { 'data-mark': markName, ...markAttrs } = attrs;
   const newMarks: MarkMap = { ...marks, [markName]: typedMarkAttrs(markName, markAttrs) };
 
   if (xml[cursor] === '/' && xml[cursor + 1] === '>') {
@@ -206,20 +198,4 @@ function parseChildren(
   }
 
   return { children, cursor };
-}
-
-/**
- * Parse an XML attribute value. Only JSON objects and arrays are
- * unmarshalled; numeric- or boolean-looking strings round-trip as raw
- * strings to avoid corrupting identifiers like `elementId="123"`.
- */
-export function parseAttrValue(value: string): unknown {
-  if (value.startsWith('{') || value.startsWith('[')) {
-    try {
-      return JSON.parse(value);
-    } catch {
-      return value;
-    }
-  }
-  return value;
 }

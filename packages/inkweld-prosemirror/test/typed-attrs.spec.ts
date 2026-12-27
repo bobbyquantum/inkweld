@@ -41,7 +41,11 @@ describe('typedNodeAttrs', () => {
     expect(typedNodeAttrs('table_cell', { colwidth: [120, 80] })).toEqual({
       colwidth: [120, 80],
     });
+    expect(typedNodeAttrs('table_cell', { colwidth: '[120,80]' })).toEqual({
+      colwidth: [120, 80],
+    });
     expect(typedNodeAttrs('table_cell', { colwidth: '120' })).toEqual({});
+    expect(typedNodeAttrs('table_cell', { colwidth: '[120' })).toEqual({});
     expect(typedNodeAttrs('table_header', { colwidth: ['120'] })).toEqual({});
   });
 
@@ -81,11 +85,36 @@ describe('typedMarkAttrs', () => {
     });
   });
 
-  it('keeps the messages of a local comment as the text they are', () => {
-    const messages = [{ id: 'm1', text: 'Hm' }];
-    expect(typedMarkAttrs('comment', { messages })).toEqual({
-      messages: JSON.stringify(messages),
+});
+
+describe('text that reads like a list', () => {
+  const messages = '[{"id": "m1", "text": "Hm"}]';
+  const xml =
+    '<paragraph><elementRef elementId="1" displayText="[1, 2]"/>' +
+    `<span data-mark="comment" messages="${messages.replaceAll('"', '&quot;')}">y</span></paragraph>`;
+
+  it('stays the text it is', () => {
+    expect(typedNodeAttrs('elementRef', { displayText: '[1, 2]' })).toEqual({
+      displayText: '[1, 2]',
     });
+    expect(typedMarkAttrs('comment', { messages })).toEqual({ messages });
+
+    const doc = new Y.Doc();
+    const fragment = doc.getXmlFragment('prosemirror');
+    applyXmlToYjsFragment(Y, doc, fragment, xml);
+    expect(serializeYjsFragmentToXml(Y, fragment)).toBe(xml);
+  });
+
+  it('is text again where an earlier version stored a list', () => {
+    expect(typedNodeAttrs('elementRef', { displayText: [1, 2] })).toEqual({
+      displayText: '[1,2]',
+    });
+    expect(typedNodeAttrs('speech', { speakerName: { a: 1 } })).toEqual({
+      speakerName: '{"a":1}',
+    });
+    expect(
+      typedMarkAttrs('comment', { messages: [{ id: 'm1', text: 'Hm' }] }),
+    ).toEqual({ messages: '[{"id":"m1","text":"Hm"}]' });
   });
 });
 

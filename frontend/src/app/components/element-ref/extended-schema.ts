@@ -38,9 +38,8 @@ import { tableNodes } from 'prosemirror-tables';
  * (markdown / HTML / EPUB / Typst-PDF) can render sensibly. Restricting
  * cells to paragraphs keeps every export path total.
  *
- * `colwidth` is stored as an array (e.g. `[120, 240]`) and survives the
- * canonical XML wire format because `parseAttrValue` JSON-parses any
- * attribute whose serialized form starts with `[`.
+ * `colwidth` is stored as an array (e.g. `[120, 240]`). It is the one
+ * attribute that `typedNodeAttrs` reads as a list from the canonical XML.
  *
  * The extra `align` cell attribute carries GFM column alignment
  * (`| :--- | :---: | ---: |`). It lives on the cell rather than on the
@@ -69,10 +68,11 @@ const inkweldTableNodes = tableNodes({
 });
 
 /**
- * Reads numbers and booleans that a document stores as text, as older versions
- * did after a restore, an import or an edit by an AI tool. y-prosemirror builds
- * the document with these methods and deletes any node they refuse, so without
- * this, opening such a document removes its numbered lists and tables.
+ * Reads numbers and booleans that a document stores as text, and text that it
+ * stores as a list ("[1]"), as older versions did after a restore, an import or
+ * an edit by an AI tool. y-prosemirror builds the document with these methods
+ * and deletes any node they refuse, so without this, opening such a document
+ * removes its numbered lists and tables, or shows a blank page.
  */
 class InkweldSchema extends Schema {
   override node(

@@ -400,22 +400,22 @@ describe('yjs-xml-serializer', () => {
       applyXmlToFragment(ydoc, fragment, '<custom enabled="true"/>');
 
       const child = fragment.get(0) as Y.XmlElement;
-      // Boolean-looking strings round-trip as strings (the parser only
-      // unmarshals JSON objects/arrays). This avoids corrupting attrs
-      // like commentResolved="true" that legitimately need string handling.
+      // What an attribute looks like says nothing about its type: only those
+      // that typed-attrs.ts lists hold something else than text.
       expect(child.getAttribute('enabled')).toBe('true');
     });
 
-    it('should parse JSON object attributes', () => {
+    it('should keep text that looks like a list or an object as text', () => {
       applyXmlToFragment(
         ydoc,
         fragment,
-        '<custom data=\'{"key":"value"}\'></custom>'
+        '<elementRef displayText="[1]"/><elementRef displayText="{x}"/>'
       );
 
-      const child = fragment.get(0) as Y.XmlElement;
-      const data = child.getAttribute('data') as unknown as { key: string };
-      expect(data).toEqual({ key: 'value' });
+      const texts = fragment
+        .toArray()
+        .map(child => (child as Y.XmlElement).getAttribute('displayText'));
+      expect(texts).toEqual(['[1]', '{x}']);
     });
 
     it('should keep empty attribute value as string, not parse as number 0', () => {

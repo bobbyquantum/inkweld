@@ -148,6 +148,25 @@ describe('extended-schema', () => {
     });
   });
 
+  // The editor shows a blank page when a node can't be drawn.
+  it('should draw a mention whose text was stored as a list', () => {
+    const paragraph = new Y.XmlElement('paragraph');
+    const mention = new Y.XmlElement('elementRef');
+    mention.setAttribute('elementId', 'e1');
+    mention.setAttribute('displayText', [1] as unknown as string);
+    paragraph.insert(0, [mention]);
+    const fragment = new Y.Doc().getXmlFragment('prosemirror');
+    fragment.insert(0, [paragraph]);
+
+    const doc = yXmlFragmentToProseMirrorRootNode(fragment, extendedSchema);
+    const page = document.createElement('div');
+    page.append(
+      DOMSerializer.fromSchema(extendedSchema).serializeFragment(doc.content)
+    );
+
+    expect(page.textContent).toBe('[1]');
+  });
+
   describe('table nodes', () => {
     const schema = buildInkweldSchema();
 

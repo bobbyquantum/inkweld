@@ -22,7 +22,6 @@ export {
   TAG_TO_MARK,
 } from './tags';
 export {
-  parseAttrValue,
   parseXmlToYjsNodes,
   type MarkMap,
   type YxmlNode,
@@ -49,7 +48,6 @@ export {
 } from './sections';
 export {
   parseXmlToAst,
-  parseAttrValue as parseAstAttrValue,
   type AstElement,
   type AstNode,
   type AstText,

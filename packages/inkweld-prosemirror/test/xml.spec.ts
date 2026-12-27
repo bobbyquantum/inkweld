@@ -15,7 +15,6 @@ import {
   escapeXmlText,
   skipTopLevelWhitespace,
   parseXmlToYjsNodes,
-  parseAttrValue,
   applyXmlToYjsFragment,
   serializeYjsFragmentToXml,
   xmlContentToText,
@@ -111,30 +110,8 @@ describe('skipTopLevelWhitespace', () => {
 });
 
 // ---------------------------------------------------------------------------
-// parser.ts (parseXmlToYjsNodes / parseAttrValue)
+// parser.ts (parseXmlToYjsNodes)
 // ---------------------------------------------------------------------------
-
-describe('parseAttrValue', () => {
-  it('returns plain strings unchanged', () => {
-    expect(parseAttrValue('hello')).toBe('hello');
-    expect(parseAttrValue('123')).toBe('123');
-    expect(parseAttrValue('true')).toBe('true');
-    expect(parseAttrValue('')).toBe('');
-  });
-
-  it('parses JSON objects', () => {
-    expect(parseAttrValue('{"a":1}')).toEqual({ a: 1 });
-  });
-
-  it('parses JSON arrays', () => {
-    expect(parseAttrValue('[1,2,3]')).toEqual([1, 2, 3]);
-  });
-
-  it('falls back to the raw string when JSON is malformed', () => {
-    expect(parseAttrValue('{not json}')).toBe('{not json}');
-    expect(parseAttrValue('[oops')).toBe('[oops');
-  });
-});
 
 describe('parseXmlToYjsNodes', () => {
   // Helper: parse and attach to a fresh fragment so children are readable.
@@ -246,11 +223,14 @@ describe('parseXmlToYjsNodes', () => {
     expect(p.getAttribute('title')).toBe('a & b <c>');
   });
 
-  it('decodes JSON-encoded attribute values', () => {
-    const fragment = parseAttached(`<paragraph data='{"x":1}'>x</paragraph>`);
-    const p = fragment.get(0) as Y.XmlElement;
-    expect(p.getAttribute('data')).toEqual({ x: 1 });
-  });
+  it.each(['[1, 2]', '{"x": 1}', '[oops', '123', 'true', ''])(
+    'keeps an attribute that reads %j as the text it is',
+    (value) => {
+      const fragment = parseAttached(`<elementRef displayText='${value}'/>`);
+      const ref = fragment.get(0) as Y.XmlElement;
+      expect(ref.getAttribute('displayText')).toBe(value);
+    },
+  );
 
   it('strips XML comments', () => {
     const fragment = parseAttached(
@@ -657,10 +637,12 @@ describe('parseXmlToAst', () => {
     ]);
   });
 
-  it('parses JSON attribute values', () => {
-    const ast = parseXmlToAst(`<paragraph data='[1,2]'>x</paragraph>`);
-    const p = ast[0] as AstElement;
-    expect(p.attrs).toEqual({ data: [1, 2] });
+  it('reads an attribute as a list only where the schema has one', () => {
+    const [cell, ref] = parseXmlToAst(
+      '<table_cell colwidth="[120,80]"></table_cell><elementRef displayText="[1, 2]"/>',
+    ) as AstElement[];
+    expect(cell.attrs).toEqual({ colwidth: [120, 80] });
+    expect(ref.attrs).toEqual({ displayText: '[1, 2]' });
   });
 
   it('strips XML comments', () => {
