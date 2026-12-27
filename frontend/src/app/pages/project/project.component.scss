@@ -504,8 +504,8 @@
   border-bottom: 1px solid var(--sys-outline-variant);
 }
 
-// Desktop content area
-.desktop-content {
+// The page, below the tab bar where there is one
+.page-column {
   flex: 1;
   min-height: 0;
   min-width: 0; // Allow the content to shrink so the tab bar overflows internally
@@ -542,7 +542,7 @@
   }
 }
 
-// Mobile content
+// The page alone, on a phone
 .mobile-content-wrapper {
   display: flex;
   flex-direction: column;

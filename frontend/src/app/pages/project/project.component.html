@@ -221,200 +221,86 @@
         </mat-toolbar>
       }
 
-      @if (isMobile()) {
-        <div class="mobile-content-wrapper">
-          <!-- Content area only (tabs removed since we now use sidenav navigation) -->
-          <main id="main-content" class="content-area">
-            <router-outlet></router-outlet>
-            @if (urlElementMissing()) {
-              <ng-container *ngTemplateOutlet="missingElement"></ng-container>
-            }
-          </main>
-        </div>
-      } @else {
-        <!-- Desktop layout: sidebar + shared content (single outlet preserves routed state) -->
-        <div class="desktop-layout" [class.dense-sidebar]="denseLayout()">
-          @if (showSidebar() && !isPopout()) {
-            @if (sidebarCollapsed()) {
-              <!-- Desktop collapsed sidebar -->
-              <div class="collapsed-sidebar">
-                <!-- Top section: Expand toggle, Home, Search -->
-                <div class="collapsed-sidebar-top">
-                  <button
-                    mat-icon-button
-                    appTooltipAriaLabel
-                    (click)="toggleSidebarCollapsed()"
-                    [matTooltip]="'project.nav.expandSidebar' | transloco"
-                    data-testid="sidebar-expand-button"
-                    [attr.aria-label]="'project.nav.expandSidebar' | transloco">
-                    <mat-icon fontSet="material-symbols-outlined"
-                      >left_panel_open</mat-icon
-                    >
-                  </button>
-                  <button
-                    mat-icon-button
-                    appTooltipAriaLabel
-                    (click)="goHome()"
-                    [class.active]="projectState.selectedTabIndex() === 0"
-                    [matTooltip]="'project.nav.home' | transloco"
-                    data-testid="collapsed-home-button"
-                    [attr.aria-label]="'project.nav.home' | transloco">
-                    <mat-icon>home</mat-icon>
-                  </button>
-                  <button
-                    mat-icon-button
-                    appTooltipAriaLabel
-                    (click)="openProjectSearch()"
-                    [matTooltip]="'project.nav.searchInProject' | transloco"
-                    data-testid="collapsed-project-search-button"
-                    [attr.aria-label]="
-                      'project.nav.searchInProjectAria' | transloco
-                    ">
-                    <mat-icon>manage_search</mat-icon>
-                  </button>
-                  <button
-                    mat-icon-button
-                    appTooltipAriaLabel
-                    [matMenuTriggerFor]="browseMenu.menu"
-                    [matTooltip]="'project.nav.browseElements' | transloco"
-                    data-testid="collapsed-browse-button"
-                    [attr.aria-label]="
-                      'project.nav.browseElements' | transloco
-                    ">
-                    <mat-icon>folder</mat-icon>
-                  </button>
-                  <app-element-tree-menu
-                    #browseMenu="appElementTreeMenu"
-                    [parentId]="null" />
-                </div>
-
-                <!-- Pinned elements section -->
-                @if (pinnedElements().length > 0) {
-                  <div class="collapsed-pinned-section">
-                    <div class="collapsed-pinned-divider"></div>
-                    @for (element of pinnedElements(); track element.id) {
-                      <button
-                        mat-icon-button
-                        appTooltipAriaLabel
-                        (click)="onDocumentOpened(element)"
-                        [matTooltip]="element.name"
-                        matTooltipPosition="right"
-                        [attr.data-testid]="'collapsed-pinned-' + element.name"
-                        [attr.aria-label]="element.name">
-                        <mat-icon>{{ getIconForElement(element) }}</mat-icon>
-                      </button>
-                    }
-                  </div>
-                }
-
-                <!-- Bottom section: Sync, Media, Settings, Exit -->
-                <div class="collapsed-sidebar-bottom">
-                  @defer (on idle(500ms)) {
-                    <app-connection-status
-                      [syncState]="stripSyncState()"
-                      [incomplete]="stripIncomplete()"
-                      [lastError]="stripLastError()"
-                      [isLocalMode]="stripIsLocalMode()"
-                      [overQuota]="overQuota()"
-                      [elementsDocId]="elementsDocId()"
-                      [collapsed]="true"
-                      (syncRequested)="onRetrySyncConnection()"
-                      data-testid="collapsed-connection-status">
-                    </app-connection-status>
-                  } @placeholder {
-                    <div class="collapsed-connection-placeholder"></div>
-                  }
-                  <button
-                    mat-icon-button
-                    appTooltipAriaLabel
-                    (click)="onShowMediaLibrary()"
-                    [class.active]="isSystemTabSelected('media')"
-                    [matTooltip]="'project.nav.mediaLibrary' | transloco"
-                    data-testid="collapsed-media-button"
-                    [attr.aria-label]="'project.nav.mediaLibrary' | transloco">
-                    <mat-icon>perm_media</mat-icon>
-                  </button>
-                  <!-- Publishing is for the project's own writers, not public links. -->
-                  @if (!publicContext.active()) {
-                    <button
-                      mat-icon-button
-                      appTooltipAriaLabel
-                      (click)="onShowPublishPlans()"
-                      [class.active]="isSystemTabSelected('publish-plans')"
-                      [matTooltip]="'project.nav.publishing' | transloco"
-                      data-testid="collapsed-publishing-button"
-                      [attr.aria-label]="'project.nav.publishing' | transloco">
-                      <mat-icon>auto_stories</mat-icon>
-                    </button>
-                  }
-                  @if (!isLocalMode() && projectState.showActivity()) {
-                    <button
-                      mat-icon-button
-                      appTooltipAriaLabel
-                      (click)="onShowActivity()"
-                      [class.active]="isSystemTabSelected('activity')"
-                      [matTooltip]="'project.nav.activity' | transloco"
-                      data-testid="collapsed-activity-button"
-                      [attr.aria-label]="'project.nav.activity' | transloco">
-                      <mat-icon>history</mat-icon>
-                    </button>
-                  }
-                  @if (projectState.canWrite()) {
-                    <button
-                      mat-icon-button
-                      appTooltipAriaLabel
-                      (click)="onShowTrash()"
-                      [class.active]="isSystemTabSelected('trash')"
-                      [matTooltip]="'project.nav.trash' | transloco"
-                      data-testid="collapsed-trash-button"
-                      [attr.aria-label]="'project.nav.trash' | transloco">
-                      <mat-icon>delete</mat-icon>
-                    </button>
-                  }
-                  @if (!publicContext.active()) {
-                    <button
-                      mat-icon-button
-                      appTooltipAriaLabel
-                      (click)="onShowSettings()"
-                      [class.active]="isSystemTabSelected('settings')"
-                      [matTooltip]="'project.nav.projectSettings' | transloco"
-                      data-testid="collapsed-settings-button"
-                      [attr.aria-label]="
-                        'project.nav.projectSettings' | transloco
-                      ">
-                      <mat-icon>settings</mat-icon>
-                    </button>
-                  }
-                  <button
-                    mat-icon-button
-                    appTooltipAriaLabel
-                    (click)="exitProject()"
-                    [matTooltip]="'project.nav.exitProject' | transloco"
-                    data-testid="collapsed-exit-button"
-                    [attr.aria-label]="'project.nav.exitProject' | transloco">
-                    <mat-icon>exit_to_app</mat-icon>
-                  </button>
-                </div>
+      <!-- Sidebar and page on a wide screen, the page alone on a phone. Both
+           share one outlet: a page that got a new one when a phone is turned
+           would lose the cursor, the place in the text and what can be undone. -->
+      <div
+        [class.desktop-layout]="!isMobile()"
+        [class.dense-sidebar]="!isMobile() && denseLayout()"
+        [class.mobile-content-wrapper]="isMobile()">
+        @if (!isMobile() && showSidebar() && !isPopout()) {
+          @if (sidebarCollapsed()) {
+            <!-- Desktop collapsed sidebar -->
+            <div class="collapsed-sidebar">
+              <!-- Top section: Expand toggle, Home, Search -->
+              <div class="collapsed-sidebar-top">
+                <button
+                  mat-icon-button
+                  appTooltipAriaLabel
+                  (click)="toggleSidebarCollapsed()"
+                  [matTooltip]="'project.nav.expandSidebar' | transloco"
+                  data-testid="sidebar-expand-button"
+                  [attr.aria-label]="'project.nav.expandSidebar' | transloco">
+                  <mat-icon fontSet="material-symbols-outlined"
+                    >left_panel_open</mat-icon
+                  >
+                </button>
+                <button
+                  mat-icon-button
+                  appTooltipAriaLabel
+                  (click)="goHome()"
+                  [class.active]="projectState.selectedTabIndex() === 0"
+                  [matTooltip]="'project.nav.home' | transloco"
+                  data-testid="collapsed-home-button"
+                  [attr.aria-label]="'project.nav.home' | transloco">
+                  <mat-icon>home</mat-icon>
+                </button>
+                <button
+                  mat-icon-button
+                  appTooltipAriaLabel
+                  (click)="openProjectSearch()"
+                  [matTooltip]="'project.nav.searchInProject' | transloco"
+                  data-testid="collapsed-project-search-button"
+                  [attr.aria-label]="
+                    'project.nav.searchInProjectAria' | transloco
+                  ">
+                  <mat-icon>manage_search</mat-icon>
+                </button>
+                <button
+                  mat-icon-button
+                  appTooltipAriaLabel
+                  [matMenuTriggerFor]="browseMenu.menu"
+                  [matTooltip]="'project.nav.browseElements' | transloco"
+                  data-testid="collapsed-browse-button"
+                  [attr.aria-label]="'project.nav.browseElements' | transloco">
+                  <mat-icon>folder</mat-icon>
+                </button>
+                <app-element-tree-menu
+                  #browseMenu="appElementTreeMenu"
+                  [parentId]="null" />
               </div>
-            } @else {
-              <!-- Desktop expanded sidebar -->
-              <div class="desktop-sidebar" [style.width.px]="sidebarWidth()">
-                @defer (on idle(500ms)) {
-                  <app-project-tree
-                    [showCollapseButton]="true"
-                    [dense]="denseLayout()"
-                    (collapseRequested)="toggleSidebarCollapsed()"
-                    (documentOpened)="
-                      onDocumentOpened($event)
-                    "></app-project-tree>
-                } @placeholder {
-                  <div class="tree-placeholder">
-                    <mat-spinner
-                      diameter="30"
-                      [attr.aria-label]="'loading' | transloco"></mat-spinner>
-                  </div>
-                }
-                <!-- Connection Status -->
+
+              <!-- Pinned elements section -->
+              @if (pinnedElements().length > 0) {
+                <div class="collapsed-pinned-section">
+                  <div class="collapsed-pinned-divider"></div>
+                  @for (element of pinnedElements(); track element.id) {
+                    <button
+                      mat-icon-button
+                      appTooltipAriaLabel
+                      (click)="onDocumentOpened(element)"
+                      [matTooltip]="element.name"
+                      matTooltipPosition="right"
+                      [attr.data-testid]="'collapsed-pinned-' + element.name"
+                      [attr.aria-label]="element.name">
+                      <mat-icon>{{ getIconForElement(element) }}</mat-icon>
+                    </button>
+                  }
+                </div>
+              }
+
+              <!-- Bottom section: Sync, Media, Settings, Exit -->
+              <div class="collapsed-sidebar-bottom">
                 @defer (on idle(500ms)) {
                   <app-connection-status
                     [syncState]="stripSyncState()"
@@ -423,148 +309,250 @@
                     [isLocalMode]="stripIsLocalMode()"
                     [overQuota]="overQuota()"
                     [elementsDocId]="elementsDocId()"
-                    [strap]="true"
+                    [collapsed]="true"
                     (syncRequested)="onRetrySyncConnection()"
-                    data-testid="sidebar-connection-status">
+                    data-testid="collapsed-connection-status">
                   </app-connection-status>
                 } @placeholder {
-                  <div class="connection-placeholder"></div>
+                  <div class="collapsed-connection-placeholder"></div>
                 }
-                <!-- Fixed bottom navigation -->
-                <div class="sidebar-bottom-nav">
+                <button
+                  mat-icon-button
+                  appTooltipAriaLabel
+                  (click)="onShowMediaLibrary()"
+                  [class.active]="isSystemTabSelected('media')"
+                  [matTooltip]="'project.nav.mediaLibrary' | transloco"
+                  data-testid="collapsed-media-button"
+                  [attr.aria-label]="'project.nav.mediaLibrary' | transloco">
+                  <mat-icon>perm_media</mat-icon>
+                </button>
+                <!-- Publishing is for the project's own writers, not public links. -->
+                @if (!publicContext.active()) {
+                  <button
+                    mat-icon-button
+                    appTooltipAriaLabel
+                    (click)="onShowPublishPlans()"
+                    [class.active]="isSystemTabSelected('publish-plans')"
+                    [matTooltip]="'project.nav.publishing' | transloco"
+                    data-testid="collapsed-publishing-button"
+                    [attr.aria-label]="'project.nav.publishing' | transloco">
+                    <mat-icon>auto_stories</mat-icon>
+                  </button>
+                }
+                @if (!isLocalMode() && projectState.showActivity()) {
+                  <button
+                    mat-icon-button
+                    appTooltipAriaLabel
+                    (click)="onShowActivity()"
+                    [class.active]="isSystemTabSelected('activity')"
+                    [matTooltip]="'project.nav.activity' | transloco"
+                    data-testid="collapsed-activity-button"
+                    [attr.aria-label]="'project.nav.activity' | transloco">
+                    <mat-icon>history</mat-icon>
+                  </button>
+                }
+                @if (projectState.canWrite()) {
+                  <button
+                    mat-icon-button
+                    appTooltipAriaLabel
+                    (click)="onShowTrash()"
+                    [class.active]="isSystemTabSelected('trash')"
+                    [matTooltip]="'project.nav.trash' | transloco"
+                    data-testid="collapsed-trash-button"
+                    [attr.aria-label]="'project.nav.trash' | transloco">
+                    <mat-icon>delete</mat-icon>
+                  </button>
+                }
+                @if (!publicContext.active()) {
+                  <button
+                    mat-icon-button
+                    appTooltipAriaLabel
+                    (click)="onShowSettings()"
+                    [class.active]="isSystemTabSelected('settings')"
+                    [matTooltip]="'project.nav.projectSettings' | transloco"
+                    data-testid="collapsed-settings-button"
+                    [attr.aria-label]="
+                      'project.nav.projectSettings' | transloco
+                    ">
+                    <mat-icon>settings</mat-icon>
+                  </button>
+                }
+                <button
+                  mat-icon-button
+                  appTooltipAriaLabel
+                  (click)="exitProject()"
+                  [matTooltip]="'project.nav.exitProject' | transloco"
+                  data-testid="collapsed-exit-button"
+                  [attr.aria-label]="'project.nav.exitProject' | transloco">
+                  <mat-icon>exit_to_app</mat-icon>
+                </button>
+              </div>
+            </div>
+          } @else {
+            <!-- Desktop expanded sidebar -->
+            <div class="desktop-sidebar" [style.width.px]="sidebarWidth()">
+              @defer (on idle(500ms)) {
+                <app-project-tree
+                  [showCollapseButton]="true"
+                  [dense]="denseLayout()"
+                  (collapseRequested)="toggleSidebarCollapsed()"
+                  (documentOpened)="
+                    onDocumentOpened($event)
+                  "></app-project-tree>
+              } @placeholder {
+                <div class="tree-placeholder">
+                  <mat-spinner
+                    diameter="30"
+                    [attr.aria-label]="'loading' | transloco"></mat-spinner>
+                </div>
+              }
+              <!-- Connection Status -->
+              @defer (on idle(500ms)) {
+                <app-connection-status
+                  [syncState]="stripSyncState()"
+                  [incomplete]="stripIncomplete()"
+                  [lastError]="stripLastError()"
+                  [isLocalMode]="stripIsLocalMode()"
+                  [overQuota]="overQuota()"
+                  [elementsDocId]="elementsDocId()"
+                  [strap]="true"
+                  (syncRequested)="onRetrySyncConnection()"
+                  data-testid="sidebar-connection-status">
+                </app-connection-status>
+              } @placeholder {
+                <div class="connection-placeholder"></div>
+              }
+              <!-- Fixed bottom navigation -->
+              <div class="sidebar-bottom-nav">
+                <button
+                  type="button"
+                  class="sidebar-nav-item"
+                  [class.selected-item]="isSystemTabSelected('media')"
+                  data-testid="sidebar-media-button"
+                  (click)="onShowMediaLibrary()"
+                  [attr.aria-label]="'project.nav.mediaLibrary' | transloco">
+                  <mat-icon>perm_media</mat-icon>
+                  <span class="nav-title">{{
+                    'project.nav.mediaLibrary' | transloco
+                  }}</span>
+                </button>
+                <!-- Publishing is for the project's own writers, not public links. -->
+                @if (!publicContext.active()) {
                   <button
                     type="button"
                     class="sidebar-nav-item"
-                    [class.selected-item]="isSystemTabSelected('media')"
-                    data-testid="sidebar-media-button"
-                    (click)="onShowMediaLibrary()"
-                    [attr.aria-label]="'project.nav.mediaLibrary' | transloco">
-                    <mat-icon>perm_media</mat-icon>
+                    [class.selected-item]="isSystemTabSelected('publish-plans')"
+                    data-testid="sidebar-publishing-button"
+                    (click)="onShowPublishPlans()"
+                    [attr.aria-label]="'project.nav.publishing' | transloco">
+                    <mat-icon>auto_stories</mat-icon>
                     <span class="nav-title">{{
-                      'project.nav.mediaLibrary' | transloco
+                      'project.nav.publishing' | transloco
                     }}</span>
                   </button>
-                  <!-- Publishing is for the project's own writers, not public links. -->
-                  @if (!publicContext.active()) {
-                    <button
-                      type="button"
-                      class="sidebar-nav-item"
-                      [class.selected-item]="
-                        isSystemTabSelected('publish-plans')
-                      "
-                      data-testid="sidebar-publishing-button"
-                      (click)="onShowPublishPlans()"
-                      [attr.aria-label]="'project.nav.publishing' | transloco">
-                      <mat-icon>auto_stories</mat-icon>
-                      <span class="nav-title">{{
-                        'project.nav.publishing' | transloco
-                      }}</span>
-                    </button>
-                  }
-                  @if (!isLocalMode() && projectState.showActivity()) {
-                    <button
-                      type="button"
-                      class="sidebar-nav-item"
-                      [class.selected-item]="isSystemTabSelected('activity')"
-                      data-testid="sidebar-activity-button"
-                      (click)="onShowActivity()"
-                      [attr.aria-label]="'project.nav.activity' | transloco">
-                      <mat-icon>history</mat-icon>
-                      <span class="nav-title">{{
-                        'project.nav.activity' | transloco
-                      }}</span>
-                    </button>
-                  }
-                  @if (projectState.canWrite()) {
-                    <button
-                      type="button"
-                      class="sidebar-nav-item"
-                      [class.selected-item]="isSystemTabSelected('trash')"
-                      data-testid="sidebar-trash-button"
-                      (click)="onShowTrash()"
-                      [attr.aria-label]="'project.nav.trash' | transloco">
-                      <mat-icon>delete</mat-icon>
-                      <span class="nav-title">{{
-                        'project.nav.trash' | transloco
-                      }}</span>
-                    </button>
-                  }
-                  @if (!publicContext.active()) {
-                    <button
-                      type="button"
-                      class="sidebar-nav-item"
-                      [class.selected-item]="isSystemTabSelected('settings')"
-                      data-testid="sidebar-settings-button"
-                      (click)="onShowSettings()"
-                      [attr.aria-label]="
-                        'project.nav.projectSettings' | transloco
-                      ">
-                      <mat-icon>settings</mat-icon>
-                      <span class="nav-title">{{
-                        'project.nav.projectSettings' | transloco
-                      }}</span>
-                    </button>
-                  }
+                }
+                @if (!isLocalMode() && projectState.showActivity()) {
                   <button
                     type="button"
-                    class="sidebar-nav-item exit-item"
-                    data-testid="sidebar-exit-button"
-                    (click)="exitProject()"
-                    [attr.aria-label]="'project.nav.exitProject' | transloco">
-                    <mat-icon>exit_to_app</mat-icon>
+                    class="sidebar-nav-item"
+                    [class.selected-item]="isSystemTabSelected('activity')"
+                    data-testid="sidebar-activity-button"
+                    (click)="onShowActivity()"
+                    [attr.aria-label]="'project.nav.activity' | transloco">
+                    <mat-icon>history</mat-icon>
                     <span class="nav-title">{{
-                      'project.nav.exitProject' | transloco
+                      'project.nav.activity' | transloco
                     }}</span>
                   </button>
-                </div>
+                }
+                @if (projectState.canWrite()) {
+                  <button
+                    type="button"
+                    class="sidebar-nav-item"
+                    [class.selected-item]="isSystemTabSelected('trash')"
+                    data-testid="sidebar-trash-button"
+                    (click)="onShowTrash()"
+                    [attr.aria-label]="'project.nav.trash' | transloco">
+                    <mat-icon>delete</mat-icon>
+                    <span class="nav-title">{{
+                      'project.nav.trash' | transloco
+                    }}</span>
+                  </button>
+                }
+                @if (!publicContext.active()) {
+                  <button
+                    type="button"
+                    class="sidebar-nav-item"
+                    [class.selected-item]="isSystemTabSelected('settings')"
+                    data-testid="sidebar-settings-button"
+                    (click)="onShowSettings()"
+                    [attr.aria-label]="
+                      'project.nav.projectSettings' | transloco
+                    ">
+                    <mat-icon>settings</mat-icon>
+                    <span class="nav-title">{{
+                      'project.nav.projectSettings' | transloco
+                    }}</span>
+                  </button>
+                }
+                <button
+                  type="button"
+                  class="sidebar-nav-item exit-item"
+                  data-testid="sidebar-exit-button"
+                  (click)="exitProject()"
+                  [attr.aria-label]="'project.nav.exitProject' | transloco">
+                  <mat-icon>exit_to_app</mat-icon>
+                  <span class="nav-title">{{
+                    'project.nav.exitProject' | transloco
+                  }}</span>
+                </button>
               </div>
-              <!-- Drag handle to resize the sidebar -->
-              <div
-                class="sidebar-resize-gutter"
-                data-testid="sidebar-resize-gutter"
-                (mousedown)="onSidebarResizeStart($event)"
-                (touchstart)="onSidebarResizeStart($event)">
-                <!-- The same width for the keyboard and screen readers -->
-                <input
-                  #sidebarWidthInput
-                  type="range"
-                  min="200"
-                  max="480"
-                  step="20"
-                  data-testid="sidebar-width-input"
-                  [value]="sidebarWidth()"
-                  [attr.aria-label]="'project.nav.resizeSidebar' | transloco"
-                  (input)="
-                    onSidebarWidthInput(sidebarWidthInput.valueAsNumber)
-                  " />
-              </div>
-            }
+            </div>
+            <!-- Drag handle to resize the sidebar -->
+            <div
+              class="sidebar-resize-gutter"
+              data-testid="sidebar-resize-gutter"
+              (mousedown)="onSidebarResizeStart($event)"
+              (touchstart)="onSidebarResizeStart($event)">
+              <!-- The same width for the keyboard and screen readers -->
+              <input
+                #sidebarWidthInput
+                type="range"
+                min="200"
+                max="480"
+                step="20"
+                data-testid="sidebar-width-input"
+                [value]="sidebarWidth()"
+                [attr.aria-label]="'project.nav.resizeSidebar' | transloco"
+                (input)="
+                  onSidebarWidthInput(sidebarWidthInput.valueAsNumber)
+                " />
+            </div>
           }
-          <!-- Shared content area (single outlet; preserved across sidebar state changes) -->
-          <div class="desktop-content">
-            @if (useTabsDesktop() && !isPopout()) {
-              <div class="tabs-header">
-                <app-tab-interface (importRequested)="onImportClicked()">
-                  <!-- Projected into tab-bar-actions -->
-                  @if (!publicContext.active()) {
-                    <app-presence-indicator></app-presence-indicator>
-                    <app-user-menu
-                      [miniMode]="true"
-                      tutorialTour="project"
-                      class="action-button"></app-user-menu>
-                  }
-                </app-tab-interface>
-              </div>
+        }
+        <div class="page-column">
+          @if (!isMobile() && useTabsDesktop() && !isPopout()) {
+            <div class="tabs-header">
+              <app-tab-interface (importRequested)="onImportClicked()">
+                <!-- Projected into tab-bar-actions -->
+                @if (!publicContext.active()) {
+                  <app-presence-indicator></app-presence-indicator>
+                  <app-user-menu
+                    [miniMode]="true"
+                    tutorialTour="project"
+                    class="action-button"></app-user-menu>
+                }
+              </app-tab-interface>
+            </div>
+          }
+          <main id="main-content" class="content-area">
+            <router-outlet></router-outlet>
+            @if (urlElementMissing()) {
+              <ng-container *ngTemplateOutlet="missingElement"></ng-container>
             }
-            <main id="main-content" class="content-area">
-              <router-outlet></router-outlet>
-              @if (urlElementMissing()) {
-                <ng-container *ngTemplateOutlet="missingElement"></ng-container>
-              }
-            </main>
-          </div>
+          </main>
         </div>
-      }
+      </div>
     </mat-sidenav-content>
   </mat-sidenav-container>
 }

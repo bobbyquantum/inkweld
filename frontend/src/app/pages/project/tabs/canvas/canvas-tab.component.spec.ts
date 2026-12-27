@@ -41,7 +41,7 @@ import { ProjectService } from '@services/project/project.service';
 import { ProjectStateService } from '@services/project/project-state.service';
 import { RelationshipService } from '@services/relationship/relationship.service';
 import type Konva from 'konva';
-import { of } from 'rxjs';
+import { BehaviorSubject, of } from 'rxjs';
 import {
   afterEach,
   beforeAll,
@@ -3783,6 +3783,24 @@ describe('CanvasTabComponent', () => {
       scrim.click();
       expect(mobile['sidebarOpen']()).toBe(false);
       mockBreakpointObserver.isMatched.mockReturnValue(false);
+      mockBreakpointObserver.observe.mockReturnValue(
+        of({ matches: false, breakpoints: {} })
+      );
+    });
+
+    it('tucks the sidebar away when a phone or tablet is turned upright', () => {
+      localStorage.removeItem('canvasSidebarOpen');
+      const width = new BehaviorSubject({ matches: false, breakpoints: {} });
+      mockBreakpointObserver.observe.mockReturnValue(width);
+      const turned =
+        TestBed.createComponent(CanvasTabComponent).componentInstance;
+      expect(turned['sidebarOpen']()).toBe(true);
+
+      width.next({ matches: true, breakpoints: {} });
+      expect(turned['sidebarOpen']()).toBe(false);
+
+      width.next({ matches: false, breakpoints: {} });
+      expect(turned['sidebarOpen']()).toBe(true);
       mockBreakpointObserver.observe.mockReturnValue(
         of({ matches: false, breakpoints: {} })
       );

@@ -1707,6 +1707,27 @@ describe('ProjectComponent', () => {
     });
   });
 
+  describe('a phone or tablet that is turned', () => {
+    it('keeps the page, with the text that is being written', () => {
+      const root = fixture.nativeElement as HTMLElement;
+      const outlet = () => root.querySelector('main router-outlet');
+      component.isMobile.set(false);
+      fixture.detectChanges();
+      const before = outlet();
+      expect(before).not.toBeNull();
+
+      component.isMobile.set(true);
+      fixture.detectChanges();
+      expect(outlet()).toBe(before);
+      expect(root.querySelector('.desktop-layout')).toBeNull();
+
+      component.isMobile.set(false);
+      fixture.detectChanges();
+      expect(outlet()).toBe(before);
+      expect(root.querySelector('.desktop-layout')).not.toBeNull();
+    });
+  });
+
   describe('dense sidebar layout', () => {
     beforeEach(() => {
       component['isMobile'].set(false);
