@@ -13,7 +13,6 @@
 import * as Y from 'yjs';
 import {
   SECTION_OPERATIONS,
-  describeMarkdownLoss,
   describeSection,
   describeUnreadableXml,
   findSection,
@@ -36,6 +35,7 @@ import { getElements as runtimeGetElements } from './yjs-runtime';
 import { parseProjectParam } from './search.tools';
 import {
   countXmlWords,
+  describeReplaceLoss,
   markdownInputToXml,
   openSectionedDocument,
   parseSectionAddress,
@@ -243,11 +243,9 @@ Content uses the same formats as update_document_content: "prosemirror_xml" (def
 
       const previousWordCount = countXmlWords(yjsFragmentToXml(fragment));
       const { index, deleteCount } = sectionEditRange(section, operation);
-      if (format === 'markdown' && nodes.length > 0) {
-        const replaced = blocks.slice(index, index + deleteCount);
-        const loss = describeMarkdownLoss(replaced.map((block) => block.xml).join(''));
-        if (loss) return errorResult(loss);
-      }
+      const replaced = blocks.slice(index, index + deleteCount);
+      const loss = describeReplaceLoss(replaced, format, nodes.length);
+      if (loss) return errorResult(loss);
       editable.doc.transact(() => {
         if (deleteCount > 0) fragment.delete(index, deleteCount);
         if (nodes.length > 0) fragment.insert(index, nodes);

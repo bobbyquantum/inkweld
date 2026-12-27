@@ -128,7 +128,12 @@ import {
 import { describeUnreadableXml } from '@inkweld/prosemirror/xml';
 import { xmlContentToText, yjsFragmentToXml } from '../../utils/xml-utils';
 import { schemaContentHash } from '../../utils/schema-hash';
-import { checkMarkdownReplace, countXmlWords, markdownInputToXml } from './document-sections';
+import {
+  countXmlWords,
+  describeReplaceLoss,
+  markdownInputToXml,
+  openSectionedDocument,
+} from './document-sections';
 import { DESTRUCTIVE_TOOL, IDEMPOTENT_WRITE_TOOL, WRITE_TOOL } from '../tool-annotations';
 
 /**
@@ -1690,6 +1695,27 @@ function proseInputToXml(content: string, format: 'prosemirror_xml' | 'markdown'
   return format === 'markdown' ? markdownInputToXml(content) : content;
 }
 
+/**
+ * Why `xml`, which was sent in `format`, must not replace an element's whole
+ * text, or `null` when it may.
+ */
+async function checkReplacement(
+  ctx: McpContext,
+  username: string,
+  slug: string,
+  elementId: string,
+  tabKey: string | null,
+  xml: string,
+  format: 'prosemirror_xml' | 'markdown'
+): Promise<string | null> {
+  const unreadable = describeUnreadableXml(xml);
+  if (unreadable) return unreadable;
+  // Spares reading the old text when nothing can be lost.
+  if (format !== 'markdown' || xml === '') return null;
+  const { blocks } = await openSectionedDocument(ctx, username, slug, elementId, tabKey);
+  return describeReplaceLoss(blocks, format, xml.length);
+}
+
 registerTool({
   tool: {
     name: 'update_document_content',
@@ -1792,12 +1818,16 @@ The content replaces the entire document. To change one part of a long document,
       if (problem) return toErrorResult(`Error: ${problem}`);
 
       const xmlContent = proseInputToXml(content, format);
-      const unreadable = describeUnreadableXml(xmlContent);
-      if (unreadable) return toErrorResult(`Error: ${unreadable}`);
-      if (format === 'markdown' && xmlContent !== '') {
-        const loss = await checkMarkdownReplace(ctx, username, slug, elementId, tabKey);
-        if (loss) return toErrorResult(`Error: ${loss}`);
-      }
+      const refusal = await checkReplacement(
+        ctx,
+        username,
+        slug,
+        elementId,
+        tabKey,
+        xmlContent,
+        format
+      );
+      if (refusal) return toErrorResult(`Error: ${refusal}`);
 
       const { preWordCount, reliable: preWordCountReliable } = await replaceProse(
         ctx,

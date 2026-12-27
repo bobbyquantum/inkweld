@@ -71,16 +71,18 @@ export async function openSectionedDocument(
   return { editable, fragment, blocks, sections: outlineSections(blocks) };
 }
 
-/** Why Markdown must not replace an element's whole text, or `null` when it may. */
-export async function checkMarkdownReplace(
-  ctx: McpContext,
-  username: string,
-  slug: string,
-  elementId: string,
-  tabKey: string | null
-): Promise<string | null> {
-  const { blocks } = await openSectionedDocument(ctx, username, slug, elementId, tabKey);
-  return describeMarkdownLoss(blocks.map((block) => block.xml).join(''));
+/**
+ * Why text sent in `format` must not replace these blocks, or `null` when it may.
+ * Only Markdown can lose something, and text with an `addedLength` of 0 is a
+ * deletion on purpose.
+ */
+export function describeReplaceLoss(
+  replaced: readonly SectionBlock[],
+  format: 'prosemirror_xml' | 'markdown',
+  addedLength: number
+): string | null {
+  if (format !== 'markdown' || addedLength === 0) return null;
+  return describeMarkdownLoss(replaced.map((block) => block.xml).join(''));
 }
 
 /**
