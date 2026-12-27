@@ -47,6 +47,9 @@
 
 ## Quick Start
 
+> [!WARNING]
+> **Updating a Docker install from 1.0.0-beta.11 or earlier?** Your texts and pictures may be inside the container, and the update would delete them. [Check where they are first](https://inkweld.org/docs/installation/docker#updating).
+
 ```bash
 # Pull and run with Docker
 docker run -d \
