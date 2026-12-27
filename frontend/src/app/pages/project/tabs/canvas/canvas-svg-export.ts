@@ -3,6 +3,7 @@ import {
   type CanvasFontSpec,
   type CanvasImage,
   canvasObjectsShown,
+  cssFont,
   type ImageSize,
   type MeasuredText,
   type SvgExportRegion,
@@ -23,9 +24,8 @@ export function browserTextMeasurer(): TextMeasurer | undefined {
   const context = document.createElement('canvas').getContext('2d');
   if (!context) return undefined;
   return (text: string, font: CanvasFontSpec): MeasuredText => {
-    const style = font.italic ? 'italic' : 'normal';
-    const weight = font.bold ? 'bold' : 'normal';
-    context.font = `${style} ${weight} ${font.size}px "${font.family}"`;
+    context.font = cssFont(font);
+    context.fontKerning = font.unkerned ? 'none' : 'auto';
     const metrics = context.measureText(text);
     return {
       width: metrics.width,

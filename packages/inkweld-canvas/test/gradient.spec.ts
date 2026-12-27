@@ -22,6 +22,25 @@ describe('svgEsc', () => {
   it('should handle empty string', () => {
     expect(svgEsc('')).toBe('');
   });
+
+  it.each([
+    ['the soft line break of a slide', 'Long\u000BRoad'],
+    ['a page break', 'Long\u000CRoad'],
+    ['the hyphen of a PDF', 'Long\u0002Road'],
+    ['a character that is none', 'Long\uFFFERoad'],
+    ['half a character', 'Long\uD83DRoad'],
+  ])('writes %s as a space, as XML does not allow it', (_, text) => {
+    expect(svgEsc(text)).toBe('Long Road');
+  });
+
+  it.each([
+    'tab\t, line\n and return\r',
+    'soft\u00ADhyphen',
+    'Zoë 她 가 \uFFFD',
+    '😀 👩‍👩‍👧‍👦',
+  ])('keeps what XML does allow: %j', (text) => {
+    expect(svgEsc(text)).toBe(text);
+  });
 });
 
 describe('gradient fills', () => {
@@ -104,7 +123,9 @@ describe('gradient fills', () => {
 
   it('finds the box of a polygon too long to spread into arguments', () => {
     const count = 500_000;
-    const points = Array.from({ length: count }, (_, i) => (i % 2 ? i % 7 : i % 11));
+    const points = Array.from({ length: count }, (_, i) =>
+      i % 2 ? i % 7 : i % 11,
+    );
     expect(
       canvasGradientBox({ shapeType: 'polygon', width: 0, height: 0, points }),
     ).toEqual({ width: 10, height: 6, center: { x: 5, y: 3 } });

@@ -249,13 +249,13 @@ describe('rectsIntersect', () => {
 
 describe('canvasFontQuery', () => {
   it.each([
-    ['normal', 'normal normal 20px "Lato"'],
-    ['bold', 'normal bold 20px "Lato"'],
-    ['italic', 'italic normal 20px "Lato"'],
-    ['bold italic', 'italic bold 20px "Lato"'],
+    ['normal', "normal normal 20px 'Lato',serif"],
+    ['bold', "normal bold 20px 'Lato',serif"],
+    ['italic', "italic normal 20px 'Lato',serif"],
+    ['bold italic', "italic bold 20px 'Lato',serif"],
   ] as const)('reads %s', (fontStyle, expected) => {
     expect(
-      canvasFontQuery({ fontFamily: 'Lato', fontSize: 20, fontStyle })
+      canvasFontQuery({ fontFamily: 'Lato, serif', fontSize: 20, fontStyle })
     ).toBe(expected);
   });
 });

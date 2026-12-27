@@ -491,7 +491,7 @@ describe('CanvasRendererService', () => {
           node as unknown as { _setTextData(): void },
           '_setTextData'
         );
-        expect(load).toHaveBeenCalledWith('normal bold 20px "Lato"');
+        expect(load).toHaveBeenCalledWith("normal bold 20px 'Lato'");
 
         arrive([{} as FontFace]);
         await Promise.resolve();

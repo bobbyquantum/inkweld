@@ -4,6 +4,7 @@ export * from './agent-read';
 export * from './agent-tools';
 export * from './canvas-id';
 export * from './edit';
+export * from './font-family';
 export * from './gradient';
 export * from './image-crop';
 export * from './ink-stroke';

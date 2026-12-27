@@ -207,9 +207,21 @@ export function canvasGradientBox(shape: {
   };
 }
 
-/** Escape special XML/HTML characters for SVG output */
+/** What XML has no place for, such as the soft line breaks of a slide's title. */
+const NOT_IN_XML =
+  /[^\t\n\r\u{20}-\u{D7FF}\u{E000}-\u{FFFD}\u{10000}-\u{10FFFF}]/gu;
+
+/**
+ * Text with a space for every character that XML does not allow. A single one
+ * would make the whole document unreadable.
+ */
+export function xmlText(s: string): string {
+  return s.replaceAll(NOT_IN_XML, ' ');
+}
+
+/** Escape text for SVG output. */
 export function svgEsc(s: string): string {
-  return s.replaceAll(
+  return xmlText(s).replaceAll(
     /[&<>"']/g,
     (c) =>
       ({

@@ -312,6 +312,22 @@ describe('render_canvas', () => {
     expect(warningsOf(json)).toEqual([]);
   });
 
+  it.each([
+    ['the soft line break of a slide', 'North\u000Breach'],
+    ['a hyphen out of a PDF', 'North\u0002reach'],
+    ['half a character', 'North\uD83Dreach'],
+  ])('draws a text with %s in it', async (_, pasted) => {
+    seed({
+      frames: [PAGE],
+      background: '#ffffff',
+      upserts: [text('t', { text: pasted, y: 20 })],
+    });
+    const json = await call('render_canvas', { maxSize: 400 });
+    const area = { left: 0, top: 20, width: 300, height: 60 };
+    expect(await inkIn(imageOf(json), area)).toBeGreaterThan(500);
+    expect(warningsOf(json)).toEqual([]);
+  });
+
   it('wraps text at its width', async () => {
     const long = 'one two three four five six seven eight nine ten';
     seed({
@@ -1460,6 +1476,21 @@ describe('the bundled fonts', () => {
     expect(whole).toBeLessThan(350);
     const measured = fonts.measure('x', font);
     expect(measured.ascent).toBeGreaterThan(measured.descent);
+  });
+
+  it.each([
+    ['a soft hyphen', 'un\u00ADbe', 'unbe'],
+    ['a zero-width space', 'north\u200Bwest', 'northwest'],
+    ['a tab', 'one\ttwo', 'one two'],
+    ['a character that XML does not allow', 'one\u0002two', 'one two'],
+    ['an accent of its own', 'e\u0301tude', '\u00E9tude'],
+  ])('measures %s as it is drawn', (_, text, drawn) => {
+    const fonts = new CanvasFontSet(entries, faces);
+    for (const family of CANVAS_BUNDLED_FONTS) {
+      const font = { family, size: 100, bold: false, italic: false };
+      expect(fonts.measure(text, font).width).toBe(fonts.measure(drawn, font).width);
+      expect(fonts.missingCharacters(text, font)).toEqual([]);
+    }
   });
 
   it.each([

@@ -1,8 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   canvasTextFont,
   type CanvasTextLayoutInput,
+  cssFont,
   estimateTextSize,
   layoutCanvasText,
   type TextMeasurer,
@@ -55,6 +56,52 @@ describe('layoutCanvasText', () => {
     ]);
   });
 
+  it('keeps a dash out of the start of a line', () => {
+    expect(lines({ text: 'a half-made', width: 60 })).toEqual([
+      'a',
+      'half-',
+      'made',
+    ]);
+    expect(lines({ text: 'no -- yes', width: 40 })).toEqual([
+      'no',
+      '--',
+      'yes',
+    ]);
+    expect(lines({ text: 'no--yes', width: 30 })).toEqual(['no-', '-', 'yes']);
+  });
+
+  it('shows a soft hyphen only where a line ends with it', () => {
+    expect(lines({ text: 'un\u00ADbe\u00ADliev', width: 60 })).toEqual([
+      'un\u00ADbe-',
+      'liev',
+    ]);
+    // The dash has to fit as well
+    expect(lines({ text: 'un\u00ADbe\u00ADliev', width: 50 })).toEqual([
+      'un-',
+      'be-',
+      'liev',
+    ]);
+  });
+
+  it('breaks at a zero-width space', () => {
+    expect(lines({ text: 'north\u200Bwest', width: 80 })).toEqual([
+      'north\u200B',
+      'west',
+    ]);
+  });
+
+  it('breaks between Chinese characters, but keeps marks with them', () => {
+    expect(lines({ text: '第3章 她回来了。', width: 50 })).toEqual([
+      '第3章 她',
+      '回来了。',
+    ]);
+    expect(lines({ text: '她说（很久）。', width: 30 })).toEqual([
+      '她说',
+      '（很',
+      '久）。',
+    ]);
+  });
+
   it('breaks a word with nowhere to wrap', () => {
     expect(lines({ text: 'abcdefgh', width: 30 })).toEqual([
       'abc',
@@ -73,6 +120,7 @@ describe('layoutCanvasText', () => {
 
   it('respects line breaks, including empty lines', () => {
     expect(lines({ text: 'a\n\nb' })).toEqual(['a', '', 'b']);
+    expect(lines({ text: 'a\r\n\r\nb' })).toEqual(['a', '', 'b']);
   });
 
   it('counts letter spacing towards the width', () => {
@@ -85,6 +133,28 @@ describe('layoutCanvasText', () => {
       measure,
     );
     expect(layout.width).toBe(48);
+  });
+
+  it('spaces what a reader takes for one letter only once', () => {
+    const family = '👩‍👩‍👧‍👦';
+    const layout = layoutCanvasText(
+      { ...input, text: `${family}e\u0301`, letterSpacing: 2 },
+      measure,
+    );
+    expect(layout.width).toBe(Array.from(family).length * 10 + 20 + 2 * 2);
+  });
+
+  it('measures spaced letters without moving some closer together', () => {
+    const unkerned: unknown[] = [];
+    const seen: TextMeasurer = (text, font) => {
+      unkerned.push(font.unkerned);
+      return measure(text, font);
+    };
+    layoutCanvasText({ ...input, letterSpacing: 2 }, seen);
+    expect(new Set(unkerned)).toEqual(new Set([true]));
+    unkerned.length = 0;
+    layoutCanvasText({ ...input, letterSpacing: 0 }, seen);
+    expect(new Set(unkerned)).toEqual(new Set([undefined]));
   });
 
   it('wraps a long paragraph into many lines', () => {
@@ -122,6 +192,38 @@ describe('layoutCanvasText', () => {
       return measure(text, font);
     });
     expect(new Set(fonts)).toEqual(new Set(['Lato 20 true true']));
+  });
+});
+
+describe('layoutCanvasText in a browser that cannot tell letters apart', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  });
+
+  it('keeps flags, accents and joined emoji whole', async () => {
+    vi.stubGlobal('Intl', {});
+    vi.resetModules();
+    const { layoutCanvasText: layout } = await import('../src/text-layout');
+    const parts = ['🇬🇧', '🇩🇪', 'e\u0301', '👍🏽', '👩‍👩‍👧‍👦', 'x'];
+    const { width } = layout(
+      { ...input, text: parts.join(''), letterSpacing: 1 },
+      () => ({ width: 0, ascent: 0, descent: 0 }),
+    );
+    expect(width).toBe(parts.length);
+  });
+});
+
+describe('cssFont', () => {
+  it.each([
+    [false, false, "normal normal 20px 'Source Sans 3',serif"],
+    [true, false, "normal bold 20px 'Source Sans 3',serif"],
+    [false, true, "italic normal 20px 'Source Sans 3',serif"],
+    [true, true, "italic bold 20px 'Source Sans 3',serif"],
+  ])('writes bold %s and italic %s', (bold, italic, expected) => {
+    expect(
+      cssFont({ family: 'Source Sans 3, serif', size: 20, bold, italic }),
+    ).toBe(expected);
   });
 });
 

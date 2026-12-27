@@ -5,6 +5,7 @@
  * in as {@link SvgOptions}.
  */
 
+import { cssFontFamily } from './font-family';
 import {
   canvasGradientBox,
   isGradientFill,
@@ -553,14 +554,20 @@ export function canvasTextToSvg(
   const attrs = [
     tf,
     `fill="${svgEsc(obj.fill)}"`,
-    `font-family="${svgEsc(family)}"`,
+    `font-family="${svgEsc(cssFontFamily(family))}"`,
     `font-size="${obj.fontSize}"`,
     `font-weight="${bold}"`,
     `font-style="${italic}"`,
     `text-anchor="${anchor}"`,
     'xml:space="preserve"',
   ];
-  if (obj.letterSpacing) attrs.push(`letter-spacing="${obj.letterSpacing}"`);
+  if (obj.letterSpacing) {
+    attrs.push(
+      `letter-spacing="${obj.letterSpacing}"`,
+      // The canvas places such letters one by one.
+      'style="font-kerning:none"',
+    );
+  }
   if (obj.stroke && obj.strokeWidth) {
     attrs.push(
       `stroke="${svgEsc(obj.stroke)}"`,

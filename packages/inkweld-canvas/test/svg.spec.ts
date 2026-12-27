@@ -446,7 +446,7 @@ describe('canvasTextToSvg', () => {
     expect(svg).toContain('<text');
     expect(svg).toContain('fill="#000"');
     expect(svg).toContain('font-size="16"');
-    expect(svg).toContain('font-family="Arial"');
+    expect(svg).toContain('font-family="&#39;Arial&#39;"');
     expect(svg).toContain('text-anchor="start"');
     expect(svg).toContain('x="0"');
     expect(svg).toContain('>Hello</tspan></text>');
@@ -1041,7 +1041,7 @@ describe('matching the canvas', () => {
         { ...text, letterSpacing: 3, stroke: '#fff', strokeWidth: 2 },
         tf,
       );
-      expect(svg).toContain('letter-spacing="3"');
+      expect(svg).toContain('letter-spacing="3" style="font-kerning:none"');
       expect(svg).toContain('stroke="#fff"');
       expect(svg).toContain('stroke-width="2"');
       expect(svg).toContain('paint-order="stroke"');
@@ -1050,6 +1050,7 @@ describe('matching the canvas', () => {
     it('leaves out spacing and outlines it does not have', () => {
       const svg = canvasTextToSvg(text, tf);
       expect(svg).not.toContain('letter-spacing');
+      expect(svg).not.toContain('font-kerning');
       expect(svg).not.toContain('stroke');
     });
 
@@ -1057,16 +1058,24 @@ describe('matching the canvas', () => {
       const svg = canvasTextToSvg(text, tf, {
         mapFontFamily: () => 'Lato Regular',
       });
-      expect(svg).toContain('font-family="Lato Regular"');
+      expect(svg).toContain('font-family="&#39;Lato Regular&#39;"');
+    });
+
+    it('quotes the names of fonts, or a number in one makes it no name', () => {
+      const svg = canvasTextToSvg(
+        { ...text, fontFamily: 'Source Sans 3, serif' },
+        tf,
+      );
+      expect(svg).toContain('font-family="&#39;Source Sans 3&#39;,serif"');
     });
 
     it('escapes what it writes', () => {
       const svg = canvasTextToSvg(
-        { ...text, text: '<b>', fontFamily: 'a"b', fill: '"><x' },
+        { ...text, text: '<b>', fontFamily: 'a"<b', fill: '"><x' },
         tf,
       );
       expect(svg).toContain('&lt;b&gt;');
-      expect(svg).toContain('font-family="a&quot;b"');
+      expect(svg).toContain('font-family="&#39;a&lt;b&#39;"');
       expect(svg).toContain('fill="&quot;&gt;&lt;x"');
     });
   });

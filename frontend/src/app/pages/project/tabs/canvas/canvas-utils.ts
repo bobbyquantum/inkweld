@@ -1,3 +1,4 @@
+import { canvasTextFont, cssFont } from '@inkweld/canvas';
 import {
   type CanvasImage,
   type CanvasObject,
@@ -83,9 +84,7 @@ export function isCancelledGesture({ evt }: { evt?: unknown }): boolean {
 export function canvasFontQuery(
   obj: Pick<CanvasText, 'fontFamily' | 'fontSize' | 'fontStyle'>
 ): string {
-  const style = obj.fontStyle.includes('italic') ? 'italic' : 'normal';
-  const weight = obj.fontStyle.includes('bold') ? 'bold' : 'normal';
-  return `${style} ${weight} ${obj.fontSize}px "${obj.fontFamily}"`;
+  return cssFont(canvasTextFont(obj));
 }
 
 /** Where a picture sits in its box, and which part of it is drawn. */

@@ -159,7 +159,7 @@ describe('CanvasRasterizerService', () => {
 
   it('asks the browser for every font family the canvas text uses', async () => {
     await service.renderRegion(contents([text]), rect);
-    expect(fontsLoad).toHaveBeenCalledWith('italic bold 48px "Georgia"');
+    expect(fontsLoad).toHaveBeenCalledWith("italic bold 48px 'Georgia'");
   });
 
   it('waits for images to settle before rendering', async () => {

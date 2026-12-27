@@ -7,12 +7,14 @@ import {
   canvasObjectBounds,
   canvasObjectToSvgElement,
   canvasPathToSvg,
+  layoutCanvasText,
 } from '@inkweld/canvas';
-import type { CanvasPath, CanvasShape } from '@models/canvas.model';
+import type { CanvasPath, CanvasShape, CanvasText } from '@models/canvas.model';
 import Konva from 'konva';
-import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { makeCanvas2dStub } from '../../../testing/canvas-2d-stub';
+import { browserTextMeasurer } from '../../pages/project/tabs/canvas/canvas-svg-export';
 import { CanvasRendererService } from './canvas-renderer.service';
 
 const base = {
@@ -36,11 +38,13 @@ function expectClose(actual: number[], expected: number[]): void {
 }
 
 describe('an SVG of the canvas', () => {
-  beforeAll(() => {
+  beforeEach(() => {
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(
       (() => makeCanvas2dStub()) as never
     );
   });
+
+  afterEach(() => vi.restoreAllMocks());
 
   it.each([
     { closed: false, tension: 0.5 },
@@ -144,5 +148,93 @@ describe('an SVG of the canvas', () => {
     // Without it, the fill and the shadow show through the outline
     expect(node.perfectDrawEnabled()).toBe(true);
     expect(node).toBeInstanceOf(Konva.Line);
+  });
+
+  describe('lays out text as Konva does', () => {
+    /** Measures like a font: narrow and wide letters, pairs that fit closer. */
+    function measuringContext() {
+      const context = {
+        ...makeCanvas2dStub(),
+        fontKerning: 'auto',
+        measureText: (text: string) => ({
+          width:
+            Array.from(text).reduce((sum, char) => sum + advance(char), 0) -
+            (context.fontKerning === 'none'
+              ? 0
+              : 3 * (text.match(/A(?=V)|V(?=A)|T(?=o)/g) ?? []).length),
+          fontBoundingBoxAscent: 17,
+          fontBoundingBoxDescent: 5,
+        }),
+      };
+      return context;
+    }
+
+    function advance(char: string): number {
+      if (/\p{Default_Ignorable_Code_Point}|\p{M}/u.test(char)) return 0;
+      if (/[iljt.,:;!' ]/.test(char)) return 5;
+      if (/[\p{Script=Han}\p{Script=Hangul}\p{So}\u3000-\u30FF]/u.test(char)) {
+        return 20;
+      }
+      return /[mwMW]/.test(char) ? 15 : 10;
+    }
+
+    beforeEach(() => {
+      const context = measuringContext();
+      // Konva keeps the context it measures with until this function changes
+      vi.spyOn(Konva.Util, 'createCanvasElement').mockReturnValue({
+        getContext: () => context,
+      } as never);
+      vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(
+        context as never
+      );
+    });
+
+    it.each([
+      ['words', 'He was a painter of harbours, and she hated every one.'],
+      ['hyphens', 'a well-known painter -- of half-forgotten, up-to-date art'],
+      [
+        'soft hyphens',
+        'un\u00ADbe\u00ADliev\u00ADable coun\u00ADter\u00ADfeits',
+      ],
+      ['zero-width spaces', 'north\u200Bwest/south\u200Beast/upper\u200Btown'],
+      ['Chinese', '第3章 她说：“我不会再回来了。”然后离开了（很久）城市。'],
+      [
+        'Japanese',
+        '王が死んだあと、弟が王位を継いだ・々が「だれも」信じなかった。ー',
+      ],
+      ['Korean', '왕이 죽은 뒤 그의 동생이 왕위를 이었다'],
+      ['emoji of several parts', 'a👩‍👩‍👧‍👦b👍🏽c🇬🇧🇩🇪 e\u0301tude'],
+      ['several spaces', 'one   two \t three    '],
+      ['line breaks of Windows', 'one two\r\n\r\nthree four'],
+      ['kerned pairs', 'AVAVAVA To AVAVA ToTo VAVAV'],
+      ['a long word', 'Donaudampfschifffahrtsgesellschaft'],
+      ['nothing', ''],
+    ])('with %s', (_, content) => {
+      const measure = browserTextMeasurer();
+      for (const letterSpacing of [0, 3]) {
+        for (let width = 0; width <= 400; width += 8) {
+          const text: CanvasText = {
+            ...base,
+            type: 'text',
+            text: content,
+            fontSize: 20,
+            fontFamily: 'Source Sans 3, serif',
+            fontStyle: 'normal',
+            fill: '#000',
+            width,
+            align: 'left',
+            letterSpacing,
+          };
+          const node = CanvasRendererService.createTextNode(text, {});
+          const layout = layoutCanvasText(text, measure!);
+          const label = `${width} wide, ${letterSpacing} apart`;
+          expect(layout.lines, label).toEqual(
+            node.textArr.map(line => ({ text: line.text, width: line.width }))
+          );
+          expect(layout.width, label).toBe(node.width());
+          expect(layout.height, label).toBe(node.height());
+        }
+      }
+    });
   });
 });
