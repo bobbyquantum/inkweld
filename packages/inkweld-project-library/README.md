@@ -24,6 +24,9 @@ the project elements Yjs document, next to schemas and tags.
   of the elements document holding deleted subtrees until they are restored
   or deleted for good (`TrashEntryRecord`, `isTrashEntryRecord`,
   `trashedElementIds`).
+- **Element tags** (`element-tag.ts`): `taggedElementId` gives the bare
+  element id of a stored tag assignment. Older builds stored tags put on a
+  document under `username:slug:elementId`.
 - **Worldbuilding tabs** (`worldbuilding-tab.ts`): what a template's tab holds
   (`worldbuildingTabType`: fields, prose or a canvas) and the Yjs fragment a
   prose tab's text is stored in (`proseTabFragmentName`).
@@ -32,9 +35,6 @@ the project elements Yjs document, next to schemas and tags.
   `writeRows` / `writeElementRows` write only the rows that changed, so
   simultaneous edits merge instead of duplicating the list, and `readRows` /
   `readElementRows` keep one row per id.
-- **Element tags** (`element-tag.ts`): `taggedElementId` gives the bare
-  element id of a stored tag assignment. Older builds stored tags put on a
-  document under `username:slug:elementId`.
 
 The app's Settings → Time Systems and Settings → Generators pages and the MCP
 time system and generator tools (`backend/src/mcp/tools/`) both use these, so
