@@ -14,7 +14,7 @@ import type { McpTool } from './mcp.types';
 export class ToolArgumentError extends Error {}
 
 /** The part of JSON Schema that the tools use for an argument. */
-interface ArgumentSchema {
+export interface ArgumentSchema {
   type?: string | readonly string[];
   /**
    * `null` means something else than leaving the argument out. A keyword of its
@@ -139,7 +139,7 @@ function readOption(
 }
 
 /** Read one value. What is wrong with it goes into `problems`, under `name`. */
-function readValue(
+export function readValue(
   name: string,
   value: unknown,
   schema: ArgumentSchema,

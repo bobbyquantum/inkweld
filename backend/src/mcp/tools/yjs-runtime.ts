@@ -377,21 +377,51 @@ export type Relationship = StoredRelationship;
  * Schemas live in the `schemas` array of the project elements doc, which is
  * where the frontend's sync provider persists them.
  */
-export async function getSchemas(
+export function getSchemas(ctx: McpContext, username: string, slug: string): Promise<SchemaLike[]> {
+  return getProjectRows<SchemaLike>(ctx, username, slug, 'schemas');
+}
+
+/** One end of a kind of relationship. */
+interface RelationshipEnd {
+  /** Template ids and element types it can be; any when empty. */
+  allowedSchemas?: string[];
+  maxCount?: number | null;
+}
+
+/** A kind of relationship, as the project's settings define it. */
+export interface RelationshipType {
+  id: string;
+  name: string;
+  sourceEndpoint?: RelationshipEnd;
+  targetEndpoint?: RelationshipEnd;
+}
+
+/** Get the project's kinds of relationship (works on both runtimes). The app shows no others. */
+export function getRelationshipTypes(
   ctx: McpContext,
   username: string,
   slug: string
-): Promise<SchemaLike[]> {
+): Promise<RelationshipType[]> {
+  return getProjectRows<RelationshipType>(ctx, username, slug, 'customRelationshipTypes');
+}
+
+/** The rows of a list in the project's elements document, one per id. */
+async function getProjectRows<T extends { id: string }>(
+  ctx: McpContext,
+  username: string,
+  slug: string,
+  arrayName: string
+): Promise<T[]> {
   const docId = `${username}:${slug}:elements/`;
 
-  const isSchemaLike = (value: unknown): value is SchemaLike =>
-    !!value && typeof value === 'object' && typeof (value as SchemaLike).id === 'string';
-  const collect = (array: { forEach: (cb: (value: unknown) => void) => void }): SchemaLike[] => {
-    const schemas: SchemaLike[] = [];
+  const isRow = (value: unknown): value is T =>
+    !!value && typeof value === 'object' && typeof (value as { id?: unknown }).id === 'string';
+  const collect = (array: { forEach: (cb: (value: unknown) => void) => void }): T[] => {
+    const rows: T[] = [];
     array.forEach((value) => {
-      if (isSchemaLike(value)) schemas.push(value);
+      if (isRow(value)) rows.push(value);
     });
-    return uniqueRows(schemas);
+    return uniqueRows(rows);
   };
 
   if (isCloudflareWorkers(ctx)) {
@@ -401,11 +431,11 @@ export async function getSchemas(
     };
     const workerService = new YjsWorkerService(workerCtx);
     const doc = await workerService.getDocument(docId);
-    return collect(doc.doc.getArray('schemas'));
+    return collect(doc.doc.getArray(arrayName));
   } else {
     const { yjsService } = await import('../../services/yjs.service');
     const sharedDoc = await yjsService.getDocument(docId);
-    return collect(sharedDoc.doc.getArray('schemas'));
+    return collect(sharedDoc.doc.getArray(arrayName));
   }
 }
 

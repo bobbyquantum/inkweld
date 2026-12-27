@@ -88,12 +88,29 @@ async function updateWorldbuilding(fields: Record<string, unknown>) {
  * yjsService. `copy` is the element's own schema copy; `schemaId` points at a
  * shared schema when there is no copy.
  */
-function seedDocs(options: { copy?: unknown; schemaId?: string; shared?: unknown[] }) {
+function seedDocs(options: {
+  copy?: unknown;
+  schemaId?: string;
+  shared?: unknown[];
+  type?: string;
+}) {
   const elementDoc = new Y.Doc();
   if (options.copy) elementDoc.getMap('schema').set('snapshot', options.copy);
   if (options.schemaId) elementDoc.getMap('worldbuilding').set('schemaId', options.schemaId);
   const projectDoc = new Y.Doc();
   projectDoc.getArray('schemas').push(options.shared ?? []);
+  projectDoc.getArray('elements').push([
+    {
+      id: 'el-1',
+      name: 'The Lantern Guild',
+      type: options.type ?? 'WORLDBUILDING',
+      parentId: null,
+      level: 0,
+      order: 0,
+      version: 0,
+      metadata: {},
+    },
+  ]);
   spies.push(
     spyOn(yjsService, 'getDocument').mockImplementation(((docId: string) => {
       if (docId === ELEMENT_DOC) return Promise.resolve({ doc: elementDoc });
@@ -158,6 +175,124 @@ describe('update_worldbuilding field routing', () => {
     expect(doc.identity()).toEqual({ description: 'Panel text', image: 'media://a.png' });
     expect(doc.worldbuilding()).toEqual({ motto: 'Onward' });
     expect(json.result?.structuredContent?.identityFields).toEqual(['description', 'image']);
+  });
+});
+
+describe('update_worldbuilding and the template of the entry', () => {
+  const hero = {
+    id: 'hero',
+    name: 'Hero',
+    tabs: [
+      {
+        key: 'basic',
+        label: 'Basic',
+        fields: [
+          { key: 'age', label: 'Age', type: 'text' },
+          { key: 'level', label: 'Level', type: 'number' },
+          { key: 'alive', label: 'Alive', type: 'checkbox' },
+          { key: 'mood', label: 'Mood', type: 'select', options: ['Calm', 'Angry'] },
+          { key: 'rank', label: 'Rank', type: 'select' },
+          {
+            key: 'speaks',
+            label: 'Speaks',
+            type: 'multiselect',
+            options: [
+              { value: 'elv', label: 'Elvish' },
+              { value: 'dwa', label: 'Dwarvish' },
+            ],
+          },
+        ],
+      },
+      {
+        key: 'more',
+        label: 'More',
+        fields: [
+          { key: 'personality.traits', label: 'Traits', type: 'array' },
+          { key: 'appearance.eyeColor', label: 'Eyes', type: 'text' },
+          { key: 'lair', label: 'Lair', type: 'map' },
+        ],
+      },
+    ],
+  };
+
+  afterEach(() => {
+    spies.splice(0).forEach((s) => s.mockRestore());
+  });
+
+  it.each([
+    [{ age: 34 }, { age: '34' }],
+    [{ level: '7' }, { level: 7 }],
+    [{ level: '' }, { level: '' }],
+    [{ alive: 'false' }, { alive: false }],
+    [{ mood: 'angry' }, { mood: 'Angry' }],
+    [{ mood: null }, { mood: null }],
+    [{ mood: '' }, { mood: '' }],
+    [{ rank: 'Captain' }, { rank: 'Captain' }],
+    [{ speaks: ['Elvish', 'DWA'] }, { speaks: ['elv', 'dwa'] }],
+    [{ 'personality.traits': '["brave", 7]' }, { personality: { traits: ['brave', '7'] } }],
+    [{ personality: { traits: [] } }, { personality: { traits: [] } }],
+    [{ lair: { x: 3 }, age: '34' }, null],
+    [{ lair: 12 }, { lair: 12 }],
+  ])('writes %p as the form keeps it', async (fields, stored) => {
+    const doc = seedDocs({ copy: hero });
+
+    const { result } = await updateWorldbuilding(fields);
+
+    expect(result?.isError ?? false).toBe(stored === null);
+    expect(doc.worldbuilding()).toEqual(stored ?? {});
+  });
+
+  it.each([
+    [{ level: 'seven' }, '"level" must be a number.'],
+    [{ alive: 'yes' }, '"alive" must be true or false.'],
+    [{ mood: 'sad' }, '"mood" must be one of "Calm", "Angry" (got "sad").'],
+    [{ speaks: ['Elvish', 'Orcish'] }, '"speaks"[1] must be one of "elv", "dwa" (got "Orcish").'],
+    [
+      { 'personality.traits': 'Brave but stubborn' },
+      '"personality.traits" is a list: send all of its entries, in an array.',
+    ],
+    [{ 'personality.traits': [{ name: 'brave' }] }, '"personality.traits"[0] must be a string.'],
+    [
+      { eyeColour: 'green', 'worldbuilding.name': 'Mara' },
+      'The template has no field "eyeColour", "name". Its fields: age, level, alive, mood, rank, ' +
+        'speaks, personality.traits, appearance.eyeColor, lair.',
+    ],
+    [
+      { 'identity.eyes': 'green' },
+      'There is no identity field "eyes", only description and image.',
+    ],
+    [{ image: ['a.png'] }, '"image" must be a string.'],
+  ])('refuses %p, which the app would not show', async (fields, reason) => {
+    const doc = seedDocs({ copy: hero });
+
+    const { result } = await updateWorldbuilding({ age: '34', description: 'New', ...fields });
+
+    expect(result?.isError).toBe(true);
+    expect(result?.content?.[0].text).toBe(`Error: nothing was changed. ${reason}`);
+    expect(doc.worldbuilding()).toEqual({});
+    expect(doc.identity()).toEqual({});
+  });
+
+  it('takes any key for an entry without a template', async () => {
+    const doc = seedDocs({});
+
+    const { result } = await updateWorldbuilding({ eyeColour: 'green', goals: 'Find the tide.' });
+
+    expect(result?.isError).toBeUndefined();
+    expect(doc.worldbuilding()).toEqual({ eyeColour: 'green', goals: 'Find the tide.' });
+  });
+
+  it('refuses a chapter, which shows no fields', async () => {
+    const doc = seedDocs({ type: 'ITEM' });
+
+    const { result } = await updateWorldbuilding({ age: '34' });
+
+    expect(result?.isError).toBe(true);
+    expect(result?.content?.[0].text).toBe(
+      'Error: nothing was changed. Element "el-1" is type "ITEM", and only WORLDBUILDING ' +
+        'elements have fields.'
+    );
+    expect(doc.worldbuilding()).toEqual({});
   });
 });
 

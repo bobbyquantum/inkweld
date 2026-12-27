@@ -290,6 +290,40 @@ describe('tree tools while others change the tree', () => {
   });
 });
 
+describe('the template of a new element', () => {
+  it('has to be one of the project', async () => {
+    const project = seedProject();
+
+    const { isError, text } = await call('create_element', {
+      name: 'Aldra',
+      type: 'WORLDBUILDING',
+      schemaId: 'planet-v1',
+    });
+
+    expect(isError).toBe(true);
+    expect(text).toBe(
+      'Error: no template "planet-v1" in this project. Available: "Planet" (planet). ' +
+        'See get_project_schemas.'
+    );
+    expect(project.paths()).not.toContain('Aldra');
+    expect(project.documents()).toEqual(['alice:novel:elements/']);
+  });
+
+  it('can be given by its name, and does not have to be given', async () => {
+    seedProject();
+
+    const planet = await call('create_element', {
+      name: 'Aldra',
+      type: 'WORLDBUILDING',
+      schemaId: 'PLANET',
+    });
+    const plain = await call('create_element', { name: 'Notes', type: 'WORLDBUILDING' });
+
+    expect(planet.structured).toMatchObject({ element: { name: 'Aldra', schemaId: 'planet' } });
+    expect(plain.isError).toBe(false);
+  });
+});
+
 describe('reorder_element', () => {
   it.each([
     ['d', { position: 0 }, 'd folder-1 folder-2 c', 0, 'the first one'],

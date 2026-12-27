@@ -448,11 +448,22 @@ test.describe('relationships', () => {
     apiRequest,
   }) => {
     const target = { mcpContext, apiRequest };
-    const sourceId = await createElement(
+    // A relationship field brings its kind of relationship into the project
+    await callOk(target, 'create_schema', {
+      name: 'Faction',
+      tabs: [
+        {
+          label: 'Bonds',
+          fields: [{ label: 'Ally of', type: 'relationship', multiple: true }],
+        },
+      ],
+    });
+    const { element: source } = await callOk<{ element: { id: string } }>(
       target,
-      'Alliance Source',
-      'WORLDBUILDING'
+      'create_element',
+      { name: 'Alliance Source', type: 'WORLDBUILDING', schemaId: 'Faction' }
     );
+    const sourceId = source.id;
     const targetId = await createElement(
       target,
       'Alliance Target',
@@ -471,7 +482,7 @@ test.describe('relationships', () => {
       {
         sourceId,
         targetId,
-        type: 'ally_of',
+        type: 'ally of',
         details: 'Sworn allies since the Great War',
       }
     );
@@ -485,6 +496,20 @@ test.describe('relationships', () => {
     await callOk(target, 'delete_relationship', {
       relationshipId: relationship.id,
     });
+    expect((await found()).relationships).toEqual([]);
+
+    const refused = await mcpCallTool(
+      apiRequest,
+      mcpContext.mcpToken,
+      'create_relationship',
+      {
+        project: mcpContext.projectKey,
+        sourceId,
+        targetId,
+        type: 'sworn enemy of',
+      }
+    );
+    expect(refused.result).toMatchObject({ isError: true });
     expect((await found()).relationships).toEqual([]);
   });
 });

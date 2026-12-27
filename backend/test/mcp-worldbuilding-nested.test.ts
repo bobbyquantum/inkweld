@@ -64,6 +64,18 @@ const planetSchema = {
 
 const spies: Array<{ mockRestore: () => void }> = [];
 
+/** An entry of an earlier version, whose document has no nested maps. */
+const oldEntry = {
+  id: 'old',
+  name: 'Old',
+  type: 'WORLDBUILDING',
+  parentId: null,
+  level: 0,
+  order: 0,
+  version: 0,
+  metadata: {},
+};
+
 /** Back yjsService with in-memory docs, created on first use. */
 function seedProject() {
   const docs = new Map<string, Y.Doc>();
@@ -73,6 +85,7 @@ function seedProject() {
     return doc;
   };
   docFor('alice:novel:elements/').getArray('schemas').push([planetSchema]);
+  docFor('alice:novel:elements/').getArray('elements').push([oldEntry]);
   spies.push(
     spyOn(yjsService, 'getDocument').mockImplementation(((docId: string) =>
       Promise.resolve({ doc: docFor(docId) })) as never),

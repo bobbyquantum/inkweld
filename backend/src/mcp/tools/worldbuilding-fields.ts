@@ -14,6 +14,7 @@ import {
   relationshipFieldsOfSchema,
 } from '@inkweld/project-library';
 import { expandWorldbuildingPaths, flattenToPaths } from '../../utils/yjs-map-path';
+import { type ArgumentSchema, readValue } from '../tool-arguments';
 
 /** Identity keys a bare field name can address when the schema doesn't claim it. */
 export const IDENTITY_FIELD_KEYS: ReadonlySet<string> = new Set(['description', 'image']);
@@ -70,21 +71,107 @@ export function routeWorldbuildingFields(
   return routed;
 }
 
+/** The choices of a select field: what it stores, and that by the label people see. */
+function fieldOptions(options: unknown): { values: string[]; byLabel: Map<string, string> } {
+  const values: string[] = [];
+  const byLabel = new Map<string, string>();
+  for (const option of Array.isArray(options) ? options : []) {
+    const { value, label } = isRecord(option) ? option : { value: option, label: option };
+    if (typeof value !== 'string') continue;
+    values.push(value);
+    if (typeof label === 'string') byLabel.set(label.trim().toLowerCase(), value);
+  }
+  return { values, byLabel };
+}
+
+/** What a field of the template holds, as an argument; null for a type that isn't known here. */
+function fieldArgument({ type, options }: TemplateField): ArgumentSchema | null {
+  const text = { type: 'string' };
+  const { values } = fieldOptions(options);
+  const choice = values.length > 0 ? { ...text, enum: values } : text;
+  switch (type) {
+    case 'text':
+    case 'textarea':
+    case 'date':
+      return text;
+    case 'number':
+      return { type: 'number' };
+    case 'checkbox':
+      return { type: 'boolean' };
+    case 'select':
+      return choice;
+    case 'multiselect':
+      return { type: 'array', items: choice };
+    case 'array':
+      return { type: 'array', items: text };
+    default:
+      return null;
+  }
+}
+
+/** Read the `value` given for `field`. What is wrong with it goes into `problems`. */
+function readFieldValue(field: TemplateField, value: unknown, problems: string[]): unknown {
+  const argument = fieldArgument(field);
+  // Null and '' clear a field
+  if (!argument || value === null || (value === '' && argument.type !== 'array')) return value;
+  if (argument.type === 'array' && typeof value === 'string' && !value.trim().startsWith('[')) {
+    problems.push(`"${field.key}" is a list: send all of its entries, in an array.`);
+    return undefined;
+  }
+  const { byLabel } = fieldOptions(field.options);
+  const byValue = (given: unknown) =>
+    typeof given === 'string' ? (byLabel.get(given.trim().toLowerCase()) ?? given) : given;
+  const chosen = Array.isArray(value) ? value.map(byValue) : byValue(value);
+  return readValue(`"${field.key}"`, chosen, argument, problems);
+}
+
 /**
- * What can't be written because its key names a group of the template's fields
- * (`personality` for `personality.traits`) and the value isn't an object with
- * some of them. The app reads the fields only, so text or a list for the group
- * would show nowhere, and it would take the place of all that they hold.
+ * The `updates` of an entry's worldbuilding map by the fields of its template,
+ * and what can't be written. The app shows nothing of a key that the template
+ * doesn't have, nor of a value of another kind, and text for a group of fields
+ * (`personality` for `personality.traits`) would take the place of all of them.
+ * An entry without a template takes any key.
  */
-export function fieldGroupErrors(
+export function readTemplateFields(
   updates: Record<string, unknown>,
-  schemaKeys: ReadonlySet<string>
-): string[] {
-  return expandWorldbuildingPaths(updates).flatMap(({ path, value }) => {
-    if (isRecord(value) || schemaKeys.has(path)) return [];
-    const fields = [...schemaKeys].filter((key) => key.startsWith(`${path}.`));
-    if (fields.length === 0) return [];
-    return [`"${path}" is a group of fields, not a field. Write its fields: ${fields.join(', ')}.`];
+  schema: unknown
+): { values: Record<string, unknown>; problems: string[] } {
+  if (!schema) return { values: updates, problems: [] };
+  const fields = new Map(schemaFields(schema).map((field) => [field.key, field]));
+  const values: Record<string, unknown> = {};
+  const problems: string[] = [];
+  const unknown: string[] = [];
+  for (const { path, value } of expandWorldbuildingPaths(updates)) {
+    const field = fields.get(path);
+    const group = [...fields.keys()].filter((key) => key.startsWith(`${path}.`));
+    if (field) {
+      values[path] = readFieldValue(field, value, problems);
+    } else if (group.length > 0) {
+      problems.push(
+        `"${path}" is a group of fields, not a field. Write its fields: ${group.join(', ')}.`
+      );
+    } else {
+      unknown.push(`"${path}"`);
+    }
+  }
+  if (unknown.length > 0) {
+    problems.push(
+      `The template has no field ${unknown.join(', ')}. Its fields: ${[...fields.keys()].join(', ')}.`
+    );
+  }
+  return { values, problems };
+}
+
+/** What can't be written to the identity map, whose keys are the same for every entry. */
+export function identityProblems(updates: Record<string, unknown>): string[] {
+  return Object.entries(updates).flatMap(([key, value]) => {
+    if (key === 'appearance' || key.startsWith('appearance.')) return [];
+    if (!IDENTITY_FIELD_KEYS.has(key)) {
+      return [
+        `There is no identity field "${key}", only ${[...IDENTITY_FIELD_KEYS].join(' and ')}.`,
+      ];
+    }
+    return value === null || typeof value === 'string' ? [] : [`"${key}" must be a string.`];
   });
 }
 
@@ -99,16 +186,22 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-/** Every `{ key, type }` field in a schema's tabs, skipping malformed entries. */
-function schemaFields(schema: unknown): Array<{ key: string; type: unknown }> {
+interface TemplateField {
+  key: string;
+  type: unknown;
+  options: unknown;
+}
+
+/** Every field in a schema's tabs, skipping malformed entries. */
+function schemaFields(schema: unknown): TemplateField[] {
   const tabs = (schema as { tabs?: unknown } | null)?.tabs;
   if (!Array.isArray(tabs)) return [];
   return tabs.flatMap((tab) => {
     const fields = (tab as { fields?: unknown } | null)?.fields;
     if (!Array.isArray(fields)) return [];
     return fields.flatMap((field) => {
-      const { key, type } = (field ?? {}) as { key?: unknown; type?: unknown };
-      return typeof key === 'string' && key ? [{ key, type }] : [];
+      const { key, type, options } = (field ?? {}) as Partial<TemplateField>;
+      return typeof key === 'string' && key ? [{ key, type, options }] : [];
     });
   });
 }

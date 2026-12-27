@@ -42,8 +42,10 @@ import {
   deleteWorldbuildingPaths as runtimeDeleteWorldbuildingPaths,
   removeTagsOfElements as runtimeRemoveTagsOfElements,
   getSchemas as runtimeGetSchemas,
+  getRelationshipTypes as runtimeGetRelationshipTypes,
   getElementSchema as runtimeGetElementSchema,
   type Relationship,
+  type RelationshipType,
 } from './yjs-runtime';
 import { firstResultSequential } from '@inkweld/async';
 import {
@@ -54,7 +56,8 @@ import {
   PROSE_TABS_SNAPSHOT_KEY,
 } from '@inkweld/project-library';
 import {
-  fieldGroupErrors,
+  identityProblems,
+  readTemplateFields,
   routeWorldbuildingFields,
   schemaFieldKeys,
   splitRelationshipUpdates,
@@ -135,6 +138,7 @@ import { xmlContentToText, yjsFragmentToXml } from '../../utils/xml-utils';
 import { schemaContentHash } from '../../utils/schema-hash';
 import { countXmlWords, markdownInputToXml } from './document-sections';
 import { DESTRUCTIVE_TOOL, IDEMPOTENT_WRITE_TOOL, WRITE_TOOL } from '../tool-annotations';
+import { LibraryToolError, resolveRow } from './library-store';
 
 /**
  * Common project parameter schema for all mutation tools
@@ -335,9 +339,11 @@ function elementIndex(elements: Element[], elementId: string): number {
   return index;
 }
 
-/** The answer to an error of a tree tool. What the agent can put right isn't logged. */
-function treeToolError(doing: string, err: unknown): McpToolResult {
-  if (err instanceof TreeError) return toErrorResult(`Error: ${err.message}`);
+/** The answer to an error of a tool. What the agent can put right isn't logged. */
+function mutationError(doing: string, err: unknown): McpToolResult {
+  if (err instanceof TreeError || err instanceof LibraryToolError) {
+    return toErrorResult(`Error: ${err.message}`);
+  }
   mcpMutLog.error(`Error ${doing}`, err);
   return toErrorResult(`Error ${doing}: ${err}`);
 }
@@ -374,7 +380,7 @@ Use move_elements or reorder_element to reposition after creation.`,
         schemaId: {
           type: 'string',
           description:
-            'Optional template schema ID for WORLDBUILDING elements (e.g., "character-v1", "location-v1"). Use the get_project_schemas tool to discover available IDs.',
+            'Template of a WORLDBUILDING element: its ID (e.g., "character-v1", "location-v1") or its name. It has to be one of the project (get_project_schemas lists them). Without a template the element has no fields, and the app has no way to give it one later.',
         },
         parentId: {
           type: 'string',
@@ -428,12 +434,21 @@ Use move_elements or reorder_element to reposition after creation.`,
     }
 
     try {
+      const template = schemaId
+        ? resolveRow(
+            await runtimeGetSchemas(ctx, username, slug),
+            schemaId,
+            'template',
+            'get_project_schemas'
+          )
+        : undefined;
+
       // Create new element (level will be set by insertElement)
       const newElement: Element = {
         id: nanoid(),
         name,
         type,
-        schemaId: type === 'WORLDBUILDING' ? schemaId : undefined,
+        schemaId: template?.id,
         parentId,
         level: 0, // Will be calculated
         expandable: type === 'FOLDER',
@@ -445,9 +460,9 @@ Use move_elements or reorder_element to reposition after creation.`,
       // Bind the worldbuilding doc (schemaId + schema copy) before the element
       // is published, so a client that opens it immediately never races the
       // copy and has its own edits overwritten. Not for a parent that can't have it.
-      if (type === 'WORLDBUILDING' && schemaId) {
+      if (template) {
         validateMoveParent(await runtimeGetElements(ctx, username, slug), parentId);
-        await initializeWorldbuildingDoc(ctx, username, slug, newElement.id, name, schemaId);
+        await initializeWorldbuildingDoc(ctx, username, slug, newElement.id, name, template);
       }
 
       const insertedElement = await runtimeChangeElements(ctx, username, slug, (current) => {
@@ -476,7 +491,7 @@ Use move_elements or reorder_element to reposition after creation.`,
         },
       };
     } catch (err) {
-      return treeToolError('creating element', err);
+      return mutationError('creating element', err);
     }
   },
 });
@@ -494,25 +509,9 @@ async function initializeWorldbuildingDoc(
   slug: string,
   elementId: string,
   name: string,
-  schemaId: string
+  template: Awaited<ReturnType<typeof runtimeGetSchemas>>[number]
 ): Promise<void> {
-  let shared: Awaited<ReturnType<typeof runtimeGetSchemas>>[number] | undefined;
-  try {
-    const schemas = await runtimeGetSchemas(ctx, username, slug);
-    shared = schemas.find((schema) => schema.id === schemaId);
-    if (!shared) {
-      mcpMutLog.warn(
-        `Schema ${schemaId} not found in project library; element ${elementId} will copy it on first open`
-      );
-    }
-  } catch (schemaErr) {
-    mcpMutLog.warn('Failed to read the project schemas for a new worldbuilding element', {
-      elementId,
-      error: schemaErr instanceof Error ? schemaErr.message : String(schemaErr),
-    });
-  }
-
-  const defaults = worldbuildingDefaults(shared);
+  const defaults = worldbuildingDefaults(template);
   const now = new Date().toISOString();
   await updateWorldbuilding(
     ctx,
@@ -521,7 +520,7 @@ async function initializeWorldbuildingDoc(
     elementId,
     {
       ...defaults.worldbuilding,
-      schemaId,
+      schemaId: template.id,
       id: elementId,
       name,
       createdDate: now,
@@ -529,7 +528,6 @@ async function initializeWorldbuildingDoc(
     },
     'worldbuilding'
   );
-  if (!shared) return;
 
   try {
     await updateWorldbuilding(
@@ -537,7 +535,7 @@ async function initializeWorldbuildingDoc(
       username,
       slug,
       elementId,
-      { snapshot: shared, baseHash: schemaContentHash(shared), baseSchemaId: shared.id },
+      { snapshot: template, baseHash: schemaContentHash(template), baseSchemaId: template.id },
       'schema'
     );
     if (Object.keys(defaults.identity).length > 0) {
@@ -696,7 +694,7 @@ WARNING: Every element that is not in the list is deleted.`,
         },
       };
     } catch (err) {
-      return treeToolError('replacing elements', err);
+      return mutationError('replacing elements', err);
     }
   },
 });
@@ -835,7 +833,7 @@ This tool only updates name and type without changing position.`,
         },
       };
     } catch (err) {
-      return treeToolError('updating element', err);
+      return mutationError('updating element', err);
     }
   },
 });
@@ -920,7 +918,7 @@ this element in the array at deeper levels).`,
         },
       };
     } catch (err) {
-      return treeToolError('deleting element', err);
+      return mutationError('deleting element', err);
     }
   },
 });
@@ -1021,7 +1019,7 @@ To move multiple elements, call this tool multiple times or provide all IDs.`,
         },
       };
     } catch (err) {
-      return treeToolError('moving elements', err);
+      return mutationError('moving elements', err);
     }
   },
 });
@@ -1210,7 +1208,7 @@ to a new position among its siblings.`,
         },
       };
     } catch (err) {
-      return treeToolError('reordering element', err);
+      return mutationError('reordering element', err);
     }
   },
 });
@@ -1390,7 +1388,7 @@ It replaces the order people have made by hand. The result names the order from 
         },
       };
     } catch (err) {
-      return treeToolError('sorting elements', err);
+      return mutationError('sorting elements', err);
     }
   },
 });
@@ -1543,6 +1541,7 @@ registerTool({
           type: 'object',
           description:
             'Key-value pairs of fields to update, keyed by template field key (e.g. "age", "occupation"). ' +
+            'A key the template does not have, or a value of another type than the field (number, list, one of the options of a select), changes nothing and is reported; a list replaces the whole list. ' +
             'A dotted key is one field of a group ("personality.traits"); the group itself only takes an object with some of its fields, and keeps the others. ' +
             'A bare "description" or "image" writes the identity field unless the element\'s template defines a field with that key. ' +
             '"identity.description" / "identity.image" always write the identity field; "worldbuilding.<key>" always writes the template field. ' +
@@ -1581,16 +1580,25 @@ registerTool({
     }
 
     try {
-      const schema = await readElementSchema(ctx, username, slug, elementId);
-      const schemaKeys = schemaFieldKeys(schema);
-      const routed = routeWorldbuildingFields(fields, schemaKeys);
-      const identityUpdates = routed.identity;
-      const { relationship: relationshipValues, rest: worldbuildingUpdates } =
-        splitRelationshipUpdates(routed.worldbuilding, relationshipFieldsOfSchema(schema));
+      const elements = await runtimeGetElements(ctx, username, slug);
+      const { type } = elements[elementIndex(elements, elementId)];
+      if (type !== 'WORLDBUILDING') {
+        return toErrorResult(
+          `Error: nothing was changed. Element "${elementId}" is type "${type}", and only WORLDBUILDING elements have fields.`
+        );
+      }
 
-      const groupErrors = fieldGroupErrors(worldbuildingUpdates, schemaKeys);
-      if (groupErrors.length > 0) {
-        return toErrorResult(`Error: nothing was changed. ${groupErrors.join(' ')}`);
+      const schema = await readElementSchema(ctx, username, slug, elementId);
+      const routed = routeWorldbuildingFields(fields, schemaFieldKeys(schema));
+      const identityUpdates = routed.identity;
+      const { relationship: relationshipValues, rest } = splitRelationshipUpdates(
+        routed.worldbuilding,
+        relationshipFieldsOfSchema(schema)
+      );
+      const { values: worldbuildingUpdates, problems } = readTemplateFields(rest, schema);
+      problems.push(...identityProblems(identityUpdates));
+      if (problems.length > 0) {
+        return toErrorResult(`Error: nothing was changed. ${problems.join(' ')}`);
       }
 
       // Check every relationship field before writing anything
@@ -1685,11 +1693,7 @@ registerTool({
         },
       };
     } catch (err) {
-      mcpMutLog.error('Error updating worldbuilding', err);
-      return {
-        content: [{ type: 'text', text: `Error updating worldbuilding: ${err}` }],
-        isError: true,
-      };
+      return mutationError('updating worldbuilding', err);
     }
   },
 });
@@ -1895,13 +1899,48 @@ The content replaces the entire document. To change one part of a long document,
 // create_relationship tool
 // ============================================
 
+/**
+ * Why `type` can't link `source` to `target`; null when it can. The app's Add
+ * relationship window keeps to the same rules: a worldbuilding element counts
+ * by its template, any other by its type.
+ */
+function relationshipProblem(
+  type: RelationshipType,
+  source: Element,
+  target: Element,
+  relationships: readonly Relationship[]
+): string | null {
+  if (source.id === target.id) return 'an element cannot be related to itself';
+  const kindOf = (element: Element) =>
+    (element.type === 'WORLDBUILDING' && element.schemaId) || element.type;
+  const ends = [
+    { verb: 'start from', element: source, allowed: type.sourceEndpoint?.allowedSchemas ?? [] },
+    { verb: 'point to', element: target, allowed: type.targetEndpoint?.allowedSchemas ?? [] },
+  ];
+  const wrong = ends.find(
+    ({ element, allowed }) => allowed.length > 0 && !allowed.includes(kindOf(element))
+  );
+  if (wrong) {
+    return `"${type.name}" relationships can only ${wrong.verb}: ${wrong.allowed.join(', ')}. "${wrong.element.id}" is ${kindOf(wrong.element)}`;
+  }
+
+  const max = type.targetEndpoint?.maxCount ?? 0;
+  const incoming = relationships.filter(
+    (r) => r.targetElementId === target.id && r.relationshipTypeId === type.id
+  );
+  return max > 0 && incoming.length >= max
+    ? `"${target.id}" already has the most "${type.name}" relationships allowed (${max})`
+    : null;
+}
+
 registerTool({
   tool: {
     name: 'create_relationship',
     title: 'Create Relationship',
     annotations: WRITE_TOOL,
     description:
-      'Create a relationship between two elements (e.g., character knows another character)',
+      'Link two elements with one of the relationship types of the project: source, type, target (e.g., "Mara" is "Parent of" "Elara"). ' +
+      'get_relationships_graph lists the types. The app shows no other ones, so a type or an element that the project does not have is refused.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1916,7 +1955,8 @@ registerTool({
         },
         type: {
           type: 'string',
-          description: 'Relationship type (e.g., "knows", "parent-of", "located-in", "owns")',
+          description:
+            'Relationship type: its ID (e.g., "parent", "friend", "located-in") or its name, as get_relationships_graph lists them',
         },
         details: {
           type: 'string',
@@ -1938,10 +1978,10 @@ registerTool({
 
     const sourceId = String(args.sourceId);
     const targetId = String(args.targetId);
-    const type = String(args.type);
+    const typeRef = String(args.type);
     const details = typeof args.details === 'string' ? args.details : undefined;
 
-    if (!sourceId || !targetId || !type) {
+    if (!sourceId || !targetId || !typeRef) {
       return {
         content: [{ type: 'text', text: 'Error: sourceId, targetId, and type are required' }],
         isError: true,
@@ -1949,13 +1989,44 @@ registerTool({
     }
 
     try {
+      const [elements, types, relationships] = await Promise.all([
+        runtimeGetElements(ctx, username, slug),
+        runtimeGetRelationshipTypes(ctx, username, slug),
+        runtimeGetRelationships(ctx, username, slug),
+      ]);
+      const type = resolveRow(types, typeRef, 'relationship type', 'get_relationships_graph');
+      const existing = relationships.find(
+        (r) =>
+          r.sourceElementId === sourceId &&
+          r.targetElementId === targetId &&
+          r.relationshipTypeId === type.id
+      );
+      if (existing) {
+        return {
+          content: [
+            {
+              type: 'text',
+              text: `There is a "${type.name}" relationship from ${sourceId} to ${targetId} already (${existing.id}); nothing was changed`,
+            },
+          ],
+          structuredContent: { success: true, relationship: existing, alreadyExisted: true },
+        };
+      }
+      const problem = relationshipProblem(
+        type,
+        elements[elementIndex(elements, sourceId)],
+        elements[elementIndex(elements, targetId)],
+        relationships
+      );
+      if (problem) return toErrorResult(`Error: ${problem}`);
+
       const now = new Date().toISOString();
       // Use the correct property names that match the frontend ElementRelationship interface
       const newRelationship: Relationship = {
         id: nanoid(),
         sourceElementId: sourceId,
         targetElementId: targetId,
-        relationshipTypeId: type,
+        relationshipTypeId: type.id,
         note: details,
         createdAt: now,
         updatedAt: now,
@@ -1972,7 +2043,7 @@ registerTool({
         metadata: {
           sourceElementId: sourceId,
           targetElementId: targetId,
-          relationshipType: type,
+          relationshipType: type.id,
           note: details ?? null,
         },
       });
@@ -1981,7 +2052,7 @@ registerTool({
         content: [
           {
             type: 'text',
-            text: `Created "${type}" relationship from ${sourceId} to ${targetId}`,
+            text: `Created "${type.name}" relationship from ${sourceId} to ${targetId}`,
           },
         ],
         structuredContent: {
@@ -1990,11 +2061,7 @@ registerTool({
         },
       };
     } catch (err) {
-      mcpMutLog.error('Error creating relationship', err);
-      return {
-        content: [{ type: 'text', text: `Error creating relationship: ${err}` }],
-        isError: true,
-      };
+      return mutationError('creating relationship', err);
     }
   },
 });

@@ -122,7 +122,9 @@ Only a folder can hold other elements: `create_element`, `move_elements` and `re
 
 Tags are the ones the app shows in the Tags tab and on tag chips. `tag_element` only takes tags that already exist in the project (by id or by name, ignoring case); if any does not, nothing changes and the error lists the project's tags. An agent makes new tags with `create_tag` first, which requires an icon and a colour: the same 40 icons and 16-colour palette the tag editor offers, listed in the tool's input schema. Older versions of `tag_element` stored free-text tags in the element's `metadata.tags`, which the app never displayed; that key is left as it is.
 
-When creating a worldbuilding entry via `create_element`, pass `schemaId` along with `type: "WORLDBUILDING"` so the element is template-bound (for example, `character-v1` or `location-v1`). If `schemaId` is omitted, the element is treated as generic worldbuilding.
+When creating a worldbuilding entry via `create_element`, pass `schemaId` along with `type: "WORLDBUILDING"`: the id or the name of one of the project's templates, for example `character-v1`. If the project doesn't have that template, nothing is created and the error lists the ones it has. An entry made without a `schemaId` has no fields, and the app can't give it a template later.
+
+`create_relationship` links two elements of the project with one of its relationship types, given by id or by name. `get_relationships_graph` lists them under `relationshipTypes`, and every relationship field that `create_schema` or `update_schema` adds to a template brings one that starts from its entries. The app shows no other links, so an unknown type or element is refused, and so is a link of an element to itself, one that doesn't fit the ends that the type allows, and one more than the type allows for its target. If the same link is there already, the call changes nothing and the result says `alreadyExisted`.
 
 #### Editing part of a document
 
@@ -289,6 +291,14 @@ Call `get_project_schemas` before `create_element` or `update_worldbuilding` to 
 Every worldbuilding element also has two **identity fields** outside its schema, `description` and `image` (listed as `identityFields` in the result). `update_worldbuilding` resolves a bare key against the element's schema first: if the schema defines a `description` field, `"description"` writes that field. Use `"identity.description"` / `"identity.image"` to write the identity field, and `"worldbuilding.<key>"` to force a schema field.
 
 Schema fields with a dotted key (`description.terrain`) are nested: `"description.terrain": "…"` writes that one field, and an object value (`"worldbuilding.description": { "terrain": "…" }`) merges into the nested fields instead of replacing them. `create_element` gives a new worldbuilding element the schema's empty field skeleton, and a write creates any missing parent, so elements created before that still accept nested writes. A write is refused if a parent key holds plain text (an older template's `description` field), and so is text, a list or `null` for a key that holds nested fields: the app would show it nowhere, and all of those fields would be lost. To clear a group, clear its fields. Every write updates the element's `lastModified`.
+
+The app shows only the fields that the entry's template has, each with the kind of value it is made for. So `update_worldbuilding` checks all the given fields first, and changes nothing if one doesn't fit:
+
+- A key that the template doesn't have is refused, and the error lists the ones it has. An entry without a template takes any key. Elements of any type but `WORLDBUILDING` have no fields at all.
+- A `number` or `checkbox` field takes a number or a boolean, also when it is sent as text. A text field takes a number as text.
+- An `array` or `multiselect` field takes the whole list, which replaces the one before. A sentence is refused, because it would take the place of all the entries.
+- A `select` or `multiselect` field that has options takes only those, by value or by label.
+- `null` or `""` clears a field.
 
 A **relationship field** (`type: "relationship"`) takes the id of the element it links, or an array of ids when the field is `multiple`; `null` or `[]` clears it. As in the app, the field's value is its relationships, never a key in the element's data: `update_worldbuilding` makes the field link exactly the ids given, creating a relationship of the field's `relationshipTypeId` (source = the element, target = the linked element) for each new id and deleting the ones left out, so each link also shows as a backlink on its target. The ids are checked first, and nothing is written if any fails: each must be an existing worldbuilding element other than the element itself, of the field's `targetSchemaId` when it has one, and a field that isn't `multiple` takes at most one. `get_element_full` and `search_worldbuilding` read the field's value from the relationships, and `delete_relationship` (or removing the link in the app) takes the id out of the field.
 

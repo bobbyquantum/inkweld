@@ -384,6 +384,15 @@ Docs: `docs/site/docs/developer/mcp-oauth.md`.
   and backups pass over what is put anywhere else. Such a refusal says what to
   do instead, or the agent finds a way that hides the text. Tests:
   `mcp-tree-changes.test.ts`.
+- **MCP worldbuilding tools** (`create_element`, `update_worldbuilding`,
+  `create_relationship`) store only what the app shows. A template, a field or
+  a relationship type has to exist in the project: `resolveRow`
+  (`library-store.ts`) finds a row by id or name, and its error lists what
+  there is. A field's value has to be of the kind that `fieldArgument`
+  (`worldbuilding-fields.ts`) gives for its type; a new field type needs its
+  kind there, or the tool takes any value for it. Without these checks an agent
+  hears that all is done while the writer sees nothing. Tests:
+  `mcp-update-worldbuilding.test.ts`, `mcp-create-relationship.test.ts`.
 - **MCP tag tools** (`mcp/tools/tag.tools.ts`) write the elements doc's
   `customTags` and `elementTags` arrays, the ones the app's `TagService`
   reads. Never store tags in element metadata: the app doesn't read it.
