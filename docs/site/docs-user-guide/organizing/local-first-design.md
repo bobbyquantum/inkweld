@@ -177,6 +177,26 @@ If you clear your browser's site data, **you will lose unsynced changes**, and w
 1. Make sure nothing is waiting to sync (no Offline bar, and **Connected** on a Server profile)
 2. Or [export your project](./import-export) as a backup
 
+### When the Browser Deletes by Itself
+
+A browser can also delete what a website has stored without anybody asking for it:
+
+| Browser                                        | When                                                                                                 |
+| ---------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| Safari, and every browser on an iPhone or iPad | You have used the browser on 30 days without opening Inkweld (7 days in Safari 17 and older)         |
+| Chrome, Edge and Firefox                       | The disk is nearly full. The websites that you haven't opened for the longest time are deleted first |
+
+With a Cloud Sync or Server profile you only lose what wasn't synced yet. The projects of a Browser profile exist nowhere else, so they are gone for good.
+
+That is why Inkweld asks the browser to keep them when you open a project in a Browser profile. Firefox passes the question on to you once: choose **Allow**. Chrome and Edge decide by themselves, and are more likely to agree when you use Inkweld often or have [installed it](../getting-started/install-app). Safari doesn't agree in a tab. There the bookshelf says **This browser can delete your projects**, and the message comes back a month after you close it.
+
+Any of these keeps your projects safe:
+
+- Choose **Connect to sync** in the user menu, so that they are also in your cloud storage or on a server.
+- [Export](./import-export#exporting-a-project) every project from time to time, and keep the files somewhere else.
+- Open Inkweld in that browser at least once a month, and click or type something.
+- On an iPhone, an iPad or a Mac, [install the app](../getting-started/install-app#iphone-and-ipad). Safari never deletes what an installed app has stored, but the app starts empty, so take your projects along.
+
 ### If the App Gets Stuck
 
 If Inkweld won't load or keeps misbehaving after a reload, you can wipe its local data and start fresh from the **Clear All Data** page at `/reset` on your Inkweld address (for example `https://your-inkweld-address/reset`). Click **Proceed and Clear Data** to confirm.

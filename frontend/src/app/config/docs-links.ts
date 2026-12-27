@@ -22,3 +22,7 @@ export const APP_PRIVACY_POLICY_PATH = '/privacy';
 /** What becomes of the projects when the app is installed on an Apple device */
 export const APPLE_INSTALL_GUIDE_PATH =
   '/user-guide/getting-started/install-app#iphone-and-ipad';
+
+/** When a browser deletes projects by itself, and how to keep a second copy */
+export const STORAGE_DELETION_GUIDE_PATH =
+  '/user-guide/organizing/local-first-design#when-the-browser-deletes-by-itself';

@@ -71,6 +71,7 @@ import {
   projectTreeStateKey,
   StorageContextService,
 } from '../core/storage-context.service';
+import { StoragePersistenceService } from '../core/storage-persistence.service';
 import { BackgroundSyncService } from '../local/background-sync.service';
 import { LocalProjectElementsService } from '../local/local-project-elements.service';
 import { ProjectRenameMigrationService } from '../local/project-rename-migration.service';
@@ -160,6 +161,7 @@ export class ProjectStateService implements OnDestroy {
   private readonly recentFilesService = inject(RecentFilesService);
   private readonly storageService = inject(StorageService);
   private readonly storageContext = inject(StorageContextService);
+  private readonly storagePersistence = inject(StoragePersistenceService);
   private readonly logger = inject(LoggerService);
   private readonly popout = inject(PopoutService);
   private readonly worldbuildingService = inject(WorldbuildingService);
@@ -629,6 +631,7 @@ export class ProjectStateService implements OnDestroy {
     if (!connected) {
       throw new Error('Failed to connect to sync provider');
     }
+    void this.storagePersistence.projectOpened();
   }
 
   private async loadServerProject(

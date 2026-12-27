@@ -82,6 +82,7 @@
     "subtitleClash": "Some project addresses are taken",
     "separateApp": "This app can't use what a browser on this device has stored. If you wrote in one before, your projects are still there. Export them in that browser and import them here, or connect both to sync.",
     "browserDesc": "Your projects live only in this browser. Nothing leaves your device and there is nothing to sign up for. Ideal for trying Inkweld or writing on a single machine.",
+    "browserDeletes": "This browser can delete projects when you don't open Inkweld for a few weeks, so export them from time to time.",
     "browserAction": "Start in Browser",
     "cloudDesc": "Keep writing across your devices using your own cloud storage. Inkweld saves into a folder in your account. There is no Inkweld server and no Inkweld account involved.",
     "cloudAction": "Connect Cloud Storage",

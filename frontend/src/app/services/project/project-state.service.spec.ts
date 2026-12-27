@@ -45,6 +45,7 @@ import {
   projectTreeStateKey,
   StorageContextService,
 } from '../core/storage-context.service';
+import { StoragePersistenceService } from '../core/storage-persistence.service';
 import { BackgroundSyncService } from '../local/background-sync.service';
 import { LocalProjectElementsService } from '../local/local-project-elements.service';
 import { ProjectRenameMigrationService } from '../local/project-rename-migration.service';
@@ -239,6 +240,7 @@ describe('ProjectStateService', () => {
   let mockLoggerService: MockedObject<LoggerService>;
   let mockProjectSyncService: MockedObject<ProjectSyncService>;
   let mockBackgroundSyncService: MockedObject<BackgroundSyncService>;
+  const storagePersistence = { projectOpened: vi.fn() };
 
   const mockDate = new Date('2025-02-22T22:43:16.240Z');
 
@@ -385,6 +387,7 @@ describe('ProjectStateService', () => {
           useValue: mockSyncProviderFactory,
         },
         { provide: ProjectSyncService, useValue: mockProjectSyncService },
+        { provide: StoragePersistenceService, useValue: storagePersistence },
         {
           provide: BackgroundSyncService,
           useValue: mockBackgroundSyncService,
@@ -413,6 +416,17 @@ describe('ProjectStateService', () => {
         webSocketUrl: 'ws://localhost:8333',
       });
       expect(service.error()).toBeFalsy();
+    });
+
+    it('asks the browser to keep a project that no server has', async () => {
+      storagePersistence.projectOpened.mockReset().mockResolvedValue(undefined);
+
+      await service.loadProject('testuser', 'test-project');
+      expect(storagePersistence.projectOpened).not.toHaveBeenCalled();
+
+      mockSetupService.getMode.mockReturnValue('local');
+      await service.loadProject('testuser', 'other-project');
+      expect(storagePersistence.projectOpened).toHaveBeenCalledOnce();
     });
 
     it('should handle errors during project loading', async () => {

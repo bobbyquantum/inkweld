@@ -1,0 +1,42 @@
+<div class="storage-banner-area">
+  <section
+    class="storage-banner"
+    data-testid="storage-warning-banner"
+    [attr.aria-label]="'home.storageWarning.title' | transloco">
+    <mat-icon class="storage-icon" aria-hidden="true">warning</mat-icon>
+    <div class="storage-text">
+      <h3 class="storage-title">
+        {{ 'home.storageWarning.title' | transloco }}
+      </h3>
+      <p class="storage-body">
+        {{ bodyKey() | transloco }}
+        <a
+          [href]="guideUrl"
+          target="_blank"
+          rel="noopener"
+          data-testid="storage-warning-guide"
+          >{{ 'home.storageWarning.guide' | transloco }}</a
+        >
+      </p>
+    </div>
+    <div class="storage-actions">
+      <button
+        mat-button
+        type="button"
+        (click)="close()"
+        data-testid="storage-warning-close">
+        {{ 'home.installBanner.notNow' | transloco }}
+      </button>
+      @if (connectKey(); as label) {
+        <button
+          mat-flat-button
+          color="primary"
+          type="button"
+          (click)="connect()"
+          data-testid="storage-warning-connect">
+          {{ label | transloco }}
+        </button>
+      }
+    </div>
+  </section>
+</div>

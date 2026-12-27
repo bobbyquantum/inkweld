@@ -93,6 +93,13 @@
             >
           </p>
         }
+        @if (browserDeletes && showLocalSetup() && !hasModeChoice()) {
+          <!-- Otherwise the card of the mode has said it -->
+          <p class="setup-policy-note" data-testid="browser-deletes-note">
+            <mat-icon>info</mat-icon>
+            <span>{{ 'app.setup.browserDeletes' | transloco }}</span>
+          </p>
+        }
         @if (configLoading()) {
           <!-- Configuration loading state -->
           <div style="text-align: center; padding: 48px 24px">
@@ -120,6 +127,9 @@
                 <h3>{{ 'app.setup.browserTitle' | transloco }}</h3>
                 <p>
                   {{ 'app.setup.browserDesc' | transloco }}
+                  @if (browserDeletes) {
+                    {{ 'app.setup.browserDeletes' | transloco }}
+                  }
                 </p>
                 <span class="option-button">{{
                   'app.setup.browserAction' | transloco

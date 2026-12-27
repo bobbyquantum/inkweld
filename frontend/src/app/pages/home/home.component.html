@@ -328,7 +328,11 @@
             </div>
           } @else {
             <app-moved-projects-banner />
-            <app-install-app-banner />
+            @if (showStorageWarning()) {
+              <app-storage-warning-banner />
+            } @else {
+              <app-install-app-banner />
+            }
 
             <!-- Pending Invitations Section -->
             @if (pendingInvitations().length > 0) {

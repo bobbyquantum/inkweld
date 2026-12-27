@@ -44,6 +44,7 @@ import {
   type StorageConfigType,
   StorageContextService,
 } from '@services/core/storage-context.service';
+import { StoragePersistenceService } from '@services/core/storage-persistence.service';
 import { appBasePath, appUrl } from '@utils/app-base';
 import { type UsernameProblem, usernameProblem } from '@utils/username-rules';
 
@@ -161,6 +162,10 @@ export class SetupComponent implements OnInit {
   private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
   private readonly pwaInstall = inject(PwaInstallService);
+
+  /** Safari in a tab: the projects of a Browser profile don't stay for good */
+  protected readonly browserDeletes = inject(StoragePersistenceService)
+    .deletesUnvisited;
 
   protected readonly isLoading = this.setupService.isLoading;
   protected readonly showServerSetup = signal(false);
