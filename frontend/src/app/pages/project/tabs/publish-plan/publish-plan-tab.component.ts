@@ -36,6 +36,7 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
 import { ProjectCoverComponent } from '@components/project-cover/project-cover.component';
 import { PublishPreviewComponent } from '@components/publish-preview/publish-preview.component';
 import { PublishStyleEditorComponent } from '@components/publish-style-editor/publish-style-editor.component';
+import { RetryNoticeComponent } from '@components/retry-notice/retry-notice.component';
 import {
   PublishCompleteDialogComponent,
   type PublishCompleteDialogData,
@@ -119,6 +120,7 @@ type PlanSection =
     MatSelectModule,
     MatTooltipModule,
     ProjectCoverComponent,
+    RetryNoticeComponent,
     RouterLink,
     PublishPreviewComponent,
     PublishStyleEditorComponent,
@@ -289,6 +291,8 @@ export class PublishPlanTabComponent implements OnInit, OnDestroy {
     { initialValue: [] as PublishedFile[] }
   );
 
+  protected readonly publishedState = this.publishedFilesService.listState;
+
   constructor() {
     const browserWindow = globalThis.window;
     if (browserWindow) {
@@ -318,13 +322,15 @@ export class PublishPlanTabComponent implements OnInit, OnDestroy {
     });
 
     // Reactively load published files when project becomes available (handles refresh)
-    effect(() => {
-      const project = this.projectState.project();
-      if (project) {
-        const projectKey = `${project.username}/${project.slug}`;
-        this.publishedFilesService.loadFiles(projectKey).catch(() => {});
-      }
-    });
+    effect(() => this.loadPublishedFiles());
+  }
+
+  protected loadPublishedFiles(): void {
+    const project = this.projectState.project();
+    if (project) {
+      const projectKey = `${project.username}/${project.slug}`;
+      this.publishedFilesService.loadFiles(projectKey).catch(() => undefined);
+    }
   }
 
   ngOnInit(): void {

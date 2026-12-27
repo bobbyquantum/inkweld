@@ -36,6 +36,7 @@ describe('PublishPlansListTabComponent', () => {
 
   const mockPublishedFilesService = {
     loadFiles: vi.fn().mockResolvedValue([]),
+    listState: signal<'loading' | 'complete' | 'incomplete'>('complete'),
   };
 
   const mockDialogGateway = {
@@ -50,6 +51,7 @@ describe('PublishPlansListTabComponent', () => {
     mockProjectState.canWrite.set(true);
     testPlan = createDefaultPublishPlan('Test Project', 'Test Author');
     mockProjectState.publishPlans.set([testPlan]);
+    mockPublishedFilesService.listState.set('complete');
     vi.clearAllMocks();
 
     await TestBed.configureTestingModule({
@@ -195,7 +197,7 @@ describe('PublishPlansListTabComponent', () => {
       },
     ];
     mockPublishedFilesService.loadFiles.mockResolvedValueOnce(files);
-    await component['loadPublishHistory']('user/proj');
+    await component['loadPublishHistory']();
 
     const history = component.getHistoryForPlan(testPlan.id);
     expect(history.map(f => f.id)).toEqual(['f-new', 'f-old']);
@@ -214,7 +216,7 @@ describe('PublishPlansListTabComponent', () => {
         size: 1,
       },
     ]);
-    await component['loadPublishHistory']('user/proj');
+    await component['loadPublishHistory']();
 
     expect(component.getHistoryForPlan(testPlan.id)).toEqual([]);
     expect(component.getHistoryForPlan(twin.id)).toEqual([]);
@@ -227,6 +229,26 @@ describe('PublishPlansListTabComponent', () => {
       '[data-testid="plan-never-published"]'
     );
     expect(badge).toBeTruthy();
+  });
+
+  it('should not call a plan unpublished before the server has said so', () => {
+    const tab = fixture.nativeElement as HTMLElement;
+    const badge = () =>
+      tab.querySelector('[data-testid="plan-never-published"]');
+
+    mockPublishedFilesService.listState.set('loading');
+    fixture.detectChanges();
+    expect(badge()).toBeNull();
+    expect(tab.querySelector('app-retry-notice')).toBeNull();
+
+    mockPublishedFilesService.listState.set('incomplete');
+    fixture.detectChanges();
+    expect(badge()).toBeNull();
+    mockPublishedFilesService.loadFiles.mockClear();
+    tab
+      .querySelector<HTMLElement>('[data-testid="retry-notice-button"]')
+      ?.click();
+    expect(mockPublishedFilesService.loadFiles).toHaveBeenCalledOnce();
   });
 
   it('should render a single create button in each state', () => {

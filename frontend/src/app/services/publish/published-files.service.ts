@@ -127,11 +127,11 @@ export class PublishedFilesService {
   private readonly filesSubject = new BehaviorSubject<PublishedFile[]>([]);
   readonly files$ = this.filesSubject.asObservable();
 
-  /** Loading state */
-  readonly loading = signal(false);
-
-  /** Error state */
-  readonly error = signal<string | null>(null);
+  /**
+   * Whether {@link files$} holds all files of the project. It is `incomplete`
+   * when the server didn't say which ones it has.
+   */
+  readonly listState = signal<'loading' | 'complete' | 'incomplete'>('loading');
 
   /** Currently loaded project key */
   private currentProjectKey: string | null = null;
@@ -192,9 +192,9 @@ export class PublishedFilesService {
    * Load published files for a project
    */
   async loadFiles(projectKey: string): Promise<PublishedFile[]> {
-    this.loading.set(true);
-    this.error.set(null);
+    this.listState.set('loading');
     this.currentProjectKey = projectKey;
+    let isComplete = !this.isOnline();
 
     try {
       if (this.publicContext.active()) {
@@ -203,6 +203,7 @@ export class PublishedFilesService {
           throw new Error('Public published files could not be loaded');
         if (this.currentProjectKey === projectKey)
           this.filesSubject.next(files);
+        isComplete = true;
         return files;
       }
       // Load from offline storage first (fast, always available)
@@ -212,6 +213,7 @@ export class PublishedFilesService {
       if (this.isOnline()) {
         const serverFiles = await this.fetchFromServer(projectKey);
         if (serverFiles) {
+          isComplete = true;
           // Merge: server is source of truth for synced files
           return this.changeFiles(projectKey, files =>
             this.mergeFiles(files, serverFiles)
@@ -223,10 +225,12 @@ export class PublishedFilesService {
       return this.loadOfflineMetadata(projectKey);
     } catch (err) {
       this.logger.error('Failed to load published files', String(err));
-      this.error.set('Failed to load published files');
+      isComplete = false;
       return [];
     } finally {
-      this.loading.set(false);
+      if (this.currentProjectKey === projectKey) {
+        this.listState.set(isComplete ? 'complete' : 'incomplete');
+      }
     }
   }
 

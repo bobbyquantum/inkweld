@@ -1,4 +1,5 @@
 {
+  "versionsIncomplete": "The server's list could not be loaded. Published versions may be missing here.",
   "plansList": {
     "title": "Publishing",
     "newPlan": "New Plan",

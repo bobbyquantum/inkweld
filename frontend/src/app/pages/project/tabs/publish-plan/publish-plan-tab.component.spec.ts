@@ -87,6 +87,7 @@ describe('PublishPlanTabComponent', () => {
   };
   let mockPublishedFilesService: {
     files$: BehaviorSubject<any[]>;
+    listState: ReturnType<typeof signal<string>>;
     loadFiles: ReturnType<typeof vi.fn>;
     downloadFile: ReturnType<typeof vi.fn>;
     deleteFile: ReturnType<typeof vi.fn>;
@@ -201,6 +202,7 @@ describe('PublishPlanTabComponent', () => {
 
     mockPublishedFilesService = {
       files$: new BehaviorSubject<any[]>([]),
+      listState: signal('complete'),
       loadFiles: vi.fn().mockResolvedValue([]),
       downloadFile: vi.fn().mockResolvedValue(undefined),
       deleteFile: vi.fn().mockResolvedValue(undefined),
@@ -1157,6 +1159,29 @@ describe('PublishPlanTabComponent', () => {
       id: 'f1',
       filename: 'test.epub',
     } as PublishedFile;
+
+    it('should tell an empty list from one that could not be loaded', () => {
+      const tab = fixture.nativeElement as HTMLElement;
+      component.selectSection('publish');
+      const shown = (state: string) => {
+        mockPublishedFilesService.listState.set(state);
+        fixture.detectChanges();
+        return [
+          !!tab.querySelector('[data-testid="published-empty"]'),
+          !!tab.querySelector('app-retry-notice'),
+        ];
+      };
+
+      expect(shown('loading')).toEqual([false, false]);
+      expect(shown('complete')).toEqual([true, false]);
+      expect(shown('incomplete')).toEqual([false, true]);
+
+      mockPublishedFilesService.loadFiles.mockClear();
+      tab
+        .querySelector<HTMLElement>('[data-testid="retry-notice-button"]')
+        ?.click();
+      expect(mockPublishedFilesService.loadFiles).toHaveBeenCalledOnce();
+    });
 
     it('should filter published files by planId', () => {
       const planId = testPlan.id;

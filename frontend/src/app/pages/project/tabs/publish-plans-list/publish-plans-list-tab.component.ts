@@ -13,6 +13,7 @@ import { MatMenuModule } from '@angular/material/menu';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { Router } from '@angular/router';
+import { RetryNoticeComponent } from '@components/retry-notice/retry-notice.component';
 import { TooltipAriaLabelDirective } from '@directives/tooltip-aria-label.directive';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import {
@@ -44,6 +45,7 @@ import { FileSizePipe } from '../../../../pipes/file-size.pipe';
     MatMenuModule,
     MatTooltipModule,
     FileSizePipe,
+    RetryNoticeComponent,
     TranslocoModule,
   ],
 })
@@ -68,8 +70,8 @@ export class PublishPlansListTabComponent {
     this.groupByPlan(this.publishedFiles(), this.plans())
   );
 
-  /** Loading state for history */
-  protected historyLoading = signal(false);
+  /** Only a complete list tells that a plan has never been published */
+  protected readonly historyState = this.publishedFilesService.listState;
 
   /** Currently expanded plan ID for history */
   protected expandedPlanId = signal<string | null>(null);
@@ -83,23 +85,19 @@ export class PublishPlansListTabComponent {
   constructor() {
     // On a page reload the project arrives after this tab is created.
     effect(() => {
-      const projectKey = this.projectKey();
-      if (!projectKey) return;
+      if (!this.projectKey()) return;
       untracked(() => {
-        this.loadPublishHistory(projectKey).catch(() => {});
+        this.loadPublishHistory().catch(() => undefined);
       });
     });
   }
 
-  private async loadPublishHistory(projectKey: string): Promise<void> {
-    this.historyLoading.set(true);
-    try {
-      this.publishedFiles.set(
-        await this.publishedFilesService.loadFiles(projectKey)
-      );
-    } finally {
-      this.historyLoading.set(false);
-    }
+  protected async loadPublishHistory(): Promise<void> {
+    const projectKey = this.projectKey();
+    if (!projectKey) return;
+    this.publishedFiles.set(
+      await this.publishedFilesService.loadFiles(projectKey)
+    );
   }
 
   private groupByPlan(
