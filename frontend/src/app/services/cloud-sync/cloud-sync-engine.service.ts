@@ -630,6 +630,8 @@ export class CloudSyncEngineService {
     await this.media.deleteProjectMedia(key);
     await this.activation.deactivate(key);
     await this.forgetProject(username, slug);
+    await this.localElements.closeConnection(username, slug);
+    await this.worldbuilding.closeProject(username, slug);
     if ('databases' in indexedDB) {
       const all = await indexedDB.databases();
       for (const db of all) {

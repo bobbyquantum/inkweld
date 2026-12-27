@@ -47,7 +47,6 @@ import { appBasePath, appUrl } from '@utils/app-base';
 import { environment } from '../../../environments/environment';
 import { APP_PRIVACY_POLICY_PATH, docsUrl } from '../../config/docs-links';
 import { SetupService } from '../../services/core/setup.service';
-import { UnifiedUserService } from '../../services/user/unified-user.service';
 
 /** Display metadata for a cloud provider option */
 interface CloudProviderOption {
@@ -135,7 +134,6 @@ export function defaultServerUrl(
 })
 export class SetupComponent implements OnInit {
   private readonly setupService = inject(SetupService);
-  private readonly unifiedUserService = inject(UnifiedUserService);
   private readonly appModePolicy = inject(AppModePolicyService);
   private readonly transloco = inject(TranslocoService);
   private readonly cloudSyncConfig = inject(CloudSyncConfigService);
@@ -647,7 +645,7 @@ export class SetupComponent implements OnInit {
           duration: 3000,
         }
       );
-      await this.router.navigate(['/']);
+      this.startAnew();
     } catch {
       this.snackBar.open(
         this.transloco.translate('app.setup.serverFailed'),
@@ -659,7 +657,15 @@ export class SetupComponent implements OnInit {
     }
   }
 
-  protected async setupLocalMode(): Promise<void> {
+  /**
+   * Services hold documents, settings and the session of the profile that was
+   * active until now. Without a full load they would be used for the new one.
+   */
+  private startAnew(): void {
+    globalThis.location.assign(appUrl('/'));
+  }
+
+  protected setupLocalMode(): void {
     if (this.isUpgrade()) return;
     if (!this.canUseLocalMode()) {
       this.refuseByPolicy();
@@ -675,9 +681,6 @@ export class SetupComponent implements OnInit {
         name: displayName,
       });
 
-      // Initialize the user service after configuration
-      await this.unifiedUserService.initialize();
-
       this.snackBar.open(
         this.transloco.translate('app.setup.browserReady'),
         this.transloco.translate('close'),
@@ -685,7 +688,7 @@ export class SetupComponent implements OnInit {
           duration: 3000,
         }
       );
-      await this.router.navigate(['/']);
+      this.startAnew();
     } catch {
       this.snackBar.open(
         this.transloco.translate('app.setup.browserFailed'),

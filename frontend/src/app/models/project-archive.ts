@@ -1,3 +1,4 @@
+import { canvasIdsInMetadata } from '@models/canvas-edit';
 import { type ElementAppearance } from '@models/element-appearance';
 import {
   type ElementRelationship,
@@ -15,7 +16,7 @@ import { type ElementTypeSchema } from './schema-types';
 import { type TimeSystem } from './time-system';
 
 /**
- * Current archive format version. Import accepts only this version.
+ * Current archive format version. Import accepts it and every earlier one.
  *
  * When making a breaking change to the archive structure, increment it,
  * document the change below, and add an upgrade step to the import for
@@ -41,8 +42,29 @@ import { type TimeSystem } from './time-system';
  * - snapshots.json: Document version history (optional)
  * - media-index.json: Media file manifest
  * - media/: Cover and inline images
+ *
+ * ### Version 2 - Prose and canvas tabs
+ * - worldbuilding.json: `prose`, the text of prose tabs
+ * - elements.json: `canvasConfig#<tab>` metadata, the drawings of canvas tabs
+ *
+ * An importer of version 1 leaves both out and reports success. Everything
+ * else is as before, so version 1 archives need no upgrade step, and an archive
+ * without tab contents still says version 1 (`archiveVersionFor`).
  */
-export const ARCHIVE_VERSION = 1;
+export const ARCHIVE_VERSION = 2;
+
+/** The oldest format version that holds all of an archive's contents. */
+export function archiveVersionFor({
+  elements,
+  worldbuilding,
+}: Pick<ProjectArchive, 'elements' | 'worldbuilding'>): number {
+  const hasTabContents =
+    worldbuilding.some(({ prose }) => prose) ||
+    elements.some(({ id, metadata }) =>
+      canvasIdsInMetadata(id, metadata).some(canvasId => canvasId !== id)
+    );
+  return hasTabContents ? 2 : 1;
+}
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Archive Structure
@@ -154,9 +176,8 @@ export interface ArchiveWorldbuildingData {
   /** Content hash of the shared schema this copy was last aligned to */
   schemaBaseHash?: string;
   /**
-   * Text of the element's prose tabs as Inkweld XML, by tab key. Optional so
-   * that archives written before prose tabs existed still import cleanly,
-   * without needing an archive-version bump. Includes tabs the schema no
+   * Text of the element's prose tabs as Inkweld XML, by tab key. Present only
+   * when there is any, since version 2. Includes tabs the schema no
    * longer has, whose text is kept in case the tab comes back.
    */
   prose?: Record<string, string>;

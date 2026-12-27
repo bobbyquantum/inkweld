@@ -366,7 +366,7 @@ transaction, and two people trashing different elements write different keys.
 - A restore whose parent is gone (deleted for good, or itself in the Trash)
   goes to the end of the project root.
 - Archives (`.inkweld.zip`) leave the Trash out, with the relationships and
-  tags of trashed elements, so the format (`ARCHIVE_VERSION` 1) is unchanged
+  tags of trashed elements, so the Trash needs no `ARCHIVE_VERSION` of its own
   and every build can import them.
 
 The shape lives in `@inkweld/project-library` (`trash.ts`); the planning is
