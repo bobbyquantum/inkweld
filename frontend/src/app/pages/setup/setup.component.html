@@ -82,6 +82,17 @@
             <span>{{ key | transloco }}</span>
           </p>
         }
+        @if (!configLoading() && isNewSeparateApp()) {
+          <p class="setup-policy-note" data-testid="separate-app-note">
+            <mat-icon>info</mat-icon>
+            <span
+              >{{ 'app.setup.separateApp' | transloco }}
+              <a [href]="installGuideUrl" target="_blank" rel="noopener">{{
+                'home.installBanner.guide' | transloco
+              }}</a></span
+            >
+          </p>
+        }
         @if (configLoading()) {
           <!-- Configuration loading state -->
           <div style="text-align: center; padding: 48px 24px">

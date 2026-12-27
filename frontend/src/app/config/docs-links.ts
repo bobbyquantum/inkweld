@@ -18,3 +18,7 @@ export function docsUrl(path: string): string {
  * and the About page.
  */
 export const APP_PRIVACY_POLICY_PATH = '/privacy';
+
+/** What becomes of the projects when the app is installed on an Apple device */
+export const APPLE_INSTALL_GUIDE_PATH =
+  '/user-guide/getting-started/install-app#iphone-and-ipad';

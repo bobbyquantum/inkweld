@@ -193,6 +193,10 @@
     "install": "Install",
     "notNow": "Not now",
     "iosBefore": "Tap",
-    "iosAfter": "Share, then Add to Home Screen."
+    "iosAfter": "Share, then Add to Home Screen.",
+    "ownStorageBrowser": "The app has its own storage and starts empty, so install it before you start writing. To take along projects from this browser, export them here and import them in the app, or connect this profile to sync.",
+    "ownStorageCloud": "The app has its own storage and starts empty. Let this browser finish syncing, then connect the app to the same cloud storage.",
+    "ownStorageServer": "The app has its own storage. Let this browser finish syncing, then sign in again in the app.",
+    "guide": "How to take your projects along"
   }
 }
