@@ -322,6 +322,8 @@ Your data is stored in the `inkweld_data` volume and persists across container u
 
 If the updated container exits at startup, check `docker logs inkweld` (see [Troubleshooting](#container-wont-start)). An install that never set `SESSION_SECRET` or `DATABASE_KEY` gets a generated key in `/data/.inkweld-key` on its first start with 1.0.0-beta.5 or later: everyone signs in again once, and settings stored encrypted move to the new key automatically.
 
+Windows in which Inkweld was open during the update still run the old version. Over https they offer to update. If you open Inkweld over plain `http://`, reload them yourself: pages they hadn't opened before don't open any more.
+
 ### Moving texts into the volume
 
 Only needed when the check above prints paths. Run the three steps one after another, and stop if one of them prints an error.

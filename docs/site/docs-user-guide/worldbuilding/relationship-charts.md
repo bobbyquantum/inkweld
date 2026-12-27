@@ -58,6 +58,8 @@ Choose how nodes are arranged using the row of layout buttons. The buttons show 
 | **Grid layout**                                  | Dense graphs, comparing many elements                 |
 | **Concentric layout (most connected at center)** | Centrality-based, most connected nodes at center      |
 
+A chart keeps its layout and filters for everybody who opens it. A [Viewer](../collaboration/sharing) can try others on their own screen, but these are not saved.
+
 ### Mode
 
 Switch between **Curated** and **All** population modes (described above).

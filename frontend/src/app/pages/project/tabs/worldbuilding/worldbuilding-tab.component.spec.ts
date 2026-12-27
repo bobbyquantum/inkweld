@@ -4,6 +4,7 @@ import {
   DeferBlockState,
   TestBed,
 } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { ActivatedRoute, convertToParamMap } from '@angular/router';
 import { CloudSyncEngineService } from '@services/cloud-sync/cloud-sync-engine.service';
 import { ProjectStateService } from '@services/project/project-state.service';
@@ -617,6 +618,38 @@ describe('WorldbuildingTabComponent', () => {
       mockProjectState.project.set(null);
       await (component as any).triggerSync();
       expect(mockSyncQueueService.syncAllProjects).not.toHaveBeenCalled();
+    });
+  });
+
+  it('does not take the user off an open tab when the project changes', () => {
+    mockProjectState.project.set(mockProject);
+    mockProjectState.elements.set([mockElement]);
+    fixture.detectChanges();
+    const setLocation = vi.spyOn(component['presence'], 'setActiveLocation');
+    const setSelection = vi.spyOn(component['presence'], 'setSelection');
+
+    mockProjectState.elements.set([{ ...mockElement, name: 'Renamed' }]);
+    fixture.detectChanges();
+
+    expect(setLocation).not.toHaveBeenCalled();
+    expect(setSelection).not.toHaveBeenCalled();
+  });
+
+  it('says where the user is again when a prose or canvas tab closes', async () => {
+    mockProjectState.project.set(mockProject);
+    mockProjectState.elements.set([mockElement]);
+    fixture.detectChanges();
+    const [editor] = await fixture.getDeferBlocks();
+    await editor.render(DeferBlockState.Complete);
+    const setLocation = vi.spyOn(component['presence'], 'setActiveLocation');
+
+    fixture.debugElement
+      .query(By.css('app-worldbuilding-editor'))
+      .triggerEventHandler('contentTabClosed');
+
+    expect(setLocation).toHaveBeenCalledWith({
+      kind: 'worldbuilding',
+      schemaId: 'character-v1',
     });
   });
 });

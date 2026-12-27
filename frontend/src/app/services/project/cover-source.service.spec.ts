@@ -2,17 +2,27 @@ import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import {
   type CanvasFrame,
+  type CanvasImage,
+  type CanvasObject,
   type CanvasShape,
   LIGHT_PAGE,
 } from '@models/canvas.model';
-import type { CanvasContents } from '@models/canvas-edit';
+import {
+  type CanvasContents,
+  canvasMetadataKey,
+  tabCanvasId,
+} from '@models/canvas-edit';
 import { type CoverSource, coverSourceHash } from '@models/cover-source';
-import { CanvasRasterizerService } from '@services/canvas/canvas-rasterizer.service';
+import {
+  CanvasRasterizerService,
+  type RegionRenderHooks,
+} from '@services/canvas/canvas-rasterizer.service';
 import { LoggerService } from '@services/core/logger.service';
 import { MediaSyncService } from '@services/local/media-sync.service';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  COVER_IMAGE_MISSING,
   COVER_RENDER_IDLE_MS,
   CoverSourceService,
 } from './cover-source.service';
@@ -52,7 +62,21 @@ function shape(overrides: Partial<CanvasShape> = {}): CanvasShape {
   };
 }
 
-function contents(objects = [shape()], frames = [frame]): CanvasContents {
+function photo(overrides: Partial<CanvasImage> = {}): CanvasImage {
+  return {
+    ...shape(),
+    id: 'P1',
+    type: 'image',
+    src: 'media://photo.png',
+    isBackground: true,
+    ...overrides,
+  };
+}
+
+function contents(
+  objects: CanvasObject[] = [shape()],
+  frames = [frame]
+): CanvasContents {
   return {
     layers: [
       {
@@ -88,6 +112,7 @@ describe('CoverSourceService', () => {
       slug: 'novel',
     }),
     connectionSession: signal(1),
+    isOwner: signal(true),
     openProjectKey: (): string | null => projectState.projectKey(),
     projectKey: (): string | null => {
       const project = projectState.project();
@@ -108,7 +133,14 @@ describe('CoverSourceService', () => {
     uploadProjectCover: vi.fn(() => Promise.resolve('cover-42.jpg')),
   };
   const rasterizer = {
-    renderRegion: vi.fn(() => Promise.resolve<Blob | null>(blob)),
+    renderRegion: vi.fn(
+      (
+        _contents: CanvasContents,
+        _rect: CanvasFrame,
+        _options: object,
+        _hooks: RegionRenderHooks
+      ) => Promise.resolve<Blob | null>(blob)
+    ),
   };
   const mediaSync = { mediaSyncVersion: signal(0) };
   const logger = {
@@ -123,6 +155,7 @@ describe('CoverSourceService', () => {
     vi.clearAllMocks();
     projectState.coverSource.set(undefined);
     projectState.coverMediaId.set(undefined);
+    projectState.isOwner.set(true);
     projectState.elements.set([{ id: 'canvas-1' }]);
     projectState.project.set({ username: 'alice', slug: 'novel' });
     projectState.getCanvasContents.mockReturnValue(null);
@@ -160,7 +193,8 @@ describe('CoverSourceService', () => {
       expect(rasterizer.renderRegion).toHaveBeenCalledWith(
         c,
         frame,
-        expect.objectContaining({ background: '#101010' })
+        expect.objectContaining({ background: '#101010' }),
+        expect.anything()
       );
     });
 
@@ -179,7 +213,8 @@ describe('CoverSourceService', () => {
           mimeType: 'image/jpeg',
           background: LIGHT_PAGE.background,
           pixelRatio: 1.6,
-        })
+        }),
+        expect.anything()
       );
       expect(projectService.uploadProjectCover).toHaveBeenCalledWith(
         'alice',
@@ -189,6 +224,7 @@ describe('CoverSourceService', () => {
       expect(projectState.setRenderedCover).toHaveBeenCalledWith('cover-42', {
         ...linked,
         renderedHash: coverSourceHash(c, frame),
+        drawnHash: coverSourceHash(c, frame),
         renderedAt: expect.any(String),
       });
       expect(service.status()).toBe('idle');
@@ -362,6 +398,7 @@ describe('CoverSourceService', () => {
         expect(rasterizer.renderRegion).toHaveBeenLastCalledWith(
           drawing(3),
           frame,
+          expect.anything(),
           expect.anything()
         );
       });
@@ -445,6 +482,7 @@ describe('CoverSourceService', () => {
       expect(rasterizer.renderRegion).toHaveBeenCalledWith(
         edited,
         frame,
+        expect.anything(),
         expect.anything()
       );
       expect(projectService.uploadProjectCover).toHaveBeenCalledTimes(1);
@@ -535,8 +573,141 @@ describe('CoverSourceService', () => {
       expect(rasterizer.renderRegion).toHaveBeenCalledWith(
         expect.objectContaining({ objects: c.objects }),
         frame,
+        expect.anything(),
         expect.anything()
       );
+    });
+  });
+
+  describe('redraw', () => {
+    it('stores the cover even over one that seems to be up to date', async () => {
+      const c = contents();
+      projectState.getCanvasContents.mockReturnValue(c);
+      projectState.coverSource.set({
+        ...linked,
+        renderedHash: coverSourceHash(c, frame),
+      });
+
+      await expect(service.redraw()).resolves.toBe(blob);
+
+      expect(projectService.uploadProjectCover).toHaveBeenCalledOnce();
+      expect(projectState.coverMediaId()).toBe('cover-42');
+    });
+
+    it('takes up what was drawn since a render that is still running', async () => {
+      const drawing = (x: number) => contents([shape({ x })]);
+      let paint!: (picture: Blob) => void;
+      projectState.coverSource.set(linked);
+      projectState.getCanvasContents.mockReturnValue(drawing(1));
+      rasterizer.renderRegion.mockReturnValueOnce(
+        new Promise(resolve => (paint = resolve))
+      );
+      void service.freshCoverBlob();
+      projectState.getCanvasContents.mockReturnValue(drawing(2));
+
+      const redrawn = service.redraw();
+      paint(new Blob(['the first drawing']));
+
+      await expect(redrawn).resolves.toBe(blob);
+      expect(rasterizer.renderRegion.mock.calls.map(([c]) => c)).toEqual([
+        drawing(1),
+        drawing(2),
+      ]);
+    });
+
+    it('does nothing for a cover that is not live', async () => {
+      await expect(service.redraw()).resolves.toBeNull();
+      expect(rasterizer.renderRegion).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('with an image that is not on this device', () => {
+    const withPhoto = contents([photo(), shape()]);
+    const renderWithout =
+      (...ids: string[]) =>
+      (
+        _contents: CanvasContents,
+        _rect: CanvasFrame,
+        _options: object,
+        hooks: RegionRenderHooks
+      ) => {
+        hooks.onFailedImages?.(ids);
+        return Promise.resolve<Blob | null>(blob);
+      };
+
+    beforeEach(() => {
+      projectState.getCanvasContents.mockReturnValue(withPhoto);
+      projectState.coverSource.set({ ...linked, renderedHash: 'old' });
+      rasterizer.renderRegion.mockImplementation(renderWithout('P1'));
+    });
+
+    it('stores no cover, and tries again when images have arrived', async () => {
+      TestBed.tick();
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(rasterizer.renderRegion).toHaveBeenCalledOnce();
+      expect(projectService.uploadProjectCover).not.toHaveBeenCalled();
+      expect(service.status()).toBe('error');
+      expect(service.lastError()).toBe(COVER_IMAGE_MISSING);
+
+      rasterizer.renderRegion.mockImplementation(renderWithout());
+      mediaSync.mediaSyncVersion.update(n => n + 1);
+      TestBed.tick();
+      await vi.advanceTimersByTimeAsync(2_000);
+
+      expect(projectService.uploadProjectCover).toHaveBeenCalledOnce();
+      expect(service.status()).toBe('idle');
+    });
+
+    it('tries again when images arrived while it was drawing', async () => {
+      let endDrawing!: () => void;
+      rasterizer.renderRegion.mockImplementationOnce(
+        async (...[, , , hooks]) => {
+          await new Promise<void>(resolve => (endDrawing = resolve));
+          hooks.onFailedImages?.(['P1']);
+          return blob;
+        }
+      );
+      rasterizer.renderRegion.mockImplementation(renderWithout());
+      TestBed.tick();
+      await vi.advanceTimersByTimeAsync(2_000);
+
+      mediaSync.mediaSyncVersion.update(n => n + 1);
+      TestBed.tick();
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(rasterizer.renderRegion).toHaveBeenCalledOnce();
+      endDrawing();
+      await vi.advanceTimersByTimeAsync(2_000);
+
+      expect(projectService.uploadProjectCover).toHaveBeenCalledOnce();
+    });
+
+    it('hands no drawing to a book', async () => {
+      await expect(service.freshCoverBlob()).resolves.toBeNull();
+      expect(service.lastError()).toBe(COVER_IMAGE_MISSING);
+    });
+
+    it('sees no error where the stored cover shows the same', async () => {
+      const hash = coverSourceHash(withPhoto, frame);
+      projectState.coverSource.set({
+        ...linked,
+        renderedHash: hash,
+        drawnHash: hash,
+      });
+
+      await expect(service.freshCoverBlob()).resolves.toBeNull();
+      expect(service.lastError()).toBeNull();
+
+      await expect(service.redraw()).resolves.toBeNull();
+      expect(service.lastError()).toBe(COVER_IMAGE_MISSING);
+    });
+
+    it('stores the cover when the image is outside its frame', async () => {
+      projectState.getCanvasContents.mockReturnValue(
+        contents([photo({ isBackground: false, x: 5_000 }), shape()])
+      );
+
+      await expect(service.freshCoverBlob()).resolves.toBe(blob);
+      expect(projectService.uploadProjectCover).toHaveBeenCalledOnce();
     });
   });
 
@@ -570,6 +741,61 @@ describe('CoverSourceService', () => {
       await settle();
 
       expect(rasterizer.renderRegion).not.toHaveBeenCalled();
+    });
+
+    describe.each([
+      ['a background picture', photo()],
+      ['an image', photo({ isBackground: false })],
+    ])('of a cover with %s from an earlier version', (_name, picture) => {
+      const open = async (): Promise<void> => {
+        mediaSync.mediaSyncVersion.update(n => n + 1);
+        TestBed.tick();
+        await vi.advanceTimersByTimeAsync(2_000);
+      };
+
+      beforeEach(() => {
+        const c = contents([shape(), picture]);
+        projectState.getCanvasContents.mockReturnValue(c);
+        projectState.coverSource.set({
+          ...linked,
+          renderedHash: coverSourceHash(c, frame),
+        });
+      });
+
+      it('draws and stores it again, once', async () => {
+        await open();
+        expect(projectService.uploadProjectCover).toHaveBeenCalledOnce();
+
+        await open();
+        expect(rasterizer.renderRegion).toHaveBeenCalledOnce();
+      });
+
+      it('stores what a book draws', async () => {
+        await service.freshCoverBlob();
+        expect(projectService.uploadProjectCover).toHaveBeenCalledOnce();
+      });
+
+      it('stores nothing for anybody but the owner', async () => {
+        projectState.isOwner.set(false);
+        await expect(service.freshCoverBlob()).resolves.toBe(blob);
+        await expect(service.redraw()).resolves.toBe(blob);
+        expect(projectService.uploadProjectCover).not.toHaveBeenCalled();
+        expect(projectState.setRenderedCover).not.toHaveBeenCalled();
+      });
+    });
+
+    it('is left to the owner, as the server takes covers from nobody else', async () => {
+      projectState.getCanvasContents.mockReturnValue(contents());
+      projectState.isOwner.set(false);
+      projectState.coverSource.set({ ...linked, renderedHash: 'old' });
+      TestBed.tick();
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(rasterizer.renderRegion).not.toHaveBeenCalled();
+
+      projectState.isOwner.set(true);
+      TestBed.tick();
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(projectService.uploadProjectCover).toHaveBeenCalledOnce();
     });
 
     it('does not retry the same failing state in a loop', async () => {
@@ -664,5 +890,20 @@ describe('CoverSourceService', () => {
       expect(projectState.coverMediaId()).toBe('cover-photo');
       expect(projectState.coverSource()).toBeUndefined();
     });
+  });
+
+  it('renders a cover from a canvas in a worldbuilding tab', async () => {
+    const canvasId = tabCanvasId('hero', 'map');
+    projectState.coverSource.set({ ...linked, elementId: canvasId });
+    projectState.elements.set([
+      {
+        id: 'hero',
+        metadata: { [canvasMetadataKey(canvasId)]: JSON.stringify(contents()) },
+      },
+    ]);
+    projectState.getCanvasContents.mockReturnValue(null);
+
+    expect(await service.freshCoverBlob()).toBe(blob);
+    expect(projectState.getCanvasContents).toHaveBeenCalledWith(canvasId);
   });
 });

@@ -151,6 +151,28 @@ export const Complete: Story = {
   },
 };
 
+/** The project is here, but the server went away before it had all of it. */
+export const NotSent: Story = {
+  ...importProject({
+    mode: 'server',
+    api: {
+      'POST /api/v1/projects': {
+        id: 'lantern-ferry',
+        title: 'The Lantern Ferry',
+        slug: 'the-lantern-ferry',
+        username: STORY_USER.username,
+      },
+      'GET /api/v1/projects/*/*': apiError(503),
+    },
+  }),
+  play: async () => {
+    await startImport();
+    await expect(
+      await screen.findByTestId('import-unsent')
+    ).toBeInTheDocument();
+  },
+};
+
 /** The server refused the project. */
 export const Failed: Story = {
   ...importProject({

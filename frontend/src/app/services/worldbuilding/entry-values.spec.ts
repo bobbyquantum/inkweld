@@ -710,6 +710,34 @@ describe('entry values', () => {
     }
   });
 
+  it('keeps the newer template when a copy of the older one arrives', () => {
+    const copyOf = (template: ElementTypeSchema) => ({
+      [SCHEMA_SNAPSHOT_KEY]: template,
+      [SCHEMA_BASE_HASH_KEY]: schemaContentHash(template),
+    });
+    const newer = {
+      ...TEMPLATE,
+      version: 2,
+      tabs: [{ key: 'story', label: 'Story', type: 'prose' }],
+    } as ElementTypeSchema;
+    const here = device();
+    for (const template of [TEMPLATE, newer]) {
+      for (const [key, value] of Object.entries(copyOf(template))) {
+        here.getMap('schema').set(key, value);
+      }
+    }
+    const blank = olderDevice({});
+    for (const [key, value] of Object.entries(copyOf(TEMPLATE))) {
+      blank.getMap('schema').set(key, value);
+    }
+
+    connect(here, blank);
+
+    for (const ydoc of [here, blank]) {
+      expect(ydoc.getMap('schema').toJSON()).toEqual(copyOf(newer));
+    }
+  });
+
   it('does not bring back a changed template that was given up', () => {
     const baseHash = schemaContentHash(TEMPLATE);
     const schemaOf = (ydoc: Y.Doc) => ydoc.getMap('schema');

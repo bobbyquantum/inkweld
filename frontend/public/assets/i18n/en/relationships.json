@@ -117,6 +117,7 @@
     "alreadyLinked": "These elements already have that relationship.",
     "unknownElement": "Unknown",
     "backlink": "(backlink)",
+    "mentions": "Mentions",
     "andMore": "...and {{count}} more",
     "noRelationshipsSummary": "No relationships",
     "outgoing": "{{count}} outgoing",

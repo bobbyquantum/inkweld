@@ -56,6 +56,21 @@ describe('schema-hash', () => {
     expect(schemaContentHash(changed)).not.toBe(schemaContentHash(base));
   });
 
+  it('tells a prose or canvas tab from a tab of fields', () => {
+    const [tab] = makeSchema().tabs as object[];
+    const hashes = [undefined, 'prose', 'canvas'].map((type) =>
+      schemaContentHash(makeSchema({ tabs: [{ ...tab, type }] }))
+    );
+    expect(new Set(hashes).size).toBe(3);
+    expect(hashes[0]).toBe(schemaContentHash(makeSchema()));
+  });
+
+  it('counts the name generator, as the frontend does', () => {
+    expect(schemaContentHash(makeSchema({ nameGeneratorId: 'gen-1' }))).not.toBe(
+      schemaContentHash(makeSchema())
+    );
+  });
+
   /**
    * Golden value shared with the frontend spec
    * (frontend/src/app/utils/schema-hash.spec.ts) so a divergence between the

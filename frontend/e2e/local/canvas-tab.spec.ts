@@ -23,7 +23,9 @@
  */
 
 import { type Page } from '@playwright/test';
+import { readFile } from 'fs/promises';
 
+import { Finger } from '../common/finger';
 import { openProjectFromGrid } from '../common/test-helpers';
 import { expect, test } from './fixtures';
 // ─────────────────────────────────────────────────────────────────────────────
@@ -614,6 +616,58 @@ test.describe('Canvas Tab', () => {
     });
   });
 
+  test('text windows and clipboard: edit twice, paste on another canvas', async ({
+    localPageWithProject: page,
+  }) => {
+    await createCanvasAndOpen(page);
+
+    const toolbar = page.getByTestId('canvas-toolbar');
+    const objects = page.getByTestId('object-item');
+    const stage = page.getByTestId('canvas-stage');
+    const textInput = page.getByTestId('canvas-text-input');
+    const onText = { position: { x: 310, y: 208 } };
+
+    await test.step('place a text', async () => {
+      await toolbar.getByTestId('text-tool').click();
+      await stage.click({ position: { x: 300, y: 200 } });
+      await textInput.fill('Riverrun');
+      await page.getByTestId('canvas-text-confirm').click();
+      await expect(objects).toContainText('Riverrun');
+    });
+
+    await test.step('each edit starts from the words of the last one', async () => {
+      await toolbar.getByTestId('select-tool').click();
+      for (const [shown, typed] of [
+        ['Riverrun', 'The Twins'],
+        ['The Twins', 'Moat Cailin'],
+      ]) {
+        await stage.dblclick(onText);
+        await expect(textInput).toHaveValue(shown);
+        await textInput.fill(typed);
+        await page.getByTestId('canvas-text-confirm').click();
+        await expect(objects).toContainText(typed);
+      }
+    });
+
+    await test.step('cut it and paste it on another canvas', async () => {
+      await stage.click({ button: 'right', ...onText });
+      await page.getByTestId('context-cut').click();
+      await expect(objects).toHaveCount(0);
+
+      await page.getByTestId('create-new-element').click();
+      await page.getByTestId('element-type-canvas').click();
+      await page.getByTestId('element-name-input').fill('Other Canvas');
+      await page.getByTestId('create-element-button').click();
+      await page.getByTestId('canvas-setup-confirm').click();
+      await expect(page.getByTestId('element-Other Canvas')).toBeVisible();
+      await expect(objects).toHaveCount(0);
+
+      await stage.click({ button: 'right' });
+      await page.getByTestId('context-paste').click();
+      await expect(objects).toContainText('Moat Cailin');
+    });
+  });
+
   test('interactive maps: map preset, linked pins, and regions', async ({
     localPageWithProject: page,
   }) => {
@@ -917,6 +971,84 @@ test.describe('Canvas Tab', () => {
     });
   });
 
+  test('a frame exported as SVG holds only the part of an image it shows', async ({
+    localPageWithProject: page,
+  }) => {
+    await createCanvasAndOpen(page);
+    const sidebar = page.getByTestId('canvas-sidebar');
+
+    await test.step('add a red image with a blue middle', async () => {
+      const base64 = await page.evaluate(() => {
+        const canvas = document.createElement('canvas');
+        canvas.width = 1200;
+        canvas.height = 900;
+        const context = canvas.getContext('2d')!;
+        context.fillStyle = '#ff0000';
+        context.fillRect(0, 0, 1200, 900);
+        context.fillStyle = '#0000ff';
+        context.fillRect(300, 150, 600, 600);
+        return canvas.toDataURL('image/png').split(',')[1];
+      });
+      await sidebar.getByTestId('layer-menu-button').first().click();
+      await page.getByTestId('layer-add-background').click();
+      await page.getByTestId('insert-image-file-input').setInputFiles({
+        name: 'map.png',
+        mimeType: 'image/png',
+        buffer: Buffer.from(base64, 'base64'),
+      });
+      await page.getByTestId('insert-image-apply').click();
+      await expect(sidebar.getByTestId('object-item')).toHaveCount(1);
+    });
+
+    await test.step('add a small frame in the middle', async () => {
+      await sidebar.getByTestId('add-frame-button').click();
+      await page.getByTestId('frame-preset-custom').click();
+      await page.getByTestId('frame-custom-width').fill('200');
+      await page.getByTestId('frame-custom-height').fill('100');
+      await page.getByTestId('frame-custom-confirm').click();
+      await expect(sidebar.getByTestId('frame-item')).toHaveCount(1);
+    });
+
+    await test.step('its SVG has the blue middle and no red', async () => {
+      await sidebar.getByTestId('frame-menu').click();
+      const downloadPromise = page.waitForEvent('download');
+      await page.getByTestId('frame-export-svg').click();
+      const svg = await readFile(await (await downloadPromise).path(), 'utf8');
+      const hrefs = [...svg.matchAll(/href="(data:image[^"]+)"/g)];
+      expect(hrefs).toHaveLength(1);
+
+      const embedded = await page.evaluate(async href => {
+        const picture = new Image();
+        picture.src = href;
+        await picture.decode();
+        const canvas = document.createElement('canvas');
+        canvas.width = picture.naturalWidth;
+        canvas.height = picture.naturalHeight;
+        const context = canvas.getContext('2d')!;
+        context.drawImage(picture, 0, 0);
+        const { data } = context.getImageData(
+          0,
+          0,
+          canvas.width,
+          canvas.height
+        );
+        let red = 0;
+        let blue = 0;
+        for (let i = 0; i < data.length; i += 4) {
+          if (data[i] > 128) red++;
+          if (data[i + 2] > 128) blue++;
+        }
+        return { red, blue, width: canvas.width, height: canvas.height };
+      }, hrefs[0][1]);
+      expect(embedded.red).toBe(0);
+      expect(embedded.blue).toBeGreaterThan(0);
+      // The frame's 200×100, and a pixel to spare on each side
+      const scale = Number(/scale\(([\d.]+)/.exec(svg)?.[1] ?? 1);
+      expect(embedded.width).toBeLessThanOrEqual(Math.ceil(200 / scale) + 3);
+      expect(embedded.height).toBeLessThanOrEqual(Math.ceil(100 / scale) + 3);
+    });
+  });
+
   test('guided tour and phone layout', async ({
     localPageWithProject: page,
   }) => {
@@ -944,6 +1076,91 @@ test.describe('Canvas Tab', () => {
         .getByTestId('sidebar-scrim')
         .click({ position: { x: 370, y: 400 } });
       await expect(page.getByTestId('canvas-sidebar')).toHaveCount(0);
+    });
+  });
+
+  test.describe('on a touch screen', () => {
+    test.use({ hasTouch: true });
+
+    test('the menu acts on every selected object', async ({
+      localPageWithProject: page,
+    }) => {
+      await createCanvasAndOpen(page);
+      const stage = await page.getByTestId('canvas-stage').boundingBox();
+      const objects = page.getByTestId('object-item');
+      const selected = page.locator('[aria-current][data-testid=object-item]');
+      const at = (x: number, y: number) => ({
+        x: stage!.x + x,
+        y: stage!.y + y,
+      });
+      const drag = async (from: [number, number], to: [number, number]) => {
+        const [start, end] = [at(...from), at(...to)];
+        await page.mouse.move(start.x, start.y);
+        await page.mouse.down();
+        await page.mouse.move(end.x, end.y, { steps: 5 });
+        await page.mouse.up();
+      };
+      const selectAll = async (count: number) => {
+        await page.getByTestId('rect-select-tool').click();
+        await drag([200, 100], [1000, 500]);
+        await expect(selected).toHaveCount(count);
+      };
+      // Its left line: the shapes aren't filled, and the handles of the
+      // selection sit on the upper one.
+      const onTheSecond = at(500, 250);
+
+      for (const [index, x] of [300, 500, 700].entries()) {
+        await page.getByTestId('shape-tool').click();
+        await page.getByTestId('shape-rect').click();
+        await expect(page.locator('.cdk-overlay-backdrop')).toHaveCount(0);
+        await drag([x, 200], [x + 100, 300]);
+        await expect(objects).toHaveCount(index + 1);
+      }
+
+      await test.step('opened by a finger, which is lifted afterwards', async () => {
+        await selectAll(3);
+        const duplicate = page.getByTestId('context-duplicate');
+        const finger = await Finger.on(page);
+        await finger.hold(onTheSecond, () => expect(duplicate).toBeVisible());
+
+        const menu = await page.getByRole('menu').boundingBox();
+        expect(Math.abs(menu!.x - onTheSecond.x)).toBeLessThan(10);
+        await duplicate.click();
+        await expect(objects).toHaveCount(6);
+      });
+
+      await test.step('opened by the right button, on Windows', async () => {
+        await selectAll(6);
+        // Windows asks for the menu when the button is released, after the
+        // click, and the systems these tests run on when it is pressed.
+        await page.evaluate(() => {
+          const askAgain = ({ target, clientX, clientY }: MouseEvent) =>
+            setTimeout(() =>
+              target?.dispatchEvent(
+                new MouseEvent('contextmenu', {
+                  bubbles: true,
+                  clientX,
+                  clientY,
+                })
+              )
+            );
+          addEventListener(
+            'contextmenu',
+            event => {
+              if (!event.isTrusted) return;
+              event.preventDefault();
+              event.stopPropagation();
+            },
+            { capture: true }
+          );
+          addEventListener('mouseup', askAgain, { once: true });
+        });
+        await page.mouse.click(onTheSecond.x, onTheSecond.y, {
+          button: 'right',
+        });
+        await page.getByTestId('context-delete').click();
+        await expect(objects).toHaveCount(0);
+      });
     });
   });
 });

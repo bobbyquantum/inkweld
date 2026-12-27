@@ -1,4 +1,15 @@
-import { DOMParser, DOMSerializer } from 'prosemirror-model';
+import {
+  describeWrongChildren,
+  MARK_NAMES,
+  NODE_CHILDREN,
+} from '@inkweld/prosemirror/xml';
+import {
+  type ContentMatch,
+  DOMParser,
+  DOMSerializer,
+  type MarkType,
+  type NodeType,
+} from 'prosemirror-model';
 import { describe, expect, it } from 'vitest';
 import { yXmlFragmentToProseMirrorRootNode } from 'y-prosemirror';
 import * as Y from 'yjs';
@@ -29,6 +40,55 @@ describe('extended-schema', () => {
       expect(schema.marks['em']).toBeDefined();
       expect(schema.marks['link']).toBeDefined();
     });
+  });
+
+  // The check of an assistant's text restates the schema, for the server.
+  it('should agree with the check of the text from assistants', () => {
+    const { nodes, marks, topNodeType } = buildInkweldSchema();
+    const types = Object.values(nodes);
+    const sorted = (names: Iterable<string>) => [...names].sort();
+
+    expect(topNodeType.name).toBe('doc');
+    expect(sorted(Object.keys(NODE_CHILDREN))).toEqual(
+      sorted(types.map(type => type.name))
+    );
+    expect(sorted(MARK_NAMES)).toEqual(sorted(Object.keys(marks)));
+
+    // Every row of up to three nodes inside every node.
+    const rows: NodeType[][] = [[]];
+    for (const row of rows) {
+      if (row.length < 3) rows.push(...types.map(type => [...row, type]));
+    }
+    const differences: string[] = [];
+    for (const parent of types) {
+      for (const row of rows) {
+        let match: ContentMatch | null = parent.contentMatch;
+        for (const child of row) match = match?.matchType(child) ?? null;
+        const emptyDocument = parent === topNodeType && row.length === 0;
+        const accepted = emptyDocument || !!match?.validEnd;
+        const names = row.map(type => type.name);
+        if ((describeWrongChildren(parent.name, names) === null) !== accepted)
+          differences.push(`${parent.name}: ${names.join(' ')}`);
+      }
+    }
+    expect(differences).toEqual([]);
+
+    // What the check says about attributes and marks by name.
+    const needsAttrs = (type: NodeType | MarkType) =>
+      Object.values(type.spec.attrs ?? {}).some(
+        attr => !Object.hasOwn(attr, 'default')
+      );
+    expect(types.filter(needsAttrs).map(t => t.name)).toEqual(['image']);
+    expect(
+      Object.values(marks)
+        .filter(needsAttrs)
+        .map(m => m.name)
+    ).toEqual(['link']);
+    expect(
+      types
+        .filter(t => t.inlineContent && !t.allowsMarkType(marks['strong']))
+        .map(t => t.name)
+    ).toEqual(['code_block']);
   });
 
   // y-prosemirror deletes a node from the document when the schema refuses it.

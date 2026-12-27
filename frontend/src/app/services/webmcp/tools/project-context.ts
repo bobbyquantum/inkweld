@@ -1,5 +1,7 @@
 import type { Injector } from '@angular/core';
 import { type Element, ElementType, type Project } from '@inkweld/index';
+import { proseTabDocumentId } from '@inkweld/project-library';
+import { tabCanvasId } from '@models/canvas-edit';
 import {
   getDocumentFormat,
   getDocumentRole,
@@ -43,6 +45,13 @@ export interface ElementSummary {
   pinned?: boolean;
 }
 
+/** Points at `tabKey` when a worldbuilding element is given without one. */
+function tabKeyHint(element: Element, kind: 'prose' | 'canvas'): string {
+  return element.type === ElementType.Worldbuilding
+    ? ` To use one of its ${kind} tabs, pass its tabKey.`
+    : '';
+}
+
 /**
  * Access to the project that is open in this tab. Every project tool goes
  * through it, so "no project open" and "read-only access" produce the same
@@ -84,7 +93,7 @@ export class ProjectToolContext {
     const element = this.element(elementId);
     if (element.type !== ElementType.Item) {
       throw new ToolError(
-        `"${element.name}" is a ${element.type}, not a document (ITEM). Only documents have prose content.`
+        `"${element.name}" is a ${element.type}, not a document (ITEM). Only documents have prose content.${tabKeyHint(element, 'prose')}`
       );
     }
     return element;
@@ -106,10 +115,56 @@ export class ProjectToolContext {
     const element = this.element(elementId);
     if (element.type !== ElementType.Canvas) {
       throw new ToolError(
-        `"${element.name}" is a ${element.type}, not a CANVAS element.`
+        `"${element.name}" is a ${element.type}, not a CANVAS element.${tabKeyHint(element, 'canvas')}`
       );
     }
     return element;
+  }
+
+  /** The worldbuilding element whose tab a tool's `tabKey` names. */
+  private tabElement(elementId: string): Element {
+    const element = this.element(elementId);
+    if (element.type !== ElementType.Worldbuilding) {
+      throw new ToolError(
+        `"${element.name}" is a ${element.type}. tabKey is only for tabs of WORLDBUILDING elements, so leave it out.`
+      );
+    }
+    return element;
+  }
+
+  /**
+   * What a document tool is about: a prose document or, with a tab key, a
+   * prose tab. `DocumentAccess` checks that the element has the tab.
+   */
+  prose(
+    elementId: string,
+    tabKey: string | null
+  ): { element: Element; documentId: string } {
+    if (tabKey === null) {
+      const element = this.document(elementId);
+      return { element, documentId: this.documentId(element.id) };
+    }
+    const element = this.tabElement(elementId);
+    return {
+      element,
+      documentId: proseTabDocumentId(this.documentId(element.id), tabKey),
+    };
+  }
+
+  /**
+   * What a canvas tool is about: a canvas element or, with a tab key, a canvas
+   * tab. The caller checks that the element has the tab.
+   */
+  canvasTarget(
+    elementId: string,
+    tabKey: string | null
+  ): { element: Element; canvasId: string } {
+    if (tabKey === null) {
+      const element = this.canvas(elementId);
+      return { element, canvasId: element.id };
+    }
+    const element = this.tabElement(elementId);
+    return { element, canvasId: tabCanvasId(element.id, tabKey) };
   }
 
   requireWrite(): void {

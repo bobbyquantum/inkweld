@@ -31,6 +31,7 @@ import {
   type IElementSyncProvider,
   type ProjectMeta,
 } from '../sync/element-sync-provider.interface';
+import { ReconnectScheduler } from '../sync/reconnect-scheduler';
 import {
   type WorldbuildingIdentity,
   WorldbuildingService,
@@ -126,7 +127,7 @@ function createMockSyncProvider(): IElementSyncProvider & {
     canvasContents$: vi.fn(() => EMPTY),
     applyCanvasEdit: vi.fn(),
     seedCanvasContents: vi.fn(),
-    listCanvasElementIds: vi.fn().mockReturnValue([]),
+    listCanvasIds: vi.fn().mockReturnValue([]),
     deleteCanvas: vi.fn(),
   };
 }
@@ -1569,6 +1570,106 @@ describe('WorldbuildingService', () => {
       expect(onlineService.getYDoc('denied-public', username, slug)).toBeNull();
     });
 
+    describe('when the server cannot be reached at first', () => {
+      const provider = {
+        synced: true,
+        ws: null,
+        on: vi.fn(),
+        off: vi.fn(),
+        destroy: vi.fn(),
+      };
+
+      afterEach(() => {
+        vi.useRealTimers();
+        vi.restoreAllMocks();
+      });
+
+      async function openOffline(id: string, error: Error) {
+        vi.spyOn(console, 'error').mockImplementation(() => {});
+        const connect = vi.fn().mockRejectedValue(error);
+        Object.assign(onlineService, { createAuthWsProvider: connect });
+        const start = vi.spyOn(ReconnectScheduler.prototype, 'start');
+        const opened = await onlineService.openElementDocument(
+          id,
+          username,
+          slug
+        );
+        return { connect, start, opened: opened! };
+      }
+
+      it('connects once it can, and says so', async () => {
+        const { connect, start, opened } = await openOffline(
+          'late-el',
+          new Error('unreachable')
+        );
+        expect(opened.provider).toBeNull();
+        const listener = vi.fn();
+        const stopped = vi.fn();
+        opened.onProvider(listener);
+        opened.onProvider(stopped)();
+
+        connect.mockResolvedValue(provider);
+        const scheduler = start.mock.contexts[0] as ReconnectScheduler;
+        scheduler.retryNow();
+        await vi.waitFor(() => expect(listener).toHaveBeenCalledWith(provider));
+
+        expect(stopped).not.toHaveBeenCalled();
+        expect(connect).toHaveBeenCalledTimes(2);
+        expect(connect.mock.calls[1][0]).toBe(connect.mock.calls[0][0]);
+        const again = await onlineService.openElementDocument(
+          'late-el',
+          username,
+          slug
+        );
+        expect(again?.provider).toBe(provider);
+        expect(scheduler.isActive).toBe(false);
+      });
+
+      it('waits while a public project is open', async () => {
+        const { connect, start } = await openOffline(
+          'waiting-el',
+          new Error('unreachable')
+        );
+        vi.spyOn(
+          TestBed.inject(PublicProjectContextService),
+          'active'
+        ).mockReturnValue(true);
+        const scheduler = start.mock.contexts[0] as ReconnectScheduler;
+        scheduler.retryNow();
+        await vi.waitFor(() => expect(scheduler.isAttemptInFlight).toBe(false));
+
+        expect(connect).toHaveBeenCalledTimes(1);
+        expect(scheduler.isActive).toBe(true);
+        scheduler.stop();
+      });
+
+      it('does not connect an element whose project was closed', async () => {
+        const { connect, start } = await openOffline(
+          'closed-el',
+          new Error('unreachable')
+        );
+        let answer!: (opened: typeof provider) => void;
+        connect.mockReturnValue(new Promise(resolve => (answer = resolve)));
+        const scheduler = start.mock.contexts[0] as ReconnectScheduler;
+        scheduler.retryNow();
+        await vi.waitFor(() => expect(connect).toHaveBeenCalledTimes(2));
+
+        await onlineService.closeProject(username, slug);
+        answer(provider);
+
+        await vi.waitFor(() => expect(scheduler.isActive).toBe(false));
+        expect(provider.destroy).toHaveBeenCalledOnce();
+      });
+
+      it('does not try again when the server refuses', async () => {
+        const { start } = await openOffline(
+          'refused-el',
+          new Error('WebSocket authentication denied: forbidden')
+        );
+        expect(start).not.toHaveBeenCalled();
+      });
+    });
+
     describe('public project connections', () => {
       function fakeProvider() {
         return {
@@ -2473,6 +2574,79 @@ describe('WorldbuildingService', () => {
         'name',
         'schemaId',
       ]);
+    });
+  });
+
+  describe('closeProject', () => {
+    const open = (id: string, project = slug) =>
+      service.getWorldbuildingData(id, username, project);
+    const documentOf = (id: string, project = slug) =>
+      service.getYDoc(id, username, project);
+    const closingOf = (id: string) =>
+      vi.spyOn(
+        service['connections'].get(`${username}:${slug}:${id}`)!
+          .indexeddbProvider!,
+        'destroy'
+      );
+
+    it('lets go of its entries, so that they are read anew', async () => {
+      await open('hero');
+      await open('villain');
+      const closing = ['hero', 'villain'].map(closingOf);
+      const old = documentOf('hero')!;
+
+      await service.closeProject(username, slug);
+
+      for (const close of closing) expect(close).toHaveBeenCalledOnce();
+      expect(documentOf('hero')).toBeNull();
+      await open('hero');
+      expect(documentOf('hero')).not.toBe(old);
+    });
+
+    it('also closes one that was still being opened', async () => {
+      const opening = open('late');
+
+      await service.closeProject(username, slug);
+
+      await opening;
+      expect(documentOf('late')).toBeNull();
+    });
+
+    it("leaves other projects' entries open", async () => {
+      await open('hero', `${slug}-2`);
+      const other = documentOf('hero', `${slug}-2`);
+
+      await service.closeProject(username, slug);
+
+      expect(documentOf('hero', `${slug}-2`)).toBe(other);
+    });
+
+    it('closes the others when a database fails', async () => {
+      await open('broken');
+      await open('hero');
+      closingOf('broken').mockRejectedValueOnce(new Error('no database'));
+      const close = closingOf('hero');
+
+      await service.closeProject(username, slug);
+
+      expect(close).toHaveBeenCalledOnce();
+      expect(documentOf('broken')).toBeNull();
+    });
+  });
+
+  describe('openElementDocument', () => {
+    it("opens the document that holds the element's fields", async () => {
+      await service.saveWorldbuildingData(
+        'hero',
+        { name: 'Ada' },
+        username,
+        slug
+      );
+      const opened = await service.openElementDocument('hero', username, slug);
+
+      expect(opened?.ydoc.getMap('worldbuilding').get('name')).toBe('Ada');
+      const again = await service.openElementDocument('hero', username, slug);
+      expect(again?.ydoc).toBe(opened?.ydoc);
     });
   });
 });

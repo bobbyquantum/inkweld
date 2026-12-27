@@ -30,7 +30,10 @@ import { LoggerService } from '@services/core/logger.service';
 import { SystemConfigService } from '@services/core/system-config.service';
 import { LocalStorageService } from '@services/local/local-storage.service';
 import { UnifiedProjectService } from '@services/local/unified-project.service';
-import { CoverSourceService } from '@services/project/cover-source.service';
+import {
+  COVER_IMAGE_MISSING,
+  CoverSourceService,
+} from '@services/project/cover-source.service';
 import { ElementNavigationService } from '@services/project/element-navigation.service';
 import { ProjectService } from '@services/project/project.service';
 import { ProjectStateService } from '@services/project/project-state.service';
@@ -82,6 +85,8 @@ export class EditProjectDialogComponent implements OnInit {
 
   /** Canvas frame the cover is generated from, when it is a live cover. */
   readonly liveCoverSource = this.projectState.coverSource;
+  /** The server takes covers from the owner only. */
+  readonly isOwner = this.projectState.isOwner;
   /** The canvas element behind the live cover (undefined once deleted). */
   readonly liveCoverCanvas = computed(() => {
     const source = this.liveCoverSource();
@@ -403,10 +408,14 @@ export class EditProjectDialogComponent implements OnInit {
   async rerenderLiveCover(): Promise<void> {
     this.isLoadingCover.set(true);
     try {
-      const blob = await this.coverSource.freshCoverBlob();
+      const blob = await this.coverSource.redraw();
       if (!blob) {
         this.showError(
-          this.transloco.translate('dialogs.editProject.coverRerenderFailed')
+          this.transloco.translate(
+            this.coverSource.lastError() === COVER_IMAGE_MISSING
+              ? 'dialogs.editProject.coverImageMissing'
+              : 'dialogs.editProject.coverRerenderFailed'
+          )
         );
         return;
       }

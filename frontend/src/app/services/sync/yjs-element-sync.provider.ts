@@ -26,9 +26,12 @@ import {
   Y_MESSAGE_PRESENCE,
 } from '@inkweld/presence';
 import {
+  PLAN_TEXTS_MAP_KEY,
   readElementRows,
+  readPlanRows,
   readRows,
   writeElementRows,
+  writePlanRows,
   writeRows,
 } from '@inkweld/project-library';
 import { parseCoverSource, serializeCoverSource } from '@models/cover-source';
@@ -631,9 +634,10 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
     this.publishPlansSubject.next(plans);
 
     const plansArray = this.doc.getArray<PublishPlan>('publishPlans');
+    const planTexts = this.doc.getMap<string>(PLAN_TEXTS_MAP_KEY);
 
     this.doc.transact(() => {
-      writeRows(plansArray, plans);
+      writePlanRows(plansArray, planTexts, plans);
     });
 
     this.logger.debug(
@@ -1135,24 +1139,24 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
    * rewrite of the project's whole element array — and two people drawing at
    * the same time keep both sets of strokes.
    *
-   * Layout: `canvases` → elementId → { layers: json, objects: Map<id, json>,
+   * Layout: `canvases` → canvas id → { layers: json, objects: Map<id, json>,
    * order: Array<id> }. Objects are stored whole because they are edited
    * whole; the merge that matters is between *different* objects.
    */
-  getCanvasContents(elementId: string): CanvasContents | null {
-    return this.doc ? readCanvasContents(this.doc, elementId) : null;
+  getCanvasContents(canvasId: string): CanvasContents | null {
+    return this.doc ? readCanvasContents(this.doc, canvasId) : null;
   }
 
-  canvasContents$(elementId: string): Observable<CanvasContents> {
+  canvasContents$(canvasId: string): Observable<CanvasContents> {
     return defer(() => {
-      const changes = this.canvasSubject(elementId);
-      const current = this.getCanvasContents(elementId);
+      const changes = this.canvasSubject(canvasId);
+      const current = this.getCanvasContents(canvasId);
       return current ? changes.pipe(startWith(current)) : changes;
     });
   }
 
   applyCanvasEdit(
-    elementId: string,
+    canvasId: string,
     edit: CanvasEdit,
     options?: ApplyCanvasEditOptions
   ): void {
@@ -1166,42 +1170,42 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
     // Without our origin the observer treats this like another peer's edit,
     // which is what an open canvas tab needs when an agent is the writer.
     doc.transact(
-      () => writeCanvasEdit(Y, doc, elementId, edit),
+      () => writeCanvasEdit(Y, doc, canvasId, edit),
       options?.external ? undefined : CANVAS_ORIGIN
     );
 
-    this.scheduleCanvasSnapshot(elementId);
+    this.scheduleCanvasSnapshot(canvasId);
   }
 
-  seedCanvasContents(elementId: string, contents: CanvasContents): void {
+  seedCanvasContents(canvasId: string, contents: CanvasContents): void {
     if (!this.doc) return;
-    if (this.doc.getMap<Y.Map<unknown>>(CANVASES_KEY).has(elementId)) return;
+    if (this.doc.getMap<Y.Map<unknown>>(CANVASES_KEY).has(canvasId)) return;
 
-    this.applyCanvasEdit(elementId, seedCanvasEdit(contents));
+    this.applyCanvasEdit(canvasId, seedCanvasEdit(contents));
   }
 
-  listCanvasElementIds(): string[] {
+  listCanvasIds(): string[] {
     const canvases = this.doc?.getMap<Y.Map<unknown>>(CANVASES_KEY);
     return canvases ? [...canvases.keys()] : [];
   }
 
-  deleteCanvas(elementId: string): void {
+  deleteCanvas(canvasId: string): void {
     if (!this.doc) return;
     const canvases = this.doc.getMap<Y.Map<unknown>>(CANVASES_KEY);
-    if (!canvases.has(elementId)) return;
-    this.doc.transact(() => canvases.delete(elementId), CANVAS_ORIGIN);
-    this.pendingCanvasSnapshots.delete(elementId);
-    this.canvasSubjects.get(elementId)?.complete();
-    this.canvasSubjects.delete(elementId);
+    if (!canvases.has(canvasId)) return;
+    this.doc.transact(() => canvases.delete(canvasId), CANVAS_ORIGIN);
+    this.pendingCanvasSnapshots.delete(canvasId);
+    this.canvasSubjects.get(canvasId)?.complete();
+    this.canvasSubjects.delete(canvasId);
   }
 
   /** Get (creating if needed) the subject backing one canvas's stream. */
-  private canvasSubject(elementId: string): Subject<CanvasContents> {
-    const existing = this.canvasSubjects.get(elementId);
+  private canvasSubject(canvasId: string): Subject<CanvasContents> {
+    const existing = this.canvasSubjects.get(canvasId);
     if (existing) return existing;
 
     const subject = new Subject<CanvasContents>();
-    this.canvasSubjects.set(elementId, subject);
+    this.canvasSubjects.set(canvasId, subject);
     return subject;
   }
 
@@ -1212,8 +1216,8 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
    * templates and the media-usage scan keep working. Writing it costs an
    * element rewrite, so it waits for the drawing to stop.
    */
-  private scheduleCanvasSnapshot(elementId: string): void {
-    this.pendingCanvasSnapshots.add(elementId);
+  private scheduleCanvasSnapshot(canvasId: string): void {
+    this.pendingCanvasSnapshots.add(canvasId);
     if (this.canvasSnapshotTimer !== null) return;
 
     this.canvasSnapshotTimer = setTimeout(() => {
@@ -1235,7 +1239,7 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
     if (pending.length === 0 || !doc) return;
 
     doc.transact(() => {
-      for (const elementId of pending) mirrorCanvasToElement(doc, elementId);
+      for (const canvasId of pending) mirrorCanvasToElement(doc, canvasId);
     });
   }
 
@@ -1899,13 +1903,16 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
       this.elementsSubject.next(elements);
     });
 
-    // Publish plans observer
+    // Publish plans observer. What is typed into their pages is stored apart.
     const plansArray = this.doc.getArray<PublishPlan>('publishPlans');
-    plansArray.observe(() => {
-      const plans = readRows(plansArray);
+    const planTexts = this.doc.getMap<string>(PLAN_TEXTS_MAP_KEY);
+    const emitPlans = () => {
+      const plans = readPlanRows(plansArray, planTexts);
       this.logger.debug('YjsSync', `Publish plans changed: ${plans.length}`);
       this.publishPlansSubject.next(plans);
-    });
+    };
+    plansArray.observe(emitPlans);
+    planTexts.observe(emitPlans);
 
     // Relationships observer
     const relationshipsArray =
@@ -2002,7 +2009,7 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
       this.trashSubject.next(readTrashEntries(trashMap.values()));
     });
 
-    // Canvas observer — one canvas map per element, watched as a whole so a
+    // Canvas observer — one map per canvas, watched as a whole so a
     // stroke from another peer lands on exactly the canvas it belongs to.
     const canvases = this.doc.getMap<Y.Map<unknown>>(CANVASES_KEY);
     canvases.observeDeep((events, transaction) => {
@@ -2011,31 +2018,29 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
 
       const touched = new Set<string>();
       for (const event of events) {
-        const [elementId] = event.path;
-        if (typeof elementId === 'string') {
-          touched.add(elementId);
+        const [canvasId] = event.path;
+        if (typeof canvasId === 'string') {
+          touched.add(canvasId);
           continue;
         }
         // A change to the top-level map itself: added or removed canvases.
         for (const key of event.changes.keys.keys()) touched.add(key);
       }
 
-      for (const elementId of touched) {
-        const subject = this.canvasSubjects.get(elementId);
+      for (const canvasId of touched) {
+        const subject = this.canvasSubjects.get(canvasId);
         if (!subject) continue;
-        subject.next(
-          this.getCanvasContents(elementId) ?? emptyCanvasContents()
-        );
+        subject.next(this.getCanvasContents(canvasId) ?? emptyCanvasContents());
       }
     });
 
     // A canvas that stayed open across a reconnect missed every change made
     // while the socket was down, and no observer fires for state that arrived
     // with the document. Push the current contents at each one.
-    for (const [elementId, subject] of this.canvasSubjects) {
+    for (const [canvasId, subject] of this.canvasSubjects) {
       // Only when the document actually holds the canvas: pushing an empty
       // one at a canvas still waiting for its first sync would blank it.
-      const contents = this.getCanvasContents(elementId);
+      const contents = this.getCanvasContents(canvasId);
       if (contents) subject.next(contents);
     }
 
@@ -2056,13 +2061,10 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
    * Extract ProjectMeta from a Yjs Map.
    */
   private extractProjectMeta(metaMap: Y.Map<string>): ProjectMeta | undefined {
-    const name = metaMap.get('name');
-    // If no name is set, metadata hasn't been initialized yet
-    if (name === undefined) {
-      return undefined;
-    }
+    // Not by the name: pins and covers saved in a Browser profile have none.
+    if (metaMap.size === 0) return undefined;
     return {
-      name: name ?? '',
+      name: metaMap.get('name') ?? '',
       description: metaMap.get('description') ?? '',
       coverMediaId: metaMap.get('coverMediaId'),
       pinnedElementIds: (() => {
@@ -2103,7 +2105,10 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
 
     // Load publish plans
     const plansArray = this.doc.getArray<PublishPlan>('publishPlans');
-    const plans = readRows(plansArray);
+    const plans = readPlanRows(
+      plansArray,
+      this.doc.getMap<string>(PLAN_TEXTS_MAP_KEY)
+    );
     this.logger.debug(
       'YjsSync',
       `Loaded ${plans.length} publish plans from Yjs`

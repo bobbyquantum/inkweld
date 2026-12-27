@@ -18,6 +18,7 @@ import { MatToolbarModule } from '@angular/material/toolbar';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 import { ActivityGridComponent } from '@components/activity-grid/activity-grid.component';
+import { AnimatedBackdropComponent } from '@components/animated-backdrop/animated-backdrop.component';
 import { ProfileBannerComponent } from '@components/profile-banner/profile-banner.component';
 import { UserAvatarComponent } from '@components/user-avatar/user-avatar.component';
 import { WritingStatsWidgetComponent } from '@components/writing-stats-widget/writing-stats-widget.component';
@@ -60,6 +61,7 @@ export type ProfileLoadState =
 @Component({
   selector: 'app-user-profile',
   imports: [
+    AnimatedBackdropComponent,
     RouterModule,
     MatButtonModule,
     MatIconModule,
@@ -118,7 +120,14 @@ export class UserProfileComponent implements OnInit, OnDestroy {
       return null;
     }
     const preset = findBackgroundPreset(background.presetId);
-    return preset ? { image: preset.image, color: preset.color } : null;
+    return preset
+      ? {
+          image: preset.image,
+          tallImage: preset.tallImage ?? preset.image,
+          color: preset.color,
+          scene: preset.scene ?? null,
+        }
+      : null;
   });
 
   readonly hasBanner = computed(

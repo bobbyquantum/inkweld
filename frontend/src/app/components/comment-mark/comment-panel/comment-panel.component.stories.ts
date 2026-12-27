@@ -108,8 +108,6 @@ const meta: Meta<CommentPanelComponent> = {
     isOpen: true,
     canWrite: true,
     threadPositions: { [COIN]: 24, [LANDING]: 300, [BELL]: 460 },
-    editorScrollTop: 0,
-    editorContentHeight: 700,
     closed: fn(),
     threadSelected: fn(),
   },

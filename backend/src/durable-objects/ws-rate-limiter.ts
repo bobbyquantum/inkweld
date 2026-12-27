@@ -1,55 +1,54 @@
 /**
- * Per-document WebSocket reconnection rate limiter.
+ * Limit on how often one document is opened over a WebSocket.
  *
- * Server-side immunity against reconnect storms: caps WS upgrades per
- * documentId so a single old/buggy/malicious client can't DoS the Durable
- * Object with rapid reconnect cycles (each cycle re-loads the full document
- * from storage + re-runs auth DB queries). Extracted as a pure helper so the
- * logic is unit-testable without a DO runtime.
+ * Server-side immunity against reconnect storms: an old, buggy or malicious
+ * client that reconnects every 100 ms makes the Durable Object re-load the
+ * document from storage and re-run the auth DB queries each time. Extracted as
+ * a pure helper so the logic is unit-testable without a DO runtime.
  *
- * Design: a sliding-window counter per documentId. The first
- * `MAX_RAPID_RECONNECTS` upgrades within `WINDOW_MS` are allowed (so
- * legitimate multi-tab access and page navigations aren't blocked). Once the
- * threshold is exceeded, subsequent upgrades are rejected with 429 until the
- * window elapses without a new attempt.
+ * Design: a token bucket. `burst` connections are allowed at once, then one
+ * more every `refillMs`. Each account has a budget of its own per document, so
+ * that one client can't keep the others out.
  */
+export interface WsRateLimit {
+  burst: number;
+  refillMs: number;
+}
 
-/** Sliding window size (ms). */
-const WINDOW_MS = 10_000;
-/** Max reconnects allowed within the window before throttling kicks in. */
-const MAX_RAPID_RECONNECTS = 3;
-/** Cooldown applied after the threshold is exceeded (ms). */
-const COOLDOWN_MS = 5_000;
+/** What is left of a budget at a point in time (ms). */
+export interface WsRateBudget {
+  left: number;
+  at: number;
+}
 
 /**
- * Given a map of per-doc reconnect timestamps and the current time, decide
- * whether a new WS upgrade for `documentId` should be allowed. Mutates the
- * map on allow. Returns `{ allowed: true }` or `{ allowed: false,
- * retryAfterMs }`.
+ * For an account. The app opens the tree of a new project three times within a
+ * second (to compare, to send and to show it), and the person's other tabs and
+ * devices add to that.
+ */
+export const ACCOUNT_WS_LIMIT: WsRateLimit = { burst: 10, refillMs: 5_000 };
+
+/**
+ * For everybody who reads a public project without an account: they share one
+ * budget, and a link that is passed on brings many at a time.
+ */
+export const PUBLIC_WS_LIMIT: WsRateLimit = { burst: 60, refillMs: 250 };
+
+/**
+ * Decide whether another connection may open the document that `key` stands
+ * for, and take it off the budget if so.
  */
 export function checkWsRateLimit(
-  reconnectHistory: Map<string, number[]>,
-  documentId: string,
+  budgets: Map<string, WsRateBudget>,
+  key: string,
   now: number,
-  windowMs = WINDOW_MS,
-  maxRapidReconnects = MAX_RAPID_RECONNECTS,
-  cooldownMs = COOLDOWN_MS
+  { burst, refillMs }: WsRateLimit
 ): { allowed: true } | { allowed: false; retryAfterMs: number } {
-  const history = reconnectHistory.get(documentId) ?? [];
-
-  // Drop timestamps outside the window.
-  const recent = history.filter((t) => now - t < windowMs);
-
-  if (recent.length >= maxRapidReconnects) {
-    // Check if we're still in the cooldown after the threshold was hit.
-    const lastAttempt = recent.at(-1) ?? 0;
-    if (now - lastAttempt < cooldownMs) {
-      return { allowed: false, retryAfterMs: cooldownMs - (now - lastAttempt) };
-    }
+  const { left, at } = budgets.get(key) ?? { left: burst, at: now };
+  const available = Math.min(burst, left + (now - at) / refillMs);
+  if (available < 1) {
+    return { allowed: false, retryAfterMs: Math.ceil((1 - available) * refillMs) };
   }
-
-  // Allow and record. Prune empty entries so the map doesn't grow unbounded.
-  recent.push(now);
-  reconnectHistory.set(documentId, recent);
+  budgets.set(key, { left: available - 1, at: now });
   return { allowed: true };
 }

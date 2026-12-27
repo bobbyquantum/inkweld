@@ -184,7 +184,7 @@ function createMockSyncProvider(): MockedObject<IElementSyncProvider> & {
     canvasContents$: vi.fn(() => EMPTY),
     applyCanvasEdit: vi.fn(),
     seedCanvasContents: vi.fn(),
-    listCanvasElementIds: vi.fn().mockReturnValue([]),
+    listCanvasIds: vi.fn().mockReturnValue([]),
     deleteCanvas: vi.fn(),
     updateProjectMeta: vi.fn((meta: Partial<ProjectMeta>) => {
       const current = projectMetaSubject.getValue();
@@ -250,6 +250,13 @@ describe('ProjectStateService', () => {
     username: 'testuser',
     createdDate: mockDate.toISOString(),
     updatedDate: mockDate.toISOString(),
+    access: {
+      canRead: true,
+      canWrite: true,
+      canAdmin: true,
+      isOwner: true,
+      role: null,
+    },
   };
 
   const mockElementDto: Element = {
@@ -717,6 +724,26 @@ describe('ProjectStateService', () => {
       expect(calledElements[0].level).toBe(0);
     });
 
+    it('changes no metadata for somebody who may only read', () => {
+      mockSyncProvider._elementsSubject.next([mockElementDto]);
+      service.project.set({
+        ...mockProject,
+        username: 'author',
+        access: {
+          canRead: true,
+          canWrite: false,
+          canAdmin: false,
+          isOwner: false,
+          role: ProjectAccessRole.Viewer,
+        },
+      });
+
+      service.updateElementMetadata('element-1', { key: 'value' });
+
+      expect(mockSyncProvider.updateElements).not.toHaveBeenCalled();
+      expect(service.elements()[0].metadata).toEqual({});
+    });
+
     describe('setDocumentRole', () => {
       const doc: Element = {
         id: 'doc-1',
@@ -927,7 +954,7 @@ describe('ProjectStateService', () => {
           updatedAt: '',
         },
       ]);
-      mockSyncProvider.listCanvasElementIds.mockReturnValue(['canvas-elem']);
+      mockSyncProvider.listCanvasIds.mockReturnValue(['canvas-elem']);
       mockSyncProvider.getCanvasContents.mockReturnValue({
         layers: [],
         objects: [
@@ -989,11 +1016,19 @@ describe('ProjectStateService', () => {
       };
       mockSyncProvider._elementsSubject.next([canvas]);
       mockSyncProvider.getRelationships.mockReturnValue([]);
-      mockSyncProvider.listCanvasElementIds.mockReturnValue(['canvas-elem']);
+      mockSyncProvider.listCanvasIds.mockReturnValue([
+        'canvas-elem',
+        'canvas-elem#map',
+        'other#map',
+      ]);
 
       service.deleteElement('canvas-elem');
 
-      expect(mockSyncProvider.deleteCanvas).toHaveBeenCalledWith('canvas-elem');
+      // Its own canvas, and those in its worldbuilding tabs.
+      expect(mockSyncProvider.deleteCanvas.mock.calls).toEqual([
+        ['canvas-elem'],
+        ['canvas-elem#map'],
+      ]);
       expect(mockSyncProvider.applyCanvasEdit).not.toHaveBeenCalled();
     });
 
@@ -1423,7 +1458,7 @@ describe('ProjectStateService', () => {
           updatedAt: '',
         },
       ]);
-      mockSyncProvider.listCanvasElementIds.mockReturnValue(['map']);
+      mockSyncProvider.listCanvasIds.mockReturnValue(['map']);
       service.pinElement('doc');
       service.pinElement('other');
       service.setExpanded('folder', true);
@@ -1454,7 +1489,7 @@ describe('ProjectStateService', () => {
           updatedAt: '',
         },
       ]);
-      mockSyncProvider.listCanvasElementIds.mockReturnValue(['map']);
+      mockSyncProvider.listCanvasIds.mockReturnValue(['map']);
       service.pinElement('doc');
       await service.moveToTrash('folder');
       mockSyncProvider.updateTrash.mockResolvedValue(false);

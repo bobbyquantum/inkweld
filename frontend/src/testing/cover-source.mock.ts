@@ -19,6 +19,7 @@ export function createCoverSourceMock() {
     notifyCanvasChanged: vi.fn(),
     flush: vi.fn(() => Promise.resolve()),
     freshCoverBlob: vi.fn(() => Promise.resolve<Blob | null>(null)),
+    redraw: vi.fn(() => Promise.resolve<Blob | null>(null)),
   };
 }
 

@@ -8,7 +8,7 @@ import { userService } from '../services/user.service';
 import { SESSION_RECHECK_MS, isSessionRevoked } from '../utils/session-validity';
 import { writingSessionService } from '../services/writing-session.service';
 import { activityService } from '../services/activity.service';
-import { countWords, extractTextContent } from '../mcp/tools/mutation.tools';
+import { countDocumentWords } from '../mcp/tools/mutation.tools';
 import { clearCommentMarkText } from '../mcp/tools/comment-marks';
 import { PRESENCE_KEEPALIVE_PING, PRESENCE_KEEPALIVE_PONG } from '@inkweld/presence';
 import {
@@ -48,16 +48,16 @@ const app = new Hono<AppContext>();
 const LOGGED_ID_MAX_LENGTH = 200;
 
 /**
- * Best-effort: read the current word count from a live Yjs shared doc
- * by walking its `prosemirror` XmlFragment. Returns 0 if the doc has no
- * such fragment yet (newly created documents).
+ * Best-effort: read the current word count from a live Yjs shared doc: its
+ * text and that of its prose tabs. Returns 0 if the doc has none yet (newly
+ * created documents).
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- WSSharedDoc type is internal to y-websocket
 function readWordCount(sharedDoc: any): number {
   try {
-    const fragment = sharedDoc?.doc?.getXmlFragment?.('prosemirror');
-    if (!fragment) return 0;
-    return countWords(extractTextContent(fragment));
+    const doc = sharedDoc?.doc;
+    if (!doc) return 0;
+    return countDocumentWords(doc);
   } catch {
     return 0;
   }

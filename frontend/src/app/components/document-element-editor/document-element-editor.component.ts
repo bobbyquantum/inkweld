@@ -1,16 +1,20 @@
 import { DragDropModule } from '@angular/cdk/drag-drop';
 import {
+  afterNextRender,
   type AfterViewChecked,
   ChangeDetectionStrategy,
   Component,
   computed,
   effect,
   type ElementRef,
+  EnvironmentInjector,
   inject,
   Input,
+  input,
   type OnChanges,
   type OnDestroy,
   type OnInit,
+  type Signal,
   signal,
   type SimpleChanges,
   untracked,
@@ -36,6 +40,7 @@ import { type InsertLinkDialogResult } from '@dialogs/insert-link-dialog/insert-
 import { type SnapshotsDialogData } from '@dialogs/snapshots-dialog/snapshots-dialog.component';
 import { type TagEditorDialogData } from '@dialogs/tag-editor-dialog/tag-editor-dialog.component';
 import { DismissableDirective } from '@directives/dismissable.directive';
+import { parseProseAddress } from '@inkweld/project-library';
 import {
   type AutoReviewMarkAttrs,
   type SpeechNodeAttrs,
@@ -66,6 +71,7 @@ import { ZenModeService } from '@services/project/zen-mode.service';
 import { RelationshipService } from '@services/relationship';
 import { DocStatsService } from '@services/sync/doc-stats.service';
 import { TagService } from '@services/tag/tag.service';
+import { focusAt } from '@utils/focus-at';
 import { replaceTrimmedText } from '@utils/replace-text';
 import { countDocumentWords } from '@utils/word-count';
 import type { MarkType, ResolvedPos } from 'prosemirror-model';
@@ -145,7 +151,10 @@ import { ZenStatusOverlayComponent } from '../zen-status-overlay/zen-status-over
   ],
   // The user's editor appearance (font, size, spacing, column width), as CSS
   // custom properties the stylesheets below read.
-  host: { '[style]': 'appearanceStyles()' },
+  host: {
+    '[style]': 'appearanceStyles()',
+    '[class.embedded]': 'embedded()',
+  },
   templateUrl: './document-element-editor.component.html',
   changeDetection: ChangeDetectionStrategy.Eager,
   styleUrls: [
@@ -154,6 +163,7 @@ import { ZenStatusOverlayComponent } from '../zen-status-overlay/zen-status-over
     './document-element-editor-tables.scss',
     './document-element-editor-conversation.scss',
     './document-element-editor-read-only.scss',
+    './document-element-editor-embedded.scss',
   ],
 })
 export class DocumentElementEditorComponent
@@ -195,6 +205,12 @@ export class DocumentElementEditorComponent
     return this.zenModeSignal();
   }
   @Input() tabsDisabled = false;
+  /**
+   * The editor is one part of another page: it fills its container, and what
+   * belongs to the whole element (tags, snapshots, zen mode, AI review) is
+   * left to that page.
+   */
+  readonly embedded = input(false);
 
   /** Context menu data for element references */
   contextMenuData = signal<ElementRefContextData | null>(null);
@@ -210,8 +226,6 @@ export class DocumentElementEditorComponent
   commentPanelOpen = signal(false);
   commentMarks = signal<CommentMarkAttrs[]>([]);
   commentPositions = signal<Record<string, number>>({});
-  editorScrollTop = signal(0);
-  editorContentHeight = signal(0);
 
   editor!: Editor;
   toolbar: Toolbar = [
@@ -251,7 +265,6 @@ export class DocumentElementEditorComponent
   private editorScrollCleanup: (() => void) | null = null;
   private editorUpdateSub: Subscription | null = null;
   private commentRefreshFrame: number | null = null;
-  protected editorKey = 0; // Increments when switching tabs to force ngx-editor recreation
 
   /** Auto-Review panel state */
   autoReviewPanelOpen = signal(false);
@@ -280,10 +293,19 @@ export class DocumentElementEditorComponent
   private readonly storageContext = inject(StorageContextService);
   private readonly transloco = inject(TranslocoService);
   private readonly zenModeService = inject(ZenModeService);
+  private readonly environmentInjector = inject(EnvironmentInjector);
   readonly docStatsTooltip = signal('');
 
+  /**
+   * Zen mode's editor lies over the one in the tab. What the app has only once
+   * (shortcuts, the @ list, the find bar) belongs to the one in front.
+   */
+  protected readonly isInFront = computed(
+    () => this.zenModeSignal() || !this.zenModeService.editorOpen()
+  );
+
   onDocSyncHover(): void {
-    if (this.storageContext.isLocalMode()) return;
+    if (this.storageContext.isLocalMode() || this.embedded()) return;
     const docId = this.documentIdSignal();
     if (!docId || docId === 'invalid') return;
     void this.docStatsService.fetchStats(docId).then(stats => {
@@ -352,9 +374,8 @@ export class DocumentElementEditorComponent
 
   /** Resolved tags assigned to the current element */
   readonly elementTags = computed((): ResolvedTag[] => {
-    const docId = this.documentIdSignal();
-    if (!docId || docId === 'invalid') return [];
-    return this.tagService.getResolvedTagsForElement(docId);
+    const id = this.bareElementId();
+    return id ? this.tagService.getResolvedTagsForElement(id) : [];
   });
 
   /** Comma-separated names of the assigned tags, for the tag button's label */
@@ -365,15 +386,26 @@ export class DocumentElementEditorComponent
   );
 
   /**
-   * Bare element id (last segment of `username:slug:elementId`).
+   * Bare element id (last segment of `username:slug:elementId`), also for a
+   * prose tab of the element.
    * Used for lookups against `projectState.elements()` which key by element id.
    */
   readonly bareElementId = computed(() => {
     const docId = this.documentIdSignal();
     if (!docId || docId === 'invalid') return '';
-    const parts = docId.split(':');
+    const parts = parseProseAddress(docId).documentId.split(':');
     return parts.at(-1) ?? '';
   });
+
+  /**
+   * Id relationships start from. A prose tab's belong to its worldbuilding
+   * element, which lists relationships by its bare id.
+   */
+  private relationshipSourceId(): string {
+    return parseProseAddress(this.documentId).tabKey === null
+      ? this.documentId
+      : this.bareElementId();
+  }
 
   /** Whether the current document is written as a conversation. */
   readonly isConversationDoc = computed(() => {
@@ -428,7 +460,7 @@ export class DocumentElementEditorComponent
     // An avatar was clicked in a speech: offer a different speaker.
     effect(() => {
       const event = this.conversationService.speakerClick();
-      if (!event) return;
+      if (!event || !this.isInFront()) return;
       this.conversationService.speakerClick.set(null);
       const node = this.editor?.view?.state.doc.nodeAt(event.pos);
       if (!isSpeech(node)) return;
@@ -464,7 +496,7 @@ export class DocumentElementEditorComponent
     // Watch for element ref click events from the service
     effect(() => {
       const clickEvent = this.elementRefService.clickEvent();
-      if (clickEvent) {
+      if (clickEvent && this.isInFront()) {
         // Get the element for display
         const element = this.elementRefService.getElementById(
           clickEvent.elementId
@@ -493,48 +525,41 @@ export class DocumentElementEditorComponent
     // Watch for tooltip data from the service
     effect(() => {
       const data = this.elementRefService.tooltipData();
-      if (data) {
-        this.tooltipData.set(data);
-      } else {
-        this.tooltipData.set(null);
-      }
+      this.tooltipData.set(this.isInFront() ? data : null);
     });
 
-    // Watch for insert image trigger from keyboard shortcut
-    effect(() => {
-      const triggerCount = this.insertImageService.triggerCount();
-      // Only trigger if count > 0 (skip initial value)
-      if (triggerCount > 0 && this.editor?.view && this.collaborationSetup) {
-        void this.openInsertImageDialog();
-      }
-    });
+    // The keyboard shortcuts for a picture, a link (Mod-K) and a comment
+    // (Ctrl+Alt+M)
+    this.onShortcut(this.insertImageService.triggerCount, () =>
+      this.openInsertImageDialog()
+    );
+    this.onShortcut(this.insertLinkService.triggerCount, () =>
+      this.openInsertLinkDialog()
+    );
+    this.onShortcut(this.commentService.addCommentTrigger, () =>
+      this.addComment()
+    );
 
-    // Watch for insert link trigger from keyboard shortcut (Mod-K)
-    effect(() => {
-      const triggerCount = this.insertLinkService.triggerCount();
-      if (triggerCount > 0 && this.editor?.view && this.collaborationSetup) {
-        void this.openInsertLinkDialog();
-      }
+    // The find bar searches the editor in front, and new comments belong to
+    // its document
+    effect(onCleanup => {
+      if (!this.editorReady() || !this.isInFront()) return;
+      const { editor, documentId } = this;
+      untracked(() => this.findService.setEditor(editor));
+      this.commentService.setActiveDocumentId(documentId);
+      onCleanup(() => this.giveWay(editor));
     });
 
     // Watch for comment click events from the plugin
     effect(() => {
       const event = this.commentService.commentClickEvent();
-      if (event) {
+      if (event && this.isInFront()) {
         // A public link that hides comments doesn't open them either
         if (this.projectState.showComments()) {
           this.commentPopoverAttrs.set(event.attrs);
           this.commentPopoverPosition.set(event.coords);
         }
         this.commentService.commentClickEvent.set(null);
-      }
-    });
-
-    // Watch for add-comment keyboard shortcut trigger (Ctrl+Alt+M)
-    effect(() => {
-      const triggerCount = this.commentService.addCommentTrigger();
-      if (triggerCount > 0 && this.editor?.view && this.collaborationSetup) {
-        void this.addComment();
       }
     });
 
@@ -558,13 +583,32 @@ export class DocumentElementEditorComponent
     effect(() => {
       const event: AutoReviewClickEvent | null =
         this.autoReviewApi.clickEvent();
-      if (event) {
+      if (event && this.isInFront()) {
         this.autoReviewApi.clickEvent.set(null);
         // A suggestion is only for someone who can accept it into the text.
         if (!untracked(() => this.projectState.canWrite())) return;
         this.autoReviewPopoverAttrs.set(event.attrs);
         this.autoReviewPopoverPosition.set(event.coords);
       }
+    });
+  }
+
+  /** Answer a shortcut of the text, which counts how often it was pressed. */
+  private onShortcut(
+    presses: Signal<number>,
+    answer: () => Promise<void>
+  ): void {
+    let answered = untracked(presses);
+    effect(() => {
+      const count = presses();
+      if (count === answered) return;
+      answered = count;
+      // Untracked: a change to what the answer reads is not another press
+      untracked(() => {
+        if (this.isInFront() && this.editor?.view && this.collaborationSetup) {
+          void answer();
+        }
+      });
     });
   }
 
@@ -585,7 +629,6 @@ export class DocumentElementEditorComponent
         this.documentId
       );
       this.editor = this.createEditor();
-      this.editorKey++; // Force template refresh
     } else {
       this.logger.debug(
         'DocumentEditor',
@@ -596,7 +639,7 @@ export class DocumentElementEditorComponent
 
   ngAfterViewChecked(): void {
     // This runs after every view check, but we use collaborationSetup flag to only setup once
-    // This catches both initial load and when ngx-editor is recreated via editorKey change
+    // This catches both initial load and when ngx-editor is recreated for another document
     if (
       this.documentId &&
       this.documentId !== 'invalid' &&
@@ -620,9 +663,6 @@ export class DocumentElementEditorComponent
 
       // CRITICAL: Set flag IMMEDIATELY to prevent multiple calls
       this.collaborationSetup = true;
-
-      // Set active document ID for comment service (server-mode comments)
-      this.commentService.setActiveDocumentId(this.documentId);
 
       // Use requestAnimationFrame to ensure the view is fully rendered before setup
       requestAnimationFrame(() => {
@@ -658,9 +698,6 @@ export class DocumentElementEditorComponent
               `setupCollaboration complete, editor doc size: ${this.editor.view.state.doc.nodeSize}`
             );
 
-            // Register editor with find service for Ctrl+F support
-            this.findService.setEditor(this.editor);
-
             // Plugins are in place: conversation mode can now be applied.
             this.editorReady.set(true);
 
@@ -682,10 +719,10 @@ export class DocumentElementEditorComponent
             // A panel opened before that has missed the text arriving
             this.refreshCommentPanel();
             this.refreshAutoReviewPanel();
-            // Zen mode is for writing: start right away
-            if (this.zenMode && this.projectState.canWrite()) {
-              this.editor.view.focus();
+            if (this.commentPanelOpen() || this.autoReviewPanelOpen()) {
+              this.setupEditorScrollListener();
             }
+            if (this.zenMode) this.takeOverFromTab();
           })
           .catch((error: unknown) => {
             console.error(
@@ -714,14 +751,19 @@ export class DocumentElementEditorComponent
           'DocumentEditor',
           'ngOnChanges - destroying old editor'
         );
+        this.teardownEditorScrollListener();
+        this.giveWay(this.editor);
         this.editor.destroy();
-        this.documentService.disconnect(prevDocId);
+        this.documentService.disconnect(prevDocId, this.editor);
       }
 
       this.editorReady.set(false);
-      // A new document starts a new zen session count.
+      // A new document starts a new zen session count, with nothing open.
       this.zenStartWords.set(null);
       this.speakerPicker.set(null);
+      this.contextMenuData.set(null);
+      this.closeCommentPopover();
+      this.closeAutoReviewPopover();
 
       // Only setup new connection if we have a valid new documentId
       if (newDocId && newDocId !== 'invalid' && !newDocId.endsWith(':')) {
@@ -734,14 +776,13 @@ export class DocumentElementEditorComponent
           'ngOnChanges - creating new editor for tab'
         );
         this.editor = this.createEditor();
-        this.editorKey++; // Force template refresh
 
         this.ensureProperDocumentId();
 
         // DO NOT call setupCollaboration here!
-        // The editorKey increment will cause the template to recreate ngx-editor,
-        // which will trigger ngAfterViewInit again, and it will call setupCollaboration
-        // when the view is actually ready.
+        // The template builds a new ngx-editor for the new editor, and
+        // ngAfterViewChecked will call setupCollaboration when the view is
+        // actually ready.
       }
     }
   }
@@ -774,21 +815,49 @@ export class DocumentElementEditorComponent
     this.editorUpdateSub?.unsubscribe();
     this.editorUpdateSub = null;
 
-    // Clear find service editor reference
-    this.findService.setEditor(null);
+    if (!this.editor) return;
 
-    // Clear active document ID for comment service
-    this.commentService.setActiveDocumentId(null);
+    this.giveWay(this.editor);
+    if (this.zenMode) this.handBackToTab();
 
     // Destroy editor FIRST before disconnecting
     // This prevents awareness cleanup from trying to update a destroyed editor
-    this.editor?.destroy();
+    this.editor.destroy();
 
     // Now disconnect from Yjs - this will trigger awareness cleanup
     // but the editor is already destroyed so it won't crash
-    if (!this.zenMode && this.documentId !== 'invalid' && this.documentId) {
-      this.documentService.disconnect(this.documentId);
+    if (this.documentId !== 'invalid' && this.documentId) {
+      this.documentService.disconnect(this.documentId, this.editor);
     }
+  }
+
+  /** Leave what the app has only once to the editor that comes in front. */
+  private giveWay(editor: Editor): void {
+    this.findService.releaseEditor(editor);
+    this.elementRefService.closePopup();
+  }
+
+  /** Zen mode is for writing: go on right away, where the cursor was. */
+  private takeOverFromTab(): void {
+    this.zenModeService.editorOpen.set(true);
+    if (!this.projectState.canWrite()) return;
+    const tab = this.documentService.otherEditor(this.documentId, this.editor);
+    focusAt(this.editor.view, (tab ?? this.editor).view.state.selection);
+  }
+
+  /** Zen mode closes: go on in the tab, where the cursor was here. */
+  private handBackToTab(): void {
+    this.zenModeService.editorOpen.set(false);
+    const tab = this.documentService.otherEditor(this.documentId, this.editor);
+    if (!tab || !this.editorReady() || !this.projectState.canWrite()) return;
+    const { selection } = this.editor.view.state;
+    // The page behind zen mode can take the focus once it is shown again
+    afterNextRender(
+      () => {
+        if (!tab.view.isDestroyed) focusAt(tab.view, selection);
+      },
+      { injector: this.environmentInjector }
+    );
   }
 
   /** "Someone new" in the conversation bar: pick a speaker for a new line. */
@@ -900,7 +969,7 @@ export class DocumentElementEditorComponent
     // Create a relationship in the centralized store
     // The source is the current document, the target is the referenced element
     this.relationshipService.addRelationship(
-      this.documentId,
+      this.relationshipSourceId(),
       result.element.id,
       'referenced-in',
       {
@@ -1014,7 +1083,7 @@ export class DocumentElementEditorComponent
    */
   openTagsDialog(): void {
     const data: TagEditorDialogData = {
-      elementId: this.documentId,
+      elementId: this.bareElementId(),
       elementName: this.elementName(),
     };
 
@@ -1414,8 +1483,6 @@ export class DocumentElementEditorComponent
     }
 
     this.commentPositions.set(positions);
-    this.editorContentHeight.set(scrollContainer.scrollHeight);
-    this.editorScrollTop.set(scrollTop);
   }
 
   /** Listen to editor scroll to keep comment positions in sync */
@@ -1427,7 +1494,6 @@ export class DocumentElementEditorComponent
     if (!scrollContainer) return;
 
     const handler = () => {
-      this.editorScrollTop.set(scrollContainer.scrollTop);
       this.computeCommentPositions();
       this.computeAutoReviewPositions();
     };
@@ -1524,8 +1590,6 @@ export class DocumentElementEditorComponent
     }
 
     this.autoReviewSuggestionPositions.set(positions);
-    this.editorContentHeight.set(scrollContainer.scrollHeight);
-    this.editorScrollTop.set(scrollTop);
   }
 
   /** Highlight auto-review marks in the editor when hovering a sidebar suggestion */
@@ -1557,17 +1621,6 @@ export class DocumentElementEditorComponent
 
   closeAutoReviewPopover(): void {
     this.autoReviewPopoverAttrs.set(null);
-  }
-
-  /** Relay a wheel scroll from the side panel to the editor content area
-   *  so scrolling over the panel scrolls the editor (and the gutter items
-   *  move in sync). Works for both auto-review and comment panels. */
-  onPanelWheel(deltaY: number): void {
-    const scrollContainer = this.editor?.view?.dom?.closest(
-      '.NgxEditor__Content'
-    ) as HTMLElement | undefined;
-    if (!scrollContainer) return;
-    scrollContainer.scrollTop += deltaY;
   }
 
   async onPopoverAccept(): Promise<void> {

@@ -37,6 +37,7 @@ import { signingSecret } from '../config/signing-secret';
 import { logger } from '../services/logger.service';
 import { setYMapPath, yMapPathConflict } from '../utils/yjs-map-path';
 import { yjsFragmentToXml } from '../utils/xml-utils';
+import { readProseTabs } from '../utils/prose-tabs';
 import {
   reconcileRelationshipFieldsInDoc,
   relationshipFieldReconcileError,
@@ -44,7 +45,9 @@ import {
 } from '../utils/relationship-field-reconcile';
 import { mirrorCanvasToElement } from '@inkweld/canvas';
 import {
+  PLAN_TEXTS_MAP_KEY,
   type OrderedRow,
+  proseTabFragmentName,
   readElementRows,
   writeElementRows,
   writeRows,
@@ -59,7 +62,7 @@ import {
   type ElementsSnapshot,
 } from '../utils/element-activity';
 import { projectService } from '../services/project.service';
-import { countWords, extractTextContent } from '../mcp/tools/mutation.tools';
+import { countDocumentWords } from '../mcp/tools/mutation.tools';
 import { clearCommentMarkText } from '../mcp/tools/comment-marks';
 import {
   parseTrackableElementId as parseTrackableElementIdUtil,
@@ -138,7 +141,12 @@ const FLUSH_BEFORE_ROUTES: ReadonlySet<string> = new Set([
   '/api/storage-keys',
   '/api/storage-size',
 ]);
-import { checkWsRateLimit } from './ws-rate-limiter';
+import {
+  ACCOUNT_WS_LIMIT,
+  checkWsRateLimit,
+  PUBLIC_WS_LIMIT,
+  type WsRateBudget,
+} from './ws-rate-limiter';
 import { SESSION_RECHECK_MS } from '../utils/session-validity';
 import { recheckSocketSessions } from '../utils/socket-session-recheck';
 import {
@@ -156,9 +164,16 @@ const projDOLog = logger.child('YjsProjectDO');
 /**
  * Top-level Y.Maps returned by `GET /api/document`: worldbuilding element data
  * (`root`, `identity`, `worldbuilding`, the per-element `schema` copy) and the
- * elements doc's `projectMeta`.
+ * elements doc's `projectMeta` and the texts of its publish plans.
  */
-const HTTP_DOCUMENT_MAPS = ['root', 'identity', 'worldbuilding', 'schema', 'projectMeta'] as const;
+const HTTP_DOCUMENT_MAPS = [
+  'root',
+  'identity',
+  'worldbuilding',
+  'schema',
+  'projectMeta',
+  PLAN_TEXTS_MAP_KEY,
+] as const;
 
 /**
  * Top-level Y.Arrays of records returned by `GET /api/document`, all from the
@@ -407,14 +422,12 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
   private readonly docStorage: YjsDocStorage;
   private projectId: string = '';
   /**
-   * Per-document WS reconnect timestamps (unix ms). Used to rate-limit
-   * reconnections so a single buggy/old/malicious client can't DoS the DO
-   * with rapid reconnect cycles — each cycle re-loads the document from
-   * storage (thousands of row reads) and re-runs auth DB queries. Sliding
-   * window: allows up to 3 quick reconnects in 10s (legitimate multi-tab /
-   * page navigation), then throttles at 5s intervals.
+   * How often each account may still open each document. Rate-limits
+   * reconnections so a single buggy/old/malicious client can't DoS the DO with
+   * rapid reconnect cycles — each cycle re-loads the document from storage
+   * (thousands of row reads) and re-runs auth DB queries.
    */
-  private readonly lastWsAcceptMs = new Map<string, number[]>();
+  private readonly wsRateBudgets = new Map<string, WsRateBudget>();
   /** Per-doc element snapshots used for CRUD activity event diffing. */
   private readonly elementSnapshots: Map<string, ElementsSnapshot> = new Map();
 
@@ -863,6 +876,7 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
   private dropDocuments(): void {
     for (const batch of this.writeBatches.values()) batch.dispose();
     this.writeBatches.clear();
+    this.docStorage.forgetFailedWrites();
     this.documents.clear();
     this.elementSnapshots.clear();
     for (const timer of this.dedupeTimers.values()) clearTimeout(timer);
@@ -1296,6 +1310,12 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
       data.prosemirror = yjsFragmentToXml(xmlFragment);
     }
 
+    // A worldbuilding element's prose tabs, each under its fragment's name
+    const proseTabs = this.tryGetShared(() => readProseTabs(sharedDoc)) ?? {};
+    for (const [tabKey, xml] of Object.entries(proseTabs)) {
+      data[proseTabFragmentName(tabKey)] = xml;
+    }
+
     return data;
   }
 
@@ -1351,7 +1371,7 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
       }
     });
 
-    return jsonResponse({ documents }, 200);
+    return jsonResponse({ documents, unsaved: this.docStorage.getUnsavedDocuments() }, 200);
   }
 
   /**
@@ -2833,7 +2853,7 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
 
   /**
    * Best-effort: read the current word count from a live Yjs shared doc
-   * by walking its `prosemirror` XmlFragment.
+   * by walking its `prosemirror` XmlFragment and those of its prose tabs.
    *
    * `WSSharedDoc` from `y-durableobjects` extends `Y.Doc` directly, so
    * `getXmlFragment` is available on the instance itself (no `.doc` wrapper).
@@ -2841,9 +2861,7 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
   private readWordCount(sharedDoc: WSSharedDoc | undefined): number {
     try {
       if (!sharedDoc) return 0;
-      const fragment = sharedDoc.getXmlFragment('prosemirror');
-      if (!fragment) return 0;
-      return countWords(extractTextContent(fragment));
+      return countDocumentWords(sharedDoc);
     } catch {
       return 0;
     }
@@ -3118,6 +3136,35 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
     return true;
   }
 
+  /**
+   * Rate-limits reconnections per document and account (server-side DoS
+   * immunity). Runs AFTER auth so callers without access can't use up
+   * anybody's budget; public viewers have one of their own. A single
+   * old/buggy/malicious client can otherwise reconnect every ~100ms, each
+   * reconnect re-loading the full document from storage + re-running queries.
+   * Closes the socket and returns true when the budget is used up.
+   */
+  private closeIfOpenedTooOften(
+    ws: WebSocket,
+    documentId: string,
+    userId: string,
+    isPublicViewer: boolean
+  ): boolean {
+    const rateLimit = checkWsRateLimit(
+      this.wsRateBudgets,
+      `${documentId}|${userId}`,
+      Date.now(),
+      isPublicViewer ? PUBLIC_WS_LIMIT : ACCOUNT_WS_LIMIT
+    );
+    if (rateLimit.allowed) return false;
+    projDOLog.warn(
+      `Rate-limited WS reconnect for ${documentId} (${rateLimit.retryAfterMs}ms cooldown remaining)`
+    );
+    safeSend(ws, 'access-denied:rate-limited');
+    safeClose(ws, WS_CLOSE_RATE_LIMITED, 'access-denied:rate-limited');
+    return true;
+  }
+
   private async handleAuthMessage(
     ws: WebSocket,
     connInfo: ConnectionInfo,
@@ -3200,22 +3247,7 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
         return;
       }
 
-      // ────────────────────────────────────────────────────────────────────
-      // Rate-limit reconnections per documentId (server-side DoS immunity).
-      // Applied AFTER auth so unauthenticated callers can't exhaust the
-      // cooldown for legitimate clients. A single old/buggy/malicious client
-      // can otherwise reconnect every ~100ms, each reconnect re-loading the
-      // full document from storage + re-running queries. The sliding window
-      // allows 3 rapid reconnects in 10s (legitimate multi-tab / page
-      // navigation), then throttles at 5s intervals.
-      // ────────────────────────────────────────────────────────────────────
-      const rateLimit = checkWsRateLimit(this.lastWsAcceptMs, connInfo.documentId, Date.now());
-      if (!rateLimit.allowed) {
-        projDOLog.warn(
-          `Rate-limited WS reconnect for ${connInfo.documentId} (${rateLimit.retryAfterMs}ms cooldown remaining)`
-        );
-        safeSend(ws, 'access-denied:rate-limited');
-        safeClose(ws, WS_CLOSE_RATE_LIMITED, 'access-denied:rate-limited');
+      if (this.closeIfOpenedTooOften(ws, connInfo.documentId, identity.userId, isPublicViewer)) {
         return;
       }
 

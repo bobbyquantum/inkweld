@@ -476,7 +476,8 @@ export interface IElementSyncProvider {
   updateProjectMeta(meta: Partial<ProjectMeta>): void;
 
   // ─────────────────────────────────────────────────────────────────────────────
-  // Canvas contents (per-object, so concurrent drawing merges)
+  // Canvas contents (per-object, so concurrent drawing merges). A canvas id
+  // is an element's id, or `tabCanvasId()` for a worldbuilding canvas tab.
   // ─────────────────────────────────────────────────────────────────────────────
 
   /**
@@ -486,7 +487,7 @@ export interface IElementSyncProvider {
    * a brand-new canvas, or one whose contents still only exist in the
    * element's `canvasConfig` metadata (after an import).
    */
-  getCanvasContents(elementId: string): CanvasContents | null;
+  getCanvasContents(canvasId: string): CanvasContents | null;
 
   /**
    * Observable of one canvas's contents: the current ones, if it has any, and
@@ -494,7 +495,7 @@ export interface IElementSyncProvider {
    * back unless marked `external`: otherwise the caller already has that
    * state.
    */
-  canvasContents$(elementId: string): Observable<CanvasContents>;
+  canvasContents$(canvasId: string): Observable<CanvasContents>;
 
   /**
    * Apply a granular change to a canvas.
@@ -504,7 +505,7 @@ export interface IElementSyncProvider {
    * however they like.
    */
   applyCanvasEdit(
-    elementId: string,
+    canvasId: string,
     edit: CanvasEdit,
     options?: ApplyCanvasEditOptions
   ): void;
@@ -514,20 +515,20 @@ export interface IElementSyncProvider {
    * Does nothing when contents exist. Not for a canvas that is only opened:
    * its contents may exist and not have arrived on this device.
    */
-  seedCanvasContents(elementId: string, contents: CanvasContents): void;
+  seedCanvasContents(canvasId: string, contents: CanvasContents): void;
 
   /**
    * Ids of every canvas the provider holds contents for. Used by
    * element-deletion cleanup to find pins that point at removed elements.
    */
-  listCanvasElementIds(): string[];
+  listCanvasIds(): string[];
 
   /**
    * Drop a canvas's synced contents when its element is deleted, so they do
    * not linger in the project document. Providers that keep the contents on
    * the element itself may treat this as a no-op.
    */
-  deleteCanvas(elementId: string): void;
+  deleteCanvas(canvasId: string): void;
 
   // ─────────────────────────────────────────────────────────────────────────────
   // Presence

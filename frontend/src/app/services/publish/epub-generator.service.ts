@@ -1,9 +1,5 @@
 import { inject, Injectable } from '@angular/core';
-import {
-  firstResultSequential,
-  forEachSequential,
-  mapSequential,
-} from '@inkweld/async';
+import { forEachSequential, mapSequential } from '@inkweld/async';
 import { type Element, ElementType } from '@inkweld/index';
 import { TranslocoService } from '@jsverse/transloco';
 import {
@@ -35,10 +31,10 @@ import {
 } from '../../models/publish-plan';
 import { LoggerService } from '../core/logger.service';
 import { LocalStorageService } from '../local/local-storage.service';
-import { CoverSourceService } from '../project/cover-source.service';
 import { DefaultCoverRendererService } from '../project/default-cover-renderer.service';
 import { DocumentService } from '../project/document.service';
 import { ProjectStateService } from '../project/project-state.service';
+import { BookCoverService } from './book-cover.service';
 import { chapterHeadingFor, withChapterHeading } from './chapter-heading';
 import { flattenConversation } from './conversation-publish';
 import {
@@ -65,6 +61,7 @@ import {
   type MatterContent,
   matterContent,
 } from './matter-content';
+import { nestHeadings, TAB_HEADING_LEVEL } from './nested-headings';
 import { PublishCssEmitterService } from './publish-css-emitter.service';
 import { canonicalMarkName } from './publish-marks-helper';
 import { countHtmlWords } from './publish-word-count';
@@ -76,6 +73,7 @@ import {
 } from './typography';
 import {
   type RenderedWorldbuildingEntry,
+  type RenderedWorldbuildingTab,
   WorldbuildingPublishRendererService,
 } from './worldbuilding-publish-renderer.service';
 
@@ -302,9 +300,9 @@ export class EpubGeneratorService {
   private readonly transloco = inject(TranslocoService);
   private readonly documentService = inject(DocumentService);
   private readonly projectStateService = inject(ProjectStateService);
-  private readonly coverSourceService = inject(CoverSourceService);
   private readonly defaultCover = inject(DefaultCoverRendererService);
   private readonly localStorage = inject(LocalStorageService);
+  private readonly bookCover = inject(BookCoverService);
   private readonly cssEmitter = inject(PublishCssEmitterService);
   private readonly worldbuildingRenderer = inject(
     WorldbuildingPublishRendererService
@@ -744,7 +742,9 @@ export class EpubGeneratorService {
   ): Promise<Chapter | null> {
     // Inline worldbuilding element (e.g. via "Add everything"): render
     // it as a one-entry chapter using the element's name for the spine
-    // title.
+    // title. Headings in its prose tabs are not navigation entries, and must
+    // not be added to the chapter before.
+    this.currentHeadings = [];
     const synthetic = this.singleEntryWbItem(element.id);
     const wbHtml = await this.renderInlineWbHtml(synthetic, [element]);
     if (!wbHtml) return null;
@@ -827,15 +827,14 @@ export class EpubGeneratorService {
    * Load cover image from offline storage or project state
    */
   private async loadCoverImage(plan: PublishPlan): Promise<void> {
-    const project = this.projectStateService.project();
-    if (!project) {
+    if (!this.projectStateService.project()) {
       this.logger.warn('EpubGenerator', 'No project context for cover image');
       return;
     }
 
     try {
       const coverBlob =
-        (await this.loadCoverBlob(project, plan.options.coverImage)) ??
+        (await this.bookCover.load(this.warnings, plan.options.coverImage)) ??
         (await this.renderDefaultCover(plan));
 
       if (!coverBlob) {
@@ -858,46 +857,6 @@ export class EpubGeneratorService {
     } catch (error) {
       this.logger.warn('EpubGenerator', 'Failed to load cover image', error);
     }
-  }
-
-  /**
-   * Try multiple media IDs to find the cover blob:
-   * 1. coverMediaId from Yjs
-   * 2. project.coverImage filename stem (DB value)
-   */
-  private async loadCoverBlob(
-    project: {
-      username: string;
-      slug: string;
-      coverImage?: string | null;
-    },
-    planCoverImage?: string
-  ): Promise<Blob | null> {
-    // A live canvas cover renders fresh so the export never ships a stale
-    // raster; falls through to the stored image when not canvas-linked.
-    const live = await this.coverSourceService.freshCoverBlob();
-    if (live) return live;
-
-    const projectKey = `${project.username}/${project.slug}`;
-    const idsToTry: string[] = [];
-
-    // A cover chosen on the plan wins over the project's own.
-    const planStem = planCoverImage?.replace(/\.[^.]+$/, '');
-    if (planStem) idsToTry.push(planStem);
-
-    const coverMediaId = this.projectStateService.coverMediaId();
-    if (coverMediaId && !idsToTry.includes(coverMediaId))
-      idsToTry.push(coverMediaId);
-
-    const stem = project.coverImage?.replace(/\.[^.]+$/, '');
-    if (stem && !idsToTry.includes(stem)) idsToTry.push(stem);
-
-    // Sequential: candidates are tried in priority order; first hit wins.
-    const found = await firstResultSequential(idsToTry, async id => {
-      const blob = await this.localStorage.getMedia(projectKey, id);
-      return blob ?? undefined;
-    });
-    return found ?? null;
   }
 
   /**
@@ -944,7 +903,10 @@ export class EpubGeneratorService {
    * connections and IndexedDB fallback internally. Images are loaded and
    * packaged before the synchronous render pass.
    */
-  private async getDocumentContent(elementId: string): Promise<string> {
+  private async getDocumentContent(
+    elementId: string,
+    headingLevel?: number
+  ): Promise<string> {
     const fullDocId = this.getFullDocumentId(elementId);
 
     try {
@@ -963,7 +925,9 @@ export class EpubGeneratorService {
         ? smartenDocument(content, this.typography)
         : content;
       await this.resolveDocumentImages(typeset);
-      return this.prosemirrorToHtml(typeset);
+      return this.prosemirrorToHtml(
+        headingLevel ? nestHeadings(typeset, headingLevel) : typeset
+      );
     } catch (error) {
       this.logger.warn(
         'EpubGenerator',
@@ -1551,6 +1515,9 @@ export class EpubGeneratorService {
   ): Promise<Chapter[]> {
     const entries = await this.worldbuildingRenderer.renderItem(item, elements);
     if (entries.length === 0) return [];
+    // Headings in prose tabs are not navigation entries, and must not be added
+    // to the chapter before.
+    this.currentHeadings = [];
     const title = item.title || 'Worldbuilding';
     // Sequential: entries render in order and package their images as they go.
     const rendered = await mapSequential(entries, entry =>
@@ -1605,21 +1572,46 @@ export class EpubGeneratorService {
         `<p class="ink-wb-entry-description">${escapeXml(entry.description)}</p>`
       );
     }
-    for (const tab of entry.tabs) {
+    // Sequential: images are packaged (and named) in reading order.
+    await forEachSequential(entry.tabs, async tab => {
       parts.push(
         `<section class="ink-wb-tab" data-tab="${this.cssSafe(tab.key)}">`,
         `<h4 class="ink-wb-tab-heading">${escapeXml(tab.label)}</h4>`,
-        '<dl class="ink-wb-fields">'
+        await this.renderWorldbuildingTabBody(entry, tab),
+        '</section>'
       );
-      for (const f of tab.fields) {
-        parts.push(
-          `<dt class="ink-wb-field-label">${escapeXml(f.label)}</dt>`,
-          `<dd class="ink-wb-field-value">${escapeXml(f.displayValue)}</dd>`
-        );
-      }
-      parts.push('</dl>', '</section>');
-    }
+    });
     parts.push('</article>');
+    return parts.join('\n');
+  }
+
+  /** A tab below its heading: its text, a picture of its canvas or its fields. */
+  private async renderWorldbuildingTabBody(
+    entry: RenderedWorldbuildingEntry,
+    tab: RenderedWorldbuildingTab
+  ): Promise<string> {
+    if (tab.proseDocumentId) {
+      const html = await this.getDocumentContent(
+        tab.proseDocumentId,
+        TAB_HEADING_LEVEL + 1
+      );
+      return `<div class="ink-wb-prose">${html}</div>`;
+    }
+    if (tab.canvasImage) {
+      const href = await this.resolveImage(tab.canvasImage);
+      const alt = escapeXml(`${entry.title}: ${tab.label}`);
+      return href
+        ? `<img class="ink-wb-canvas" src="${href}" alt="${alt}" />`
+        : '';
+    }
+    const parts = ['<dl class="ink-wb-fields">'];
+    for (const f of tab.fields) {
+      parts.push(
+        `<dt class="ink-wb-field-label">${escapeXml(f.label)}</dt>`,
+        `<dd class="ink-wb-field-value">${escapeXml(f.displayValue)}</dd>`
+      );
+    }
+    parts.push('</dl>');
     return parts.join('\n');
   }
 

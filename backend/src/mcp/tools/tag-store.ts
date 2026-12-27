@@ -11,6 +11,7 @@
  * one transaction on either runtime (`openEditableDocument`).
  */
 
+import { taggedElementId } from '@inkweld/project-library';
 import { nanoid } from 'nanoid';
 import type * as Y from 'yjs';
 
@@ -127,7 +128,7 @@ function isElementTag(value: unknown): value is ElementTag {
 
 /** Key of an assignment: an element carries each tag at most once. */
 function assignmentKey(a: ElementTag): string {
-  return `${a.elementId}\u0000${a.tagId}`;
+  return `${taggedElementId(a.elementId)}\u0000${a.tagId}`;
 }
 
 /**
@@ -147,7 +148,10 @@ export function readTagDefinitions(doc: Y.Doc): TagDefinition[] {
     });
 }
 
-/** The tag assignments, one per element and tag (the first wins), for the same reason. */
+/**
+ * The tag assignments, one per element and tag (the first wins), for the same
+ * reason, with bare element ids (see `taggedElementId`).
+ */
 export function readElementTags(doc: Y.Doc): ElementTag[] {
   const seen = new Set<string>();
   return doc
@@ -157,7 +161,8 @@ export function readElementTags(doc: Y.Doc): ElementTag[] {
       if (!isElementTag(a) || seen.has(assignmentKey(a))) return false;
       seen.add(assignmentKey(a));
       return true;
-    });
+    })
+    .map((a) => ({ ...a, elementId: taggedElementId(a.elementId) }));
 }
 
 /**
@@ -323,7 +328,10 @@ export function removeElementTags(doc: Y.Doc, elementId: string, tagIds?: string
   const remove = tagIds ? new Set(tagIds) : null;
   return deleteWhere(
     doc.getArray<ElementTag>('elementTags'),
-    (a) => isElementTag(a) && a.elementId === elementId && (!remove || remove.has(a.tagId))
+    (a) =>
+      isElementTag(a) &&
+      taggedElementId(a.elementId) === elementId &&
+      (!remove || remove.has(a.tagId))
   );
 }
 
@@ -332,7 +340,7 @@ export function removeTagsOfElements(doc: Y.Doc, elementIds: Iterable<string>): 
   const ids = new Set(elementIds);
   return deleteWhere(
     doc.getArray<ElementTag>('elementTags'),
-    (a) => isElementTag(a) && ids.has(a.elementId)
+    (a) => isElementTag(a) && ids.has(taggedElementId(a.elementId))
   );
 }
 

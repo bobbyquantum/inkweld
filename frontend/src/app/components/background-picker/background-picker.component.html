@@ -45,11 +45,23 @@
             class="tile-radio"
             [checked]="selection() === preset.id"
             [disabled]="isBusy()"
+            [attr.aria-description]="
+              preset.scene ? ('settings.background.animated' | transloco) : null
+            "
             (change)="selectPreset(preset.id)" />
           <span
             class="swatch"
             [style.background-image]="preset.image"
-            [style.background-color]="preset.color"></span>
+            [style.background-color]="preset.color">
+            @if (preset.scene) {
+              <mat-icon
+                class="animated-badge"
+                aria-hidden="true"
+                [matTooltip]="'settings.background.animated' | transloco"
+                >animation</mat-icon
+              >
+            }
+          </span>
           <span class="tile-label">{{ preset.labelKey | transloco }}</span>
         </label>
       }

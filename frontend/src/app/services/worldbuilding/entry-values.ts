@@ -581,8 +581,9 @@ function latestValues(map: Y.Map<unknown>, key: string): unknown[] {
 }
 
 /**
- * Puts an entry's own changed template back when an unchanged copy of the
- * shared one has displaced it.
+ * Puts an entry's template back when an unchanged copy of the shared one has
+ * displaced it that is older or lacks the entry's own changes. With it a tab
+ * would leave the sheet, and what is written there would be out of sight.
  */
 function keepChangedSchema(
   transaction: Y.Transaction,
@@ -593,6 +594,8 @@ function keepChangedSchema(
     schemaContentHash(
       copy[SCHEMA_SNAPSHOT_KEY] as unknown as ElementTypeSchema
     ) !== copy[SCHEMA_BASE_HASH_KEY];
+  const versionOf = (copy: Record<string, unknown>) =>
+    (copy[SCHEMA_SNAPSHOT_KEY] as ElementTypeSchema | undefined)?.version ?? 0;
   const kept = Object.fromEntries(schemaMap.entries());
   const lost = { ...kept };
   for (const key of schemaMap._map.keys()) {
@@ -601,7 +604,8 @@ function keepChangedSchema(
     if (isReplacedOnPurpose(schemaMap, key, displaced)) return;
     lost[key] = displaced.value;
   }
-  if (isChanged(kept) || !isChanged(lost)) return;
+  const isBetter = isChanged(lost) || versionOf(lost) > versionOf(kept);
+  if (isChanged(kept) || !isBetter) return;
   schemaMap.doc!.transact(() => {
     for (const [key, value] of Object.entries(lost)) schemaMap.set(key, value);
   }, PREPARED_ORIGIN);

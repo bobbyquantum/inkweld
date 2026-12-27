@@ -190,7 +190,7 @@ export class MetaPanelComponent {
           type: typeDef,
           relationships: rels,
           isIncoming: false,
-          displayLabel: typeDef.name,
+          displayLabel: this.outgoingLabel(typeDef),
         });
       }
     }
@@ -232,6 +232,17 @@ export class MetaPanelComponent {
 
     return groups;
   });
+
+  /**
+   * The heading of a group of outgoing relationships. A mention in the
+   * element's text is stored as "referenced in", which names it from the side
+   * of the element that is mentioned.
+   */
+  private outgoingLabel(type: RelationshipTypeDefinition): string {
+    return type.id === 'referenced-in'
+      ? this.transloco.translate('relationships.metaPanel.mentions')
+      : type.name;
+  }
 
   /** Whether there are any relationships */
   hasRelationships = computed(() => this.groupedRelationships().length > 0);

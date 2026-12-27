@@ -84,6 +84,21 @@ interface WorldbuildingConnection {
   connecting?: Promise<ReconnectAttemptResult>;
   /** Its page was opened or something in it was changed, not only read. */
   isInUse?: boolean;
+  /** Its project was closed: a socket that opens now has nobody to serve. */
+  isClosed?: boolean;
+  /** Told of the socket when it is there only after the document was opened. */
+  providerListeners: Set<(provider: WebsocketProvider) => void>;
+}
+
+/** An element's document and socket, which stay with the service. */
+export interface OpenElementDocument {
+  ydoc: Y.Doc;
+  provider: WebsocketProvider | null;
+  /**
+   * Hear of the socket once there is one, for a document opened while the
+   * server could not be reached. Returns a function that stops listening.
+   */
+  onProvider(listener: (provider: WebsocketProvider) => void): () => void;
 }
 
 /**
@@ -153,6 +168,35 @@ export class WorldbuildingService {
       this.connections.delete(key);
     }
   }
+
+  /**
+   * Closes every entry of a project, before its databases are deleted: a kept
+   * document would go on showing the old content and store nothing. An entry
+   * opened later is read anew.
+   */
+  async closeProject(username: string, slug: string): Promise<void> {
+    const isOwn = ([key]: [string, unknown]) =>
+      key.startsWith(`${username}:${slug}:`);
+    // One that is being opened would be kept as well.
+    await Promise.allSettled(
+      [...this.pendingConnections].filter(isOwn).map(([, opening]) => opening)
+    );
+    const own = [...this.connections].filter(isOwn);
+    // Forgotten first, so nobody gets one of them while the databases close.
+    for (const [key, connection] of own) {
+      connection.isClosed = true;
+      this.connections.delete(key);
+      this.unconnected.delete(key);
+    }
+    await Promise.allSettled(
+      own.map(async ([, { provider, indexeddbProvider, ydoc }]) => {
+        provider?.destroy();
+        await indexeddbProvider?.destroy();
+        ydoc.destroy();
+      })
+    );
+  }
+
   private readonly setupService = inject(SetupService);
   private readonly syncProviderFactory = inject(ElementSyncProviderFactory);
   private readonly authTokenService = inject(AuthTokenService);
@@ -372,6 +416,7 @@ export class WorldbuildingService {
       indexeddbProvider,
       openSocket: () =>
         this.tryCreateWebSocketProvider(wsUrl, elementId, username, slug, ydoc),
+      providerListeners: new Set(),
     };
 
     if (publicView) {
@@ -510,6 +555,10 @@ export class WorldbuildingService {
   ): Promise<ReconnectAttemptResult> {
     connection.connecting ??= this.attemptToConnect(connection).then(result => {
       connection.connecting = undefined;
+      if (connection.isClosed) {
+        connection.provider?.destroy();
+        return 'stop';
+      }
       // Goes to the end, so the others get their turn first.
       this.unconnected.delete(connectionKey);
       if (result !== 'connected' && result !== 'stop') {
@@ -543,6 +592,8 @@ export class WorldbuildingService {
         if (isSynced && !hasContent(connection.ydoc))
           this.noteEmpty(connection);
       });
+      for (const listener of connection.providerListeners) listener(provider);
+      connection.providerListeners.clear();
       return 'connected';
     } catch (error) {
       console.error(
@@ -1605,6 +1656,28 @@ export class WorldbuildingService {
       schema,
       baseHash:
         (connection.schemaMap.get(SCHEMA_BASE_HASH_KEY) as string) ?? '',
+    };
+  }
+
+  /**
+   * Open an element's document for the text of its prose tabs, which share it
+   * with the fields. The connection belongs to this service and stays open:
+   * callers must not destroy the doc or the socket.
+   */
+  async openElementDocument(
+    elementId: string,
+    username: string,
+    slug: string
+  ): Promise<OpenElementDocument | null> {
+    const connection = await this.requireConnection(elementId, username, slug);
+    if (!connection) return null;
+    return {
+      ydoc: connection.ydoc,
+      provider: connection.provider ?? null,
+      onProvider: listener => {
+        connection.providerListeners.add(listener);
+        return () => connection.providerListeners.delete(listener);
+      },
     };
   }
 

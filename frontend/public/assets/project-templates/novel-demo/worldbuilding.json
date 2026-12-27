@@ -39,6 +39,9 @@
         "light": "linear-gradient(160deg, #f7f4fb 0%, #f4eaf6 55%, #f1dfeb 100%)",
         "dark": "linear-gradient(160deg, #130d1c 0%, #231325 55%, #2e1927 100%)"
       }
+    },
+    "prose": {
+      "backstory": "<paragraph>Ada’s parents left <elementRef elementId=\"loc-lantern-reach\" elementType=\"WORLDBUILDING\" displayText=\"Lantern Reach\" originalName=\"Lantern Reach\" relationshipTypeId=\"referenced-in\"/> when she was three, to look for work upriver, and wrote twice. She was brought up by her grandfather and by the ferry, in about equal parts.</paragraph><paragraph>She could row at seven and read the current at ten. She has never been allowed out on the water after midnight, and until this winter she never asked why.</paragraph>"
     }
   },
   {
@@ -85,8 +88,7 @@
       "summary": "Gruff, proud and keeping a secret about the far bank.",
       "personality.fears": [
         "That Ada will learn what he owes"
-      ],
-      "background.history": "Made a bargain at the Far Landing as a young man; has kept every coin he was paid for it."
+      ]
     },
     "appearance": {
       "menu": {
@@ -101,6 +103,9 @@
         "light": "linear-gradient(160deg, #f7f4fb 0%, #f4eaf6 55%, #f1dfeb 100%)",
         "dark": "linear-gradient(160deg, #130d1c 0%, #231325 55%, #2e1927 100%)"
       }
+    },
+    "prose": {
+      "backstory": "<heading level=\"2\">The bargain</heading><paragraph>Elias was nineteen and in debt when he first rowed to <elementRef elementId=\"loc-far-landing\" elementType=\"WORLDBUILDING\" displayText=\"the Far Landing\" originalName=\"the Far Landing\" relationshipTypeId=\"referenced-in\"/> after midnight. Somebody was waiting on the jetty, very politely, with an offer: a crossing at two o’clock, every night, for as long as there was a Quill to row it.</paragraph><paragraph>In return the river would never take one of his own.</paragraph><heading level=\"2\">The coins</heading><paragraph>He was paid for every crossing and has never spent a coin of it. Forty years of them are under the floor of the bedroom, in biscuit tins. He counts them when he cannot sleep.</paragraph><paragraph>What he has not told <elementRef elementId=\"char-ada\" elementType=\"WORLDBUILDING\" displayText=\"Ada\" originalName=\"Ada\" relationshipTypeId=\"referenced-in\"/> is that the bargain names her.</paragraph>"
     }
   },
   {

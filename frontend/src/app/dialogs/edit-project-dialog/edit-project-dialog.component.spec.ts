@@ -1,13 +1,20 @@
 import { provideHttpClient, withXhr } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
-import { provideZonelessChangeDetection, signal } from '@angular/core';
+import {
+  provideZonelessChangeDetection,
+  signal,
+  type WritableSignal,
+} from '@angular/core';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { type ProjectsService } from '@inkweld/api/projects.service';
 import { type Project, type User } from '@inkweld/index';
 import { DialogGatewayService } from '@services/core/dialog-gateway.service';
-import { CoverSourceService } from '@services/project/cover-source.service';
+import {
+  COVER_IMAGE_MISSING,
+  CoverSourceService,
+} from '@services/project/cover-source.service';
 import { ElementNavigationService } from '@services/project/element-navigation.service';
 import { of } from 'rxjs';
 import {
@@ -51,6 +58,7 @@ describe('EditProjectDialogComponent', () => {
   let projectStateService: MockedObject<ProjectStateService>;
   let dialogGateway: MockedObject<DialogGatewayService>;
   let coverSource: CoverSourceMock;
+  let isOwner: WritableSignal<boolean>;
   let elementNavigation: { openElement: ReturnType<typeof vi.fn> };
 
   const mockUser: User = {
@@ -121,9 +129,11 @@ describe('EditProjectDialogComponent', () => {
     } as any;
 
     // Mock ProjectStateService
+    isOwner = signal(true);
     projectStateService = {
       coverMediaId: vi.fn().mockReturnValue(undefined),
       coverSource: signal(undefined),
+      isOwner,
       elements: signal([]),
       project: vi.fn().mockReturnValue(mockProject),
       projectKey: vi
@@ -502,6 +512,27 @@ describe('EditProjectDialogComponent', () => {
       expect(dialogRef.close).toHaveBeenCalled();
     });
 
+    it('offers to draw the cover again to the owner only', async () => {
+      const shown = () =>
+        ['live-cover-open', 'live-cover-rerender'].filter(id =>
+          (fixture.nativeElement as HTMLElement).querySelector(
+            `[data-testid="${id}"]`
+          )
+        );
+      projectStateService.elements.set([
+        { id: 'canvas-1', name: 'Cover Art', type: 'CANVAS' } as never,
+      ]);
+      projectStateService.coverSource.set(source);
+      await fixture.whenStable();
+      fixture.detectChanges();
+      expect(shown()).toEqual(['live-cover-open', 'live-cover-rerender']);
+
+      isOwner.set(false);
+      await fixture.whenStable();
+      fixture.detectChanges();
+      expect(shown()).toEqual(['live-cover-open']);
+    });
+
     it('opens the linked canvas by navigating to it', () => {
       const canvas = { id: 'canvas-1', name: 'Cover Art', type: 'CANVAS' };
       projectStateService.elements.set([canvas as never]);
@@ -532,12 +563,12 @@ describe('EditProjectDialogComponent', () => {
     it('re-renders the live cover and shows the fresh image', async () => {
       projectStateService.coverSource.set(source);
       const blob = new Blob(['fresh'], { type: 'image/jpeg' });
-      coverSource.freshCoverBlob.mockResolvedValue(blob);
+      coverSource.redraw.mockResolvedValue(blob);
       projectStateService.coverMediaId.mockReturnValue('cover-77');
 
       await component.rerenderLiveCover();
 
-      expect(coverSource.freshCoverBlob).toHaveBeenCalled();
+      expect(coverSource.redraw).toHaveBeenCalled();
       expect(component.coverImage).toBe(blob);
       expect(component.coverImageUrl).toBeDefined();
       expect(snackBar.open).toHaveBeenCalledWith(
@@ -547,18 +578,28 @@ describe('EditProjectDialogComponent', () => {
       );
     });
 
-    it('reports when the live cover cannot be re-rendered', async () => {
-      projectStateService.coverSource.set(source);
-      coverSource.freshCoverBlob.mockResolvedValue(null);
+    it.each([
+      ['render-failed', "Couldn't update the cover from the canvas"],
+      [
+        COVER_IMAGE_MISSING,
+        "Couldn't update the cover: an image on its canvas isn't on this device",
+      ],
+    ])(
+      'reports when the live cover cannot be re-rendered (%s)',
+      async (error, message) => {
+        projectStateService.coverSource.set(source);
+        coverSource.redraw.mockResolvedValue(null);
+        coverSource.lastError.set(error);
 
-      await component.rerenderLiveCover();
+        await component.rerenderLiveCover();
 
-      expect(snackBar.open).toHaveBeenCalledWith(
-        expect.stringContaining("Couldn't update"),
-        expect.anything(),
-        expect.anything()
-      );
-    });
+        expect(snackBar.open).toHaveBeenCalledWith(
+          message,
+          expect.anything(),
+          expect.anything()
+        );
+      }
+    );
 
     it('unlinks the live cover', () => {
       projectStateService.coverSource.set(source);

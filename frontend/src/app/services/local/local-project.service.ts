@@ -102,14 +102,6 @@ export class LocalProjectService {
     );
   }
 
-  /** Projects of one profile that have not been moved to a server yet */
-  getNonMigratedProjects(configId: string): Project[] {
-    const migrated = this.getMigratedProjectsInConfig(configId);
-    return this.getProjectsInConfig(configId).filter(
-      p => !migrated.some(m => m.originalSlug === p.slug)
-    );
-  }
-
   /**
    * Remove a project from one profile's list, whichever profile is active.
    * Used to tidy the source profile after its projects moved to a server.

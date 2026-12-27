@@ -22,6 +22,7 @@ import { trimHyphens } from '@utils/string-utils';
 import { isWorldbuildingType } from '@utils/worldbuilding.utils';
 import { BehaviorSubject, type Observable } from 'rxjs';
 
+import { BookCoverService } from './book-cover.service';
 import { withChapterHeading } from './chapter-heading';
 import {
   HtmlGeneratorService,
@@ -162,6 +163,7 @@ export class HtmlSiteGeneratorService {
   private readonly cssEmitter = inject(PublishCssEmitterService);
   private readonly html = inject(HtmlGeneratorService);
   private readonly localStorage = inject(LocalStorageService);
+  private readonly bookCover = inject(BookCoverService);
 
   private readonly progressSubject = new BehaviorSubject<HtmlSiteProgress>({
     phase: HtmlSitePhase.Idle,
@@ -597,10 +599,8 @@ export class HtmlSiteGeneratorService {
   private async loadCover(
     result: HtmlSiteResult
   ): Promise<{ path: string; blob: Blob } | null> {
-    const project = this.projectStateService.project();
-    if (!project) return null;
     try {
-      const blob = await this.html.loadCoverBlob(project);
+      const blob = await this.bookCover.load(result.warnings);
       if (!blob) return null;
       const ext = this.extensionForMime(blob.type);
       return { path: `${ASSETS_DIR}/cover.${ext}`, blob };

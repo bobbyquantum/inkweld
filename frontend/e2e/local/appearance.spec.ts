@@ -3,7 +3,7 @@
  *
  * Local mode has no server to hold an appearance config or an uploaded image,
  * so the background must resolve entirely client-side: the bundled default when
- * nothing is stored, and one of the built-in presets (pure CSS gradients) when
+ * nothing is stored, and one of the built-in presets (gradients and animated scenes) when
  * the user has chosen one. This is also the regression guard for the
  * CSS-variable refactor — the bundled image has to keep painting when nothing
  * has ever asked the API anything.
@@ -51,14 +51,15 @@ test.describe('Background personalisation (local mode)', () => {
   test('resolves the default and stored presets without a server', async ({
     localPage: page,
   }) => {
+    const scene = page.getByTestId('animated-backdrop').locator('svg');
     await page.goto('/');
     await page.waitForLoadState('domcontentloaded');
 
     await test.step('paints the bundled default when nothing is stored', async () => {
-      expect(await backgroundVar(page)).toContain('home_background.png');
+      expect(await backgroundVar(page)).toContain('highlands.svg#still');
       await expect
         .poll(() => paintedBackground(page))
-        .toContain('home_background.png');
+        .toContain('highlands.svg#still');
     });
 
     await test.step('a chosen preset survives a reload', async () => {
@@ -69,6 +70,50 @@ test.describe('Background personalisation (local mode)', () => {
       await expect
         .poll(() => paintedBackground(page))
         .toContain('linear-gradient');
+    });
+
+    await test.step('an animated preset stays still under reduced motion', async () => {
+      await seedPreference(page, { kind: 'preset', presetId: 'foundry' });
+      await page.reload();
+      await page.waitForLoadState('domcontentloaded');
+
+      await expect
+        .poll(() => paintedBackground(page))
+        .toContain('foundry.svg#still');
+      await expect(scene).toHaveCount(0);
+    });
+
+    await test.step('and moves without that setting', async () => {
+      await page.emulateMedia({ reducedMotion: 'no-preference' });
+      await expect(scene).toBeVisible();
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await expect(scene).toHaveCount(0);
+    });
+
+    await test.step('covers a page taller than the window', async () => {
+      await page.setViewportSize({ width: 390, height: 600 });
+      await page.goto('/create-project');
+      await expect
+        .poll(() =>
+          page
+            .locator('.content-container')
+            .evaluate(element => getComputedStyle(element).backgroundImage)
+        )
+        .toContain('foundry-tall.svg#still');
+      const backdrop = page.getByTestId('animated-backdrop');
+      await expect(page.locator('main')).toBeVisible();
+      await expect
+        .poll(() =>
+          backdrop.evaluate(element => {
+            const surface = element.parentElement!;
+            return {
+              tall: surface.offsetHeight > window.innerHeight,
+              gap: surface.offsetHeight - (element as HTMLElement).offsetHeight,
+            };
+          })
+        )
+        .toEqual({ tall: true, gap: 0 });
+      await page.goto('/');
     });
 
     await test.step('the plain preset drops the image entirely', async () => {
@@ -86,7 +131,7 @@ test.describe('Background personalisation (local mode)', () => {
 
       await expect
         .poll(() => backgroundVar(page))
-        .toContain('home_background.png');
+        .toContain('highlands.svg#still');
     });
 
     await test.step('a corrupt preference is ignored rather than fatal', async () => {
@@ -99,9 +144,10 @@ test.describe('Background personalisation (local mode)', () => {
       await page.reload();
       await page.waitForLoadState('domcontentloaded');
 
+      // The window is still phone-sized here.
       await expect
         .poll(() => paintedBackground(page))
-        .toContain('home_background.png');
+        .toContain('highlands-tall.svg#still');
     });
   });
 });

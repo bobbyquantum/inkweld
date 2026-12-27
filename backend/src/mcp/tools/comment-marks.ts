@@ -17,6 +17,7 @@
  * one under `comment--<hash>` rather than `comment`. Both forms are matched.
  */
 import * as Y from 'yjs';
+import { proseTabFragmentNames } from '../../utils/prose-tabs';
 
 /** The attributes of a comment mark, as y-prosemirror stores them. */
 export type CommentMarkAttrs = Record<string, unknown> & { commentId?: unknown };
@@ -154,20 +155,25 @@ function threadTextItems(text: Y.XmlText): Y.Item[] {
 /**
  * Remove the author names and message previews older versions cached on the
  * marks of stored threads, so that syncing the document sends none of them.
+ * The text of a worldbuilding element's prose tabs is cleaned as well.
  * Returns whether the document changed; a clean one is not written to.
  */
 export function clearCommentMarkText(doc: Y.Doc): boolean {
-  const fragment = doc.getXmlFragment('prosemirror');
-  if (!collectTexts(fragment).some((text) => threadTextItems(text).length > 0)) return false;
+  const fragments = ['prosemirror', ...proseTabFragmentNames(doc)]
+    .map((name) => doc.getXmlFragment(name))
+    .filter((fragment) => collectTexts(fragment).some((text) => threadTextItems(text).length > 0));
+  if (fragments.length === 0) return false;
 
   doc.transact((transaction) => {
-    editCommentMarks(doc, fragment, (attrs) =>
-      hasThreadText(attrs) ? withoutThreadText(attrs) : null
-    );
-    // No visible text carries what is left, so deleting it changes no text's
-    // formatting.
-    for (const text of collectTexts(fragment)) {
-      for (const item of threadTextItems(text)) item.delete(transaction);
+    for (const fragment of fragments) {
+      editCommentMarks(doc, fragment, (attrs) =>
+        hasThreadText(attrs) ? withoutThreadText(attrs) : null
+      );
+      // No visible text carries what is left, so deleting it changes no text's
+      // formatting.
+      for (const text of collectTexts(fragment)) {
+        for (const item of threadTextItems(text)) item.delete(transaction);
+      }
     }
   });
   return true;

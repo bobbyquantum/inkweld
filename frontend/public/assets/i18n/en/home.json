@@ -177,6 +177,15 @@
       }
     }
   },
+  "movedBanner": {
+    "oldTitle": "This isn't your current bookshelf",
+    "oldBody": "These projects were copied to {{name}} on {{date}}. What was written there since isn't here, and what you write here isn't synced.",
+    "reconnect": "Connect to {{provider}}",
+    "newTitleOne": "1 project was moved to {{name}}",
+    "newTitle": "{{count}} projects were moved to {{name}}",
+    "newBody": "The Browser profile {{source}} is still on this device, with everything as it was before the move. What you write there isn't synced. Remove that profile once everything has arrived and synced.",
+    "dismiss": "Got it"
+  },
   "installBanner": {
     "title": "Install Inkweld",
     "body": "Open it from your home screen, dock or start menu in its own window. It works offline, and updates itself.",

@@ -12,7 +12,6 @@ import { LocalStorageService } from '@services/local/local-storage.service';
 import { CoverSourceService } from '@services/project/cover-source.service';
 import { ProjectStateService } from '@services/project/project-state.service';
 import { RelationshipService } from '@services/relationship/relationship.service';
-import type Konva from 'konva';
 import { of } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -234,6 +233,33 @@ describe('CanvasPlacementService', () => {
   });
 
   describe('openTextEditDialog', () => {
+    const text = {
+      id: 't1',
+      type: 'text',
+      text: 'Old',
+      name: 'A name of its own',
+      fill: '#000',
+      fontFamily: 'EB Garamond',
+      fontStyle: 'italic',
+      fontSize: 20,
+      lineHeight: 1.5,
+      letterSpacing: 1,
+    } as CanvasText;
+    /** What the dialog hands back when nothing was changed in it. */
+    const unchanged = {
+      text: 'Old',
+      color: '#000',
+      fontFamily: 'EB Garamond',
+      fontStyle: 'italic',
+      fontSize: 20,
+      lineHeight: 1.5,
+      letterSpacing: 1,
+    };
+
+    beforeEach(() => {
+      canvasService.activeConfig.mockReturnValue({ objects: [text] });
+    });
+
     it('offers the text its typography, and saves what comes back', () => {
       dialog.open.mockReturnValue({
         afterClosed: () =>
@@ -247,18 +273,7 @@ describe('CanvasPlacementService', () => {
             letterSpacing: 2,
           }),
       });
-      const obj = {
-        id: 't1',
-        text: 'Old',
-        fill: '#000',
-        fontFamily: 'EB Garamond',
-        fontStyle: 'italic',
-        fontSize: 20,
-        lineHeight: 1.5,
-        letterSpacing: 1,
-      } as CanvasText;
-      const node = { text: vi.fn(), fill: vi.fn() } as unknown as Konva.Text;
-      service.openTextEditDialog(obj, node);
+      service.openTextEditDialog('t1');
       expect(dialog.open).toHaveBeenCalledWith(
         expect.anything(),
         expect.objectContaining({
@@ -271,52 +286,74 @@ describe('CanvasPlacementService', () => {
           }),
         })
       );
-      expect(canvasService.updateObject).toHaveBeenCalledWith(
-        't1',
-        expect.objectContaining({
-          fontFamily: 'Lato',
-          fontStyle: 'bold',
-          fontSize: 40,
-          lineHeight: 1.2,
-          letterSpacing: 2,
-        })
-      );
+      expect(canvasService.updateObject).toHaveBeenCalledWith('t1', {
+        text: 'New',
+        name: 'New',
+        fill: '#222',
+        fontFamily: 'Lato',
+        fontStyle: 'bold',
+        fontSize: 40,
+        lineHeight: 1.2,
+        letterSpacing: 2,
+      });
     });
 
-    it('updates text node and object on confirm', () => {
+    it('saves only what was changed in the dialog', () => {
       dialog.open.mockReturnValue({
-        afterClosed: () => of({ text: 'New', color: '#222' }),
+        afterClosed: () =>
+          of({ ...unchanged, fontSize: 40, lineHeight: undefined }),
       });
-      const obj = { id: 't1', text: 'Old', fill: '#000' } as CanvasText;
-      const node = { text: vi.fn(), fill: vi.fn() } as unknown as Konva.Text;
-      service.openTextEditDialog(obj, node);
-      expect(node.text).toHaveBeenCalledWith('New');
-      expect(node.fill).toHaveBeenCalledWith('#222');
-      expect(canvasService.updateObject).toHaveBeenCalledWith(
-        't1',
-        expect.objectContaining({ text: 'New', fill: '#222' })
-      );
+      service.openTextEditDialog('t1');
+      expect(canvasService.updateObject).toHaveBeenCalledWith('t1', {
+        fontSize: 40,
+        lineHeight: undefined,
+      });
+    });
+
+    it('saves nothing when nothing was changed', () => {
+      dialog.open.mockReturnValue({ afterClosed: () => of(unchanged) });
+      service.openTextEditDialog('t1');
+      expect(canvasService.updateObject).not.toHaveBeenCalled();
+    });
+
+    it('opens nothing for a text that is gone', () => {
+      service.openTextEditDialog('gone');
+      expect(dialog.open).not.toHaveBeenCalled();
     });
   });
 
   describe('openPinEditDialog', () => {
-    it('updates the pin object on confirm', () => {
+    const pin = {
+      id: 'p1',
+      label: 'old',
+      name: 'a name of its own',
+      color: '#000',
+      linkedElementId: 'el-9',
+      relationshipId: 'rel-9',
+    } as CanvasPin;
+
+    it('saves only what was changed in the dialog', () => {
       dialog.open.mockReturnValue({
         afterClosed: () =>
-          of({ label: 'L', color: '#abc', linkedElementId: undefined }),
+          of({ label: 'L', color: '#000', linkedElementId: 'el-9' }),
       });
-      const obj = {
-        id: 'p1',
-        label: 'old',
-        color: '#000',
+      service.openPinEditDialog(pin, 'elem-1');
+      expect(canvasService.updateObject).toHaveBeenCalledWith('p1', {
+        label: 'L',
+        name: 'L',
+      });
+    });
+
+    it('saves a cleared link', () => {
+      dialog.open.mockReturnValue({
+        afterClosed: () => of({ label: 'old', color: '#000' }),
+      });
+      service.openPinEditDialog(pin, 'elem-1');
+      expect(relationship.removeRelationship).toHaveBeenCalledWith('rel-9');
+      expect(canvasService.updateObject).toHaveBeenCalledWith('p1', {
         linkedElementId: undefined,
         relationshipId: undefined,
-      } as CanvasPin;
-      service.openPinEditDialog(obj, 'elem-1');
-      expect(canvasService.updateObject).toHaveBeenCalledWith(
-        'p1',
-        expect.objectContaining({ label: 'L', color: '#abc' })
-      );
+      });
     });
   });
 

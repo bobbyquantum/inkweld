@@ -41,7 +41,7 @@ test.describe('Relationship Chart Element Images', () => {
     // copies `data.image` into `identityMap.set('image', value)`, exactly
     // matching the path used when a user uploads an image through the UI.
     await page.route(
-      '**/assets/project-templates/worldbuilding-demo/worldbuilding.json',
+      '**/assets/project-templates/worldbuilding-demo/worldbuilding.json*',
       async route => {
         const response = await route.fetch();
         const json = await response.json();

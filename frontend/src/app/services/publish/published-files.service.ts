@@ -424,6 +424,13 @@ export class PublishedFilesService {
     return this.isOnline() && file.projectId === projectKey;
   }
 
+  /** How many of a project's files would be gone with the copy here. */
+  countDeviceOnly(projectKey: string): number {
+    return this.loadOfflineMetadata(projectKey).filter(file =>
+      this.isDeviceOnly(projectKey, file)
+    ).length;
+  }
+
   /**
    * Update file sharing permissions.
    *

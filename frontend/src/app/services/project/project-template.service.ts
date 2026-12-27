@@ -6,6 +6,7 @@ import {
 } from '@models/element-ref.model';
 import { type Generator } from '@models/generator';
 import { type ElementTag, type TagDefinition } from '@models/tag.model';
+import { versionedAsset } from '@utils/versioned-asset';
 import { firstValueFrom } from 'rxjs';
 
 import { type MediaTag } from '../../models/media-tag.model';
@@ -118,7 +119,9 @@ export class ProjectTemplateService {
 
     try {
       const index = await firstValueFrom(
-        this.http.get<TemplateIndex>(`${this.TEMPLATES_BASE_PATH}index.json`)
+        this.http.get<TemplateIndex>(
+          versionedAsset(`${this.TEMPLATES_BASE_PATH}index.json`)
+        )
       );
       this.cachedCatalog = this.buildCatalog(index);
       return this.cachedCatalog;
@@ -268,7 +271,9 @@ export class ProjectTemplateService {
     defaultValue?: T
   ): Promise<T> {
     try {
-      return await firstValueFrom(this.http.get<T>(`${basePath}${filename}`));
+      return await firstValueFrom(
+        this.http.get<T>(versionedAsset(`${basePath}${filename}`))
+      );
     } catch {
       if (defaultValue !== undefined) {
         return defaultValue;

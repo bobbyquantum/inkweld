@@ -12,6 +12,7 @@ import {
   type ElementRef,
   EventEmitter,
   Input,
+  input,
   NgZone,
   type OnDestroy,
   Output,
@@ -122,6 +123,14 @@ export class EditorToolbarComponent implements AfterViewInit, OnDestroy {
   /** Whether the auto-review panel is currently open */
   @Input() autoReviewPanelOpen = false;
 
+  /** Whether this document can be reviewed by AI, where the server offers it */
+  readonly autoReviewAvailable = input(true);
+
+  protected readonly showAutoReview = computed(
+    () =>
+      this.autoReviewAvailable() && this.systemConfig.isAiAutoReviewEnabled()
+  );
+
   /** Emitted when the insert image button is clicked */
   @Output() insertImageClick = new EventEmitter<void>();
 
@@ -222,7 +231,7 @@ export class EditorToolbarComponent implements AfterViewInit, OnDestroy {
     // one widget slot to two, without changing its border-box size, so the
     // ResizeObserver never fires; recalculate manually when it flips.
     effect(() => {
-      this.systemConfig.isAiAutoReviewEnabled();
+      this.showAutoReview();
       this.recalculateOverflow();
     });
   }

@@ -431,6 +431,24 @@ describe('LocalStorageService', () => {
       expect(await service.getMedia('bobby/novel', 'cover')).not.toBeNull();
     });
 
+    it("keeps the new active profile's media while the old one's are deleted", async () => {
+      const context = TestBed.inject(StorageContextService);
+      const prefix = vi.spyOn(context, 'prefixDbName');
+      for (const profile of ['local', 'cloud-abc']) {
+        prefix.mockImplementation(name => `${profile}:${name}`);
+        await service.saveMedia('bobby/novel', 'cover', createTestBlob());
+        await service.saveMedia('bobby/novel', 'img-1', createTestBlob());
+      }
+
+      const deleted = service.deleteProjectMedia('bobby/novel');
+      prefix.mockImplementation(name => `local:${name}`);
+      await deleted;
+
+      expect(await service.listMedia('bobby/novel')).toHaveLength(2);
+      prefix.mockImplementation(name => `cloud-abc:${name}`);
+      expect(await service.listMedia('bobby/novel')).toEqual([]);
+    });
+
     it('lets a target it read from be deleted after switching back without a reload', async () => {
       const context = TestBed.inject(StorageContextService);
       const prefix = vi

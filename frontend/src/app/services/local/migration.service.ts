@@ -1,6 +1,6 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { inject, Injectable, signal } from '@angular/core';
-import { forEachSequential } from '@inkweld/async';
+import { forEachSequential, mapSequential } from '@inkweld/async';
 import {
   AuthenticationService,
   type Element,
@@ -9,6 +9,7 @@ import {
   ProjectsService,
 } from '@inkweld/index';
 import { TranslocoService } from '@jsverse/transloco';
+import { type PublishedFile } from '@models/published-file';
 import { elementsIncludingTrash } from '@models/trash';
 import { firstValueFrom } from 'rxjs';
 import { IndexeddbPersistence } from 'y-indexeddb';
@@ -18,9 +19,16 @@ import { AuthTokenService } from '../auth/auth-token.service';
 import { syncCompletePath } from '../cloud-sync/cloud-sync-layout';
 import { CloudSyncStateService } from '../cloud-sync/cloud-sync-state.service';
 import { LoggerService } from '../core/logger.service';
-import { StorageContextService } from '../core/storage-context.service';
+import {
+  cloneDatabase,
+  openExistingDatabase,
+  StorageContextService,
+} from '../core/storage-context.service';
+import { ProjectUploadService } from '../sync/project-upload.service';
+import { writersOf } from '../sync/server-copy';
 import { UserService } from '../user/user.service';
 import { LocalProjectService } from './local-project.service';
+import { LocalSnapshotService } from './local-snapshot.service';
 import { LocalStorageService } from './local-storage.service';
 import { ProjectActivationService } from './project-activation.service';
 import { ProjectSyncService } from './project-sync.service';
@@ -49,6 +57,9 @@ export enum MigrationStage {
  * Status of individual project migration
  */
 export interface ProjectMigrationStatus {
+  /** Address of the project in the profile it comes from */
+  sourceSlug: string;
+  /** Address of the project in the server profile */
   projectSlug: string;
   projectTitle: string;
   status: MigrationStatus;
@@ -88,22 +99,22 @@ export class ServerApprovalRequiredError extends Error {
  * Service to handle migration of a Browser (or Cloud Sync) profile's projects
  * to a server profile's storage.
  *
- * IMPORTANT: Migration is a 100% LOCAL operation - it copies data between
- * IndexedDB prefixes. No server communication happens during migration.
+ * A move has two steps. {@link migrateToServer} copies the projects to the
+ * server profile on this device, without asking the server for anything.
+ * {@link sendCopiedProjects} then sends the copies to the server. A project
+ * leaves the source profile's list only when the server has all of it.
  *
  * The source is named by its profile id. By the time projects move, the
  * sign-in has already made the server profile active, so nothing here may
  * read the source through the active profile, and the source need not be
  * the first Browser profile (`local`).
  *
- * Migration process:
+ * What is copied:
  * 1. Elements - Copy elements Yjs doc from the source prefix to srv:configId:
  * 2. Documents - Copy document files for each element (ITEM, WORLDBUILDING types)
- * 3. Media - Copy media files from the source's media database to the target's
+ * 3. Media - Copy media files from the source's media database to the target's,
+ *    then the snapshots and the list of published files
  * 4. ProjectEntry - Create project entry in server-mode project list
- *
- * After migration, the normal project sync mechanism handles uploading
- * to the server when online (same as creating a project while offline).
  *
  * Prose documents (<prefix>user:slug:elementId) and worldbuilding data
  * (<prefix>worldbuilding:user:slug:elementId) are stored under the profile
@@ -116,6 +127,8 @@ export class MigrationService {
   private readonly storageContextService = inject(StorageContextService);
   private readonly localProjectService = inject(LocalProjectService);
   private readonly localStorage = inject(LocalStorageService);
+  private readonly localSnapshots = inject(LocalSnapshotService);
+  private readonly projectUpload = inject(ProjectUploadService);
   private readonly projectSyncService = inject(ProjectSyncService);
   private readonly projectActivation = inject(ProjectActivationService);
   private readonly cloudSyncState = inject(CloudSyncStateService);
@@ -135,24 +148,25 @@ export class MigrationService {
   });
 
   /**
-   * Check if a profile has projects that need migration (excludes already migrated)
+   * Check if a profile has projects to move
    */
   hasLocalProjects(sourceConfigId: string): boolean {
     return this.getLocalProjectsCount(sourceConfigId) > 0;
   }
 
   /**
-   * Get count of a profile's projects (excludes already migrated)
+   * Get count of a profile's projects
    */
   getLocalProjectsCount(sourceConfigId: string): number {
     return this.getLocalProjects(sourceConfigId).length;
   }
 
   /**
-   * Get list of a profile's projects for display (excludes already migrated)
+   * Get list of a profile's projects for display. A project that moved is no
+   * longer in the profile, so one that is listed can be moved.
    */
   getLocalProjects(sourceConfigId: string): Project[] {
-    return this.localProjectService.getNonMigratedProjects(sourceConfigId);
+    return this.localProjectService.getProjectsInConfig(sourceConfigId);
   }
 
   /**
@@ -169,10 +183,12 @@ export class MigrationService {
   }
 
   /**
-   * Migrate selected projects of one profile to server-mode storage.
+   * Copy selected projects of one profile to server-mode storage.
    *
-   * This is a 100% LOCAL operation - no server communication.
-   * Data is copied from the source profile's prefix to srv:configId:.
+   * Data is copied from the source profile's prefix to srv:configId:. Those
+   * that an earlier call copied already (see {@link resetMigrationState})
+   * are left out: the server may have them by now, and they must not be
+   * queued for creation again.
    *
    * @param sourceConfigId - The profile the projects come from (e.g. "local")
    * @param targetConfigId - The server config ID to migrate to (e.g., "a1b2c3d4")
@@ -199,6 +215,11 @@ export class MigrationService {
       localProjects = localProjects.filter(p => projectSlugs.includes(p.slug));
     }
 
+    const copied = this.copiedProjects();
+    localProjects = localProjects.filter(
+      p => !copied.some(({ sourceSlug }) => sourceSlug === p.slug)
+    );
+
     if (localProjects.length === 0) {
       this.logger.info('MigrationService', 'No local projects to migrate');
       return;
@@ -212,6 +233,7 @@ export class MigrationService {
     // Initialize migration state
     const projectStatuses: ProjectMigrationStatus[] = localProjects.map(
       project => ({
+        sourceSlug: project.slug,
         projectSlug: slugRenames?.get(project.slug) ?? project.slug,
         projectTitle: project.title,
         status: MigrationStatus.NotStarted,
@@ -220,10 +242,10 @@ export class MigrationService {
 
     this.migrationState.set({
       status: MigrationStatus.InProgress,
-      totalProjects: localProjects.length,
-      completedProjects: 0,
+      totalProjects: copied.length + localProjects.length,
+      completedProjects: copied.length,
       failedProjects: 0,
-      projectStatuses,
+      projectStatuses: [...copied, ...projectStatuses],
     });
 
     // Migrate each project (copies data to server-mode storage)
@@ -263,27 +285,110 @@ export class MigrationService {
       'MigrationService',
       `Local migration completed: ${finalState.completedProjects}/${finalState.totalProjects} successful, ${finalState.failedProjects} failed`
     );
-
-    // NOTE: Projects are NOT created on the server here.
-    // The migration only copies data to server-mode storage and marks projects as pending creation.
-    // The caller (migration dialog) should trigger sync to actually create projects on the server.
   }
 
   /**
-   * Get the list of migrated project keys that need to sync to the server.
-   * These are projects that were successfully migrated and marked as pending creation.
+   * Slugs of the active server profile that are on no list, but where another
+   * project is still stored: one that was deleted in its settings or on another
+   * device. A project that moves there would be joined with it. What an earlier
+   * try left there of the projects that are to be moved doesn't count.
    */
-  getMigratedProjectKeys(): string[] {
-    const state = this.migrationState();
-    if (state.status !== MigrationStatus.Completed) {
-      return [];
-    }
-    return state.projectStatuses
-      .filter(ps => ps.status === MigrationStatus.Completed)
-      .map(
-        ps =>
-          `${this.storageContextService.getActiveConfig()?.userProfile?.username}/${ps.projectSlug}`
+  async findUsedSlugs(sourceConfigId: string): Promise<string[]> {
+    const target = this.storageContextService.getActiveConfig();
+    if (!target?.userProfile?.username) return [];
+
+    const source =
+      this.storageContextService.getPrefixForConfig(sourceConfigId);
+    const writers = await mapSequential(
+      this.getLocalProjects(sourceConfigId),
+      ({ username, slug }) =>
+        this.readWriters(`${source}${username}:${slug}:elements`)
+    );
+    const ownWriters = new Set(writers.flat());
+
+    const start = `${this.storageContextService.getPrefixForConfig(target.id)}${target.userProfile.username}:`;
+    const end = ':elements';
+    const databases = await this.storageContextService.listDatabasesForContext(
+      target.id
+    );
+    const slugs: string[] = [];
+    // Sequential: each one is opened and closed again.
+    await forEachSequential(
+      databases.filter(name => name.startsWith(start) && name.endsWith(end)),
+      async name => {
+        const others = await this.readWriters(name);
+        if (others.length === 0 || others.some(id => ownWriters.has(id))) {
+          return;
+        }
+        slugs.push(name.slice(start.length, -end.length));
+      }
+    );
+    return slugs;
+  }
+
+  /**
+   * The Yjs clients that wrote in a stored document. Two copies of one document
+   * have some in common, two documents of the same name have none.
+   */
+  private async readWriters(database: string): Promise<number[]> {
+    if (!(await this.isStored(database))) return [];
+    const doc = new Y.Doc();
+    const stored = new IndexeddbPersistence(database, doc);
+    await stored.whenSynced;
+    await stored.destroy();
+    return writersOf(doc);
+  }
+
+  /** The projects that have been copied since the move began */
+  private copiedProjects(): ProjectMigrationStatus[] {
+    return this.migrationState().projectStatuses.filter(
+      ({ status }) => status === MigrationStatus.Completed
+    );
+  }
+
+  /**
+   * Send the copied projects to the server, whose profile is active by now.
+   * One that is there completely counts as moved and leaves the source
+   * profile's list. The others stay in it and can be sent again.
+   *
+   * @param onProgress - Gets a line to show for each step
+   * @returns One line for each project that isn't there completely
+   */
+  async sendCopiedProjects(
+    sourceConfigId: string,
+    onProgress: (step: string) => void
+  ): Promise<string[]> {
+    const username =
+      this.storageContextService.getActiveConfig()?.userProfile?.username ?? '';
+    const serverUrl = this.storageContextService.getServerUrl() || 'unknown';
+    const results = await this.projectUpload.sendAll(
+      this.copiedProjects().map(
+        ({ sourceSlug, projectSlug, projectTitle }) => ({
+          projectKey: `${username}/${projectSlug}`,
+          title: projectTitle,
+          sourceSlug,
+          projectSlug,
+        })
+      ),
+      onProgress
+    );
+
+    const unfinished: string[] = [];
+    for (const { reached, missing, ...project } of results) {
+      if (!reached || missing.length > 0) {
+        unfinished.push(this.projectUpload.describe(project.title, missing));
+        continue;
+      }
+      this.localProjectService.markProjectAsMigrated(
+        sourceConfigId,
+        project.sourceSlug,
+        project.projectSlug,
+        serverUrl,
+        username
       );
+      this.cleanupLocalData(sourceConfigId, [project.sourceSlug]);
+    }
+    return unfinished;
   }
 
   /**
@@ -292,8 +397,8 @@ export class MigrationService {
    * Stages:
    * 1. Elements - Copy elements Yjs doc from the source prefix to srv:configId:
    * 2. Media - Copy all media files from the source media database to the target's
-   * 3. ProjectEntry - Add it to the target profile, mark it pending creation
-   *    for sync, then mark it migrated in the source profile
+   * 3. ProjectEntry - Add it to the target profile and mark it pending
+   *    creation for sync
    *
    * @param project - The project to migrate
    * @param sourceConfigId - The profile the project comes from
@@ -329,8 +434,14 @@ export class MigrationService {
       currentStage: MigrationStage.Elements,
     }));
 
+    let isFirstCopy = false;
     try {
       await this.assertDownloadedHere(project, sourceConfigId);
+      isFirstCopy = !(await this.storageContextService.hasProjectInContext(
+        targetConfigId,
+        targetUsername,
+        targetSlug
+      ));
 
       // ═══════════════════════════════════════════════════════════════════════
       // STAGE 1: ELEMENTS - Copy elements Yjs document between prefixes
@@ -425,6 +536,16 @@ export class MigrationService {
         sourceProjectKey,
         targetProjectKey
       );
+      await this.localSnapshots.copyFromProfile(
+        sourceConfigId,
+        sourceProjectKey,
+        targetProjectKey
+      );
+      this.copyPublishedFilesList(
+        `${this.storageContextService.getPrefixForConfig(sourceConfigId)}${sourceProjectKey}`,
+        `${this.storageContextService.getPrefixForConfig(targetConfigId)}${targetProjectKey}`,
+        targetProjectKey
+      );
 
       this.updateProjectStatus(
         targetSlug,
@@ -492,17 +613,6 @@ export class MigrationService {
       await this.registerCoverUpload(project, projectKey);
       await this.activateMovedProject(targetConfigId, projectKey);
 
-      // Record the move in the source profile, so it isn't offered again.
-      // Last: if any step above failed, the project can be picked again.
-      const serverUrl = this.storageContextService.getServerUrl() || 'unknown';
-      this.localProjectService.markProjectAsMigrated(
-        sourceConfigId,
-        project.slug,
-        targetSlug,
-        serverUrl,
-        targetUsername
-      );
-
       // ═══════════════════════════════════════════════════════════════════════
       // SUCCESS
       // ═══════════════════════════════════════════════════════════════════════
@@ -518,14 +628,19 @@ export class MigrationService {
         `Successfully migrated project: ${project.username}/${project.slug} -> ${targetUsername}/${targetSlug}`
       );
     } catch (error) {
-      const errorMessage =
-        error instanceof Error ? error.message : String(error);
+      const errorMessage = this.describeCopyError(error);
 
       this.logger.error(
         'MigrationService',
         `Failed to migrate project ${targetSlug}`,
-        errorMessage
+        error
       );
+
+      // What was there before stays: an earlier copy in which somebody may have
+      // gone on writing, or files and snapshots that a reset left.
+      if (isFirstCopy) {
+        await this.removeCopy(targetConfigId, targetUsername, targetSlug);
+      }
 
       this.updateProjectStatus(
         targetSlug,
@@ -539,6 +654,62 @@ export class MigrationService {
         currentStage: undefined,
       }));
     }
+  }
+
+  /**
+   * Remove what a move that failed has copied. No bookshelf shows it, and in a
+   * full storage it would take the room that the old profile needs to go on.
+   */
+  private async removeCopy(
+    configId: string,
+    username: string,
+    slug: string
+  ): Promise<void> {
+    this.localProjectService.deleteProjectInConfig(configId, username, slug);
+    try {
+      await this.projectSyncService.deleteSyncState(`${username}/${slug}`);
+      await this.storageContextService.removeProjectInContext(
+        configId,
+        username,
+        slug
+      );
+    } catch (error) {
+      this.logger.warn(
+        'MigrationService',
+        `Could not remove the unfinished copy of ${slug}`,
+        error
+      );
+    }
+  }
+
+  /** What went wrong, for the writer */
+  private describeCopyError(error: unknown): string {
+    const names = [error, (error as Error).cause].map(
+      e => (e as Error | undefined)?.name
+    );
+    if (names.includes('QuotaExceededError')) {
+      return this.transloco.translate('dialogs.profileManager.storageFull');
+    }
+    return error instanceof Error ? error.message : String(error);
+  }
+
+  /**
+   * Copy the list of published files, kept in localStorage. The files
+   * themselves are among the media. A list that is there already stays.
+   */
+  private copyPublishedFilesList(
+    source: string,
+    target: string,
+    targetProjectKey: string
+  ): void {
+    const list = localStorage.getItem(`${source}:published-files`);
+    if (!list || localStorage.getItem(`${target}:published-files`)) return;
+    const files = (JSON.parse(list) as PublishedFile[]).map(file => ({
+      ...file,
+      // Says that only this device has the file: see PublishedFilesService
+      projectId: targetProjectKey,
+    }));
+    localStorage.setItem(`${target}:published-files`, JSON.stringify(files));
   }
 
   /**
@@ -613,9 +784,6 @@ export class MigrationService {
   /**
    * Copy a Yjs elements document from the source profile's prefix to srv:configId:.
    *
-   * This loads the source document from IndexedDB, encodes its state,
-   * and writes it to a new IndexedDB database with the target prefix.
-   *
    * @returns The elements array from the source document, for use in copying document files
    */
   private async copyElementsDocument(
@@ -639,52 +807,20 @@ export class MigrationService {
       `Copying elements: ${sourceDocId} -> ${targetDocId}`
     );
 
-    // Load source document from IndexedDB
+    await this.copySingleDocument(sourceDocId, targetDocId);
+
+    // Those in the Trash count too: their documents must move with the
+    // project so they can still be restored.
     const sourceDoc = new Y.Doc();
     const sourceProvider = new IndexeddbPersistence(sourceDocId, sourceDoc);
     await sourceProvider.whenSynced;
-
-    // Extract the elements from the source document before encoding. Those
-    // in the Trash count too: their documents must move with the project so
-    // they can still be restored.
     const elements = elementsIncludingTrash(sourceDoc);
-
-    // Check if source has any content
-    const sourceState = Y.encodeStateAsUpdate(sourceDoc);
-    if (sourceState.length <= 2) {
-      // Empty doc is typically 2 bytes
-      this.logger.warn(
-        'MigrationService',
-        `Source elements document is empty: ${sourceDocId}`
-      );
-    }
-
-    // Create target document and apply source state
-    const targetDoc = new Y.Doc();
-    Y.applyUpdate(targetDoc, sourceState);
-
-    // Save target document to IndexedDB
-    const targetProvider = new IndexeddbPersistence(targetDocId, targetDoc);
-    await targetProvider.whenSynced;
-
-    // Force a write to ensure the state is persisted
-    // IndexeddbPersistence debounces writes, so we trigger a no-op transaction
-    targetDoc.transact(() => {
-      // No-op transaction to trigger persistence
-    });
-
-    // Wait a bit for the debounced write to complete
-    await new Promise(resolve => setTimeout(resolve, 100));
-
-    // Clean up
     await sourceProvider.destroy();
-    await targetProvider.destroy();
     sourceDoc.destroy();
-    targetDoc.destroy();
 
     this.logger.debug(
       'MigrationService',
-      `Elements copied successfully (${sourceState.length} bytes, ${elements.length} elements)`
+      `Elements copied successfully (${elements.length} elements)`
     );
 
     return elements;
@@ -745,56 +881,27 @@ export class MigrationService {
   /**
    * Copy a single Yjs document from source key to target key. Throws on
    * failure so the project migration fails (and stays retryable) rather than
-   * completing without the document in the target profile.
+   * completing without the document in the target profile. That includes a
+   * full storage: the copy counts only once the browser has committed it.
    */
   private async copySingleDocument(
     sourceKey: string,
     targetKey: string
   ): Promise<void> {
     try {
-      // Load source document from IndexedDB
-      const sourceDoc = new Y.Doc();
-      const sourceProvider = new IndexeddbPersistence(sourceKey, sourceDoc);
-      await sourceProvider.whenSynced;
-
-      // Check if source has any content
-      const sourceState = Y.encodeStateAsUpdate(sourceDoc);
-      if (sourceState.length <= 2) {
-        // Empty doc - skip
+      if (!(await this.isStored(sourceKey))) {
         this.logger.debug(
           'MigrationService',
           `Skipping empty document: ${sourceKey}`
         );
-        await sourceProvider.destroy();
-        sourceDoc.destroy();
         return;
       }
 
-      // Create target document and apply source state
-      const targetDoc = new Y.Doc();
-      Y.applyUpdate(targetDoc, sourceState);
-
-      // Save target document to IndexedDB
-      const targetProvider = new IndexeddbPersistence(targetKey, targetDoc);
-      await targetProvider.whenSynced;
-
-      // Force a write to ensure the state is persisted
-      targetDoc.transact(() => {
-        // No-op transaction to trigger persistence
-      });
-
-      // Wait for the debounced write to complete
-      await new Promise(resolve => setTimeout(resolve, 50));
-
-      // Clean up
-      await sourceProvider.destroy();
-      await targetProvider.destroy();
-      sourceDoc.destroy();
-      targetDoc.destroy();
+      await cloneDatabase(sourceKey, targetKey);
 
       this.logger.debug(
         'MigrationService',
-        `Copied document: ${sourceKey} -> ${targetKey} (${sourceState.length} bytes)`
+        `Copied document: ${sourceKey} -> ${targetKey}`
       );
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -806,6 +913,17 @@ export class MigrationService {
         cause: error,
       });
     }
+  }
+
+  /**
+   * A chapter that was never opened has no database, or one without stores. A
+   * copy of that would keep the chapter from being saved.
+   */
+  private async isStored(database: string): Promise<boolean> {
+    const db = await openExistingDatabase(database);
+    const isStored = !!db?.objectStoreNames.length;
+    db?.close();
+    return isStored;
   }
 
   /**

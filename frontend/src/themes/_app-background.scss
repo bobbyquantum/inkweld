@@ -19,9 +19,19 @@
   background-position: var(--app-bg-position);
   background-repeat: var(--app-bg-repeat);
   background-color: var(--app-bg-color);
+  // Keeps <app-animated-backdrop>, which sits at z-index -1, above this
+  // background and below the page's scrim.
+  isolation: isolate;
+
+  // TALL_SCREEN in config/background-presets.ts is the same query.
+  @media (max-aspect-ratio: 4/5) {
+    background-image: var(--app-bg-image-tall, var(--app-bg-image));
+  }
 
   @if $attachment {
     background-attachment: $attachment;
+    // The animated version has to hold still with the image.
+    --app-scene-position: #{$attachment};
   }
 }
 

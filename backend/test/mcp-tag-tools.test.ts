@@ -524,6 +524,44 @@ describe('duplicates from merged copies', () => {
   });
 });
 
+describe('assignments of older builds, which name the document', () => {
+  const long = {
+    id: 'a1',
+    elementId: 'alice:novel:el-2',
+    tagId: 'tag-hero',
+    createdAt: 'x',
+  };
+
+  it('are counted and listed as tags of the element', async () => {
+    seedProject({ assignments: [long] });
+    const all = await call('list_tags', {}, READ);
+    const tags = all.result?.structuredContent?.tags as Array<Row & { count: number }>;
+    expect(tags[0].count).toBe(1);
+    const tagged = await call('list_tags', { tagId: 'tag-hero' }, READ);
+    expect(tagged.result?.structuredContent?.elements).toEqual([{ id: 'el-2', name: 'Chapter 1' }]);
+    const one = await call('list_tags', { elementId: 'el-2' }, READ);
+    expect(one.result?.structuredContent?.tags).toMatchObject([{ id: 'tag-hero' }]);
+  });
+
+  it('are not added a second time', async () => {
+    const project = seedProject({ assignments: [long] });
+    await call('tag_element', { elementId: 'el-2', add: ['Protagonist'] });
+    expect(project.assignments()).toHaveLength(1);
+  });
+
+  it('can be removed', async () => {
+    const project = seedProject({ assignments: [long] });
+    await call('tag_element', { elementId: 'el-2', remove: ['Protagonist'] });
+    expect(project.assignments()).toEqual([]);
+  });
+
+  it('go when the element is deleted', async () => {
+    const project = seedProject({ assignments: [long] });
+    await call('delete_element', { elementId: 'el-2' });
+    expect(project.assignments()).toEqual([]);
+  });
+});
+
 describe('two Worker copies writing at once', () => {
   it('reads one tag and one assignment after the copies merge, and the next write cleans up', () => {
     // Each Worker call edits its own copy of the DO's state and sends back the change.

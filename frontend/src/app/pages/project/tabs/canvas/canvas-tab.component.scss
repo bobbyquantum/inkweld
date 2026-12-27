@@ -9,6 +9,11 @@
   }
 }
 
+// Inside another page, the canvas fills whatever holds it.
+:host(.embedded) {
+  height: 100%;
+}
+
 .canvas-container {
   display: flex;
   flex-direction: column;
@@ -751,6 +756,9 @@
   width: 0;
   height: 0;
   visibility: hidden;
+  // With reduced motion every change of place takes effect a frame late, after
+  // the menu has opened (see theme.scss)
+  transition: none !important;
 }
 
 // Zoom-reset label (also a button)

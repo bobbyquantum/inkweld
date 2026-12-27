@@ -318,6 +318,25 @@ describe('DocumentSyncService', () => {
       expect(mockSyncQueueService.syncAllProjects).not.toHaveBeenCalled();
     });
 
+    it('fetches the element once an expired sign-in is renewed', async () => {
+      vi.mocked(mockSetupService.getMode!).mockReturnValue('cloud');
+      let isFetched = false;
+      vi.mocked(mockProjectState.isDocumentUnavailable!).mockImplementation(
+        () => Promise.resolve(!isFetched)
+      );
+      cloudSync.status.set('paused');
+      cloudSync.syncProject.mockImplementation(() => {
+        isFetched = true;
+        cloudSync.status.set('synced');
+        return Promise.resolve();
+      });
+
+      await service.triggerSync('elem-1', 'worldbuilding');
+
+      expect(service.syncError()).toBeNull();
+      expect(service.documentUnavailable()).toBe(false);
+    });
+
     it('passes docType to isDocumentUnavailable on re-check', async () => {
       await service.triggerSync('elem-1', 'worldbuilding');
       expect(mockProjectState.isDocumentUnavailable).toHaveBeenCalledWith(

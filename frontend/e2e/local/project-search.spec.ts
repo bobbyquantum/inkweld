@@ -136,5 +136,41 @@ test.describe('Project Search', () => {
       await firstResult.click();
       await expect(dialog).not.toBeVisible();
     });
+
+    await test.step('a tag put on a document finds it, with and without text', async () => {
+      await page.getByTestId('element-Dragon Story').click();
+      await page.getByTestId('status-bar-tags-button').click();
+      await page.getByTestId('tag-chip-input').fill('Winged');
+      await page.getByRole('option', { name: 'Winged' }).click();
+      await page.keyboard.press('Escape');
+      await expect(page.getByTestId('tag-chip-input')).toBeHidden();
+
+      await pressShortcut(page, 'Shift+f');
+      await page.getByTestId('project-search-filter-toggle').click();
+      await page
+        .locator('[data-testid^="filter-tag-"]')
+        .filter({ hasText: 'Winged' })
+        .click();
+      await expect(results.getByRole('option')).toHaveCount(1);
+      await expect(results).toContainText('Dragon Story');
+
+      await input.fill('knight');
+      await expect(results).toContainText('fearless knight');
+      await input.fill('zebrafish');
+      await expect(page.getByTestId('project-search-empty')).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(dialog).not.toBeVisible();
+    });
+
+    await test.step("a tag's count in the settings lists the document", async () => {
+      await page.getByTestId('sidebar-settings-button').click();
+      await page.getByTestId('nav-tags').click();
+      await page
+        .locator('[data-testid^="tag-row-"]')
+        .filter({ hasText: 'Winged' })
+        .getByRole('button', { name: '1 element' })
+        .click();
+      await expect(results).toContainText('Dragon Story');
+    });
   });
 });

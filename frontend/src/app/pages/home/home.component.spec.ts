@@ -17,6 +17,7 @@ import {
   Router,
 } from '@angular/router';
 import { type ProjectCardComponent } from '@components/project-card/project-card.component';
+import { type ConfirmationDialogData } from '@dialogs/confirmation-dialog/confirmation-dialog.component';
 import { LoginDialogComponent } from '@dialogs/login-dialog/login-dialog.component';
 import { RegisterDialogComponent } from '@dialogs/register-dialog/register-dialog.component';
 import { CollaborationService as CollaborationApiService } from '@inkweld/api/collaboration.service';
@@ -37,14 +38,17 @@ import {
 import { SetupService } from '@services/core/setup.service';
 import { StorageContextService } from '@services/core/storage-context.service';
 import { TutorialService } from '@services/core/tutorial.service';
+import { LocalProjectElementsService } from '@services/local/local-project-elements.service';
 import { LocalStorageService } from '@services/local/local-storage.service';
 import { ProjectActivationService } from '@services/local/project-activation.service';
 import { UnifiedProjectService } from '@services/local/unified-project.service';
 import { ProjectServiceError } from '@services/project/project.service';
 import { CoverSyncService } from '@services/sync/cover-sync.service';
+import { LocalCopyCheckService } from '@services/sync/local-copy-check.service';
 import { SyncQueueService } from '@services/sync/sync-queue.service';
 import { UnifiedUserService } from '@services/user/unified-user.service';
 import { UserService } from '@services/user/user.service';
+import { WorldbuildingService } from '@services/worldbuilding/worldbuilding.service';
 import { ThemeService } from '@themes/theme.service';
 import { of, throwError } from 'rxjs';
 import {
@@ -97,6 +101,7 @@ describe('HomeComponent', () => {
     statusVersion: ReturnType<typeof signal<number>>;
     getProjectStatus: ReturnType<typeof vi.fn>;
   };
+  let localCopyCheck: { checkProject: ReturnType<typeof vi.fn> };
   let mockActivationService: {
     initialize: ReturnType<typeof vi.fn>;
     isActivated: ReturnType<typeof vi.fn>;
@@ -299,6 +304,8 @@ describe('HomeComponent', () => {
       getProjectStatus: vi.fn().mockReturnValue(undefined),
     };
 
+    localCopyCheck = { checkProject: vi.fn().mockResolvedValue({}) };
+
     mockActivationService = {
       initialize: vi.fn().mockResolvedValue(undefined),
       isActivated: vi.fn().mockReturnValue(true),
@@ -317,7 +324,7 @@ describe('HomeComponent', () => {
             status: () => 'disabled',
             initialize: () => undefined,
             syncNow: vi.fn().mockResolvedValue(undefined),
-            syncProject: vi.fn().mockResolvedValue(undefined),
+            syncProject: vi.fn().mockResolvedValue(true),
             forgetProject: vi.fn().mockResolvedValue(undefined),
           },
         },
@@ -345,6 +352,7 @@ describe('HomeComponent', () => {
         { provide: CoverSyncService, useValue: coverSyncService },
         { provide: ProjectsService, useValue: projectsService },
         { provide: SyncQueueService, useValue: mockSyncQueueService },
+        { provide: LocalCopyCheckService, useValue: localCopyCheck },
         {
           provide: NetworkStatusService,
           useValue: { online: networkOnline.asReadonly() },
@@ -1308,7 +1316,7 @@ describe('HomeComponent', () => {
           const cloudSync = TestBed.inject(CloudSyncEngineService);
           let pulled!: () => void;
           vi.mocked(cloudSync.syncProject).mockReturnValue(
-            new Promise<void>(resolve => (pulled = resolve))
+            new Promise(resolve => (pulled = () => resolve(true)))
           );
 
           let finished = false;
@@ -1511,6 +1519,30 @@ describe('HomeComponent', () => {
         expect(dialogData['title']).toBe('Deactivate Project');
       });
 
+      it('should have the copy sent before the question can be answered', async () => {
+        mockActivationService.isActivated.mockReturnValue(true);
+        mockActivationService.isActivationRequired.mockReturnValue(true);
+        matDialog.open.mockReturnValue({
+          afterClosed: () => ({ subscribe: vi.fn() }),
+        } as unknown as MatDialogRef<unknown>);
+        const found = {
+          message: 'Only here',
+          requireConfirmationText: 'DELETE',
+        };
+        localCopyCheck.checkProject.mockResolvedValue(found);
+
+        component.onProjectDeactivateRequested(mockProjects[0]);
+
+        const { check } = matDialog.open.mock.calls[0][1]
+          ?.data as ConfirmationDialogData;
+        const onProgress = vi.fn();
+        await expect(check!(onProgress)).resolves.toBe(found);
+        expect(localCopyCheck.checkProject).toHaveBeenCalledWith(
+          mockProjects[0],
+          onProgress
+        );
+      });
+
       it('should deactivate when dialog confirmed', async () => {
         mockActivationService.isActivated.mockReturnValue(true);
         mockActivationService.isActivationRequired.mockReturnValue(true);
@@ -1556,6 +1588,30 @@ describe('HomeComponent', () => {
         expect(
           TestBed.inject(CloudSyncEngineService).forgetProject
         ).toHaveBeenCalledWith('testuser', 'test-project');
+      });
+
+      it('closes its open documents before their databases are deleted', async () => {
+        const steps: string[] = [];
+        const closing = (name: string) => () => {
+          steps.push(name);
+          return Promise.resolve();
+        };
+        vi.spyOn(
+          TestBed.inject(LocalProjectElementsService),
+          'closeConnection'
+        ).mockImplementation(closing('tree'));
+        const closeProject = vi
+          .spyOn(TestBed.inject(WorldbuildingService), 'closeProject')
+          .mockImplementation(closing('entries'));
+        vi.spyOn(indexedDB, 'databases').mockImplementation(() => {
+          steps.push('delete');
+          return Promise.resolve([]);
+        });
+
+        await purge();
+
+        expect(steps).toEqual(['tree', 'entries', 'delete']);
+        expect(closeProject).toHaveBeenCalledWith('testuser', 'test-project');
       });
 
       it('leaves Cloud Sync alone on other profiles', async () => {

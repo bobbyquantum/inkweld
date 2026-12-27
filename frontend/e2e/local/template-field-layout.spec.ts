@@ -186,4 +186,45 @@ test.describe('Template field layout', () => {
       expect(new Set(tops.slice(0, 3)).size).toBe(1);
     });
   });
+
+  test('the delete button of a list item is centred on its text box', async ({
+    localPageWithProject: page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await openProjectFromGrid(page);
+    await page.getByTestId('create-new-element').click();
+    await page.getByTestId('element-type-character-v1').click();
+    await page.getByTestId('element-name-input').fill('List Items');
+    await page.getByTestId('create-element-button').click();
+    await expect(page.locator('mat-dialog-container')).toBeHidden();
+    await page.getByTestId('element-List Items').click();
+    await expect(page.getByTestId('worldbuilding-editor')).toBeVisible();
+
+    const field = page.getByTestId('field-personality.traits');
+    const input = field.getByRole('textbox');
+    const remove = field.getByRole('button', { name: 'Remove' });
+    const offCentre = async () => {
+      const [inputBox, removeBox] = await Promise.all([
+        input.boundingBox(),
+        remove.boundingBox(),
+      ]);
+      if (!inputBox || !removeBox) return Number.POSITIVE_INFINITY;
+      return Math.abs(
+        inputBox.y + inputBox.height / 2 - (removeBox.y + removeBox.height / 2)
+      );
+    };
+
+    await page.getByTestId('nav-personality').click();
+    await field.getByRole('button', { name: 'Add' }).click();
+    await expect.poll(offCentre).toBeLessThanOrEqual(1);
+
+    // Phones show the same fields in an accordion.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page
+      .getByTestId('accordion-personality')
+      .locator('mat-expansion-panel-header')
+      .click();
+    await expect(input).toBeVisible();
+    await expect.poll(offCentre).toBeLessThanOrEqual(1);
+  });
 });

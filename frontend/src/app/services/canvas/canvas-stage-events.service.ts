@@ -3,11 +3,13 @@ import type { DrawInput } from '@services/canvas/canvas-drawing.service';
 import { CanvasZoomService } from '@services/canvas/canvas-zoom.service';
 import type Konva from 'konva';
 
+import { isMiddleOrRightButton } from '../../pages/project/tabs/canvas/canvas-utils';
+
 /** Callbacks invoked by the stage event service. */
 export interface StageEventCallbacks {
   /** Called after a wheel-zoom or pinch with the new scale. */
   onZoomChange: (scale: number) => void;
-  /** Called when the user clicks empty stage space. */
+  /** Called when the user clicks empty stage space, with the left button. */
   onStageClick: (e: Konva.KonvaEventObject<MouseEvent | TouchEvent>) => void;
   /** Called on pointer-down over the stage. */
   onDrawStart: (input: DrawInput) => void;
@@ -87,7 +89,7 @@ export class CanvasStageEventsService {
     stage.on('wheel', e => this.handleWheel(e, stage, callbacks));
 
     stage.on('click tap', e => {
-      if (e.target === stage) {
+      if (e.target === stage && !isMiddleOrRightButton(e)) {
         callbacks.onStageClick(
           e as Konva.KonvaEventObject<MouseEvent | TouchEvent>
         );
@@ -95,7 +97,7 @@ export class CanvasStageEventsService {
     });
 
     stage.on('pointerdown', e => {
-      if (this.shouldIgnore(e.evt)) return;
+      if (this.shouldIgnore(e.evt) || isMiddleOrRightButton(e)) return;
       this.pointerActive = true;
       this.activePointerId = e.evt.pointerId;
       callbacks.onDrawStart(CanvasStageEventsService.toInput(e.evt));

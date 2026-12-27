@@ -1,8 +1,8 @@
 # Core services: agent notes
 
 Notes for `StorageContextService`, `AppModePolicyService`,
-`BackgroundService`, the update notices (`UpdateService`,
-`WhatsNewService`), public project browsing (`PublicProjectContextService`)
+`BackgroundService`, the update notices (`UpdateService`, `WhatsNewService`,
+`LoadFailureService`), public project browsing (`PublicProjectContextService`)
 and the command palette (`CommandRegistryService`). The rules in the root and
 `frontend/AGENTS.md` still apply.
 
@@ -17,8 +17,8 @@ worldbuilding too — the `worldbuilding:` marker is local-only). Every path
 that opens a document database must use the prefixed name: the editor and
 `WorldbuildingService` connections, headless reads (`getLocalStateDigest`,
 `getDocumentContent`, `getYDoc`), headless sync (`syncDocumentToServer` /
-`syncWorldbuildingToServer`, which take a `sourceConfigId` for migrations and
-are called with bare ids), `LiveDocumentRegistryService.hasLocalContent`,
+`syncWorldbuildingToServer`, which are called with bare ids),
+`LiveDocumentRegistryService.hasLocalContent`,
 `ProjectStateService.isDocumentUnavailable`, import, Cloud Sync's
 `YDocAccessService` (which takes bare ids and prefixes them), the project
 reset/purge paths, and the project rename/migration services. Because of this,
@@ -86,12 +86,12 @@ key, so it is fixed for good and a profile never moves to another server.
 ## Project rename has one local path
 
 `StorageContextService.renameProjectInContext()` (called through
-`ProjectRenameMigrationService` for the active profile, and by
-`ProfileManagerService.upgradeInto` for a copied profile). It merges each
+`ProjectRenameMigrationService` for the active profile). It merges each
 old-slug Yjs database — `<prefix>u:s:*` and `<prefix>worldbuilding:u:s:*` —
 into its new name with `cloneDatabase` and deletes the original, then rekeys
-media/snapshots/activations/saved tabs (`documentCache`)/project cache, the
-project list and the project tree's saved state (`projectTreeStateKey`).
+media/snapshots/activations/what still has to be sent (`inkweld-sync`)/saved
+tabs (`documentCache`)/project cache, the project list and the project tree's
+saved state (`projectTreeStateKey`).
 `cloneDatabase` never overwrites an existing target: y-indexeddb `updates`
 records are appended under fresh keys, other records only fill free keys.
 Don't add a second copy step in front of it. The server side of a rename is
@@ -104,6 +104,23 @@ described in `backend/AGENTS.md`.
   other visit drops a leftover sessionStorage marker. In upgrade mode it
   offers only `AppModePolicyService.upgradeTargets()`, never a Browser
   profile.
+- An upgrade to Cloud Sync adds the new profile last
+  (`ProfileManagerService.upgradeInto`): copy to the storage of a profile that
+  doesn't exist yet, read it back, then add the profile, switch and record the
+  move without an `await` in between. Whatever fails before that, or a closed
+  tab, leaves the app in the untouched source. Never remove the source.
+- `cloneContextData` copies what belongs to the projects on the list, and of
+  the databases they share only `SHARED_CONTENT_DATABASES`. **Add a new
+  database there if it holds the writer's work, and never one with
+  bookkeeping** (deletion records, sync marks, queues, caches): a copied
+  deletion record deletes the project from the cloud and from other devices.
+- Only `discardUnfinishedCopy` may clear a target, and only while the key
+  `inkweld-unfinished-copy` is under its prefix and no profile has its id.
+  Records without that key may be somebody's only copy: refuse
+  (`ProfileNotEmptyError`).
+- The page reloads into the new profile, so a snackbar at the end of an
+  upgrade is never read. `MovedProjectsBannerComponent` on the home page says
+  what was moved and which of the two profiles is the current one.
 - A move to a server always goes through the profile manager's guided flow
   (`openProfileManagerDialog({ view: 'add-server', sourceProfileId })` from
   the welcome screen, with the `?upgradeFrom` profile). Never add a bare
@@ -115,11 +132,17 @@ described in `backend/AGENTS.md`.
   A Cloud Sync project moves only once its last sync pass on this device has
   finished (`syncCompletePath` marker; activation alone is recorded before
   the download runs), else it fails instead of copying empty or partial
-  databases. The move queues the
-  project's cover for upload and activates it in the server profile. The
-  source is marked migrated last, so a failed step leaves the project to
-  pick again. Cancelling returns to the profile that was active, which may
-  not be the source.
+  databases. The copy queues the project's creation and its cover and
+  activates it in the server profile. `ProjectUploadService` then sends it
+  (`services/sync/AGENTS.md`), and **only a project that the server has
+  completely is marked migrated** and leaves the source's list. Until then it
+  is in both profiles, and the server profile goes on sending it. Cancelling
+  returns to the profile that was active, which may not be the source; once
+  something was copied, closing goes on in the server profile instead.
+- Two projects at one address are mixed into one. `slugProblem()` refuses an
+  address that the account, a project waiting in the server profile, or
+  another project of the same move has, and the list is read again when the
+  move starts.
 - A switch without a reload can leave this tab's connections to the old
   profile's databases open. Services drop theirs on their next use, and
   removing a profile (`ProfileManagerService.releaseConnections`) closes the
@@ -162,7 +185,7 @@ The full-screen background behind the login page and home screen is
 admin-configurable and optionally user-personalisable, driven by CSS custom
 properties. Admin-facing docs: `docs/site/docs/admin-guide/appearance.md`.
 
-**Do not reference `/home_background.png` in a component stylesheet.** Use the
+**Do not reference a background image in a component stylesheet.** Use the
 mixins in `frontend/src/themes/_app-background.scss`:
 
 ```scss
@@ -182,7 +205,8 @@ mixins in `frontend/src/themes/_app-background.scss`:
   `--app-bg-color` / `--app-bg-filter` / `--app-bg-scrim-override` onto
   `document.documentElement`. The defaults in `theme.scss` are what renders
   before it runs, in LOCAL mode, and when the server is unreachable.
-- Precedence: **user preference → admin surface config → bundled default**.
+- Precedence: **user preference → admin surface config → bundled default**
+  (`DEFAULT_BACKGROUND` in `config/background-presets.ts`; `theme.scss` repeats it).
 - Two surfaces: `login` (pre-auth) and `app` (post-auth; `home` in the server
   config). The surface follows authentication, not the route: an `effect()` in
   `AppComponent`'s constructor calls `setSurface()` as authentication resolves,
@@ -211,10 +235,26 @@ mixins in `frontend/src/themes/_app-background.scss`:
   before anyone can sign in — which also makes branding images world-readable.
   `/appearance/user-background` is authenticated and self-only; there is no
   `/:username/` form of it.
-- Background presets are CSS gradients, not image files. The visuals live in
+- Background presets are CSS gradients or animated SVG scenes
+  (`public/assets/backgrounds/<id>.svg`, and `<id>-tall.svg` for phones). The list lives in
   `frontend/src/app/config/background-presets.ts`; the ids are mirrored in
   `BACKGROUND_PRESET_IDS` in `backend/src/services/appearance.service.ts` for
   server-side validation. **Keep the two lists in step.**
+- **An animated scene is two layers.** `--app-bg-image` is the file with
+  `#still`, which holds its first frame, so anything that paints a preset
+  (swatches, the first paint) needs no special case. `<app-animated-backdrop />`
+  plays the moving version over it, inline in a shadow root. Put it first inside
+  every element that uses the `surface` mixin. Don't animate through the CSS
+  background instead: browsers redraw the whole image for each frame, and
+  `prefers-reduced-motion` doesn't reach into it. In a scene, animate only
+  `transform` and `opacity`, start every animation at once (negative delays
+  are fine) so that the first frame matches the still one, and keep `#still`
+  working.
+- **Every scene has a tall drawing**, because a phone would show only the middle
+  third of the wide one. CSS picks the still frame (`--app-bg-image-tall` in
+  the `surface` mixin) and the component picks the moving one (`TALL_SCREEN`);
+  the two queries must stay the same. A page that sets its own
+  `--app-bg-image` must set `--app-bg-image-tall` too, or it inherits the app's.
 - Values reaching a CSS `url()` token are validated on both sides
   (`isSafeExternalImageUrl` in the backend, `isSafeUrlToken` in the service) so a
   stored value cannot break out of the token. The localStorage first-paint cache
@@ -246,6 +286,15 @@ using several devices get one quiet notice per device and no dialogs.
 injecting `WhatsNewService`: everything that injects `UpdateService` (sync
 providers via `VersionCompatibilityService`) would otherwise pull in Router
 and Transloco, which creates DI cycles in tests.
+
+`LoadFailureService` covers what the dialog can't: over plain http and in Home
+Assistant there is no service worker, so nothing tells an open window that the
+server was updated, and the files of its version are gone. Pages and dialogs
+that weren't opened before then fail to load, and a snackbar offers to reload,
+but only if the server answers: without a connection a reload would take the
+page away. It hears of failed pages from the router and of failed dialogs from
+`unhandledrejection`, so code that `import()`s on demand and catches the error
+has to tell the writer itself.
 
 ## Commands, the command palette and keyboard shortcuts
 

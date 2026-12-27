@@ -174,7 +174,7 @@ Read `e2e/BEST_PRACTICES.md` before writing one.
   must be one plain path segment (`safeMediaReferenceFilename` /
   `isSafeMediaFilename` in `utils/media-reference.ts`), else it resolves to
   no image without a request.
-- **Backgrounds**: never reference `/home_background.png` in a component
+- **Backgrounds**: never reference a background image in a component
   stylesheet; use the mixins in `src/themes/_app-background.scss`
   (`services/core/AGENTS.md`).
 - **AI features**: gate them on `SystemConfigService.isAiOffForUser`,
@@ -249,6 +249,13 @@ Read `e2e/BEST_PRACTICES.md` before writing one.
   Zen mode's typewriter scrolling and focus mode are the writing-modes plugin
   (`components/writing-modes`), installed in every document and switched on
   only for the zen editor with `setWritingModes`.
+- **Zen mode is a second editor on the same document**, over the one in the
+  tab, which stays alive underneath. What the app has only once (shortcuts,
+  clicks in the text, the @ list, the find bar, the document new comments
+  belong to, the focus) goes to the editor in front: ask `isInFront()` in
+  `DocumentElementEditorComponent` before answering such a signal.
+  `DocumentService` closes a document when the last of its editors has left,
+  so `disconnect` wants to know which one leaves.
 - **Read-only documents stay clickable.** ngx-editor's
   `NgxEditor__Content--Disabled` turns pointer events off, but that element
   is the editor's scroll container, so `document-element-editor-read-only.scss`
@@ -320,7 +327,7 @@ first translation.
 | WebMCP tools                                                                                                                                        | `src/app/services/webmcp/AGENTS.md`               |
 | EPUB output, share links                                                                                                                            | `src/app/services/publish/AGENTS.md`              |
 | Per-element schema copies, how an element's values are stored, identity images                                                                      | `src/app/services/worldbuilding/AGENTS.md`        |
-| Template (schema) editor                                                                                                                            | `src/app/components/worldbuilding/AGENTS.md`      |
+| Template (schema) editor, prose and canvas tabs                                                                                                     | `src/app/components/worldbuilding/AGENTS.md`      |
 | Editor schema and tables                                                                                                                            | `src/app/components/element-ref/AGENTS.md`        |
 | Markdown input rules                                                                                                                                | `src/app/components/editor-input-rules/AGENTS.md` |
 | Conversations                                                                                                                                       | `src/app/components/conversation/AGENTS.md`       |

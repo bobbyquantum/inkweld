@@ -141,12 +141,19 @@ describe('LiveDocumentRegistryService', () => {
       expect(await service.hasLocalContent(ID)).toBe(true);
     });
 
+    it('does not take a missing database for an unreadable one', async () => {
+      expect(await service.hasLocalContent(ID, 'reject')).toBe(false);
+    });
+
     it('is false when IndexedDB is unavailable', async () => {
       const spy = vi.spyOn(indexedDB, 'open').mockImplementation(() => {
         throw new Error('IndexedDB disabled');
       });
       try {
         expect(await service.hasLocalContent(ID)).toBe(false);
+        await expect(service.hasLocalContent(ID, 'reject')).rejects.toThrow(
+          'Could not read'
+        );
       } finally {
         spy.mockRestore();
       }

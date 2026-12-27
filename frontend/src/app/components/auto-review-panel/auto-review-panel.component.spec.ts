@@ -46,6 +46,32 @@ describe('AutoReviewPanelComponent', () => {
     fixture.detectChanges();
   });
 
+  it('lists suggestions about the last lines one below the other', () => {
+    vi.mocked(mockAutoReviewApi.scanDocumentMarks!).mockReturnValue(
+      ['a', 'b', 'c'].map(id => ({
+        id,
+        message: 'msg',
+        suggestion: 'sug',
+        category: 'grammar',
+        severity: AutoReviewSuggestionSeverity.Suggestion,
+        paragraphStart: 0,
+        paragraphEnd: 10,
+        originalText: 'text',
+      }))
+    );
+    fixture.componentRef.setInput('editorView', {
+      dom: document.createElement('div'),
+    });
+    fixture.componentRef.setInput('suggestionPositions', {
+      a: 600,
+      b: 600,
+      c: 620,
+    });
+
+    const tops = component.positionedSuggestions().map(s => s.displayTop);
+    expect(tops).toEqual([600, 656, 712]);
+  });
+
   it('should have correct severity label mappings', () => {
     expect(component.getSeverityLabel('error')).toBe('Error');
     expect(component.getSeverityLabel('warning')).toBe('Warning');

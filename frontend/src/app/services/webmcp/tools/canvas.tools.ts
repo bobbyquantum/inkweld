@@ -1,8 +1,8 @@
 import type { Injector } from '@angular/core';
 import { extractMediaId } from '@components/image-paste/image-paste-plugin';
 import {
-  CANVAS_CONFIG_META_KEY,
   canvasLayoutWarnings,
+  canvasMetadataKey,
   canvasObjectsShown,
   describeCanvas,
   describeCanvasEdit,
@@ -19,7 +19,6 @@ import {
   resolveCanvasContents,
   seedCanvasEdit,
 } from '@inkweld/canvas';
-import type { Element } from '@inkweld/index';
 import {
   CanvasRasterizerService,
   settleCanvasFonts,
@@ -35,6 +34,8 @@ import { nanoid } from 'nanoid';
 import { createLinkRelationship } from '../../../pages/project/tabs/canvas/canvas-pin-helpers';
 import { browserTextMeasurer } from '../../../pages/project/tabs/canvas/canvas-svg-export';
 import { mediaReferenceFilename } from '../../../utils/media-reference';
+import { DocumentAccess } from './document-access';
+import { canvasTabKeyProperty, readTabKey, tabKeyResult } from './element-tabs';
 import type { ProjectToolContext } from './project-context';
 import {
   schema,
@@ -95,11 +96,31 @@ export function canvasTools(
   injector: Injector,
   ctx: ProjectToolContext
 ): WebMcpToolDefinition[] {
-  function readCanvas(element: Element) {
-    return resolveCanvasContents(
-      ctx.state.getCanvasContents(element.id),
-      element.metadata?.[CANVAS_CONFIG_META_KEY]
+  const access = new DocumentAccess(injector);
+
+  /** The canvas a call is about: an element's own, or one of its tabs'. */
+  async function openCanvas(args: ToolArgs) {
+    const tabKey = readTabKey(args);
+    const { element, canvasId } = ctx.canvasTarget(
+      args.string('elementId'),
+      tabKey
     );
+    if (tabKey !== null) {
+      await access.requireCanvasTab(
+        ctx.documentId(element.id),
+        element,
+        tabKey
+      );
+    }
+    return {
+      element,
+      canvasId,
+      tabKey,
+      ...resolveCanvasContents(
+        ctx.state.getCanvasContents(canvasId),
+        element.metadata?.[canvasMetadataKey(canvasId)]
+      ),
+    };
   }
 
   return [
@@ -108,21 +129,25 @@ export function canvasTools(
       title: 'Get canvas',
       description: GET_CANVAS_DESCRIPTION,
       inputSchema: schema(
-        { elementId: { type: 'string' }, ...GET_CANVAS_PROPERTIES },
+        {
+          elementId: { type: 'string' },
+          tabKey: canvasTabKeyProperty,
+          ...GET_CANVAS_PROPERTIES,
+        },
         ['elementId']
       ),
       readOnly: true,
       untrustedContent: true,
-      run: args => {
-        const element = ctx.canvas(args.string('elementId'));
+      run: async args => {
+        const { element, tabKey, contents } = await openCanvas(args);
         const result = describeCanvas(
           element.id,
           element.name,
-          readCanvas(element).contents,
+          contents,
           pick(args, Object.keys(GET_CANVAS_PROPERTIES))
         );
         if ('error' in result) throw new ToolError(String(result['error']));
-        return result;
+        return { ...result, ...tabKeyResult(tabKey) };
       },
     },
     {
@@ -132,14 +157,17 @@ export function canvasTools(
 
 The image is drawn by the app itself, so it is exactly what the user sees. That includes a font this browser does not have, which it replaces without a warning, as it can't tell; the fonts that ship with Inkweld are the same everywhere.`,
       inputSchema: schema(
-        { elementId: { type: 'string' }, ...RENDER_CANVAS_PROPERTIES },
+        {
+          elementId: { type: 'string' },
+          tabKey: canvasTabKeyProperty,
+          ...RENDER_CANVAS_PROPERTIES,
+        },
         ['elementId']
       ),
       readOnly: true,
       untrustedContent: true,
       run: async (args, signal) => {
-        const element = ctx.canvas(args.string('elementId'));
-        const { contents } = readCanvas(element);
+        const { element, tabKey, contents } = await openCanvas(args);
         const input = pick(args, Object.keys(RENDER_CANVAS_PROPERTIES));
 
         // Bad arguments should not have to wait for fonts to find that out.
@@ -179,10 +207,8 @@ The image is drawn by the app itself, so it is exactly what the user sees. That 
           );
         }
 
-        return new ToolImage(
-          await blobToBase64(image),
-          'image/png',
-          describeCanvasRender(element.id, element.name, plan, [
+        return new ToolImage(await blobToBase64(image), 'image/png', {
+          ...describeCanvasRender(element.id, element.name, plan, [
             ...canvasLayoutWarnings(contents, plan, measure),
             ...canvasObjectsShown(contents, plan.region, measure)
               .filter(obj => failedImages.includes(obj.id))
@@ -190,8 +216,9 @@ The image is drawn by the app itself, so it is exactly what the user sees. That 
                 obj =>
                   `Image "${obj.name ?? obj.id}" could not be loaded, so it shows as a placeholder.`
               ),
-          ])
-        );
+          ]),
+          ...tabKeyResult(tabKey),
+        });
       },
     },
     {
@@ -200,13 +227,17 @@ The image is drawn by the app itself, so it is exactly what the user sees. That 
       title: 'Edit canvas',
       description: EDIT_CANVAS_DESCRIPTION,
       inputSchema: schema(
-        { elementId: { type: 'string' }, ...EDIT_CANVAS_PROPERTIES },
+        {
+          elementId: { type: 'string' },
+          tabKey: canvasTabKeyProperty,
+          ...EDIT_CANVAS_PROPERTIES,
+        },
         ['elementId']
       ),
       run: async args => {
         ctx.requireWrite();
-        const element = ctx.canvas(args.string('elementId'));
-        const { contents, needsSeed } = readCanvas(element);
+        const { element, canvasId, tabKey, contents, needsSeed } =
+          await openCanvas(args);
 
         const plan = planCanvasEdit(
           contents,
@@ -236,7 +267,7 @@ The image is drawn by the app itself, so it is exactly what the user sees. That 
         const external = { external: true };
         if (needsSeed) {
           ctx.state.applyCanvasEdit(
-            element.id,
+            canvasId,
             seedCanvasEdit(contents),
             external
           );
@@ -254,12 +285,15 @@ The image is drawn by the app itself, so it is exactly what the user sees. That 
         }
         relationships.removeRelationships(plan.relationshipsToRemove);
 
-        ctx.state.applyCanvasEdit(element.id, plan.edit, external);
+        ctx.state.applyCanvasEdit(canvasId, plan.edit, external);
         injector
           .get(CoverSourceService)
-          .notifyCanvasChanged(element.id, plan.contents);
+          .notifyCanvasChanged(canvasId, plan.contents);
 
-        return describeCanvasEdit(element.id, element.name, plan);
+        return {
+          ...describeCanvasEdit(element.id, element.name, plan),
+          ...tabKeyResult(tabKey),
+        };
       },
     },
   ];

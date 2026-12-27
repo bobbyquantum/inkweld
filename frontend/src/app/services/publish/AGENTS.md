@@ -29,8 +29,7 @@ readers. Pure helpers live in `epub-utils.ts`. Rules that are easy to break:
   breaks are no-ops (each content document starts a page). A plan TOC item
   puts `nav.xhtml` in the spine at that position; its `depth` hides deeper
   levels on the page (`hidden`) while keeping them in reader navigation.
-- **Cover is always embedded.** `loadCoverBlob` tries the plan's
-  `options.coverImage`, then the project's stored cover; when neither exists
+- **Cover is always embedded.** When `BookCoverService` finds none,
   `DefaultCoverRendererService` draws the home-page placeholder (the
   `default_cover.webp` artwork plus title and author) to a JPEG. The
   placeholder is CSS only, so it is not a media file anywhere else.
@@ -44,6 +43,32 @@ readers. Pure helpers live in `epub-utils.ts`. Rules that are easy to break:
   (`reflowablePresets`). The EPUB generator ignores `styles.page`.
 - Element references are written with an `inkweld-element:` sentinel href and
   rewritten to the target chapter file (or unlinked) in `resolveElementRefs`.
+
+## Covers
+
+Every generator gets the cover from `BookCoverService`: a live cover drawn
+afresh, then the plan's `options.coverImage` (EPUB only), then the project's
+stored cover (before the plan's image when it is the last picture of a live
+cover). Stored images are fetched from the server when this device doesn't have
+them. It adds a warning when a live cover could not be drawn and the stored one
+may be out of date, and when there should be a cover but none was found.
+
+## Prose and canvas tabs of worldbuilding entries
+
+`WorldbuildingPublishRendererService` hands each generator the tabs of an entry
+in order. A tab has fields, or `proseDocumentId`, or `canvasImage`; empty ones
+are left out, and so are fields left over on a tab that no longer shows them.
+
+- **Prose tabs** go through the generator's own document path
+  (`getDocumentContent(proseDocumentId)`), so images, footnotes and quotes work
+  as in a document. `nestHeadings` moves their headings under the tab's own
+  heading (`TAB_HEADING_LEVEL`), so they never look like chapters.
+- **Canvas tabs** become one PNG data URL drawn by `CanvasRasterizerService`.
+  They are skipped when the plan leaves images out; one that can't be drawn is
+  skipped with a logged warning.
+- The EPUB generator collects headings for the navigation as it renders. Reset
+  `currentHeadings` around an entry, or its headings end up under the chapter
+  before it.
 
 ## Conversations
 

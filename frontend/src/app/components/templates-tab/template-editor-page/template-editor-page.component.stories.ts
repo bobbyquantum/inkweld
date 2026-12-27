@@ -1,5 +1,6 @@
 import { type ElementTypeSchema } from '@models/schema-types';
 import { type Meta, type StoryObj } from '@storybook/angular-vite';
+import { expect, userEvent } from 'storybook/test';
 
 import { projectTab, storyApp } from '../../../../testing/stories/story-app';
 import { TemplateEditorPageComponent } from './template-editor-page.component';
@@ -66,6 +67,39 @@ export const NewTemplate: Story = {
       isNew: true,
       tabs: [{ key: 'general', label: 'General', fields: [] }],
     },
+  },
+};
+
+/** A tab that holds a text or a canvas has a type and no fields to edit. */
+export const ProseAndCanvasTabs: Story = {
+  decorators: [storyApp({ project: 'worldbuilding-demo' })],
+  args: {
+    schema: {
+      ...SHIP,
+      tabs: [
+        SHIP.tabs[0],
+        {
+          key: 'log',
+          label: "Captain's log",
+          icon: 'menu_book',
+          type: 'prose',
+          fields: [],
+        },
+        {
+          key: 'deck-plan',
+          label: 'Deck plan',
+          icon: 'map',
+          type: 'canvas',
+          fields: [],
+        },
+      ],
+    },
+  },
+  play: async ({ canvas }) => {
+    await userEvent.click(await canvas.findByTestId('nav-deck-plan'));
+    await expect(
+      await canvas.findByTestId('tab-type-select-deck-plan')
+    ).toBeVisible();
   },
 };
 
