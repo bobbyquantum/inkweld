@@ -86,6 +86,35 @@ const MIN_FULL_PASS_GAP_MS = 10_000;
 /** Another profile became active while this page still syncs the old one */
 class ProfileLeftError extends Error {}
 
+/** The project that is being synced was deleted on this device */
+class ProjectGoneError extends Error {}
+
+/** A store that checks something before each request and before its answer is used */
+function checkedStore(store: RemoteStore, check: () => void): RemoteStore {
+  const checked = async <T>(request: () => Promise<T>): Promise<T> => {
+    check();
+    const answer = await request();
+    check();
+    return answer;
+  };
+  return {
+    list: (path, options) => checked(() => store.list(path, options)),
+    stat: path => checked(() => store.stat(path)),
+    get: path => checked(() => store.get(path)),
+    put: (path, content, options) =>
+      checked(() => store.put(path, content, options)),
+    delete: path => checked(() => store.delete(path)),
+  };
+}
+
+/** Whether a deletion in the cloud also counts for the copy on this device */
+function isDeletedElsewhere(
+  local: { updatedDate: string },
+  entry: CloudManifestProject | undefined
+): boolean {
+  return !!entry?.deletedAt && local.updatedDate <= entry.deletedAt;
+}
+
 /**
  * Drives Cloud Sync mode: decides *when* to sync and keeps the manifest
  * coherent, delegating the per-project work to {@link CloudProjectMirrorService}.
@@ -94,10 +123,10 @@ class ProfileLeftError extends Error {}
  * (documents, worldbuilding, elements doc of the open project), window focus,
  * coming back online, a periodic timer, and an explicit "sync now".
  *
- * A full pass: pull the manifest, adopt projects created elsewhere (as
- * deactivated cards with covers), apply tombstones both ways, then mirror
- * every activated project, then push the merged manifest with optimistic
- * concurrency on its version tag.
+ * A full pass: carry out deletions made here, pull the manifest, adopt
+ * projects created elsewhere (as deactivated cards with covers), apply
+ * deletions made elsewhere, then mirror every activated project, then push the
+ * merged manifest with optimistic concurrency on its version tag.
  */
 @Injectable({
   providedIn: 'root',
@@ -171,8 +200,9 @@ export class CloudSyncEngineService {
       return;
     }
     this.configId = config.id;
-    this.store = this.whileProfileActive(
-      this.connect.createStore(config.cloudProvider, config.id)
+    this.store = checkedStore(
+      this.connect.createStore(config.cloudProvider, config.id),
+      () => this.stopIfProfileLeft()
     );
     this.status.set(navigator.onLine ? 'idle' : 'offline');
 
@@ -209,18 +239,27 @@ export class CloudSyncEngineService {
         if (Date.now() - this.protocolCheckedAt > PERIODIC_MS) {
           await this.checkProtocol(this.store);
         }
-        const summary = await this.mirror.syncProject(
+        // The folder may still be that of a deleted project with this address
+        await this.applyLocalTombstones(this.store, projectKey);
+        const manifest = await this.readRemoteManifest(this.store);
+        const summary = await this.mirrorProject(
           this.store,
           parts.username,
-          parts.slug
+          parts.slug,
+          manifest
         );
-        await this.updateManifestFromSummaries([summary]);
-        this.logger.info(
-          'CloudSync',
-          `Project ${projectKey}: ${summary.pushed} pushed, ${summary.pulled} pulled`
-        );
+        if (summary) {
+          await this.writeManifest(
+            this.store,
+            this.applySummaries(manifest, [summary])
+          );
+          this.logger.info(
+            'CloudSync',
+            `Project ${projectKey}: ${summary.pushed} pushed, ${summary.pulled} pulled`
+          );
+        }
         this.markSynced();
-        return true;
+        return summary !== undefined;
       } catch (error) {
         this.handleError(error);
         return false;
@@ -395,23 +434,6 @@ export class CloudSyncEngineService {
    * that this Cloud Sync profile was copied from. So every request to the
    * cloud checks this first, and again before its answer is used.
    */
-  private whileProfileActive(store: RemoteStore): RemoteStore {
-    const checked = async <T>(request: () => Promise<T>): Promise<T> => {
-      this.stopIfProfileLeft();
-      const answer = await request();
-      this.stopIfProfileLeft();
-      return answer;
-    };
-    return {
-      list: (path, options) => checked(() => store.list(path, options)),
-      stat: path => checked(() => store.stat(path)),
-      get: path => checked(() => store.get(path)),
-      put: (path, content, options) =>
-        checked(() => store.put(path, content, options)),
-      delete: path => checked(() => store.delete(path)),
-    };
-  }
-
   private stopIfProfileLeft(): void {
     if (this.storageContext.getActiveConfig()?.id !== this.configId) {
       throw new ProfileLeftError();
@@ -423,14 +445,21 @@ export class CloudSyncEngineService {
     // Before reading anything: an older build must not pull what a newer
     // protocol wrote (cloud-sync-protocol.ts).
     await this.checkProtocol(store);
+    const known = new Set(
+      this.localProjects.projects().map(p => projectKeyOf(p.username, p.slug))
+    );
+    await this.applyLocalTombstones(store);
     const listing = await store.list(CLOUD_PROJECTS_ROOT, { recursive: true });
     const files = this.mirror.indexFiles(listing);
 
     let manifest = await this.readRemoteManifest(store);
-    manifest = await this.applyLocalTombstones(store, manifest);
-    await this.adoptRemoteEntries(store, manifest, files);
+    await this.adoptRemoteEntries(store, manifest, files, known);
     manifest = await this.reserveAddresses(store, manifest);
-    const summaries = await this.mirrorActivatedProjects(store, files);
+    const summaries = await this.mirrorActivatedProjects(
+      store,
+      manifest,
+      files
+    );
 
     await this.writeManifest(store, this.applySummaries(manifest, summaries));
     this.pendingProjects.set(new Set());
@@ -442,36 +471,57 @@ export class CloudSyncEngineService {
     );
   }
 
-  /** Local deletions become remote tombstones and the remote folder goes */
+  /**
+   * Local deletions become remote tombstones and the remote folders go.
+   *
+   * The manifest comes first and the local record goes last. However early a
+   * sync is cut short, the project then either still counts as deleted here,
+   * and the next sync repeats all of it, or it is gone for every device.
+   *
+   * @param onlyKey - Leave the deletions of other projects to a full pass
+   */
   private async applyLocalTombstones(
     store: RemoteStore,
-    manifest: CloudManifest
-  ): Promise<CloudManifest> {
-    let next = manifest;
-    // Sequential: the manifest is threaded through each step, and a tombstone
-    // is only removed once its remote folder is gone.
-    await forEachSequential(
-      await this.projectSync.getAllTombstones(),
-      async tombstone => {
-        const parts = splitProjectKey(tombstone.projectKey);
-        if (!parts) return;
-        await this.mirror.deleteRemoteProject(
-          store,
-          parts.username,
-          parts.slug
-        );
-        next = upsertManifestProject(next, {
-          key: tombstone.projectKey,
-          slug: parts.slug,
-          title: '',
-          createdAt: tombstone.deletedAt,
-          updatedAt: tombstone.deletedAt,
-          deletedAt: tombstone.deletedAt,
-        });
-        await this.projectSync.removeTombstone(tombstone.projectKey);
-      }
+    onlyKey?: string
+  ): Promise<void> {
+    const tombstones = await this.projectSync.getAllTombstones();
+    const deletions = tombstones.flatMap(({ projectKey, deletedAt }) => {
+      const parts = splitProjectKey(projectKey);
+      return parts && projectKey === (onlyKey ?? projectKey)
+        ? [{ ...parts, key: projectKey, deletedAt }]
+        : [];
+    });
+    if (deletions.length === 0) return;
+
+    const manifest = await this.writeManifest(
+      store,
+      deletions.reduce(
+        (next, { key, slug, deletedAt }) =>
+          upsertManifestProject(next, {
+            key,
+            slug,
+            title: '',
+            createdAt: deletedAt,
+            updatedAt: deletedAt,
+            deletedAt,
+          }),
+        await this.readRemoteManifest(store)
+      )
     );
-    return next;
+    // Sequential: remote requests are rate limited.
+    await forEachSequential(deletions, async ({ key, username, slug }) => {
+      // Not when it was changed on another device after it was deleted here
+      if (manifest.projects.find(p => p.key === key)?.deletedAt) {
+        await this.mirror.deleteRemoteProject(store, username, slug);
+        this.stopIfProfileLeft();
+      }
+      // A sync that ran while it was deleted may have stored some of it again
+      if (!this.localProjects.getProject(username, slug)) {
+        await this.localProjectData.removeDeleted(username, slug);
+        this.stopIfProfileLeft();
+      }
+      await this.projectSync.removeTombstone(key);
+    });
   }
 
   /**
@@ -514,13 +564,18 @@ export class CloudSyncEngineService {
     return next;
   }
 
-  /** Adopt projects created elsewhere as cards; apply remote deletions */
+  /**
+   * Adopt projects created elsewhere as cards; apply remote deletions.
+   *
+   * @param known - The projects that this device had when the pass began. One
+   *   that is missing now was deleted since, and the next pass says so.
+   */
   private async adoptRemoteEntries(
     store: RemoteStore,
     manifest: CloudManifest,
-    files: Map<string, RemoteFileInfo>
+    files: Map<string, RemoteFileInfo>,
+    known: ReadonlySet<string>
   ): Promise<void> {
-    const localProjects = this.localProjects.projects();
     const me = this.storageContext.getActiveConfig()?.userProfile?.username;
     // Sequential: remote requests are rate limited and local state changes
     // as entries are adopted.
@@ -529,9 +584,8 @@ export class CloudSyncEngineService {
       this.stopIfProfileLeft();
       const parts = splitProjectKey(entry.key);
       if (!parts) return;
-      const local = localProjects.find(
-        p => p.username === parts.username && p.slug === parts.slug
-      );
+      const local = this.localProjects.getProject(parts.username, parts.slug);
+      if (!local && known.has(entry.key)) return;
       // Several authors can share one account. New remote projects are only
       // adopted for this profile's own author; projects already on this
       // device keep following remote changes whoever wrote them.
@@ -549,10 +603,10 @@ export class CloudSyncEngineService {
     store: RemoteStore,
     entry: CloudManifestProject,
     parts: { username: string; slug: string },
-    local: { updatedDate: string } | undefined
+    local: Project | null
   ): Promise<void> {
     if (entry.deletedAt) {
-      if (local && local.updatedDate <= entry.deletedAt) {
+      if (local && isDeletedElsewhere(local, entry)) {
         await this.removeLocalProject(parts.username, parts.slug);
       }
       return;
@@ -590,6 +644,7 @@ export class CloudSyncEngineService {
   /** Mirror every activated project (new ones are activated where created) */
   private async mirrorActivatedProjects(
     store: RemoteStore,
+    manifest: CloudManifest,
     files: Map<string, RemoteFileInfo>
   ): Promise<ProjectSyncSummary[]> {
     const summaries: ProjectSyncSummary[] = [];
@@ -597,16 +652,57 @@ export class CloudSyncEngineService {
     await forEachSequential(this.localProjects.projects(), async project => {
       const key = projectKeyOf(project.username, project.slug);
       if (!this.activation.isActivated(key)) return;
-      summaries.push(
-        await this.mirror.syncProject(
-          store,
-          project.username,
-          project.slug,
-          files
-        )
+      const summary = await this.mirrorProject(
+        store,
+        project.username,
+        project.slug,
+        manifest,
+        files
       );
+      if (summary) summaries.push(summary);
     });
     return summaries;
+  }
+
+  /**
+   * Mirror one project. Uploads nothing (more) and returns no summary when it
+   * was deleted: on another device, or on this one before its turn or while it
+   * is being mirrored. Its files and its entry in the manifest would bring it
+   * back.
+   */
+  private async mirrorProject(
+    store: RemoteStore,
+    username: string,
+    slug: string,
+    manifest: CloudManifest,
+    files?: Map<string, RemoteFileInfo>
+  ): Promise<ProjectSyncSummary | undefined> {
+    const project = this.localProjects.getProject(username, slug);
+    const key = projectKeyOf(username, slug);
+    const entry = manifest.projects.find(p => p.key === key);
+    if (!project || isDeletedElsewhere(project, entry)) return undefined;
+
+    const isGone = (): boolean => {
+      // First, since another profile has another list
+      this.stopIfProfileLeft();
+      return this.localProjects.getProject(username, slug)?.id !== project.id;
+    };
+    try {
+      const summary = await this.mirror.syncProject(
+        checkedStore(store, () => {
+          if (isGone()) throw new ProjectGoneError();
+        }),
+        username,
+        slug,
+        files
+      );
+      if (!isGone()) return summary;
+    } catch (error) {
+      // Its documents are closed when it is deleted, so any step may fail then
+      if (!isGone()) throw error;
+    }
+    this.logger.info('CloudSync', `Project ${key} was deleted during a sync`);
+    return undefined;
   }
 
   private async removeLocalProject(
@@ -686,35 +782,30 @@ export class CloudSyncEngineService {
     return { ...withProfile, projects };
   }
 
-  private async updateManifestFromSummaries(
-    summaries: ProjectSyncSummary[]
-  ): Promise<void> {
-    const store = this.store!;
-    const manifest = await this.readRemoteManifest(store);
-    await this.writeManifest(store, this.applySummaries(manifest, summaries));
-  }
-
   /**
    * Push the manifest if it differs from the remote. Uses the version tag so
    * a concurrent writer on another device causes a re-read and merge instead
    * of a lost update.
+   *
+   * @returns what the remote manifest says now
    */
   private async writeManifest(
     store: RemoteStore,
     manifest: CloudManifest
-  ): Promise<void> {
+  ): Promise<CloudManifest> {
     // Sequential: each retry re-reads the manifest after the previous conflict.
     const written = await firstResultSequential([0, 1, 2], async () => {
       const remote = await this.fetchManifestForWrite(store);
       const next = remote ? mergeCloudManifests(manifest, remote) : manifest;
-      if (remote && manifestsEquivalent(remote, next)) return true;
-      if (await this.tryPutManifest(store, next)) return true;
+      if (remote && manifestsEquivalent(remote, next)) return remote;
+      if (await this.tryPutManifest(store, next)) return next;
       this.logger.debug('CloudSync', 'Manifest changed concurrently; retrying');
       return undefined;
     });
     if (!written) {
       throw new Error('Could not update the cloud manifest after retries');
     }
+    return written;
   }
 
   /** Current remote manifest (null if absent), remembering its version tag */

@@ -172,11 +172,19 @@ export class LocalProjectDataService {
     return configId ? steps(configId) : [];
   }
 
-  /** Returns whether every step worked. */
+  /**
+   * Returns whether every step worked. Stops when another profile becomes
+   * active, which may have a project at the same address.
+   */
   private async run(projectKey: string, steps: Step[]): Promise<boolean> {
+    const profileId = this.storageContext.getActiveConfig()?.id;
     let hasFailed = false;
     // Sequential: documents are closed before their databases are deleted.
     await forEachSequential(steps, async step => {
+      if (this.storageContext.getActiveConfig()?.id !== profileId) {
+        hasFailed = true;
+        return;
+      }
       try {
         await step();
       } catch (error) {

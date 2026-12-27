@@ -248,6 +248,18 @@ last-writer-wins on `updatedAt`; a tombstone beats any edit made before the
 deletion. Writes use the provider's version tag for optimistic concurrency and
 re-merge on conflict.
 
+A project that was deleted must not come back by accident:
+
+- The tombstone gets into the manifest first, then the project's folder is
+  deleted, and only then does the device drop its own record of the deletion. A
+  sync that is cut short in between carries out the rest the next time.
+- The sync of a single project reads the manifest before it uploads anything,
+  and leaves out a project that was deleted on another device.
+- A project that is deleted while it is being synced is not uploaded any
+  further.
+- `LocalProjectService` dates a change or a deletion after the last change of
+  the project, which may come from a device whose clock is ahead.
+
 ## Sync algorithm
 
 `CloudProjectMirrorService` handles one project. For each Yjs file it keeps a
