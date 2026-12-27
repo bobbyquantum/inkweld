@@ -2,6 +2,7 @@
  * Unified image generation service that manages multiple providers.
  * Handles provider configuration, selection, and image generation.
  */
+import { isOn, isProviderOn } from './ai-provider-definitions';
 import { configService, type ConfigValue } from './config.service';
 import type { ConfigKey } from '../db/schema/config';
 import {
@@ -61,12 +62,6 @@ type Settings = Record<(typeof SETTINGS)[number], ConfigValue>;
  */
 const SETTINGS_TTL_MS = 5_000;
 
-const isOn = ({ value }: ConfigValue): boolean => value === 'true' || value === '1';
-
-/** A provider that nobody has switched on or off is on once it has what it needs. */
-const isEnabled = (setting: ConfigValue, hasWhatItNeeds: boolean): boolean =>
-  setting.source === 'default' ? hasWhatItNeeds : isOn(setting);
-
 /** The models an administrator has listed, none when there is no list or it can't be read. */
 function listedModels({ key, value }: ConfigValue): ImageModelInfo[] {
   if (!value) return [];
@@ -91,7 +86,7 @@ function createProviders(settings?: Settings): Map<ImageProviderType, IImageProv
   if (settings && isOn(settings.AI_IMAGE_ENABLED)) {
     const openaiKey = settings.AI_OPENAI_API_KEY.value;
     openai.configure({
-      enabled: isEnabled(settings.AI_IMAGE_OPENAI_ENABLED, !!openaiKey),
+      enabled: isProviderOn(settings.AI_IMAGE_OPENAI_ENABLED, !!openaiKey),
       apiKey: openaiKey,
       endpoint: settings.AI_OPENAI_ENDPOINT.value,
     });
@@ -99,28 +94,28 @@ function createProviders(settings?: Settings): Map<ImageProviderType, IImageProv
 
     const openrouterKey = settings.AI_OPENROUTER_API_KEY.value;
     openrouter.configure({
-      enabled: isEnabled(settings.AI_IMAGE_OPENROUTER_ENABLED, !!openrouterKey),
+      enabled: isProviderOn(settings.AI_IMAGE_OPENROUTER_ENABLED, !!openrouterKey),
       apiKey: openrouterKey,
     });
     openrouter.setModels(listedModels(settings.AI_IMAGE_OPENROUTER_MODELS));
 
     const sdEndpoint = settings.AI_SD_ENDPOINT.value;
     stableDiffusion.configure({
-      enabled: isEnabled(settings.AI_IMAGE_SD_ENABLED, !!sdEndpoint),
+      enabled: isProviderOn(settings.AI_IMAGE_SD_ENABLED, !!sdEndpoint),
       endpoint: sdEndpoint,
       apiKey: settings.AI_SD_API_KEY.value,
     });
 
     const comfyEndpoint = settings.AI_COMFYUI_ENDPOINT.value;
     comfyui.configure({
-      enabled: isEnabled(settings.AI_IMAGE_COMFYUI_ENABLED, !!comfyEndpoint),
+      enabled: isProviderOn(settings.AI_IMAGE_COMFYUI_ENABLED, !!comfyEndpoint),
       endpoint: comfyEndpoint,
       apiKey: settings.AI_COMFYUI_API_KEY.value,
     });
 
     const falaiKey = settings.AI_FALAI_API_KEY.value;
     falai.configure({
-      enabled: isEnabled(settings.AI_IMAGE_FALAI_ENABLED, !!falaiKey),
+      enabled: isProviderOn(settings.AI_IMAGE_FALAI_ENABLED, !!falaiKey),
       apiKey: falaiKey,
     });
     falai.setModels(listedModels(settings.AI_IMAGE_FALAI_MODELS));
@@ -128,7 +123,7 @@ function createProviders(settings?: Settings): Map<ImageProviderType, IImageProv
     const workersaiKey = settings.AI_WORKERSAI_API_TOKEN.value;
     const accountId = settings.AI_WORKERSAI_ACCOUNT_ID.value;
     workersai.configure({
-      enabled: isEnabled(settings.AI_IMAGE_WORKERSAI_ENABLED, !!(workersaiKey && accountId)),
+      enabled: isProviderOn(settings.AI_IMAGE_WORKERSAI_ENABLED, !!(workersaiKey && accountId)),
       apiKey: workersaiKey,
       accountId,
     });

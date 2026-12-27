@@ -125,6 +125,25 @@
   gap: 4px;
 }
 
+.setting-problem {
+  display: flex;
+  gap: 8px;
+  font-size: 0.875rem;
+  color: var(--sys-on-surface);
+
+  mat-icon {
+    flex: none;
+    font-size: 18px;
+    width: 18px;
+    height: 18px;
+    color: var(--sys-error);
+  }
+
+  a {
+    color: var(--sys-primary);
+  }
+}
+
 .provider-select {
   width: 200px;
 }

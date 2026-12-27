@@ -1,6 +1,7 @@
 import { createHash } from 'crypto';
 import { configService } from './config.service';
 import { logger } from './logger.service';
+import { canReviewTexts, chosenTextProvider, TEXT_SETTINGS, textProvider } from './text-provider';
 import { stripTrailingSlashes } from '../utils/string-utils';
 import { isAiKillSwitchOn } from '../utils/ai-kill-switch';
 import { defaultTextModel } from '../config/default-text-models';
@@ -108,7 +109,19 @@ interface LintConfig {
   customPrompt: string;
 }
 
-const ANTHROPIC_ENDPOINT = 'https://api.anthropic.com/v1';
+/** What is set for a review: where it goes, and what is asked there. */
+const LINT_SETTINGS = [
+  ...TEXT_SETTINGS,
+  'AI_OPENAI_ENDPOINT',
+  'AI_TEXT_LINT_MODEL',
+  'AI_TEXT_LINT_PROMPT',
+] as const;
+
+/** Both speak OpenAI's language here. `/chat/completions` is added to these. */
+const ENDPOINTS = {
+  openrouter: 'https://openrouter.ai/api/v1',
+  anthropic: 'https://api.anthropic.com/v1',
+};
 /** Room for the corrections of a long chapter and for what the model thinks before it writes them. */
 const ANTHROPIC_MAX_TOKENS = 32000;
 const CACHE_TTL = 300000; // 5 minutes
@@ -118,66 +131,33 @@ export class OpenAILintService {
 
   /**
    * Read the lint configuration (API key, endpoint, model, custom prompt)
-   * from the database, falling back to env vars.
+   * from the database, falling back to env vars. There is no key when texts
+   * may not go to the chosen provider.
    */
   private async getConfig(db: DatabaseInstance): Promise<LintConfig> {
-    const [providerCfg, modelCfg, promptCfg] = await Promise.all([
-      configService.get(db, 'AI_TEXT_DEFAULT_PROVIDER'),
-      configService.get(db, 'AI_TEXT_LINT_MODEL'),
-      configService.get(db, 'AI_TEXT_LINT_PROMPT'),
-    ]);
-
-    const provider =
-      providerCfg.value === 'openrouter' || providerCfg.value === 'anthropic'
-        ? providerCfg.value
-        : 'openai';
-
-    // Resolve the API key + endpoint based on the configured provider.
-    let apiKey: string;
-    let endpoint: string;
-
-    if (provider === 'openrouter') {
-      apiKey = (await configService.get(db, 'AI_OPENROUTER_API_KEY')).value;
-      endpoint = 'https://openrouter.ai/api/v1';
-    } else if (provider === 'anthropic') {
-      apiKey = (await configService.get(db, 'AI_ANTHROPIC_API_KEY')).value;
-      // Anthropic offers an OpenAI-compatible endpoint at /v1/chat/completions.
-      // Store only the base URL; callChatCompletions appends /chat/completions.
-      endpoint = ANTHROPIC_ENDPOINT;
-    } else {
-      // Default: OpenAI-compatible (OpenAI, Ollama, LM Studio, etc.)
-      const [keyCfg, endpointCfg] = await Promise.all([
-        configService.get(db, 'AI_OPENAI_API_KEY'),
-        configService.get(db, 'AI_OPENAI_ENDPOINT'),
-      ]);
-      apiKey = keyCfg.value;
-      endpoint = endpointCfg.value;
-    }
+    const settings = await configService.getMany(db, LINT_SETTINGS);
+    const provider = chosenTextProvider(settings);
+    const { apiKey, enabled } = textProvider(settings, provider);
+    // OpenAI, or a server that speaks its language (Ollama, LM Studio, etc.)
+    const openAiEndpoint = settings.AI_OPENAI_ENDPOINT.value;
 
     return {
-      apiKey,
-      endpoint,
+      apiKey: enabled ? apiKey : '',
+      endpoint: provider === 'openai' ? openAiEndpoint : ENDPOINTS[provider],
       // Empty when an admin has gone back to the provider's default, whatever
       // the environment says. `configService` has looked there already.
-      model: modelCfg.value || defaultTextModel(provider),
-      customPrompt: promptCfg.value || '',
+      model: settings.AI_TEXT_LINT_MODEL.value || defaultTextModel(provider),
+      customPrompt: settings.AI_TEXT_LINT_PROMPT.value,
     };
   }
 
   /**
-   * Whether auto-review is available: kill switch OFF, AI text enabled,
-   * and the configured provider has an API key.
+   * Whether auto-review is available: kill switch OFF, AI text enabled, and
+   * the configured provider has an API key and isn't switched off for texts.
    */
   public async isAiEnabled(db: DatabaseInstance): Promise<boolean> {
     if (await isAiKillSwitchOn(db)) return false;
-
-    // Check the AI text feature toggle
-    const textEnabled = await configService.getBoolean(db, 'AI_TEXT_ENABLED');
-    if (!textEnabled) return false;
-
-    // Check that the configured provider has an API key
-    const cfg = await this.getConfig(db);
-    return cfg.apiKey.trim().length > 0;
+    return canReviewTexts(await configService.getMany(db, TEXT_SETTINGS));
   }
 
   private generateCacheKey(paragraph: string, style: string, level: string): string {
@@ -270,7 +250,7 @@ The JSON must follow this format:
     if (isOpenAiEndpoint(cfg.endpoint)) {
       body['response_format'] = { type: 'json_object' };
     }
-    if (cfg.endpoint === ANTHROPIC_ENDPOINT) {
+    if (cfg.endpoint === ENDPOINTS.anthropic) {
       body['max_completion_tokens'] = ANTHROPIC_MAX_TOKENS;
     }
     return body;

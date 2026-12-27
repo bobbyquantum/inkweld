@@ -46,6 +46,8 @@ describe('AdminAiProvidersComponent', () => {
         hasApiKey: true,
         supportsImages: true,
         supportsText: true,
+        imageEnabled: true,
+        textEnabled: true,
       },
       {
         id: 'openrouter',
@@ -54,6 +56,8 @@ describe('AdminAiProvidersComponent', () => {
         hasApiKey: false,
         supportsImages: true,
         supportsText: true,
+        imageEnabled: false,
+        textEnabled: false,
       },
       {
         id: 'anthropic',
@@ -62,6 +66,7 @@ describe('AdminAiProvidersComponent', () => {
         hasApiKey: false,
         supportsImages: false,
         supportsText: true,
+        textEnabled: false,
       },
       {
         id: 'stable-diffusion',
@@ -72,6 +77,7 @@ describe('AdminAiProvidersComponent', () => {
         supportsText: false,
         requiresEndpoint: true,
         hasEndpoint: false,
+        imageEnabled: false,
       },
       {
         id: 'falai',
@@ -80,6 +86,7 @@ describe('AdminAiProvidersComponent', () => {
         hasApiKey: false,
         supportsImages: true,
         supportsText: false,
+        imageEnabled: false,
       },
     ] satisfies ProviderStatus[],
   });
@@ -108,6 +115,11 @@ describe('AdminAiProvidersComponent', () => {
           of({ success: true } satisfies ProviderSuccessResponse)
         ),
       setAiProviderImageEnabled: vi
+        .fn()
+        .mockReturnValue(
+          of({ success: true } satisfies ProviderSuccessResponse)
+        ),
+      setAiProviderTextEnabled: vi
         .fn()
         .mockReturnValue(
           of({ success: true } satisfies ProviderSuccessResponse)
@@ -475,37 +487,119 @@ describe('AdminAiProvidersComponent', () => {
     });
   });
 
-  describe('switch', () => {
-    const toggle = (id: string) =>
-      find(id, `toggle-${id}`)!.querySelector<HTMLButtonElement>('button')!;
+  describe('switches', () => {
+    const toggle = (id: string, name = 'toggle') =>
+      find(id, `${name}-${id}`)?.querySelector<HTMLButtonElement>('button');
+
+    const isOn = (id: string, name?: string) =>
+      toggle(id, name)?.getAttribute('aria-checked');
+
+    /** The server's next answer, once a switch has been used. */
+    const nextAnswer = (id: string, changes: Partial<ProviderStatus>) => {
+      const { providers } = createMockProviders();
+      mockProvidersService.getAiProvidersStatus.mockReturnValue(
+        of({
+          providers: providers.map(p =>
+            p.id === id ? { ...p, ...changes } : p
+          ),
+        }) as never
+      );
+    };
+
+    it('should be there for what a provider can do', async () => {
+      await show();
+
+      const names = component
+        .providers()
+        .map(({ id }) => [
+          id,
+          ...['toggle', 'text-toggle'].filter(name => toggle(id, name)),
+        ]);
+      expect(names).toEqual([
+        ['openai', 'toggle', 'text-toggle'],
+        ['openrouter', 'toggle', 'text-toggle'],
+        ['anthropic', 'text-toggle'],
+        ['stable-diffusion', 'toggle'],
+        ['falai', 'toggle'],
+      ]);
+      expect(card('openai').textContent).toContain('Use for images');
+      expect(card('anthropic').textContent).toContain('Use for text');
+    });
+
+    it('should stop text without stopping images', async () => {
+      await show();
+      nextAnswer('openai', { textEnabled: false });
+
+      toggle('openai', 'text-toggle')!.click();
+      await settle();
+
+      expect(
+        mockProvidersService.setAiProviderTextEnabled
+      ).toHaveBeenCalledExactlyOnceWith('openai', { enabled: false });
+      expect(
+        mockProvidersService.setAiProviderImageEnabled
+      ).not.toHaveBeenCalled();
+      expect(isOn('openai', 'text-toggle')).toBe('false');
+      expect(isOn('openai')).toBe('true');
+      expect(refreshSystemFeatures).toHaveBeenCalledOnce();
+    });
+
+    it('should allow text for a provider that makes no images', async () => {
+      await show('anthropic', { hasApiKey: true, missing: [] });
+      nextAnswer('anthropic', { hasApiKey: true, textEnabled: true });
+
+      toggle('anthropic', 'text-toggle')!.click();
+      await settle();
+
+      expect(
+        mockProvidersService.setAiProviderTextEnabled
+      ).toHaveBeenCalledExactlyOnceWith('anthropic', { enabled: true });
+      expect(isOn('anthropic', 'text-toggle')).toBe('true');
+    });
+
+    it('should go back when the change is not saved', async () => {
+      const open = vi.spyOn(
+        fixture.debugElement.injector.get(MatSnackBar),
+        'open'
+      );
+      await show();
+      mockProvidersService.setAiProviderTextEnabled.mockReturnValue(
+        throwError(() => new Error('no connection'))
+      );
+
+      toggle('openai', 'text-toggle')!.click();
+      await settle();
+
+      expect(isOn('openai', 'text-toggle')).toBe('true');
+      expect(open).toHaveBeenCalledExactlyOnceWith(
+        'Failed to update OpenAI',
+        expect.anything(),
+        expect.anything()
+      );
+    });
 
     it('should wait for what the provider needs', async () => {
       await show('stable-diffusion', {
         missing: [ProviderStatusMissing.Endpoint],
       });
 
-      expect(toggle('stable-diffusion').disabled).toBe(true);
+      expect(toggle('stable-diffusion')!.disabled).toBe(true);
       expect(component.providers()[3].missing).toEqual(['endpoint']);
     });
 
     it('should work for Stable Diffusion without a key', async () => {
-      await show('stable-diffusion', {
-        hasApiKey: false,
-        hasEndpoint: true,
-        missing: [],
-        imageEnabled: true,
-      });
-      expect(toggle('stable-diffusion').disabled).toBe(false);
+      const ready = { hasApiKey: false, hasEndpoint: true, missing: [] };
+      await show('stable-diffusion', { ...ready, imageEnabled: true });
+      expect(toggle('stable-diffusion')!.disabled).toBe(false);
+      nextAnswer('stable-diffusion', { ...ready, imageEnabled: false });
 
-      toggle('stable-diffusion').click();
+      toggle('stable-diffusion')!.click();
       await settle();
 
       expect(
         mockProvidersService.setAiProviderImageEnabled
       ).toHaveBeenCalledWith('stable-diffusion', { enabled: false });
-      expect(toggle('stable-diffusion').getAttribute('aria-checked')).toBe(
-        'false'
-      );
+      expect(isOn('stable-diffusion')).toBe('false');
     });
 
     it('should turn a provider off whose key is gone', async () => {
@@ -514,7 +608,7 @@ describe('AdminAiProvidersComponent', () => {
         imageEnabled: true,
       });
 
-      expect(toggle('falai').disabled).toBe(false);
+      expect(toggle('falai')!.disabled).toBe(false);
     });
   });
 

@@ -314,6 +314,54 @@ describe('AdminAiTextSettingsComponent', () => {
       );
     });
 
+    describe('when the default provider reviews nothing', () => {
+      const problem = async (
+        provider: string,
+        changes: Record<string, Partial<ConfigValue>> = {}
+      ) => {
+        const config = createMockConfig();
+        const store = (key: string, value: Partial<ConfigValue>) => {
+          config[key] = { key, value: '', source: 'database', ...value };
+        };
+        store('AI_TEXT_DEFAULT_PROVIDER', { value: provider });
+        for (const [key, value] of Object.entries(changes)) store(key, value);
+        mockConfigService.getAllConfig.mockResolvedValue(config);
+        await fixture.whenStable();
+        await component.loadConfig();
+        await fixture.whenStable();
+        const notice = fixture.debugElement.query(
+          By.css('[data-testid="ai-text-provider-problem"]')
+        );
+        return (notice?.nativeElement as HTMLElement | undefined)?.textContent;
+      };
+      const KEY = { AI_OPENROUTER_API_KEY: { value: '********' } };
+
+      it('should name a missing key', async () => {
+        expect(await problem('openrouter')).toContain(
+          'because OpenRouter has no API key yet'
+        );
+      });
+
+      it('should name a switch that is off', async () => {
+        const off = { AI_TEXT_OPENROUTER_ENABLED: { value: 'false' } };
+
+        expect(await problem('openrouter', { ...KEY, ...off })).toContain(
+          'because OpenRouter is switched off for text'
+        );
+      });
+
+      it('should be quiet about a switch that nobody has used', async () => {
+        const unused = {
+          AI_TEXT_OPENROUTER_ENABLED: { value: '', source: 'default' as const },
+        };
+
+        expect(
+          await problem('openrouter', { ...KEY, ...unused })
+        ).toBeUndefined();
+        expect(await problem('openai')).toBeUndefined();
+      });
+    });
+
     it('should offer or hide AI in the app without a reload', async () => {
       const refresh = mockSystemConfigService.refreshSystemFeatures;
       await component.loadConfig();

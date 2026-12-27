@@ -105,6 +105,21 @@
               <span class="setting-description">{{
                 'admin.aiText.defaultProviderDesc' | transloco
               }}</span>
+              @if (providerProblem(); as problem) {
+                <span
+                  class="setting-problem"
+                  data-testid="ai-text-provider-problem">
+                  <mat-icon>warning</mat-icon>
+                  <span>
+                    {{
+                      problem.text | transloco: { provider: problem.provider }
+                    }}
+                    <a routerLink="/admin/ai-providers">{{
+                      'admin.aiText.openProviders' | transloco
+                    }}</a>
+                  </span>
+                </span>
+              }
             </div>
             <mat-form-field appearance="outline" class="provider-select">
               <mat-select

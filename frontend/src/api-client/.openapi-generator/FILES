@@ -228,6 +228,7 @@ model/set-image-enabled-request.ts
 model/set-provider-account-id-request.ts
 model/set-provider-endpoint-request.ts
 model/set-provider-key-request.ts
+model/set-text-enabled-request.ts
 model/share-link-response.ts
 model/snapshot-with-content.ts
 model/storage-usage-projects-inner.ts

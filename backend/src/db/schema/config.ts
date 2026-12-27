@@ -516,7 +516,8 @@ export const CONFIG_KEYS = {
   },
   AI_TEXT_OPENAI_ENABLED: {
     category: 'ai' as ConfigCategory,
-    description: 'Enable OpenAI for text-to-text features',
+    description:
+      'Whether texts may be sent to OpenAI (AI review, prompt optimization). On until it is switched off.',
     encrypted: false,
     envVar: 'AI_TEXT_OPENAI_ENABLED',
     type: 'boolean' as const,
@@ -530,7 +531,8 @@ export const CONFIG_KEYS = {
   },
   AI_TEXT_OPENROUTER_ENABLED: {
     category: 'ai' as ConfigCategory,
-    description: 'Enable OpenRouter for text-to-text features',
+    description:
+      'Whether texts may be sent to OpenRouter (AI review, prompt optimization). On until it is switched off.',
     encrypted: false,
     envVar: 'AI_TEXT_OPENROUTER_ENABLED',
     type: 'boolean' as const,
@@ -544,7 +546,8 @@ export const CONFIG_KEYS = {
   },
   AI_TEXT_ANTHROPIC_ENABLED: {
     category: 'ai' as ConfigCategory,
-    description: 'Enable Anthropic Claude for text-to-text features',
+    description:
+      'Whether texts may be sent to Anthropic (AI review, prompt optimization). On until it is switched off.',
     encrypted: false,
     envVar: 'AI_TEXT_ANTHROPIC_ENABLED',
     type: 'boolean' as const,

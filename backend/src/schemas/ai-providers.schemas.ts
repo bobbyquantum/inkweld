@@ -59,6 +59,10 @@ export const ProviderStatusSchema = z
     imageEnabledExplicit: z.boolean().optional().openapi({
       description: 'Whether the enabled state was explicitly set (vs auto-detected from API key)',
     }),
+    textEnabled: z
+      .boolean()
+      .optional()
+      .openapi({ description: 'Whether texts may be sent to this provider, for reviews' }),
   })
   .openapi('ProviderStatus');
 
@@ -109,6 +113,12 @@ export const SetImageEnabledRequestSchema = z
     enabled: z.boolean().openapi({ description: 'Whether image generation is enabled' }),
   })
   .openapi('SetImageEnabledRequest');
+
+export const SetTextEnabledRequestSchema = z
+  .object({
+    enabled: z.boolean().openapi({ description: 'Whether texts may be sent to the provider' }),
+  })
+  .openapi('SetTextEnabledRequest');
 
 export const OpenRouterModelSchema = z
   .object({

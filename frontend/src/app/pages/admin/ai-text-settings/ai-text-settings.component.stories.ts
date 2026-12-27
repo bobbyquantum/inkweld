@@ -134,6 +134,25 @@ export const WithdrawnModel: Story = {
   },
 };
 
+/** The default provider may not get any text: AI Providers has it switched off. */
+export const ProviderSwitchedOff: Story = {
+  decorators: [
+    adminApp({
+      'GET /api/v1/admin/config': settings({
+        AI_TEXT_ENABLED: 'true',
+        AI_TEXT_DEFAULT_PROVIDER: 'openrouter',
+        AI_OPENROUTER_API_KEY: '********',
+        AI_TEXT_OPENROUTER_ENABLED: 'false',
+      }),
+    }),
+  ],
+  play: async ({ canvas }) => {
+    await expect(
+      await canvas.findByTestId('ai-text-provider-problem')
+    ).toHaveTextContent('OpenRouter is switched off for text');
+  },
+};
+
 /** Switched on before any provider has a key, so no model can be picked. */
 export const NoProviders: Story = {
   decorators: [

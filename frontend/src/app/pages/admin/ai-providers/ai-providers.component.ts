@@ -79,7 +79,29 @@ const ENDPOINT_EXAMPLES: Record<string, string | undefined> = {
   comfyui: 'admin.aiProviders.endpointPlaceholderComfyui',
 };
 
-/** What to do first when the switch of a provider can't be used yet. */
+/** What a provider can be used for, each with a switch of its own. */
+const USES = {
+  images: {
+    testId: 'toggle',
+    label: 'admin.aiProviders.useForImages',
+    onHint: 'admin.aiProviders.imagesOnHint',
+    offHint: 'admin.aiProviders.imagesOffHint',
+    turnedOn: 'admin.aiProviders.imagesTurnedOn',
+    turnedOff: 'admin.aiProviders.imagesTurnedOff',
+  },
+  text: {
+    testId: 'text-toggle',
+    label: 'admin.aiProviders.useForText',
+    onHint: 'admin.aiProviders.textOnHint',
+    offHint: 'admin.aiProviders.textOffHint',
+    turnedOn: 'admin.aiProviders.textTurnedOn',
+    turnedOff: 'admin.aiProviders.textTurnedOff',
+  },
+} as const;
+
+type UseName = keyof typeof USES;
+
+/** What to do first when the switches of a provider can't be used yet. */
 const MISSING_HINTS: Record<ProviderStatusMissing, string> = {
   [ProviderStatusMissing.ApiKey]: 'admin.aiProviders.configureFirst',
   [ProviderStatusMissing.Endpoint]: 'admin.aiProviders.configureEndpointFirst',
@@ -100,7 +122,13 @@ interface SettingState {
   typed?: string;
 }
 
+interface UseState {
+  name: UseName;
+  isOn: boolean;
+}
+
 interface ProviderUIState extends ProviderStatus {
+  uses: UseState[];
   settings: SettingState[];
   isSaving: boolean;
 }
@@ -136,6 +164,16 @@ function settingsOf(provider: ProviderStatus): SettingState[] {
   return settings;
 }
 
+/** The switches a provider has, as the server says they are now. */
+function usesOf({ imageEnabled, textEnabled }: ProviderStatus): UseState[] {
+  const uses: UseState[] = [];
+  if (imageEnabled !== undefined) {
+    uses.push({ name: 'images', isOn: imageEnabled });
+  }
+  if (textEnabled !== undefined) uses.push({ name: 'text', isOn: textEnabled });
+  return uses;
+}
+
 @Component({
   selector: 'app-admin-ai-providers',
   imports: [
@@ -164,6 +202,7 @@ export class AdminAiProvidersComponent implements OnInit {
   protected readonly settleToggle = settleToggle;
 
   protected readonly texts = SETTINGS;
+  protected readonly useTexts = USES;
 
   readonly isLoading = signal(true);
   readonly error = signal<Error | null>(null);
@@ -191,6 +230,7 @@ export class AdminAiProvidersComponent implements OnInit {
           const card = before.get(provider.id);
           return {
             ...provider,
+            uses: usesOf(provider),
             settings: settingsOf(provider).map(setting => ({
               ...setting,
               typed: card?.settings.find(s => s.name === setting.name)?.typed,
@@ -309,29 +349,24 @@ export class AdminAiProvidersComponent implements OnInit {
     this.updateProvider(provider.id, { isSaving: true });
     try {
       await firstValueFrom(request);
-      this.say(texts.done, provider, 'dismiss', 3000);
+      this.say(texts.done, provider);
       if (field) this.setTyped(provider, field, undefined);
       // The app offers AI only where a provider can do the work.
       this.systemConfigService.refreshSystemFeatures();
       await this.loadProviders();
     } catch (err) {
       console.error(`Failed to change ${provider.name}:`, err);
-      this.say(texts.failed, provider, 'dismiss', 3000);
+      this.say(texts.failed, provider);
     } finally {
       this.updateProvider(provider.id, { isSaving: false });
     }
   }
 
-  private say(
-    text: string,
-    provider: ProviderUIState,
-    action: string,
-    duration: number
-  ): void {
+  private say(text: string, provider: ProviderUIState): void {
     this.snackBar.open(
       this.transloco.translate(text, { provider: provider.name }),
-      this.transloco.translate(action),
-      { duration }
+      this.transloco.translate('dismiss'),
+      { duration: 3000 }
     );
   }
 
@@ -371,13 +406,16 @@ export class AdminAiProvidersComponent implements OnInit {
     return example || SETTINGS[name].placeholder;
   }
 
-  /** Why the switch of a provider can't be used yet, or what it does. */
-  protected switchHint(provider: ProviderUIState): string {
+  /** Why a switch can't be used yet, or what it means as it stands. */
+  protected switchHint(provider: ProviderUIState, use: UseState): string {
     const missing = provider.missing?.[0];
     if (missing) return MISSING_HINTS[missing];
-    return provider.imageEnabled
-      ? 'admin.aiProviders.disableProvider'
-      : 'admin.aiProviders.enableProvider';
+    const { onHint, offHint } = USES[use.name];
+    return use.isOn ? onHint : offHint;
+  }
+
+  protected isInUse(provider: ProviderUIState): boolean {
+    return provider.uses.some(use => use.isOn);
   }
 
   getProviderIcon(providerId: string): string {
@@ -399,42 +437,26 @@ export class AdminAiProvidersComponent implements OnInit {
     return providerId === 'openrouter' || providerId === 'falai';
   }
 
-  async toggleProviderEnabled(provider: ProviderUIState): Promise<void> {
-    const newEnabled = !provider.imageEnabled;
-    this.updateProvider(provider.id, { isSaving: true });
-
-    try {
-      await firstValueFrom(
-        this.providersService.setAiProviderImageEnabled(provider.id, {
-          enabled: newEnabled,
-        })
-      );
-
-      this.updateProvider(provider.id, {
-        imageEnabled: newEnabled,
-        imageEnabledExplicit: true,
-        isSaving: false,
-      });
-
-      this.systemConfigService.refreshSystemFeatures();
-      this.say(
-        newEnabled
-          ? 'admin.aiProviders.turnedOn'
-          : 'admin.aiProviders.turnedOff',
-        provider,
-        'close',
-        2000
-      );
-    } catch (err) {
-      console.error(`Failed to toggle ${provider.name}:`, err);
-      this.updateProvider(provider.id, { isSaving: false });
-      this.say('admin.aiProviders.updateFailed', provider, 'close', 3000);
-    }
+  async toggleUse(provider: ProviderUIState, use: UseState): Promise<void> {
+    const api = this.providersService;
+    const wanted = { enabled: !use.isOn };
+    const { turnedOn, turnedOff } = USES[use.name];
+    await this.change(
+      provider,
+      use.name === 'images'
+        ? api.setAiProviderImageEnabled(provider.id, wanted)
+        : api.setAiProviderTextEnabled(provider.id, wanted),
+      {
+        done: wanted.enabled ? turnedOn : turnedOff,
+        failed: 'admin.aiProviders.updateFailed',
+      }
+    );
   }
 
-  /** Whether a provider is on now, for a toggle that has just been moved. */
-  protected providerEnabled(id: string): boolean {
-    return this.providers().find(p => p.id === id)?.imageEnabled ?? false;
+  /** Whether a switch is on now, for a toggle that has just been moved. */
+  protected isOn(id: string, name: UseName): boolean {
+    const provider = this.providers().find(p => p.id === id);
+    return provider?.uses.some(use => use.name === name && use.isOn) ?? false;
   }
 
   getCapabilityLabel(provider: ProviderStatus): string {

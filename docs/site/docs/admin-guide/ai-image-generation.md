@@ -90,8 +90,9 @@ The **Custom Image Sizes** card on **Admin → AI Images** adds your own entries
 
 ### Provider Setup
 
-On **Admin → AI Providers**, press **Add Key** on a provider's card and enter your API key. The provider is on from then on. Stable Diffusion needs an endpoint instead of a key, and Workers AI an account ID as well.
+On **Admin → AI Providers**, press **Add Key** on a provider's card and enter your API key. The provider can be used from then on. Stable Diffusion and ComfyUI need an endpoint instead of a key, and Workers AI an account ID as well.
 
+- **Use for images** and **Use for text** say what a provider may be used for. Turn one off and nothing of that kind is sent there any more. With **Use for text** off, AI review is not offered while this is the default provider of **Admin → AI Text**, nor **Improve with AI** while the model for image prompts runs there.
 - The card says which settings are there, and shows the address of a server of your own. A key is never shown.
 - **Delete Key** removes a saved key for every AI feature at once. To remove an endpoint or an account ID, press **Update Endpoint** or **Update Account ID**, empty the field and save. Without an endpoint, the **OpenAI Compatible** provider uses OpenAI's own address.
 - What comes from the server's environment is marked as such. It can't be removed on this page, but a value saved here is used instead, and once that is removed the environment counts again.
@@ -182,7 +183,7 @@ WORKERSAI_ACCOUNT_ID=your-cloudflare-account-id
 WORKERSAI_API_TOKEN=your-workers-ai-api-token
 ```
 
-A provider is on as soon as its key (or endpoint) is set, so the `AI_IMAGE_*_ENABLED` variables are mainly for turning one off. `AI_IMAGE_ENABLED` is on by default only when `OPENAI_API_KEY` is set.
+A provider is on as soon as its key (or endpoint) is set, so the `AI_IMAGE_*_ENABLED` variables are mainly for turning one off. For text, that is what `AI_TEXT_OPENAI_ENABLED`, `AI_TEXT_OPENROUTER_ENABLED` and `AI_TEXT_ANTHROPIC_ENABLED` are for. `AI_IMAGE_ENABLED` is on by default only when `OPENAI_API_KEY` is set.
 
 These keys are shared with the AI text features (linting, Auto-Review, prompt optimization), which read `OPENAI_API_KEY`, `OPENROUTER_API_KEY` and `ANTHROPIC_API_KEY` from the same place. The environment does not create image profiles; add those in the admin panel.
 

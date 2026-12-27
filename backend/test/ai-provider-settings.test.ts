@@ -30,8 +30,13 @@ const KEYS = [
   'AI_TEXT_DEFAULT_PROVIDER',
   'AI_OPENAI_API_KEY',
   'AI_OPENAI_ENDPOINT',
+  'AI_IMAGE_ENABLED',
   'AI_IMAGE_OPENAI_ENABLED',
+  'AI_TEXT_OPENAI_ENABLED',
+  'AI_ANTHROPIC_API_KEY',
+  'AI_TEXT_ANTHROPIC_ENABLED',
   'AI_OPENROUTER_API_KEY',
+  'AI_TEXT_OPENROUTER_ENABLED',
   'AI_SD_API_KEY',
   'AI_SD_ENDPOINT',
   'AI_IMAGE_SD_ENABLED',
@@ -52,6 +57,7 @@ interface Status {
   accountId?: string;
   accountIdSource?: string;
   imageEnabled?: boolean;
+  textEnabled?: boolean;
 }
 
 describe('AI provider settings', () => {
@@ -83,6 +89,19 @@ describe('AI provider settings', () => {
 
   const stored = async (key: ConfigKey) =>
     (await db.select().from(config).where(eq(config.key, key))).length;
+
+  /** Whether the app offers reviews, and whether the server makes them. */
+  const reviews = async () => {
+    const { json } = await writer.request('/api/v1/config/features');
+    const { aiAutoReview } = (await json()) as { aiAutoReview: boolean };
+    return [aiAutoReview, await openAILintService.isAiEnabled(db)];
+  };
+
+  const allowTexts = async (provider = 'openai') => {
+    await configService.set(db, 'AI_KILL_SWITCH', 'false');
+    await configService.set(db, 'AI_TEXT_ENABLED', 'true');
+    await configService.set(db, 'AI_TEXT_DEFAULT_PROVIDER', provider);
+  };
 
   beforeAll(async () => {
     const { baseUrl } = await startTestServer();
@@ -152,13 +171,7 @@ describe('AI provider settings', () => {
 
   it('takes the empty value that Delete Key used to store for no key, everywhere', async () => {
     process.env.OPENAI_API_KEY = FROM_ENVIRONMENT;
-    await configService.set(db, 'AI_KILL_SWITCH', 'false');
-    await configService.set(db, 'AI_TEXT_ENABLED', 'true');
-    const reviews = async () => {
-      const { json } = await writer.request('/api/v1/config/features');
-      const { aiAutoReview } = (await json()) as { aiAutoReview: boolean };
-      return [aiAutoReview, await openAILintService.isAiEnabled(db)];
-    };
+    await allowTexts();
     expect(await reviews()).toEqual([true, true]);
 
     await configService.set(db, 'AI_OPENAI_API_KEY', '');
@@ -227,6 +240,87 @@ describe('AI provider settings', () => {
 
     await send('PUT', 'stable-diffusion/image-enabled', { enabled: false });
     expect((await status('stable-diffusion')).imageEnabled).toBe(false);
+  });
+
+  describe('switches', () => {
+    it('stop the texts without the pictures, and the pictures without the texts', async () => {
+      const uses = async () => {
+        const { imageEnabled, textEnabled } = await status('openai');
+        const { json } = await writer.request('/api/v1/config/features');
+        const offered = (await json()) as { aiAutoReview: boolean; aiImageGeneration: boolean };
+        return {
+          pictures: [imageEnabled, offered.aiImageGeneration],
+          texts: [textEnabled, offered.aiAutoReview, await openAILintService.isAiEnabled(db)],
+        };
+      };
+      const ON = [true, true, true];
+      const OFF = [false, false, false];
+      await allowTexts();
+      await configService.set(db, 'AI_IMAGE_ENABLED', 'true');
+      await send('PUT', 'openai/key', { apiKey: TEST_API_KEYS.OPENAI });
+      // Nobody has touched them: with the key they are on.
+      expect(await uses()).toEqual({ pictures: [true, true], texts: ON });
+
+      expect(await send('PUT', 'openai/text-enabled', { enabled: false })).toBe(200);
+      expect(await uses()).toEqual({ pictures: [true, true], texts: OFF });
+
+      await send('PUT', 'openai/text-enabled', { enabled: true });
+      await send('PUT', 'openai/image-enabled', { enabled: false });
+      expect(await uses()).toEqual({ pictures: [false, false], texts: ON });
+    });
+
+    it('stop one provider and not the others', async () => {
+      await send('PUT', 'openai/key', { apiKey: TEST_API_KEYS.OPENAI });
+      await send('PUT', 'anthropic/key', { apiKey: TEST_API_KEYS.GENERIC });
+      expect(await send('PUT', 'anthropic/text-enabled', { enabled: false })).toBe(200);
+
+      await allowTexts('anthropic');
+      expect(await reviews()).toEqual([false, false]);
+      await allowTexts('openai');
+      expect(await reviews()).toEqual([true, true]);
+
+      expect((await status('anthropic')).textEnabled).toBe(false);
+      expect(await send('PUT', 'anthropic/text-enabled', { enabled: true })).toBe(200);
+      await allowTexts('anthropic');
+      expect(await reviews()).toEqual([true, true]);
+    });
+
+    it('can be set in the environment', async () => {
+      process.env.OPENAI_API_KEY = FROM_ENVIRONMENT;
+      process.env.AI_TEXT_OPENAI_ENABLED = 'false';
+      await allowTexts();
+
+      expect((await status('openai')).textEnabled).toBe(false);
+      expect(await reviews()).toEqual([false, false]);
+    });
+
+    it('are off as long as the provider has no key', async () => {
+      await allowTexts();
+      expect((await status('openai')).textEnabled).toBe(false);
+      expect(await reviews()).toEqual([false, false]);
+
+      // The key is what makes the difference, also when the switch was used.
+      await send('PUT', 'openai/text-enabled', { enabled: true });
+      expect(await reviews()).toEqual([false, false]);
+    });
+
+    it('exist only for what a provider can do', async () => {
+      expect((await status('anthropic')).imageEnabled).toBeUndefined();
+      expect((await status('falai')).textEnabled).toBeUndefined();
+      expect(await send('PUT', 'anthropic/image-enabled', { enabled: true })).toBe(400);
+      expect(await send('PUT', 'falai/text-enabled', { enabled: true })).toBe(400);
+      expect(await send('PUT', 'nobody/text-enabled', { enabled: true })).toBe(400);
+    });
+
+    it('are for administrators', async () => {
+      const { response } = await writer.request('/api/v1/ai/providers/openai/text-enabled', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ enabled: false }),
+      });
+      expect(response.status).toBe(403);
+      expect(await stored('AI_TEXT_OPENAI_ENABLED')).toBe(0);
+    });
   });
 
   describe('lists of models', () => {

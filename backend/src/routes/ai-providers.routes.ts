@@ -29,6 +29,7 @@ import {
   SetProviderAccountIdRequestSchema,
   SetProviderEndpointRequestSchema,
   SetProviderKeyRequestSchema,
+  SetTextEnabledRequestSchema,
   SuccessResponseSchema,
   WorkersAiModelsResponseSchema,
 } from '../schemas/ai-providers.schemas';
@@ -37,6 +38,7 @@ import {
   type ProviderDef,
   getAppName,
   getAppUrl,
+  isProviderOn,
 } from '../services/ai-provider-definitions';
 import type { ConfigKey } from '../db/schema/config';
 import type { AppContext, DatabaseInstance } from '../types/context';
@@ -82,6 +84,7 @@ const STATUS_SETTINGS = PROVIDER_DEFINITIONS.flatMap((def) => [
   def.endpointConfigKey,
   def.accountIdConfigKey,
   def.imageEnabledConfigKey,
+  def.textEnabledConfigKey,
 ]).filter((key) => key !== undefined);
 
 /** A setting that is there: what it says, and where it comes from. */
@@ -103,9 +106,8 @@ function providerStatus(
     accountId: present(read(def.accountIdConfigKey)),
   };
   const missing = def.needs.filter((need) => !set[need]);
-  // A switch that nobody has touched is on once the provider has what it needs.
-  const imageSwitch = read(def.imageEnabledConfigKey);
-  const imageEnabledExplicit = imageSwitch && imageSwitch.source !== 'default';
+  const images = read(def.imageEnabledConfigKey);
+  const texts = read(def.textEnabledConfigKey);
 
   return {
     id: def.id,
@@ -124,12 +126,9 @@ function providerStatus(
     hasAccountId: def.accountIdConfigKey && !!set.accountId,
     accountId: forAdmin ? set.accountId?.value : undefined,
     accountIdSource: set.accountId?.source,
-    imageEnabled:
-      imageSwitch &&
-      (imageEnabledExplicit
-        ? imageSwitch.value === 'true' || imageSwitch.value === '1'
-        : missing.length === 0),
-    imageEnabledExplicit,
+    imageEnabled: images && isProviderOn(images, !missing.length),
+    imageEnabledExplicit: images && images.source !== 'default',
+    textEnabled: texts && isProviderOn(texts, !missing.length),
   };
 }
 
@@ -426,6 +425,64 @@ aiProvidersRoutes.openapi(setImageEnabledRoute, async (c) => {
   }
 
   await saveSetting(db, provider.imageEnabledConfigKey, enabled ? 'true' : 'false');
+
+  return c.json({ success: true }, 200);
+});
+
+// Set whether a provider may get texts (admin only)
+const setTextEnabledRoute = createRoute({
+  method: 'put',
+  path: '/:providerId/text-enabled',
+  tags: ['AI Providers'],
+  summary: 'Set whether texts may go to a provider',
+  description:
+    'Allow or stop sending texts to a provider. While it is stopped, Auto-Review is not available with it.',
+  operationId: 'setAiProviderTextEnabled',
+  request: {
+    params: z.object({
+      providerId: z.string().openapi({ description: 'Provider ID' }),
+    }),
+    body: {
+      content: {
+        'application/json': { schema: SetTextEnabledRequestSchema },
+      },
+    },
+  },
+  responses: {
+    200: {
+      description: 'Text enabled state updated',
+      content: { 'application/json': { schema: SuccessResponseSchema } },
+    },
+    400: {
+      description: 'Invalid provider or provider does not support text',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    401: {
+      description: 'Unauthorized',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    403: {
+      description: 'Admin access required',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+  },
+});
+
+aiProvidersRoutes.use('/:providerId/text-enabled', requireAdmin);
+aiProvidersRoutes.openapi(setTextEnabledRoute, async (c) => {
+  const { providerId } = c.req.valid('param');
+  const { enabled } = c.req.valid('json');
+
+  const provider = PROVIDER_DEFINITIONS.find((p) => p.id === providerId);
+  if (!provider) {
+    return c.json({ error: `Unknown provider: ${providerId}` }, 400);
+  }
+
+  if (!provider.textEnabledConfigKey) {
+    return c.json({ error: `Provider ${providerId} does not support text generation` }, 400);
+  }
+
+  await saveSetting(c.get('db'), provider.textEnabledConfigKey, enabled ? 'true' : 'false');
 
   return c.json({ success: true }, 200);
 });

@@ -4,9 +4,10 @@ import {
   type ProviderStatus,
   ProviderStatusMissing,
   type SetProviderEndpointRequest,
+  type SetTextEnabledRequest,
 } from '@inkweld/index';
 import { type Meta, type StoryObj } from '@storybook/angular-vite';
-import { expect, userEvent, within } from 'storybook/test';
+import { expect, userEvent, waitFor, within } from 'storybook/test';
 
 import {
   API_PENDING,
@@ -30,6 +31,7 @@ const PROVIDERS: ProviderStatus[] = [
     requiresEndpoint: true,
     hasEndpoint: false,
     imageEnabled: false,
+    textEnabled: false,
   },
   {
     id: 'openrouter',
@@ -40,6 +42,7 @@ const PROVIDERS: ProviderStatus[] = [
     hasApiKey: false,
     missing: [ProviderStatusMissing.ApiKey],
     imageEnabled: false,
+    textEnabled: false,
   },
   {
     id: 'anthropic',
@@ -49,6 +52,7 @@ const PROVIDERS: ProviderStatus[] = [
     supportsText: true,
     hasApiKey: false,
     missing: [ProviderStatusMissing.ApiKey],
+    textEnabled: false,
   },
   {
     id: 'stable-diffusion',
@@ -118,7 +122,7 @@ const SOME_CONFIGURED = PROVIDERS.map((provider): ProviderStatus => {
         imageEnabled: true,
       };
     case 'openrouter':
-      return { ...provider, ...SAVED, imageEnabled: true };
+      return { ...provider, ...SAVED, imageEnabled: true, textEnabled: true };
     case 'falai':
     case 'anthropic':
       return { ...provider, ...SAVED };
@@ -287,6 +291,48 @@ export const RemovingAnAddress: Story = {
       await openai.findByTestId('ai-provider-endpoint-optional')
     ).toBeVisible();
     await expect(openai.queryByText(OWN_SERVER)).toBeNull();
+  },
+};
+
+/** Whether texts may go to OpenRouter in the next story. */
+let textAllowed = true;
+
+/** Text is no longer sent to a provider, which still makes images. */
+export const StoppingText: Story = {
+  beforeEach: () => {
+    textAllowed = true;
+  },
+  decorators: [
+    withProviders(
+      () => ({
+        providers: SOME_CONFIGURED.map(provider =>
+          provider.id === 'openrouter'
+            ? { ...provider, textEnabled: textAllowed }
+            : provider
+        ),
+      }),
+      {
+        'PUT /api/v1/ai/providers/openrouter/text-enabled': ({
+          body,
+        }: StoryRequest) => {
+          textAllowed = (body as SetTextEnabledRequest).enabled;
+          return { success: true };
+        },
+      }
+    ),
+  ],
+  play: async ({ canvasElement }) => {
+    const card = within(
+      await within(canvasElement).findByTestId('ai-provider-card-openrouter')
+    );
+    const text = card.getByRole('switch', { name: 'OpenRouter: Use for text' });
+    await expect(text).toBeChecked();
+    await userEvent.click(text);
+
+    await waitFor(() => expect(text).not.toBeChecked());
+    await expect(
+      card.getByRole('switch', { name: 'OpenRouter: Use for images' })
+    ).toBeChecked();
   },
 };
 

@@ -3348,6 +3348,10 @@
           "imageEnabledExplicit": {
             "type": "boolean",
             "description": "Whether the enabled state was explicitly set (vs auto-detected from API key)"
+          },
+          "textEnabled": {
+            "type": "boolean",
+            "description": "Whether texts may be sent to this provider, for reviews"
           }
         },
         "required": [
@@ -3434,6 +3438,18 @@
           "enabled": {
             "type": "boolean",
             "description": "Whether image generation is enabled"
+          }
+        },
+        "required": [
+          "enabled"
+        ]
+      },
+      "SetTextEnabledRequest": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "Whether texts may be sent to the provider"
           }
         },
         "required": [
@@ -12457,6 +12473,79 @@
           },
           "400": {
             "description": "Invalid provider or provider does not support images",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Admin access required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ai/providers/{providerId}/text-enabled": {
+      "put": {
+        "tags": [
+          "AI Providers"
+        ],
+        "summary": "Set whether texts may go to a provider",
+        "description": "Allow or stop sending texts to a provider. While it is stopped, Auto-Review is not available with it.",
+        "operationId": "setAiProviderTextEnabled",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "description": "Provider ID"
+            },
+            "required": true,
+            "description": "Provider ID",
+            "name": "providerId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetTextEnabledRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Text enabled state updated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderSuccessResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid provider or provider does not support text",
             "content": {
               "application/json": {
                 "schema": {

@@ -187,6 +187,7 @@ export * from './set-image-enabled-request';
 export * from './set-provider-account-id-request';
 export * from './set-provider-endpoint-request';
 export * from './set-provider-key-request';
+export * from './set-text-enabled-request';
 export * from './share-link-response';
 export * from './snapshot-with-content';
 export * from './storage-usage';

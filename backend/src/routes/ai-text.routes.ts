@@ -8,10 +8,12 @@ import { OpenAPIHono, createRoute, z } from '@hono/zod-openapi';
 import { requireAuth } from '../middleware/auth';
 import { userRateLimit } from '../middleware/rate-limit';
 import { requireAiEnabled } from '../utils/ai-kill-switch';
-import { configService } from '../services/config.service';
+import { isOn } from '../services/ai-provider-definitions';
+import { configService, type ConfigValue } from '../services/config.service';
 import { logger } from '../services/logger.service';
 import { resolveImagePromptModel } from '../services/image-prompt-model';
 import { isOpenAiEndpoint } from '../services/openai-lint.service';
+import { TEXT_SETTINGS, textProvider, type TextProviderId } from '../services/text-provider';
 import { stripTrailingSlashes } from '../utils/string-utils';
 import {
   DEFAULT_OPENAI_TEXT_MODELS,
@@ -19,7 +21,7 @@ import {
   DEFAULT_ANTHROPIC_TEXT_MODELS,
 } from '../config/default-text-models';
 import type { AppContext } from '../types/context';
-import type { TextProviderType } from '../types/text-generation';
+import type { TextModelInfo, TextProviderType } from '../types/text-generation';
 
 const aiTextLog = logger.child('AIText');
 const aiTextRoutes = new OpenAPIHono<AppContext>();
@@ -231,99 +233,69 @@ const statusRoute = createRoute({
   },
 });
 
+/** The models an administrator has listed, or the built-in ones. */
+function parseModels(modelsJson: string, defaultModels: TextModelInfo[]): TextModelInfo[] {
+  if (!modelsJson) return defaultModels;
+  try {
+    return JSON.parse(modelsJson);
+  } catch {
+    return defaultModels;
+  }
+}
+
 aiTextRoutes.openapi(statusRoute, async (c) => {
   const db = c.get('db');
 
-  // Get configuration values
-  const configResults = await Promise.all([
-    configService.get(db, 'AI_TEXT_ENABLED'),
-    configService.get(db, 'AI_TEXT_DEFAULT_PROVIDER'),
-    configService.get(db, 'AI_TEXT_LINT_MODEL'),
-    configService.get(db, 'AI_TEXT_IMAGE_PROMPT_MODEL'),
-    configService.get(db, 'AI_OPENAI_API_KEY'), // Shared provider key
-    configService.get(db, 'AI_TEXT_OPENAI_ENABLED'),
-    configService.get(db, 'AI_TEXT_OPENAI_MODELS'),
-    configService.get(db, 'AI_OPENROUTER_API_KEY'), // Shared provider key
-    configService.get(db, 'AI_TEXT_OPENROUTER_ENABLED'),
-    configService.get(db, 'AI_TEXT_OPENROUTER_MODELS'),
-    configService.get(db, 'AI_ANTHROPIC_API_KEY'), // Shared provider key
-    configService.get(db, 'AI_TEXT_ANTHROPIC_ENABLED'),
-    configService.get(db, 'AI_TEXT_ANTHROPIC_MODELS'),
+  const settings = await configService.getMany(db, [
+    ...TEXT_SETTINGS,
+    'AI_TEXT_LINT_MODEL',
+    'AI_TEXT_IMAGE_PROMPT_MODEL',
+    'AI_TEXT_OPENAI_MODELS',
+    'AI_TEXT_OPENROUTER_MODELS',
+    'AI_TEXT_ANTHROPIC_MODELS',
   ]);
 
-  const [
-    textEnabled,
-    defaultProvider,
-    lintModel,
-    imagePromptModel,
-    openaiApiKey,
-    openaiEnabled,
-    openaiModels,
-    openrouterApiKey,
-    openrouterEnabled,
-    openrouterModels,
-    anthropicApiKey,
-    anthropicEnabled,
-    anthropicModels,
-  ] = configResults.map((r) => r.value);
-
-  // Parse model configurations
-  const parseModels = (
-    modelsJson: string | null,
-    defaultModels: typeof DEFAULT_OPENAI_TEXT_MODELS
-  ) => {
-    if (!modelsJson) return defaultModels;
-    try {
-      return JSON.parse(modelsJson);
-    } catch {
-      return defaultModels;
-    }
+  const status = (
+    type: TextProviderId,
+    name: string,
+    listed: ConfigValue,
+    defaultModels: TextModelInfo[]
+  ): z.infer<typeof TextProviderStatusSchema> => {
+    const { apiKey, enabled } = textProvider(settings, type);
+    return {
+      type,
+      name,
+      available: !!apiKey,
+      enabled,
+      models: parseModels(listed.value, defaultModels),
+      error: apiKey ? undefined : `${name} API key not configured`,
+    };
   };
 
-  const providers: z.infer<typeof TextProviderStatusSchema>[] = [];
-
-  // OpenAI status
-  const openaiAvailable = !!openaiApiKey;
-  providers.push({
-    type: 'openai' as const,
-    name: 'OpenAI',
-    available: openaiAvailable,
-    enabled: openaiEnabled === 'true',
-    models: parseModels(openaiModels, DEFAULT_OPENAI_TEXT_MODELS),
-    error: openaiAvailable ? undefined : 'OpenAI API key not configured',
-  });
-
-  // OpenRouter status
-  const openrouterAvailable = !!openrouterApiKey;
-  providers.push({
-    type: 'openrouter' as const,
-    name: 'OpenRouter',
-    available: openrouterAvailable,
-    enabled: openrouterEnabled === 'true',
-    models: parseModels(openrouterModels, DEFAULT_OPENROUTER_TEXT_MODELS),
-    error: openrouterAvailable ? undefined : 'OpenRouter API key not configured',
-  });
-
-  // Anthropic status
-  const anthropicAvailable = !!anthropicApiKey;
-  providers.push({
-    type: 'anthropic' as const,
-    name: 'Anthropic',
-    available: anthropicAvailable,
-    enabled: anthropicEnabled === 'true',
-    models: parseModels(anthropicModels, DEFAULT_ANTHROPIC_TEXT_MODELS),
-    error: anthropicAvailable ? undefined : 'Anthropic API key not configured',
-  });
-
+  const providers = [
+    status('openai', 'OpenAI', settings.AI_TEXT_OPENAI_MODELS, DEFAULT_OPENAI_TEXT_MODELS),
+    status(
+      'openrouter',
+      'OpenRouter',
+      settings.AI_TEXT_OPENROUTER_MODELS,
+      DEFAULT_OPENROUTER_TEXT_MODELS
+    ),
+    status(
+      'anthropic',
+      'Anthropic',
+      settings.AI_TEXT_ANTHROPIC_MODELS,
+      DEFAULT_ANTHROPIC_TEXT_MODELS
+    ),
+  ];
   const anyAvailable = providers.some((p) => p.available && p.enabled);
 
   return c.json(
     {
-      available: anyAvailable && textEnabled === 'true',
+      available: anyAvailable && isOn(settings.AI_TEXT_ENABLED),
       providers,
-      defaultProvider: (defaultProvider as TextProviderType) || undefined,
-      lintModel: lintModel || undefined,
-      imagePromptModel: imagePromptModel || undefined,
+      defaultProvider: (settings.AI_TEXT_DEFAULT_PROVIDER.value as TextProviderType) || undefined,
+      lintModel: settings.AI_TEXT_LINT_MODEL.value || undefined,
+      imagePromptModel: settings.AI_TEXT_IMAGE_PROMPT_MODEL.value || undefined,
     },
     200
   );
@@ -426,8 +398,6 @@ ${body.maxLength ? 'Maximum length: approximately ' + body.maxLength + ' charact
       case 'anthropic':
         optimizedPrompt = await callAnthropic(apiKey, model, systemPrompt, body.rawInput);
         break;
-      default:
-        return c.json({ error: 'Invalid provider' }, 400);
     }
   } catch (error) {
     aiTextLog.error('Error optimizing prompt', error);
@@ -475,12 +445,13 @@ function withoutThoughts(content: string): string {
   return rest.trimStart().startsWith('<think>') ? '' : rest;
 }
 
+/** Asks OpenAI, or the administrator's own server that speaks its language. */
 async function callOpenAI(
   apiKey: string,
   model: string,
   systemPrompt: string,
   userInput: string,
-  endpoint: string | null
+  endpoint: string
 ): Promise<string> {
   const baseUrl = stripTrailingSlashes(endpoint || 'https://api.openai.com/v1');
   const response = await fetch(`${baseUrl}/chat/completions`, {
@@ -497,7 +468,7 @@ async function callOpenAI(
         { role: 'user', content: userInput },
       ],
       // Other servers know this limit by one name or by another: none is sent
-      ...(isOpenAiEndpoint(endpoint ?? undefined) && {
+      ...(isOpenAiEndpoint(endpoint) && {
         max_completion_tokens: MAX_ANSWER_TOKENS,
       }),
     }),

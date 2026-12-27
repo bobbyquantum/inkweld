@@ -73,6 +73,10 @@ export interface ProviderStatus {
    * Whether the enabled state was explicitly set (vs auto-detected from API key)
    */
   imageEnabledExplicit?: boolean;
+  /**
+   * Whether texts may be sent to this provider, for reviews
+   */
+  textEnabled?: boolean;
 }
 export enum ProviderStatusMissing {
   ApiKey = 'apiKey',

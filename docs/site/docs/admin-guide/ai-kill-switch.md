@@ -22,7 +22,7 @@ When the kill switch is **on** (the default):
 When the kill switch is **off**, features still only appear when they are configured:
 
 - Image generation needs **Enable Image Generation** and at least one working provider
-- AI linting and Auto-Review need **Enable Text Generation** (Admin → AI Text) and an API key for the **default text provider**
+- AI linting and Auto-Review need **Enable Text Generation** (Admin → AI Text), an API key for the **default text provider**, and its switch **Use for text** (Admin → AI Providers), which is on until you turn it off
 - MCP additionally needs the **MCP Access** setting, which is on by default
 
 ## What the server enforces

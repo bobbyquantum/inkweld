@@ -27,7 +27,7 @@
         <mat-card
           class="provider-card"
           [class.configured]="!provider.missing?.length"
-          [class.enabled]="provider.imageEnabled"
+          [class.enabled]="isInUse(provider)"
           [attr.data-testid]="'ai-provider-card-' + provider.id">
           <mat-card-header>
             @if (isSvgIcon(provider.id)) {
@@ -48,32 +48,34 @@
           <mat-card-content>
             <p class="provider-description">{{ provider.description }}</p>
 
-            <!-- Enable/Disable toggle -->
-            <div class="toggle-row">
-              <span class="toggle-label">{{
-                'admin.aiProviders.enabled' | transloco
-              }}</span>
-              <mat-slide-toggle
-                [checked]="provider.imageEnabled ?? false"
-                [aria-label]="
-                  provider.name +
-                  ': ' +
-                  ('admin.aiProviders.enabled' | transloco)
-                "
-                (change)="
-                  settleToggle(
-                    $event.source,
-                    toggleProviderEnabled(provider),
-                    () => providerEnabled(provider.id)
-                  )
-                "
-                [disabled]="
-                  provider.isSaving ||
-                  (!!provider.missing?.length && !provider.imageEnabled)
-                "
-                [matTooltip]="switchHint(provider) | transloco"
-                [attr.data-testid]="'ai-provider-toggle-' + provider.id">
-              </mat-slide-toggle>
+            <div class="toggles">
+              @for (use of provider.uses; track use.name) {
+                @let text = useTexts[use.name];
+                <div class="toggle-row">
+                  <span class="toggle-label">{{ text.label | transloco }}</span>
+                  <mat-slide-toggle
+                    [checked]="use.isOn"
+                    [aria-label]="
+                      provider.name + ': ' + (text.label | transloco)
+                    "
+                    (change)="
+                      settleToggle(
+                        $event.source,
+                        toggleUse(provider, use),
+                        () => isOn(provider.id, use.name)
+                      )
+                    "
+                    [disabled]="
+                      provider.isSaving ||
+                      (!!provider.missing?.length && !use.isOn)
+                    "
+                    [matTooltip]="switchHint(provider, use) | transloco"
+                    [attr.data-testid]="
+                      'ai-provider-' + text.testId + '-' + provider.id
+                    ">
+                  </mat-slide-toggle>
+                </div>
+              }
             </div>
 
             @for (setting of provider.settings; track setting.name) {

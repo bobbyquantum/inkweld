@@ -4,6 +4,7 @@ import { PROTOCOL_VERSION, MIN_CLIENT_VERSION } from '../config/protocol';
 import { resolveImagePromptModel } from '../services/image-prompt-model';
 import { imageGenerationService } from '../services/image-generation.service';
 import { configService } from '../services/config.service';
+import { canReviewTexts, TEXT_SETTINGS } from '../services/text-provider';
 import { getPasswordPolicy } from '../services/password-validation.service';
 import { LEGAL_DOCUMENTS, legalService } from '../services/legal.service';
 import type { AppContext } from '../types/context';
@@ -227,11 +228,7 @@ configRoutes.openapi(getFeaturesRoute, async (c) => {
   const [cfg, passwordPolicy, legal] = await Promise.all([
     configService.getMany(db, [
       'AI_KILL_SWITCH',
-      'AI_TEXT_ENABLED',
-      'AI_TEXT_DEFAULT_PROVIDER',
-      'AI_OPENROUTER_API_KEY',
-      'AI_ANTHROPIC_API_KEY',
-      'AI_OPENAI_API_KEY',
+      ...TEXT_SETTINGS,
       'USER_APPROVAL_REQUIRED',
       'EMAIL_ENABLED',
       'REQUIRE_EMAIL',
@@ -251,26 +248,14 @@ configRoutes.openapi(getFeaturesRoute, async (c) => {
   const aiKillSwitch = resolveAiKillSwitch(cfg.AI_KILL_SWITCH.value);
 
   // If kill switch is ON (enabled = true), all AI features are disabled
-  let hasOpenAI = false;
+  let hasTextReview = false;
   let hasImagePrompt = false;
   let hasImageGeneration = false;
 
   if (!aiKillSwitch) {
     // Kill switch is OFF, check actual AI availability
-    if (isTruthy(cfg.AI_TEXT_ENABLED.value)) {
-      // Check if the configured default provider has an API key
-      const provider = cfg.AI_TEXT_DEFAULT_PROVIDER.value || 'openai';
-      let providerKey: string;
-      if (provider === 'openrouter') {
-        providerKey = cfg.AI_OPENROUTER_API_KEY.value;
-      } else if (provider === 'anthropic') {
-        providerKey = cfg.AI_ANTHROPIC_API_KEY.value;
-      } else {
-        providerKey = cfg.AI_OPENAI_API_KEY.value;
-      }
-      hasOpenAI = providerKey.trim().length > 0;
-      hasImagePrompt = !('error' in (await resolveImagePromptModel(db)));
-    }
+    hasTextReview = canReviewTexts(cfg);
+    hasImagePrompt = !('error' in (await resolveImagePromptModel(db)));
 
     // Check if ANY image generation provider is available
     // This properly checks OpenAI, OpenRouter, Fal.ai, and Stable Diffusion
@@ -289,7 +274,7 @@ configRoutes.openapi(getFeaturesRoute, async (c) => {
   return c.json({
     aiKillSwitch,
     aiKillSwitchLockedByEnv: lockedByEnv,
-    aiAutoReview: hasOpenAI,
+    aiAutoReview: hasTextReview,
     aiImagePrompt: hasImagePrompt,
     aiImageGeneration: hasImageGeneration,
     appMode,

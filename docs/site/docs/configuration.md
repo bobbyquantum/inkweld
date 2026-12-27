@@ -1130,7 +1130,7 @@ wrangler secret put SESSION_SECRET --env production
 | `AI_TEXT_LINT_PROMPT`                                               | -                                   | Custom system prompt for AI review                                                                                                                          |
 | `AI_TEXT_IMAGE_PROMPT_MODEL`                                        | -                                   | Model used to optimise image prompts (empty = a small model of the default provider, or the Auto-Review model of your own server)                           |
 | `AI_TEXT_IMAGE_PROMPT_TEMPLATE`                                     | -                                   | Custom system prompt for image prompt optimisation                                                                                                          |
-| `AI_TEXT_OPENAI_ENABLED / _OPENROUTER_ENABLED / _ANTHROPIC_ENABLED` | `false`                             | Enable each text provider                                                                                                                                   |
+| `AI_TEXT_OPENAI_ENABLED / _OPENROUTER_ENABLED / _ANTHROPIC_ENABLED` | `true` if its key is set            | Whether text may be sent to each provider                                                                                                                   |
 | `AI_TEXT_*_MODELS`                                                  | -                                   | JSON array of text models offered per provider                                                                                                              |
 
 ---

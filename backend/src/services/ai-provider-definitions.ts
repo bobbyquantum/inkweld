@@ -2,6 +2,7 @@
  * Static AI provider definitions and request-environment helpers.
  */
 import type { ConfigKey } from '../db/schema/config';
+import type { ConfigValue } from './config.service';
 
 /** The settings that a provider can need before it works. */
 export const PROVIDER_NEEDS = ['apiKey', 'endpoint', 'accountId'] as const;
@@ -19,7 +20,15 @@ export interface ProviderDef {
   endpointConfigKey?: ConfigKey;
   accountIdConfigKey?: ConfigKey; // Config key for account ID (e.g., Workers AI)
   imageEnabledConfigKey?: ConfigKey; // Config key for image generation enabled state
+  textEnabledConfigKey?: ConfigKey; // Config key for whether texts may go there
 }
+
+/** Whether a setting says yes. */
+export const isOn = ({ value }: ConfigValue): boolean => value === 'true' || value === '1';
+
+/** The switch of a provider: until somebody uses it, it is on once the provider has what it needs. */
+export const isProviderOn = (setting: ConfigValue, hasWhatItNeeds: boolean): boolean =>
+  setting.source === 'default' ? hasWhatItNeeds : isOn(setting);
 
 export const PROVIDER_DEFINITIONS: ProviderDef[] = [
   {
@@ -33,6 +42,7 @@ export const PROVIDER_DEFINITIONS: ProviderDef[] = [
     apiKeyConfigKey: 'AI_OPENAI_API_KEY',
     endpointConfigKey: 'AI_OPENAI_ENDPOINT',
     imageEnabledConfigKey: 'AI_IMAGE_OPENAI_ENABLED',
+    textEnabledConfigKey: 'AI_TEXT_OPENAI_ENABLED',
   },
   {
     id: 'openrouter',
@@ -43,6 +53,7 @@ export const PROVIDER_DEFINITIONS: ProviderDef[] = [
     needs: ['apiKey'],
     apiKeyConfigKey: 'AI_OPENROUTER_API_KEY',
     imageEnabledConfigKey: 'AI_IMAGE_OPENROUTER_ENABLED',
+    textEnabledConfigKey: 'AI_TEXT_OPENROUTER_ENABLED',
   },
   {
     id: 'anthropic',
@@ -52,6 +63,7 @@ export const PROVIDER_DEFINITIONS: ProviderDef[] = [
     supportsText: true,
     needs: ['apiKey'],
     apiKeyConfigKey: 'AI_ANTHROPIC_API_KEY',
+    textEnabledConfigKey: 'AI_TEXT_ANTHROPIC_ENABLED',
   },
   {
     id: 'stable-diffusion',

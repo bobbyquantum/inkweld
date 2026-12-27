@@ -45,6 +45,8 @@ import { SetProviderEndpointRequest } from '../model/set-provider-endpoint-reque
 // @ts-ignore
 import { SetProviderKeyRequest } from '../model/set-provider-key-request';
 // @ts-ignore
+import { SetTextEnabledRequest } from '../model/set-text-enabled-request';
+// @ts-ignore
 import { WorkersAiModelsResponse } from '../model/workers-ai-models-response';
 
 // @ts-ignore
@@ -1576,6 +1578,134 @@ export class AIProvidersService extends BaseService {
       {
         context: localVarHttpContext,
         body: setProviderKeyRequest,
+        responseType: <any>responseType_,
+        ...(withCredentials ? { withCredentials } : {}),
+        headers: localVarHeaders,
+        observe: observe,
+        ...(localVarTransferCache !== undefined
+          ? { transferCache: localVarTransferCache }
+          : {}),
+        reportProgress: reportProgress,
+      }
+    );
+  }
+
+  /**
+   * Set whether texts may go to a provider
+   * Allow or stop sending texts to a provider. While it is stopped, Auto-Review is not available with it.
+   * @endpoint put /api/v1/ai/providers/{providerId}/text-enabled
+   * @param providerId Provider ID
+   * @param setTextEnabledRequest
+   * @param observe set whether or not to return the data Observable as the body, response or events. defaults to returning the body.
+   * @param reportProgress flag to report request and response progress.
+   */
+  public setAiProviderTextEnabled(
+    providerId: string,
+    setTextEnabledRequest?: SetTextEnabledRequest,
+    observe?: 'body',
+    reportProgress?: boolean,
+    options?: {
+      httpHeaderAccept?: 'application/json';
+      context?: HttpContext;
+      transferCache?: boolean;
+    }
+  ): Observable<ProviderSuccessResponse>;
+  public setAiProviderTextEnabled(
+    providerId: string,
+    setTextEnabledRequest?: SetTextEnabledRequest,
+    observe?: 'response',
+    reportProgress?: boolean,
+    options?: {
+      httpHeaderAccept?: 'application/json';
+      context?: HttpContext;
+      transferCache?: boolean;
+    }
+  ): Observable<HttpResponse<ProviderSuccessResponse>>;
+  public setAiProviderTextEnabled(
+    providerId: string,
+    setTextEnabledRequest?: SetTextEnabledRequest,
+    observe?: 'events',
+    reportProgress?: boolean,
+    options?: {
+      httpHeaderAccept?: 'application/json';
+      context?: HttpContext;
+      transferCache?: boolean;
+    }
+  ): Observable<HttpEvent<ProviderSuccessResponse>>;
+  public setAiProviderTextEnabled(
+    providerId: string,
+    setTextEnabledRequest?: SetTextEnabledRequest,
+    observe: any = 'body',
+    reportProgress: boolean = false,
+    options?: {
+      httpHeaderAccept?: 'application/json';
+      context?: HttpContext;
+      transferCache?: boolean;
+    }
+  ): Observable<any> {
+    if (providerId === null || providerId === undefined) {
+      throw new Error(
+        'Required parameter providerId was null or undefined when calling setAiProviderTextEnabled.'
+      );
+    }
+
+    let localVarHeaders = this.defaultHeaders;
+
+    // authentication (bearerAuth) required
+    localVarHeaders = this.configuration.addCredentialToHeaders(
+      'bearerAuth',
+      'Authorization',
+      localVarHeaders,
+      'Bearer '
+    );
+
+    const localVarHttpHeaderAcceptSelected: string | undefined =
+      options?.httpHeaderAccept ??
+      this.configuration.selectHeaderAccept(['application/json']);
+    if (localVarHttpHeaderAcceptSelected !== undefined) {
+      localVarHeaders = localVarHeaders.set(
+        'Accept',
+        localVarHttpHeaderAcceptSelected
+      );
+    }
+
+    const localVarHttpContext: HttpContext =
+      options?.context ?? new HttpContext();
+
+    const localVarTransferCache: boolean = options?.transferCache ?? true;
+
+    // to determine the Content-Type header
+    const consumes: string[] = ['application/json'];
+    const httpContentTypeSelected: string | undefined =
+      this.configuration.selectHeaderContentType(consumes);
+    if (httpContentTypeSelected !== undefined) {
+      localVarHeaders = localVarHeaders.set(
+        'Content-Type',
+        httpContentTypeSelected
+      );
+    }
+
+    let responseType_: 'text' | 'json' | 'blob' = 'json';
+    if (localVarHttpHeaderAcceptSelected) {
+      if (localVarHttpHeaderAcceptSelected.startsWith('text')) {
+        responseType_ = 'text';
+      } else if (
+        this.configuration.isJsonMime(localVarHttpHeaderAcceptSelected)
+      ) {
+        responseType_ = 'json';
+      } else {
+        responseType_ = 'blob';
+      }
+    }
+
+    let localVarPath = `/api/v1/ai/providers/${this.configuration.encodeParam({ name: 'providerId', value: providerId, in: 'path', style: 'simple', explode: false, dataType: 'string', dataFormat: undefined })}/text-enabled`;
+    const { basePath, withCredentials } = this.configuration;
+    return this.httpClient.request<ProviderSuccessResponse>(
+      'put',
+      `${basePath}${localVarPath}`,
+      {
+        context: localVarHttpContext,
+        body: setTextEnabledRequest,
         responseType: <any>responseType_,
         ...(withCredentials ? { withCredentials } : {}),
         headers: localVarHeaders,

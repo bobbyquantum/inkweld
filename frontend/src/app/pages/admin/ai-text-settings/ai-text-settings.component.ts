@@ -21,7 +21,10 @@ import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { RouterModule } from '@angular/router';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
-import { AdminConfigService } from '@services/admin/admin-config.service';
+import {
+  AdminConfigService,
+  type ConfigValue,
+} from '@services/admin/admin-config.service';
 import { SystemConfigService } from '@services/core/system-config.service';
 import {
   AIProvidersService,
@@ -35,11 +38,24 @@ import { firstValueFrom } from 'rxjs';
 /** Supported AI text provider identifiers */
 type TextProvider = 'openai' | 'openrouter' | 'anthropic';
 
+const PROVIDER_NAMES: Record<TextProvider, string> = {
+  openai: 'OpenAI',
+  openrouter: 'OpenRouter',
+  anthropic: 'Anthropic',
+};
+
 interface ProviderConfig {
+  /** Whether texts may be sent there. The switch is on the page AI Providers. */
   enabled: boolean;
   apiKey: string;
   hasApiKey: boolean;
   models?: string; // JSON string of model configurations
+}
+
+/** Whether a provider may get texts: it may, until somebody switches it off. */
+function mayGetTexts(setting: ConfigValue | undefined): boolean {
+  if (!setting || setting.source === 'default') return true;
+  return setting.value === 'true' || setting.value === '1';
 }
 
 /** Model info with enabled flag for UI */
@@ -343,6 +359,23 @@ export class AdminAiTextSettingsComponent implements OnInit {
       )[0] ?? null
   );
 
+  /** Why nothing is reviewed, although text generation is on. */
+  protected readonly providerProblem = computed(() => {
+    const provider = asTextProvider(this.defaultProvider());
+    const { hasApiKey, enabled } = {
+      openai: this.openaiConfig,
+      openrouter: this.openrouterConfig,
+      anthropic: this.anthropicConfig,
+    }[provider]();
+    if (hasApiKey && enabled) return null;
+    return {
+      provider: PROVIDER_NAMES[provider],
+      text: hasApiKey
+        ? 'admin.aiText.providerSwitchedOff'
+        : 'admin.aiText.providerWithoutKey',
+    };
+  });
+
   // Search filters for model dropdowns
   readonly lintModelSearch = signal('');
   readonly imagePromptModelSearch = signal('');
@@ -420,7 +453,7 @@ export class AdminAiTextSettingsComponent implements OnInit {
       const openaiHasKey = config['AI_OPENAI_API_KEY']?.value === '********';
       const openaiModelsJson = config['AI_TEXT_OPENAI_MODELS']?.value || '';
       this.openaiConfig.set({
-        enabled: config['AI_TEXT_OPENAI_ENABLED']?.value === 'true',
+        enabled: mayGetTexts(config['AI_TEXT_OPENAI_ENABLED']),
         apiKey: '',
         hasApiKey: openaiHasKey,
         models: openaiModelsJson,
@@ -432,7 +465,7 @@ export class AdminAiTextSettingsComponent implements OnInit {
       const openrouterModelsJson =
         config['AI_TEXT_OPENROUTER_MODELS']?.value || '';
       this.openrouterConfig.set({
-        enabled: config['AI_TEXT_OPENROUTER_ENABLED']?.value === 'true',
+        enabled: mayGetTexts(config['AI_TEXT_OPENROUTER_ENABLED']),
         apiKey: '',
         hasApiKey: openrouterHasKey,
         models: openrouterModelsJson,
@@ -444,7 +477,7 @@ export class AdminAiTextSettingsComponent implements OnInit {
       const anthropicModelsJson =
         config['AI_TEXT_ANTHROPIC_MODELS']?.value || '';
       this.anthropicConfig.set({
-        enabled: config['AI_TEXT_ANTHROPIC_ENABLED']?.value === 'true',
+        enabled: mayGetTexts(config['AI_TEXT_ANTHROPIC_ENABLED']),
         apiKey: '',
         hasApiKey: anthropicHasKey,
         models: anthropicModelsJson,
