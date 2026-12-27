@@ -163,6 +163,17 @@ describe('readStoredEntry', () => {
     expect(readStoredEntry(stored)).toEqual({ x: 0, points: [] });
   });
 
+  it('takes a colour called none for no colour, as an SVG does', () => {
+    const shadow = { color: 'none', blur: 1, offsetX: 0, offsetY: 0 };
+    const stored = { name: 'none', fill: 'none', stroke: 'none', shadow };
+    expect(readStoredEntry(stored)).toEqual({
+      name: 'none',
+      fill: 'transparent',
+      stroke: 'transparent',
+      shadow: { ...shadow, color: 'transparent' },
+    });
+  });
+
   it.each([null, 'text', 7, []])('is null for %j', (stored) => {
     expect(readStoredEntry(stored)).toBeNull();
   });

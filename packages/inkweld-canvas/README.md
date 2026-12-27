@@ -25,7 +25,11 @@ MCP tools and the browser's WebMCP tools cannot disagree about a canvas.
   `text-layout` follows Konva's line breaking, so keep it in step with Konva.
 - `render`: what `render_canvas` shows and at what size, and the layout warnings
   it gives. The drawing itself is up to the caller.
-- `gradient` and `ink-stroke`: gradients and hand-drawn strokes, as data.
+- `color` and `gradient`: which CSS colours and gradients can be drawn. The
+  browser stops drawing a layer at a gradient it can't read, and resvg takes the
+  newer notations for black, so a stored fill goes through these on its way to
+  either of them.
+- `ink-stroke`: hand-drawn strokes, as data.
 - `rect`, `line-ink`, `font-family` and `pin`: areas, the ink of lines and
   arrows, font names and the name of a pin, for the app's canvas and `svg` alike.
 

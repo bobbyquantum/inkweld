@@ -4,6 +4,8 @@
  * and in exported SVG, so nothing is written without passing these checks.
  */
 
+import { isCssColor } from './color';
+import { isGradientFill, readCssGradient } from './gradient';
 import { CANVAS_BLEND_MODES, type CanvasObjectType } from './model';
 
 /** A problem with an agent's input. The message goes back to the agent. */
@@ -85,30 +87,28 @@ const choice =
     }
   };
 
-/**
- * A CSS colour or gradient. Quotes and angle brackets would break out of the
- * attribute in exported SVG, and `url()` would load something from elsewhere.
- */
-const PAINT = /^[#\w(),.%\s/-]+$/;
+const color: FieldCheck = (value, label) => {
+  if (typeof value !== 'string' || value.length > 100 || !isCssColor(value)) {
+    fail(
+      `${label} must be a CSS colour such as #336699 or rgba(51, 102, 153, 0.5), or transparent for none`,
+    );
+  }
+};
 
-const paint =
-  (maxLength: number): FieldCheck =>
-  (value, label) => {
-    if (
-      typeof value !== 'string' ||
-      value.length === 0 ||
-      value.length > maxLength ||
-      !PAINT.test(value) ||
-      /url\s*\(/i.test(value)
-    ) {
-      fail(
-        `${label} must be a CSS colour such as #336699 or rgb(51, 102, 153)`,
-      );
-    }
-  };
-
-const color = paint(100);
-const fill = paint(1000);
+/** What fills a shape: a colour, or a gradient of which every part is drawn. */
+const colorOrGradient: FieldCheck = (value, label) => {
+  const text = typeof value === 'string' && value.length <= 1000 ? value : '';
+  if (isCssColor(text)) return;
+  const { gradient, unread } = readCssGradient(text);
+  if (gradient && unread.length === 0) return;
+  const reason =
+    isGradientFill(text) && unread.length > 0
+      ? `. Inkweld cannot draw this part of it: ${unread[0].slice(0, 100)}`
+      : '';
+  fail(
+    `${label} must be a CSS colour such as #336699, transparent for none, or a gradient such as linear-gradient(90deg, #336699 0%, rgba(51, 102, 153, 0.5) 100%)${reason}`,
+  );
+};
 
 const fontFamily: FieldCheck = (value, label) => {
   if (typeof value !== 'string' || !/^[\w\s,'-]{1,200}$/.test(value)) {
@@ -352,7 +352,7 @@ const OBJECT_SPECS: Record<CanvasObjectType, ObjectSpec> = {
       points,
       ...stroke,
       closed: boolean,
-      fill,
+      fill: color,
       tension: number(0, 1),
       pressures,
       ...effects,
@@ -373,7 +373,7 @@ const OBJECT_SPECS: Record<CanvasObjectType, ObjectSpec> = {
       width: number(0, MAX_SIZE),
       height: number(0, MAX_SIZE),
       points,
-      fill,
+      fill: colorOrGradient,
       ...stroke,
       cornerRadius: number(0, MAX_SIZE),
       dash,

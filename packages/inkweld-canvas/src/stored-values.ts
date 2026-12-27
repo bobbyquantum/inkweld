@@ -60,6 +60,13 @@ const NUMBER_LISTS: Record<
   dash: undefined,
 };
 
+/** The fields that hold a colour. */
+const COLORS: ReadonlySet<string> = new Set<FieldsOf<StoredEntry, string>>([
+  'fill',
+  'stroke',
+  'color',
+]);
+
 const isNumber = (value: unknown): boolean =>
   typeof value === 'number' && Number.isFinite(value);
 
@@ -73,6 +80,8 @@ function readField(key: string, value: unknown): unknown {
       ? value
       : NUMBER_LISTS[key as keyof typeof NUMBER_LISTS];
   }
+  // No colour in SVG, and black on a canvas. Agents could once write that.
+  if (value === 'none' && COLORS.has(key)) return 'transparent';
   // A later version may store more. An edit has to put that back as it was.
   return value;
 }

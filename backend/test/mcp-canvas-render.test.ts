@@ -572,6 +572,37 @@ describe('render_canvas', () => {
     expect(rightBlue).toBeGreaterThan(240);
   });
 
+  it('draws colours in the newer notations of CSS', async () => {
+    seed({
+      frames: [PAGE],
+      background: 'hsl(120deg 100% 50%)',
+      upserts: [
+        rect('see-through', 0, 0, 'rgb(255 0 0 / 20%)'),
+        rect('name', 100, 0, 'rebeccapurple'),
+        rect('perceived', 200, 0, 'oklch(0.7 0.15 200)'),
+      ],
+    });
+    const png = imageOf(await call('render_canvas', { maxSize: 400 }));
+    expect(await pixelAt(png, 350, 50)).toEqual([0, 255, 0]);
+    expect(await pixelAt(png, 50, 50)).toEqual([51, 204, 0]);
+    expect(await pixelAt(png, 150, 50)).toEqual([102, 51, 153]);
+    expect(await pixelAt(png, 250, 50)).toEqual([0, 185, 195]);
+  });
+
+  it('draws the stripes of a flag, and leaves out what is no colour', async () => {
+    const fill =
+      'linear-gradient(0.25turn, #0000ff 0% 25%, #ffff00000, #ffffff 25% 75%, #ff0000 75% 100%)';
+    seed({
+      frames: [PAGE],
+      upserts: [{ ...rect('flag', 0, 0, fill), width: 400, height: 100 }],
+    });
+    const png = imageOf(await call('render_canvas', { maxSize: 400 }));
+    expect(await pixelAt(png, 90, 50)).toEqual([0, 0, 255]);
+    expect(await pixelAt(png, 110, 50)).toEqual([255, 255, 255]);
+    expect(await pixelAt(png, 290, 50)).toEqual([255, 255, 255]);
+    expect(await pixelAt(png, 310, 50)).toEqual([255, 0, 0]);
+  });
+
   it('draws an SVG from media', async () => {
     spies.push(
       spyOn(FileStorageService.prototype, 'readProjectFile').mockResolvedValue(

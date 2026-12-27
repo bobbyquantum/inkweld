@@ -5,6 +5,7 @@
  * in as {@link SvgOptions}.
  */
 
+import { plainColor } from './color';
 import { cssFontFamily } from './font-family';
 import {
   canvasGradientBox,
@@ -415,7 +416,7 @@ function shadowSteps(
     // A canvas shadow's blur is twice the standard deviation of its Gaussian.
     `<feGaussianBlur in="${object}" stdDeviation="${blur / 2}"/>`,
     `<feOffset dx="${offsetX}" dy="${offsetY}" result="fallen"/>`,
-    `<feFlood flood-color="${svgEsc(color)}" flood-opacity="${opacity}"/>`,
+    `<feFlood flood-color="${colorAttr(color)}" flood-opacity="${opacity}"/>`,
     '<feComposite in2="fallen" operator="in" result="shadow"/>',
     `<feMerge><feMergeNode in="shadow"/><feMergeNode in="${object}"/></feMerge>`,
   ].join('');
@@ -552,6 +553,11 @@ function svgGradientFill(
   return { defs, fillRef: `url(#${id})` };
 }
 
+/** A colour as the value of an attribute. */
+function colorAttr(color: string): string {
+  return svgEsc(plainColor(color));
+}
+
 /** The attribute for round corners, no rounder than half the shorter side. */
 function cornersAttr(
   radius: number | undefined,
@@ -575,11 +581,11 @@ function pointsAttr(points: number[]): string {
  */
 function canvasLineToSvg(obj: CanvasShape, tf: string, dash: string): string {
   const points = linePoints(obj);
-  const stroke = `stroke="${svgEsc(obj.stroke)}" stroke-width="${obj.strokeWidth}"${SHARP_CORNERS}`;
+  const stroke = `stroke="${colorAttr(obj.stroke)}" stroke-width="${obj.strokeWidth}"${SHARP_CORNERS}`;
   const line = `<polyline ${tf} points="${pointsAttr(points)}" fill="none" ${stroke}${dash}/>`;
   const head = obj.shapeType === 'arrow' ? pointsAttr(arrowHead(points)) : '';
   if (!head) return line;
-  return `${line}<polygon ${tf} points="${head}" fill="${svgEsc(obj.stroke)}" ${stroke}/>`;
+  return `${line}<polygon ${tf} points="${head}" fill="${colorAttr(obj.stroke)}" ${stroke}/>`;
 }
 
 /** Convert a CanvasShape to its SVG element string */
@@ -587,9 +593,9 @@ export function canvasShapeToSvg(obj: CanvasShape, tf: string): string {
   const gradient = isGradientFill(obj.fill)
     ? svgGradientFill(obj, obj.fill)
     : null;
-  const fill = gradient?.fillRef ?? svgEsc(obj.fill ?? 'none');
+  const fill = gradient?.fillRef ?? colorAttr(obj.fill ?? 'none');
   const gradientDefs = gradient?.defs ?? '';
-  const base = `fill="${fill}" stroke="${svgEsc(obj.stroke)}" stroke-width="${obj.strokeWidth}"${SHARP_CORNERS}`;
+  const base = `fill="${fill}" stroke="${colorAttr(obj.stroke)}" stroke-width="${obj.strokeWidth}"${SHARP_CORNERS}`;
   const dash = obj.dash?.length
     ? ` stroke-dasharray="${obj.dash.join(',')}"`
     : '';
@@ -637,7 +643,7 @@ export function canvasTextToSvg(
 
   const attrs = [
     tf,
-    `fill="${svgEsc(obj.fill)}"`,
+    `fill="${colorAttr(obj.fill)}"`,
     `font-family="${svgEsc(cssFontFamily(family))}"`,
     `font-size="${obj.fontSize}"`,
     `font-weight="${bold}"`,
@@ -654,7 +660,7 @@ export function canvasTextToSvg(
   }
   if (obj.stroke && obj.strokeWidth) {
     attrs.push(
-      `stroke="${svgEsc(obj.stroke)}"`,
+      `stroke="${colorAttr(obj.stroke)}"`,
       `stroke-width="${obj.strokeWidth}"`,
       // The canvas cuts the corners of letters sooner, or they grow spikes.
       'stroke-miterlimit="2"',
@@ -680,13 +686,13 @@ export function canvasPathToSvg(obj: CanvasPath, tf: string): string {
     const outline = buildInkOutline(obj.points, obj.pressures, obj.strokeWidth);
     const d = buildPathData(outline, 0, true);
     if (!d) return '';
-    return `<path ${tf} d="${d}" fill="${svgEsc(obj.stroke)}" stroke="none"/>`;
+    return `<path ${tf} d="${d}" fill="${colorAttr(obj.stroke)}" stroke="none"/>`;
   }
 
   const d = buildPathData(obj.points, obj.tension, obj.closed);
   if (!d) return '';
-  const fill = obj.closed && obj.fill ? svgEsc(obj.fill) : 'none';
-  return `<path ${tf} d="${d}" fill="${fill}" stroke="${svgEsc(obj.stroke)}" stroke-width="${obj.strokeWidth}" stroke-linecap="round" stroke-linejoin="round"/>`;
+  const fill = obj.closed && obj.fill ? colorAttr(obj.fill) : 'none';
+  return `<path ${tf} d="${d}" fill="${fill}" stroke="${colorAttr(obj.stroke)}" stroke-width="${obj.strokeWidth}" stroke-linecap="round" stroke-linejoin="round"/>`;
 }
 
 const IMAGE_FIT: Record<NonNullable<CanvasImage['fit']>, string> = {
@@ -756,7 +762,7 @@ export function canvasPinToSvg(
   tf: string,
   options: SvgOptions = {},
 ): string {
-  const marker = `<circle r="12" fill="${svgEsc(obj.color)}" stroke="#fff" stroke-width="2"/>`;
+  const marker = `<circle r="12" fill="${colorAttr(obj.color)}" stroke="#fff" stroke-width="2"/>`;
   const label = centredPinLabel(obj, options.measureText ?? estimateTextSize);
   const name = label
     ? canvasTextToSvg(label, buildTransformAttr(label), options)
@@ -797,7 +803,7 @@ export function buildSvgDocument(
   // page becomes light ink on whatever the viewer's background happens to be.
   if (source.background) {
     lines.push(
-      `  <rect id="page" x="${vX}" y="${vY}" width="${vW}" height="${vH}" fill="${svgEsc(source.background)}"/>`,
+      `  <rect id="page" x="${vX}" y="${vY}" width="${vW}" height="${vH}" fill="${colorAttr(source.background)}"/>`,
     );
   }
 

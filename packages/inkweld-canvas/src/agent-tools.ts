@@ -18,9 +18,11 @@ Coordinates are canvas units, with y growing downward. An object's x and y place
 
 Fonts: ${CANVAS_BUNDLED_FONTS.join(', ')} ship with Inkweld and look the same everywhere, in regular, bold and italic. Any other font depends on what is installed on the machine showing the canvas.
 
+Colours are CSS colours: hex, names, rgb(), hsl(), oklch() and the like, each with alpha if you want, and transparent for none. The fill of a rect, ellipse or polygon can also be a linear-gradient() or radial-gradient() with positions in %; a radial one is drawn as a circle around the middle.
+
 Object types and what add needs (everything else has a default):
 - text: text. Optional fontSize, fontFamily, fontStyle (normal, bold, italic, bold italic), fill, width (0 = no wrapping), align, lineHeight (a multiple of fontSize, default 1), letterSpacing, stroke and strokeWidth (an outline).
-- shape: shapeType (rect, ellipse, polygon, line, arrow), with width and height, or points for a polygon, line or arrow. Optional fill (a colour or a CSS gradient), stroke, strokeWidth, cornerRadius, dash, linkedElementId (makes it a clickable region).
+- shape: shapeType (rect, ellipse, polygon, line, arrow), with width and height, or points for a polygon, line or arrow. Optional fill (without one it is only an outline), stroke, strokeWidth, cornerRadius, dash, linkedElementId (makes it a clickable region).
 - path: points, flat as [x1, y1, x2, y2, …]. Optional stroke, strokeWidth, closed, fill, tension (0 = straight, up to 1 = smooth), pressures.
 - image: src, width, height. src is project media (media://name.png) or a small data: image. Optional fit (fill stretches, the default; cover crops to fill the box; contain fits inside it), cornerRadius, isBackground (a backdrop that cannot be selected).
 - pin: label. Optional icon (a Material icon name), color, note, linkedElementId (links the pin to that element).

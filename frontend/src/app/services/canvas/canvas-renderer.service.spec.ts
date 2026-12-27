@@ -1978,6 +1978,24 @@ describe('CanvasRendererService', () => {
       expect(node.fillLinearGradientColorStops()).toBeUndefined();
     });
 
+    it('hands Konva only colours that a canvas can read', () => {
+      // One that it can't would stop the whole layer from being drawn.
+      const flag: CanvasShape = {
+        ...makeShape('rect'),
+        fill: 'linear-gradient(90deg, #002395 0% 50%, 60%, #ffff00000 70%, rgb(255 0 0 / 50%))',
+      };
+      const node = CanvasRendererService.createShapeNode(flag, {});
+      expect(node.fillPriority()).toBe('linear-gradient');
+      expect(node.fillLinearGradientColorStops()).toEqual([
+        0,
+        '#002395',
+        0.5,
+        '#002395',
+        1,
+        'rgba(255, 0, 0, 0.5)',
+      ]);
+    });
+
     it('background images are non-listening and sort below their siblings', () => {
       const background = makeImage({ id: 'bg', isBackground: true });
       const text = makeText({ id: 'fg' });

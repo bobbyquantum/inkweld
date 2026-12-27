@@ -1259,6 +1259,16 @@ describe('matching the canvas', () => {
       expect(line['y1']).toBeCloseTo(start.y);
     });
 
+    it('leaves out what is no colour, so the others are drawn', () => {
+      const fill = 'linear-gradient(#002395 0% 33%, 40%, #ffff00000, tan)';
+      const svg = canvasShapeToSvg(shape({ fill }), '');
+      expect(svg.match(/<stop [^>]*>/g)).toEqual([
+        '<stop offset="0%" stop-color="#002395"/>',
+        '<stop offset="33%" stop-color="#002395"/>',
+        '<stop offset="100%" stop-color="tan"/>',
+      ]);
+    });
+
     it('reaches the corners with a radial gradient, as the canvas does', () => {
       const circle = attributes(
         canvasShapeToSvg(
@@ -1270,6 +1280,89 @@ describe('matching the canvas', () => {
       expect(circle['cx']).toBe(100);
       expect(circle['cy']).toBe(50);
       expect(circle['r']).toBeCloseTo(Math.hypot(200, 100) / 2);
+    });
+  });
+
+  describe('colours', () => {
+    const NEW = 'rgb(255 0 0 / 50%)';
+    const PLAIN = 'rgba(255, 0, 0, 0.5)';
+    const SIZE = { width: 50, height: 50 };
+    const path = { points: [0, 0, 50, 50, 0, 50], closed: true, tension: 0 };
+
+    it.each<[string, Record<string, unknown>, string[]]>([
+      [
+        'a shape',
+        { type: 'shape', shapeType: 'rect', ...SIZE, fill: NEW, stroke: NEW },
+        [`fill="${PLAIN}"`, `stroke="${PLAIN}"`],
+      ],
+      [
+        'an arrow',
+        { type: 'shape', shapeType: 'arrow', ...SIZE, stroke: NEW },
+        [`fill="${PLAIN}"`, `stroke="${PLAIN}"`],
+      ],
+      [
+        'a path',
+        { type: 'path', ...path, fill: NEW, stroke: NEW },
+        [`fill="${PLAIN}"`, `stroke="${PLAIN}"`],
+      ],
+      [
+        'ink',
+        { type: 'path', ...path, pressures: [1, 1, 1], stroke: NEW },
+        [`fill="${PLAIN}"`],
+      ],
+      [
+        'a text',
+        {
+          type: 'text',
+          text: 'a',
+          fontSize: 10,
+          fontFamily: 'Arial',
+          fontStyle: 'normal',
+          width: 0,
+          align: 'left',
+          fill: NEW,
+          stroke: NEW,
+        },
+        [`fill="${PLAIN}"`, `stroke="${PLAIN}"`],
+      ],
+      ['a pin', { type: 'pin', label: 'a', color: NEW }, [`fill="${PLAIN}"`]],
+      [
+        'a gradient',
+        {
+          type: 'shape',
+          shapeType: 'rect',
+          ...SIZE,
+          fill: `linear-gradient(#fff, ${NEW})`,
+          stroke: '#000',
+        },
+        [`stop-color="${PLAIN}"`],
+      ],
+      [
+        'a shadow',
+        {
+          type: 'shape',
+          shapeType: 'rect',
+          ...SIZE,
+          fill: '#fff',
+          stroke: '#000',
+          shadow: { color: NEW, blur: 0, offsetX: 5, offsetY: 5 },
+        },
+        [`flood-color="${PLAIN}"`],
+      ],
+    ])('writes that of %s for every program', (_, fields, attributes) => {
+      const object = { ...baseObj, strokeWidth: 2, ...fields };
+      const svg = buildSvgDocument(
+        makeConfig([
+          { ...object, layerId: 'layer-1' } as unknown as CanvasObject,
+        ]),
+      );
+      for (const attribute of attributes) expect(svg).toContain(attribute);
+      expect(svg).not.toContain(NEW);
+    });
+
+    it('writes that of the page for every program', () => {
+      const svg = buildSvgDocument({ ...makeConfig([]), background: NEW });
+      expect(svg).toContain(`fill="${PLAIN}"/>`);
     });
   });
 
