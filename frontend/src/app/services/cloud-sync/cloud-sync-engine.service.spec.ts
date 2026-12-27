@@ -977,6 +977,33 @@ describe('CloudSyncEngineService', () => {
     expect(engine.pendingProjects().size).toBe(0);
   });
 
+  it('sends what is typed while a sync is running', async () => {
+    engine.initialize({ runStartupPass: false });
+    // The chapter was uploaded already when the last words are typed
+    mirror.syncProject.mockImplementationOnce(() => {
+      localEdit$.next('bobby:novel:e1');
+      return Promise.resolve(summaryFor('bobby/novel'));
+    });
+    await engine.syncNow();
+    expect(mirror.syncProject).toHaveBeenCalledOnce();
+    expect(engine.pendingProjects().has('bobby/novel')).toBe(true);
+
+    await vi.advanceTimersByTimeAsync(4_500);
+
+    expect(mirror.syncProject).toHaveBeenCalledTimes(2);
+    expect(engine.pendingProjects().size).toBe(0);
+  });
+
+  it('still knows after a failed sync what was edited before it', async () => {
+    engine.initialize({ runStartupPass: false });
+    localEdit$.next('bobby:novel:e1');
+    vi.spyOn(store, 'list').mockRejectedValue(new TypeError('Failed to fetch'));
+
+    await engine.syncNow();
+
+    expect(engine.pendingProjects().has('bobby/novel')).toBe(true);
+  });
+
   it('follows the open project: syncs it and watches its elements doc', async () => {
     engine.initialize();
     await engine.syncNow();

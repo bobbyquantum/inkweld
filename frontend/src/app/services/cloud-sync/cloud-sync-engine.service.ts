@@ -485,11 +485,15 @@ export class CloudSyncEngineService {
       }
       this.status.set('syncing');
       this.logger.debug('CloudSync', `Full pass (${reason})`);
+      // What is edited from now on may come too late for this pass
+      const pending = this.pendingProjects();
+      this.pendingProjects.set(new Set());
       try {
         const failures = await this.runFullPass();
         this.lastFullPassAt = Date.now();
         this.markSynced(failures);
       } catch (error) {
+        this.pendingProjects.update(edited => new Set([...pending, ...edited]));
         this.handleError(error);
       }
     });
@@ -536,7 +540,6 @@ export class CloudSyncEngineService {
     );
 
     await this.updateManifest(store, manifest, summaries, failures);
-    this.pendingProjects.set(new Set());
     const pushed = summaries.reduce((n, s) => n + s.pushed, 0);
     const pulled = summaries.reduce((n, s) => n + s.pulled, 0);
     this.logger.info(
