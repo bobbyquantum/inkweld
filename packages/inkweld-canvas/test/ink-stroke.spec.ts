@@ -248,11 +248,21 @@ describe('buildPathData', () => {
     );
   });
 
-  it('emits cubic curves when tension is applied', () => {
-    const d = buildPathData([0, 0, 10, 10, 20, 0], 0.5, false);
-    expect(d.startsWith('M 0,0')).toBe(true);
-    expect(d).toContain('C ');
-    expect(d).toContain('20,0');
+  it('curves a path with tension, ending pieces with one control point', () => {
+    expect(buildPathData([0, 0, 10, 10, 20, 0], 0.5, false)).toBe(
+      'M 0,0 Q 5,10 10,10 Q 15,10 20,0',
+    );
+    expect(buildPathData([0, 0, 10, 10, 20, 10, 30, 0], 0.5, false)).toMatch(
+      /^M 0,0 Q \S+ 10,10 C \S+ \S+ 20,10 Q \S+ 30,0$/,
+    );
+  });
+
+  it('curves a closed path all the way round', () => {
+    const square = [0, 0, 100, 0, 100, 100, 0, 100];
+    // Each corner's control points lie along the line past it, 50 either side.
+    expect(buildPathData(square, 1, true)).toBe(
+      'M 0,0 C 50,-50 50,-50 100,0 C 150,50 150,50 100,100 C 50,150 50,150 0,100 C -50,50 -50,50 0,0 Z',
+    );
   });
 
   it('falls back to straight segments for two points even with tension', () => {

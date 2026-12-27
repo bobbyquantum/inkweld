@@ -9,6 +9,7 @@ export * from './image-crop';
 export * from './ink-stroke';
 export * from './links';
 export * from './model';
+export * from './rect';
 export * from './render';
 export * from './storage';
 export * from './svg';

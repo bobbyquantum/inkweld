@@ -3,6 +3,7 @@ import {
   type CanvasImageCrop,
   canvasImageCrop,
   type CanvasRect,
+  type ImageSize,
   type SvgImagePart,
 } from '@inkweld/canvas';
 import { blobToDataUrl } from '@utils/base64-utils';
@@ -57,6 +58,16 @@ export async function cutImages(
     parts.set(object.id, href ? { href, ...crop.placed } : null);
   }
   return parts;
+}
+
+/** The size of an image file, or null when it can't be read. */
+export async function imageFileSize(url: string): Promise<ImageSize | null> {
+  try {
+    const picture = await loadPicture(url);
+    return { width: picture.naturalWidth, height: picture.naturalHeight };
+  } catch {
+    return null;
+  }
 }
 
 /** How far to enlarge a drawing so that it stays sharp once it is pixels. */

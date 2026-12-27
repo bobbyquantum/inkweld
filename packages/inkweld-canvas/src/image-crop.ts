@@ -4,7 +4,7 @@
  */
 
 import type { CanvasImage } from './model';
-import type { CanvasRect } from './svg';
+import { type CanvasRect, rectIntersection } from './rect';
 
 /** The size of an image file, in its own pixels. */
 export interface ImageSize {
@@ -38,17 +38,6 @@ export interface CanvasImageCrop {
 /** Allows for rounding in turned or resized images. */
 const TOLERANCE = 1e-6;
 
-function intersection(a: CanvasRect, b: CanvasRect): CanvasRect {
-  const x = Math.max(a.x, b.x);
-  const y = Math.max(a.y, b.y);
-  return {
-    x,
-    y,
-    width: Math.max(0, Math.min(a.x + a.width, b.x + b.width) - x),
-    height: Math.max(0, Math.min(a.y + a.height, b.y + b.height) - y),
-  };
-}
-
 const corners = ({ x, y, width, height }: CanvasRect): Point[] => [
   { x, y },
   { x: x + width, y },
@@ -57,7 +46,7 @@ const corners = ({ x, y, width, height }: CanvasRect): Point[] => [
 ];
 
 /** Where the whole file is drawn, in the image's own coordinates. */
-function drawnRect(obj: CanvasImage, file: ImageSize): CanvasRect {
+export function canvasImageRect(obj: CanvasImage, file: ImageSize): CanvasRect {
   if (!obj.fit || obj.fit === 'fill') {
     return { x: 0, y: 0, width: obj.width, height: obj.height };
   }
@@ -71,6 +60,14 @@ function drawnRect(obj: CanvasImage, file: ImageSize): CanvasRect {
     width,
     height,
   };
+}
+
+/**
+ * Whether an image's round corners are those of the picture that is fitted into
+ * its box. It takes the size of the file to know where they are.
+ */
+export function hasPictureCorners(obj: CanvasImage): boolean {
+  return obj.fit === 'contain' && !!obj.cornerRadius;
 }
 
 /** Turns an image's own coordinates into the page's, and back. */
@@ -126,8 +123,8 @@ export function canvasImageCrop(
   file: ImageSize,
 ): CanvasImageCrop | null {
   const box = { x: 0, y: 0, width: obj.width, height: obj.height };
-  const drawn = drawnRect(obj, file);
-  const inBox = intersection(drawn, box);
+  const drawn = canvasImageRect(obj, file);
+  const inBox = rectIntersection(drawn, box);
   const cutByBox =
     inBox.width < drawn.width - TOLERANCE || inBox.height < drawn.height - TOLERANCE;
   if (!cutByBox && fitsInside(obj, inBox, area)) return null;
@@ -148,7 +145,9 @@ export function canvasImageCrop(
     height: inBox.height / pixelHeight,
   };
   const outline = !!obj.shadow && obj.shadow.opacity !== 0;
-  const kept = outline ? boxInFile : intersection(boxInFile, boundsOf(shown));
+  const kept = outline
+    ? boxInFile
+    : rectIntersection(boxInFile, boundsOf(shown));
   const source = wholePixels(kept, file);
   return {
     source,

@@ -1473,7 +1473,6 @@ export class CanvasRendererService {
       ...CanvasRendererService.pathAttrs(obj),
       lineCap: 'round',
       lineJoin: 'round',
-      perfectDrawEnabled: false,
       ...CanvasRendererService.effectAttrs(obj),
     });
   }

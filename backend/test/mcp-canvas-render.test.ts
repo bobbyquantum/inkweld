@@ -422,6 +422,25 @@ describe('render_canvas', () => {
     expect(await pixelAt(png, 250, 150)).toEqual([0, 0, 255]);
   });
 
+  it.each([1, 0.5])('keeps the colour of a shadow, from an object faded to %p', async (opacity) => {
+    seed({
+      frames: [PAGE],
+      background: '#ffffff',
+      upserts: [
+        {
+          ...rect('r', 0, 0, '#ff0000'),
+          opacity,
+          shadow: { color: '#336699', blur: 0, offsetX: 200, offsetY: 0, opacity: 0.5 },
+        },
+      ],
+    });
+    const png = imageOf(await call('render_canvas', { maxSize: 400 }));
+    const strength = opacity / 2;
+    const expected = [0x33, 0x66, 0x99].map((part) => 255 + (part - 255) * strength);
+    const seen = await pixelAt(png, 250, 50);
+    seen.forEach((part, i) => expect(Math.abs(part - expected[i])).toBeLessThan(2));
+  });
+
   it('casts a shadow from a line, which has no height', async () => {
     seed({
       frames: [PAGE],

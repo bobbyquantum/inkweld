@@ -23,7 +23,6 @@ import {
   canvasShapeToSvg,
   canvasTextToSvg,
   computeSvgViewBox,
-  rectsOverlap,
 } from '../src/svg';
 import type { TextMeasurer } from '../src/text-layout';
 
@@ -161,9 +160,11 @@ describe('computeSvgViewBox', () => {
     };
     const config = makeConfig([obj]);
     const result = computeSvgViewBox(config, [defaultLayer]);
-    // Its head reaches 5 past its line, then 20 of padding.
-    expect(result.vX).toBe(-25);
-    expect(result.vY).toBe(-25);
+    // Half the line's width, then 20 of padding.
+    expect(result.vX).toBe(-20.5);
+    expect(result.vY).toBe(-20.5);
+    // The tip of its head ends 1.1 past the last point.
+    expect(result.vW).toBeCloseTo(141.5);
   });
 
   it('should factor in scaleX/scaleY for shapes', () => {
@@ -330,7 +331,7 @@ describe('canvasShapeToSvg', () => {
     expect(svg).toContain('fill="none"');
   });
 
-  it('should render an arrow with marker', () => {
+  it('should render an arrow as its line and its head', () => {
     const obj: CanvasShape = {
       ...baseObj,
       type: 'shape',
@@ -342,10 +343,10 @@ describe('canvasShapeToSvg', () => {
       strokeWidth: 2,
     };
     const svg = canvasShapeToSvg(obj, tf);
-    expect(svg).toContain('<defs>');
-    expect(svg).toContain('<marker');
-    expect(svg).toContain('marker-end="url(#');
-    expect(svg).toContain('fill="#333"');
+    expect(svg).toMatch(/<polyline [^>]*points="0,0 100,0" fill="none"/);
+    expect(svg).toMatch(
+      /<polygon [^>]*points="100,0 90,5 90,-5" fill="#333" stroke="#333" stroke-width="2"/,
+    );
   });
 
   it('should render a polygon', () => {
@@ -630,7 +631,7 @@ describe('canvasPathToSvg', () => {
       tension: 0.5,
     };
     const svg = canvasPathToSvg(obj, tf);
-    expect(svg).toContain('C ');
+    expect(svg).toContain('d="M 0,0 Q ');
     expect(svg).not.toContain('NaN');
     expect(svg).toContain('stroke-linecap="round"');
   });
@@ -1130,6 +1131,23 @@ describe('matching the canvas', () => {
       expect(svg).toContain('rx="12"');
       expect(svg).toContain('clip-path="url(#');
     });
+
+    it('rounds the picture and not the box it is fitted into', () => {
+      const round: CanvasImage = { ...image, fit: 'contain', cornerRadius: 40 };
+      const imageSize = () => ({ width: 300, height: 300 });
+      const svg = canvasImageToSvg(round, tf, { resolveImage, imageSize });
+      expect(svg).toContain(
+        '<rect x="25" y="0" width="50" height="50" rx="25"/></clipPath>',
+      );
+      // It fills its box in any other case, and the box is all there is to go by
+      // when nobody knows the size.
+      const box = '<rect width="100" height="50" rx="25"/></clipPath>';
+      const cover = { ...round, fit: 'cover' } as const;
+      expect(
+        canvasImageToSvg(cover, tf, { resolveImage, imageSize }),
+      ).toContain(box);
+      expect(canvasImageToSvg(round, tf, { resolveImage })).toContain(box);
+    });
   });
 
   describe('gradients', () => {
@@ -1279,9 +1297,44 @@ describe('matching the canvas', () => {
       });
       expect(svg).toContain('flood-opacity="0.25"');
       expect(svg).toMatch(
-        /<g opacity="0\.5" filter="url\(#[^"]+\)" style="mix-blend-mode:screen">/,
+        /<g filter="url\(#[^"]+\)" style="mix-blend-mode:screen"><rect transform=/,
       );
     });
+
+    it('fades an object before its shadow falls, so the shadow shows through', () => {
+      const svg = canvasObjectToSvgElement({ ...rect, opacity: 0.5, shadow });
+      expect(svg).toMatch(
+        /<filter [^>]*color-interpolation-filters="sRGB"><feComponentTransfer result="faded"><feFuncA type="linear" slope="0\.5"\/><\/feComponentTransfer><feGaussianBlur in="faded" /,
+      );
+      expect(svg).not.toContain(' opacity=');
+      expect(canvasObjectToSvgElement({ ...rect, shadow })).not.toContain(
+        'feComponentTransfer',
+      );
+    });
+
+    it.each([
+      { scaleX: 2, scaleY: 3, dx: 4, dy: 9, blur: 16 },
+      { scaleX: 0.5, scaleY: 0.5, dx: 1, dy: 1.5, blur: 4 },
+      // One that is flipped either way counts as upside down, as on the canvas.
+      { scaleX: -1, scaleY: 1, dx: 2, dy: -3, blur: 8 },
+      { scaleX: 1, scaleY: -2, dx: 2, dy: -6, blur: 8 },
+      { scaleX: -1, scaleY: -1, dx: 2, dy: 3, blur: 8 },
+    ])(
+      'scales a shadow with its object: $scaleX by $scaleY',
+      ({ scaleX, scaleY, dx, dy, blur }) => {
+        const scaled = { ...rect, scaleX, scaleY, shadow };
+        expect(canvasObjectToSvgElement(scaled)).toContain(
+          `stdDeviation="${blur / 2}"/><feOffset dx="${dx}" dy="${dy}" `,
+        );
+        const ink = canvasObjectBounds(scaled);
+        const painted = canvasPaintedBounds(scaled);
+        const right = (area: typeof ink) => (area ? area.x + area.width : NaN);
+        expect(right(painted) - right(ink)).toBeCloseTo(dx + blur * 1.5);
+        expect((ink?.y ?? NaN) - (painted?.y ?? NaN)).toBeCloseTo(
+          blur * 1.5 - dy,
+        );
+      },
+    );
 
     it('gives pins none: they have a fixed look', () => {
       const pin: CanvasPin = {
@@ -1322,23 +1375,68 @@ describe('matching the canvas', () => {
     });
   });
 
-  describe('arrows', () => {
-    it('keeps the head one size, whatever the stroke', () => {
-      const svg = canvasShapeToSvg(
-        {
-          ...baseObj,
-          type: 'shape',
-          shapeType: 'arrow',
-          width: 10,
-          height: 0,
-          points: [0, 0, 10, 0, 10, 10],
-          stroke: '#000',
-          strokeWidth: 6,
-        },
-        tf,
-      );
-      expect(svg).toContain('markerUnits="userSpaceOnUse"');
-      expect(svg).toContain('points="0,0 10,0 10,10"');
+  describe('lines and arrows', () => {
+    const arrow: CanvasShape = {
+      ...baseObj,
+      type: 'shape',
+      shapeType: 'arrow',
+      width: 10,
+      height: 0,
+      points: [0, 0, 100, 0, 100, 40],
+      stroke: '#000',
+      strokeWidth: 16,
+    };
+    const headOf = (shape: CanvasShape): number[] | undefined =>
+      /<polygon [^>]*points="([^"]*)"/
+        .exec(canvasShapeToSvg(shape, tf))?.[1]
+        .split(/[ ,]/)
+        .map((number) => Math.round(Number(number)));
+
+    it('turns the head to where the last piece of the line goes', () => {
+      expect(headOf(arrow)).toEqual([100, 40, 95, 30, 105, 30]);
+      const back = { ...arrow, points: [0, 0, -30, 0] };
+      expect(headOf(back)).toEqual([-30, 0, -20, -5, -20, 5]);
+    });
+
+    it('outlines the head as thick as the line, or a thick line would hide it', () => {
+      const svg = canvasShapeToSvg({ ...arrow, dash: [12, 6] }, tf);
+      expect(svg.match(/stroke-width="16"/g)).toHaveLength(2);
+      // Only the line has the dashes.
+      expect(svg.match(/stroke-dasharray/g)).toHaveLength(1);
+    });
+
+    it('passes over points in the same place', () => {
+      const double = { ...arrow, points: [0, 0, 0, 40, 0, 40] };
+      expect(headOf(double)).toEqual([0, 40, -5, 30, 5, 30]);
+      expect(headOf({ ...arrow, points: [7, 7, 7, 7] })?.slice(0, 2)).toEqual([
+        7, 7,
+      ]);
+    });
+
+    it('gives a line and a single point no head', () => {
+      expect(headOf({ ...arrow, shapeType: 'line' })).toBeUndefined();
+      expect(headOf({ ...arrow, points: [5, 5] })).toBeUndefined();
+    });
+
+    it('lets sharp corners stick out as far as the canvas does', () => {
+      const shapes = ['rect', 'ellipse', 'line', 'arrow', 'polygon'] as const;
+      for (const shapeType of shapes) {
+        const svg = canvasShapeToSvg({ ...arrow, shapeType }, tf);
+        expect(svg).toContain('stroke-miterlimit="10"');
+      }
+      const outlined = { ...text, stroke: '#fff', strokeWidth: 8 };
+      expect(canvasTextToSvg(outlined, tf)).toContain('stroke-miterlimit="2"');
+    });
+
+    it('rounds a box no further than to a pill', () => {
+      const pill: CanvasShape = {
+        ...arrow,
+        shapeType: 'rect',
+        width: 340,
+        height: 60,
+        cornerRadius: 999,
+      };
+      expect(canvasShapeToSvg(pill, tf)).toContain('rx="30"');
     });
   });
 
@@ -1475,12 +1573,42 @@ describe('matching the canvas', () => {
     });
 
     it('takes in the head of an arrow, however thin its line', () => {
-      expect(
-        canvasObjectBounds(shape({ shapeType: 'arrow', strokeWidth: 2 })),
-      ).toEqual({ x: -5, y: -5, width: 50, height: 10 });
-      expect(
-        canvasObjectBounds(shape({ shapeType: 'arrow', strokeWidth: 30 })),
-      ).toEqual({ x: -15, y: -15, width: 70, height: 30 });
+      const around = (strokeWidth: number) => {
+        const bounds = canvasObjectBounds(
+          shape({ shapeType: 'arrow', strokeWidth }),
+        );
+        return (
+          bounds && Object.values(bounds).map((n) => Math.round(n * 10) / 10)
+        );
+      };
+      // The head is 10 wide, and the outline adds to it
+      expect(around(0)).toEqual([0, -5, 40, 10]);
+      expect(around(2)).toEqual([-1, -6.6, 43.2, 13.2]);
+      expect(around(30)).toEqual([-15, -29.3, 88.5, 58.5]);
+    });
+
+    it('takes in the tips of sharp corners, unless they are cut off', () => {
+      const spike = (width: number) =>
+        canvasObjectBounds(
+          shape({
+            shapeType: 'polygon',
+            points: [0, 100, width / 2, 0, width, 100],
+            strokeWidth: 10,
+          }),
+        );
+      // Half the width divided by the sine of half the angle
+      const tip = 5 / Math.sin(Math.atan(20 / 100));
+      expect(spike(40)?.y).toBeCloseTo(-tip);
+      // Too sharp: the canvas cuts off a tip longer than ten times that
+      expect(spike(10)?.y).toBeCloseTo(-5);
+      // A line has no corner where it starts and ends
+      const line = shape({
+        shapeType: 'line',
+        points: [0, 0, 40, 0, 0, 30],
+        strokeWidth: 10,
+      });
+      expect(canvasObjectBounds(line)?.x).toBe(-5);
+      expect(canvasObjectBounds(line)?.width).toBeGreaterThan(55);
     });
 
     it('takes in the outline of text', () => {
@@ -1551,6 +1679,20 @@ describe('matching the canvas', () => {
       expect(canvasObjectBounds(untensioned)).toEqual(straight);
     });
 
+    it('takes in the curve back to the start of a closed path', () => {
+      const square: CanvasPath = {
+        ...baseObj,
+        type: 'path',
+        points: [0, 0, 100, 0, 100, 100, 0, 100],
+        stroke: '#000',
+        strokeWidth: 0,
+        tension: 1,
+        closed: false,
+      };
+      expect(canvasObjectBounds(square)?.x).toBe(0);
+      expect(canvasObjectBounds({ ...square, closed: true })?.x).toBe(-50);
+    });
+
     it('casts a shadow the same way, whatever the object has turned to', () => {
       const object = shape({
         rotation: 90,
@@ -1574,13 +1716,6 @@ describe('matching the canvas', () => {
       );
       expect(vX).toBe(-20);
       expect(vW).toBe(380);
-    });
-
-    it('tells overlapping areas from those that only touch', () => {
-      const area = { x: 0, y: 0, width: 10, height: 10 };
-      expect(rectsOverlap(area, { ...area, x: 9 })).toBe(true);
-      expect(rectsOverlap(area, { ...area, x: 10 })).toBe(false);
-      expect(rectsOverlap(area, { ...area, y: -10 })).toBe(false);
     });
 
     it('has nothing for a polygon without points', () => {

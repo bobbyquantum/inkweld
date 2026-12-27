@@ -535,6 +535,26 @@ describe('CanvasExportService', () => {
       expect(svg).not.toContain('V0hPTEU=');
     });
 
+    it('has round corners where the picture is that is fitted into its box', async () => {
+      // 200 x 100 pixels in a box of 200 x 200
+      const boxed = { x: 200, height: 200, fit: 'contain', cornerRadius: 9 };
+      const svg = await exported({ ...image, ...boxed });
+      expect(svg).toContain(
+        '<rect x="0" y="50" width="200" height="100" rx="9"/></clipPath>'
+      );
+      // It shows as a whole, so it is not cut
+      expect(svg).toContain('V0hPTEU=');
+    });
+
+    it('has the round corners of its box when it cannot be read', async () => {
+      decode.mockRejectedValue(new Error('broken'));
+      const boxed = { x: 200, height: 200, fit: 'contain', cornerRadius: 9 };
+      const svg = await exported({ ...image, ...boxed });
+      expect(svg).toContain(
+        '<rect width="200" height="200" rx="9"/></clipPath>'
+      );
+    });
+
     it('tries a smaller size when the browser refuses a large one', async () => {
       const toBlob = vi
         .spyOn(HTMLCanvasElement.prototype, 'toBlob')

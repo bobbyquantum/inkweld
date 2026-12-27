@@ -385,27 +385,47 @@ function controlPoints(
 }
 
 /**
+ * The control points before and after each point of a smoothed path, two
+ * coordinates each. The ends of an open path have none.
+ */
+function pathControls(
+  points: number[],
+  tension: number,
+  closed: boolean,
+): Map<number, [number, number, number, number]> {
+  const count = Math.floor(points.length / 2);
+  const at = (i: number): [number, number] => {
+    const index = ((i + count) % count) * 2;
+    return [points[index], points[index + 1]];
+  };
+  const controls = new Map<number, [number, number, number, number]>();
+  for (let i = closed ? 0 : 1; i < (closed ? count : count - 1); i++) {
+    controls.set(
+      i,
+      controlPoints(...at(i - 1), ...at(i), ...at(i + 1), tension),
+    );
+  }
+  return controls;
+}
+
+/** Whether the canvas smooths a path, which takes at least three points. */
+const isSmoothed = (points: number[], tension: number): boolean =>
+  tension > 0 && points.length > 5;
+
+/**
  * A path's points and its curves' control points. A curve stays within its
  * control points, so these bound a smoothed path where its points alone do not.
  */
-export function pathHullPoints(points: number[], tension: number): number[] {
-  const count = Math.floor(points.length / 2);
-  if (!tension || tension < 0 || count < 3) return points;
-  const hull = [...points];
-  for (let i = 1; i < count - 1; i++) {
-    hull.push(
-      ...controlPoints(
-        points[(i - 1) * 2],
-        points[(i - 1) * 2 + 1],
-        points[i * 2],
-        points[i * 2 + 1],
-        points[(i + 1) * 2],
-        points[(i + 1) * 2 + 1],
-        tension,
-      ),
-    );
-  }
-  return hull;
+export function pathHullPoints(
+  points: number[],
+  tension: number,
+  closed = false,
+): number[] {
+  if (!isSmoothed(points, tension)) return points;
+  return [
+    ...points,
+    ...[...pathControls(points, tension, closed).values()].flat(),
+  ];
 }
 
 /**
@@ -420,40 +440,22 @@ export function buildPathData(
   const count = Math.floor(points.length / 2);
   if (count < 2) return '';
 
-  const px = (i: number) => points[i * 2];
-  const py = (i: number) => points[i * 2 + 1];
-
-  if (tension <= 0 || count < 3) {
-    const segments = [`M ${px(0)},${py(0)}`];
-    for (let i = 1; i < count; i++) segments.push(`L ${px(i)},${py(i)}`);
-    if (closed) segments.push('Z');
-    return segments.join(' ');
-  }
-
-  // Control point pairs per interior point; endpoints anchor to themselves.
-  const after: [number, number][] = [[px(0), py(0)]];
-  const before: [number, number][] = [[px(0), py(0)]];
-  for (let i = 1; i < count - 1; i++) {
-    const [b1x, b1y, a1x, a1y] = controlPoints(
-      px(i - 1),
-      py(i - 1),
-      px(i),
-      py(i),
-      px(i + 1),
-      py(i + 1),
-      tension,
-    );
-    before.push([b1x, b1y]);
-    after.push([a1x, a1y]);
-  }
-  before.push([px(count - 1), py(count - 1)]);
-  after.push([px(count - 1), py(count - 1)]);
-
-  const segments = [`M ${px(0)},${py(0)}`];
-  for (let i = 0; i < count - 1; i++) {
-    const [c1x, c1y] = after[i];
-    const [c2x, c2y] = before[i + 1];
-    segments.push(`C ${c1x},${c1y} ${c2x},${c2y} ${px(i + 1)},${py(i + 1)}`);
+  const at = (i: number): string => `${points[i * 2]},${points[i * 2 + 1]}`;
+  const segments = [`M ${at(0)}`];
+  if (isSmoothed(points, tension)) {
+    const controls = pathControls(points, tension, closed);
+    const pieces = closed ? count : count - 1;
+    for (let i = 0; i < pieces; i++) {
+      const next = (i + 1) % count;
+      const after = controls.get(i)?.slice(2);
+      const before = controls.get(next)?.slice(0, 2);
+      // The first and last piece of an open path have one control point.
+      const curve = after && before ? 'C' : 'Q';
+      const bends = [after, before].filter((point) => point !== undefined);
+      segments.push(`${curve} ${bends.join(' ')} ${at(next)}`);
+    }
+  } else {
+    for (let i = 1; i < count; i++) segments.push(`L ${at(i)}`);
   }
   if (closed) segments.push('Z');
   return segments.join(' ');
