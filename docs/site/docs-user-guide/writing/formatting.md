@@ -63,6 +63,7 @@ For fiction, consider:
 
 - **Headings**: When you want visible section titles
 - **Horizontal rules**: For scene breaks without titles
+- **An empty line**: For a pause that shows nothing. E-books and web pages keep it. If nearly every paragraph in a chapter is followed by an empty line, publishing leaves these lines out and uses the paragraph spacing of your style instead.
 
 ## Text Alignment
 

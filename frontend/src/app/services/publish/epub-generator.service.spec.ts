@@ -660,6 +660,19 @@ describe('EpubGeneratorService', () => {
         ],
         '<p class="ink-doc-paragraph"><a class="ink-mark-link" href="https://www.a.org">a</a> at 9 p.m. <a class="ink-mark-link" href="tel:+4940123">call</a> above</p>',
       ],
+      [
+        'an empty line between two scenes',
+        [
+          { type: 'paragraph', content: [{ text: 'She slept.' }] },
+          { type: 'paragraph' },
+          { type: 'paragraph', content: [{ text: 'Morning came.' }] },
+          { type: 'paragraph' },
+        ],
+        '<p class="ink-doc-paragraph">She slept.</p>' +
+          '<p class="ink-doc-paragraph"><br /></p>' +
+          '<p class="ink-doc-paragraph">Morning came.</p>' +
+          '<p class="ink-doc-paragraph"></p>',
+      ],
     ])('should convert %s', async (_label, content, expected) => {
       documentServiceMock.getDocumentContent.mockResolvedValue(content);
 

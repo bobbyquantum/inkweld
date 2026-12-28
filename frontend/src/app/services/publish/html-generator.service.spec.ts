@@ -1574,6 +1574,20 @@ describe('HtmlGeneratorService', () => {
       return result.file!.text();
     };
 
+    it('keeps the empty line between two scenes', async () => {
+      const text = await render([
+        { type: 'paragraph', content: [{ type: 'text', text: 'She slept.' }] },
+        { type: 'paragraph' },
+        { type: 'paragraph', content: [{ type: 'text', text: 'Morning.' }] },
+      ]);
+
+      expect(text).toContain(
+        '<p class="ink-doc-paragraph">She slept.</p>' +
+          '<p class="ink-doc-paragraph"><br /></p>' +
+          '<p class="ink-doc-paragraph">Morning.</p>'
+      );
+    });
+
     it('links only what leads somewhere', async () => {
       const linked = (text: string, href: string) => ({
         type: 'text',

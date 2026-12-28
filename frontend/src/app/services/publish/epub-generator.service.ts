@@ -38,6 +38,7 @@ import { ProjectStateService } from '../project/project-state.service';
 import { BookCoverService } from './book-cover.service';
 import { chapterHeadingFor, withChapterHeading } from './chapter-heading';
 import { flattenConversation } from './conversation-publish';
+import { keepEmptyLines } from './empty-lines';
 import {
   buildNavTree,
   coreImageExtension,
@@ -1033,7 +1034,8 @@ export class EpubGeneratorService {
   /**
    * Convert ProseMirror document export to XHTML
    */
-  private prosemirrorToHtml(data: unknown): string {
+  private prosemirrorToHtml(document: unknown): string {
+    const data = keepEmptyLines(document);
     if (!data) return '';
 
     // Handle array format from Yjs XmlFragment

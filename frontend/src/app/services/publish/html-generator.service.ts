@@ -41,6 +41,7 @@ import { ProjectStateService } from '../project/project-state.service';
 import { BookCoverService } from './book-cover.service';
 import { chapterHeadingFor, withChapterHeading } from './chapter-heading';
 import { flattenConversation } from './conversation-publish';
+import { keepEmptyLines } from './empty-lines';
 import { IconSvgService } from './icon-svg.service';
 import { emptyMatterWarning, matterContent } from './matter-content';
 import { nestHeadings, TAB_HEADING_LEVEL } from './nested-headings';
@@ -1202,7 +1203,8 @@ export class HtmlGeneratorService {
   /**
    * Convert ProseMirror document structure to HTML
    */
-  private prosemirrorToHtml(data: unknown): string {
+  private prosemirrorToHtml(document: unknown): string {
+    const data = keepEmptyLines(document);
     if (!data) return '';
     if (Array.isArray(data)) {
       return data
