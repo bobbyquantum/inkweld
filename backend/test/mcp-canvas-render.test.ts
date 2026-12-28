@@ -39,10 +39,13 @@ import { fileCanvasRenderAssets } from '../src/services/canvas-render/assets.fil
 import { CanvasFontSet, readFontPack } from '../src/services/canvas-render/font-set';
 import {
   loadCanvasImages,
-  MAX_RENDER_IMAGE_BYTES,
+  MAX_COPIED_IMAGE_BYTES,
   MAX_RENDER_TOTAL_IMAGE_BYTES,
 } from '../src/services/canvas-render/images';
-import { MAX_RENDER_IMAGE_PIXELS } from '../src/services/canvas-render/raster-image';
+import {
+  MAX_RENDER_IMAGE_BYTES,
+  MAX_RENDER_IMAGE_PIXELS,
+} from '../src/services/canvas-render/raster-image';
 import { parseFontMetrics, readFontFamily } from '../src/services/canvas-render/ttf';
 import { FileStorageService } from '../src/services/file-storage.service';
 import { imageService } from '../src/services/image.service';
@@ -734,6 +737,7 @@ describe('render_canvas', () => {
 
     const withoutSharp = () =>
       spies.push(
+        spyOn(imageService, 'canResize').mockResolvedValue(false),
         spyOn(imageService, 'readUprightSize').mockResolvedValue(null),
         spyOn(imageService, 'cutOut').mockResolvedValue(null)
       );
@@ -783,7 +787,7 @@ describe('render_canvas', () => {
       })
         .png()
         .toBuffer();
-      const big = Buffer.concat([png, Buffer.alloc(MAX_RENDER_IMAGE_BYTES)]);
+      const big = Buffer.concat([png, Buffer.alloc(MAX_COPIED_IMAGE_BYTES)]);
       const src = `data:image/png;base64,${big.toString('base64')}`;
       const { drawn, warnings } = await load(src);
       expect(warnings[0]).toContain('An inline image is too large');
@@ -936,7 +940,7 @@ describe('render_canvas', () => {
       spies.push(
         read,
         spyOn(FileStorageService.prototype, 'listProjectFiles').mockResolvedValue([
-          { filename: 'huge.png', size: MAX_RENDER_IMAGE_BYTES + 1 },
+          { filename: 'huge.png', size: MAX_COPIED_IMAGE_BYTES + 1 },
         ] as never)
       );
       seed({ frames: [PAGE], upserts: [image('media://huge.png')] });
@@ -962,6 +966,7 @@ describe('render_canvas', () => {
     });
 
     it('does not count the line breaks of a wrapped inline image', async () => {
+      withoutSharp();
       const png = await sharp({
         create: { width: 4, height: 4, channels: 3, background: '#ff0000' },
       })
@@ -998,7 +1003,7 @@ describe('render_canvas', () => {
     it('does not decode an inline image it can tell is too long', async () => {
       const decode = spyOn(Buffer, 'from');
       spies.push(decode);
-      const src = `data:image/png;base64,${'A'.repeat((MAX_RENDER_IMAGE_BYTES * 4) / 3 + 8)}`;
+      const src = `data:image/png;base64,${'A'.repeat((MAX_COPIED_IMAGE_BYTES * 4) / 3 + 8)}`;
       const { warnings } = await load(src);
       expect(warnings[0]).toContain('An inline image is too large');
       expect(decode).not.toHaveBeenCalled();
@@ -1105,10 +1110,89 @@ describe('render_canvas', () => {
       ]);
     });
 
+    describe('of a painted map, which can take 25 MB as a PNG', () => {
+      const RED = { width: 4, height: 4, channels: 3, background: '#ff0000' } as const;
+
+      /** Padded past the end of the picture, which decoders ignore. */
+      const large = async (size = MAX_COPIED_IMAGE_BYTES) => {
+        const png = await sharp({ create: RED }).png().toBuffer();
+        return Buffer.concat([png, Buffer.alloc(size - png.length)]);
+      };
+
+      it('draws a smaller copy of the file', async () => {
+        spies.push(
+          spyOn(FileStorageService.prototype, 'readProjectFile').mockResolvedValue(
+            (await large()) as never
+          )
+        );
+        seed({ frames: [PAGE], background: '#ffffff', upserts: [image('media://map.png')] });
+        const json = await call('render_canvas', { maxSize: 400 });
+        expect(warningsOf(json)).toEqual([]);
+        expect(await pixelAt(imageOf(json), 25, 25)).toEqual([255, 0, 0]);
+      });
+
+      it('never gives the file itself to the rasteriser', async () => {
+        const file = await large(MAX_RENDER_IMAGE_BYTES + 1);
+        const { drawn } = await load('media://map.png', {
+          ...NO_MEDIA,
+          read: () => Promise.resolve(file),
+        });
+        expect(JSON.stringify(drawn).length).toBeLessThan(1000);
+      });
+
+      it('holds one such file at a time, with room for others in small servers', async () => {
+        const file = await large(MAX_RENDER_IMAGE_BYTES + 1);
+        const steps: string[] = [];
+        const cutOut = imageService.cutOut.bind(imageService);
+        spies.push(
+          spyOn(imageService, 'cutOut').mockImplementation(async (...args) => {
+            const copy = await cutOut(...args);
+            steps.push('copied');
+            return copy;
+          })
+        );
+        const { warnings } = await loadCanvasImages(
+          ['a', 'b', 'c'].map((name) => image(`media://${name}.png`)),
+          {
+            ...NO_MEDIA,
+            sizeOf: () => Promise.resolve(file.length),
+            read: (name) => {
+              steps.push(name);
+              return Promise.resolve(file);
+            },
+          },
+          { region: PAGE, scale: 1 }
+        );
+        expect(warnings).toEqual([]);
+        expect(steps).toEqual(['a.png', 'copied', 'b.png', 'copied', 'c.png', 'copied']);
+      });
+
+      it('leaves the file out on Workers, which has no room for it', async () => {
+        withoutSharp();
+        const read = mock(() => Promise.resolve(null));
+        const { drawn, warnings } = await load('media://map.png', {
+          ...NO_MEDIA,
+          read,
+          sizeOf: () => Promise.resolve(MAX_RENDER_IMAGE_BYTES + 1),
+        });
+        expect(warnings[0]).toContain('too large');
+        expect(drawn).toBeNull();
+        expect(read).not.toHaveBeenCalled();
+      });
+
+      it('leaves out an SVG of that size, which cannot be copied', async () => {
+        const { warnings } = await load('media://map.svg', {
+          ...NO_MEDIA,
+          read: () => Promise.resolve(Buffer.alloc(MAX_RENDER_IMAGE_BYTES + 1, ' ')),
+        });
+        expect(warnings[0]).toContain('too large');
+      });
+    });
+
     it('says when an image is too large to hold', async () => {
       spies.push(
         spyOn(FileStorageService.prototype, 'readProjectFile').mockResolvedValue(
-          Buffer.alloc(MAX_RENDER_IMAGE_BYTES + 1) as never
+          Buffer.alloc(MAX_COPIED_IMAGE_BYTES + 1) as never
         )
       );
       seed({ frames: [PAGE], upserts: [image('media://huge.png')] });

@@ -307,6 +307,11 @@ export class ImageService {
     return await image.toBuffer();
   }
 
+  /** Whether images can be resized here, which takes sharp. Workers has none. */
+  async canResize(): Promise<boolean> {
+    return (await getSharp()) !== null;
+  }
+
   /**
    * The size of an image of any kind once it stands upright. Null where sharp is
    * not available (Workers) or cannot read it.

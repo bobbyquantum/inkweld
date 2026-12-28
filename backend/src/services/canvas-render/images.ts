@@ -3,6 +3,7 @@
  * embedded in the SVG and can only decode PNG, JPEG, GIF and SVG.
  */
 
+import { mapSequential } from '@inkweld/async';
 import {
   type CanvasImage,
   type CanvasObject,
@@ -10,10 +11,11 @@ import {
   type SvgImagePart,
 } from '@inkweld/canvas';
 import { mapWithConcurrency } from '../../utils/concurrency';
-import type { PixelSize } from '../image.service';
+import { imageService, type PixelSize } from '../image.service';
 import { logger } from '../logger.service';
 import {
   type ImageProblem,
+  MAX_RENDER_IMAGE_BYTES,
   type ReadImage,
   readRasterImage,
   type RenderView,
@@ -33,9 +35,15 @@ export interface CanvasMediaSource {
   sizeOf(filename: string): Promise<number | null>;
 }
 
-/** Beyond these a render could run out of memory on Workers. */
-export const MAX_RENDER_IMAGE_BYTES = 16 * 1024 * 1024;
+/** Beyond this a render could run out of memory on Workers. */
 export const MAX_RENDER_TOTAL_IMAGE_BYTES = 40 * 1024 * 1024;
+
+/**
+ * How large a file may be where sharp can make the copy that the rasteriser
+ * gets. The app saves a map with up to 4096 x 4096 pixels, and a painted one
+ * takes about 25 MB as a PNG.
+ */
+export const MAX_COPIED_IMAGE_BYTES = 32 * 1024 * 1024;
 
 /**
  * Eight images that each fill the largest render. The rasteriser holds all of
@@ -71,7 +79,8 @@ async function findFile(src: string, media: CanvasMediaSource): Promise<string |
 
 async function loadMediaFile(
   src: string,
-  media: CanvasMediaSource
+  media: CanvasMediaSource,
+  maxBytes: number
 ): Promise<ImageFile | ImageProblem> {
   // Anyone who can edit the project can store any reference, through the sync
   // socket as well as the tools, so a stored one must not reach outside it.
@@ -82,14 +91,16 @@ async function loadMediaFile(
     filename = await findFile(src, media);
     // Before reading, as media can be far larger than a render will hold.
     const size = filename ? await media.sizeOf(filename) : null;
-    if (size !== null && size > MAX_RENDER_IMAGE_BYTES) return TOO_LARGE;
+    if (size !== null && size > maxBytes) return TOO_LARGE;
     data = filename ? await media.read(filename) : null;
   } catch (error) {
     imageLog.warn(`Could not read canvas image ${src}`, { error });
     return { problem: UNREADABLE };
   }
   if (!filename || !data) return { problem: "is not in the project's media" };
-  return { data: Buffer.from(data), svg: isSvg(filename) };
+  // The same bytes rather than a copy of them, which `Buffer.from(data)` makes.
+  const file = Buffer.from(data.buffer, data.byteOffset, data.byteLength);
+  return { data: file, svg: isSvg(filename) };
 }
 
 function percentDecoded(body: string): Buffer | null {
@@ -100,7 +111,7 @@ function percentDecoded(body: string): Buffer | null {
   }
 }
 
-function readInlineFile(src: string): ImageFile | ImageProblem {
+function readInlineFile(src: string, maxBytes: number): ImageFile | ImageProblem {
   const header = /^data:image\/(png|jpeg|gif|svg\+xml)(;[^,]*)?,/.exec(src);
   if (!header) return { problem: 'is an inline format that cannot be drawn here' };
   const body = src.substring(header[0].length);
@@ -110,20 +121,21 @@ function readInlineFile(src: string): ImageFile | ImageProblem {
   // by the fewest bytes each encoding could decode to.
   if (header[2]?.endsWith(';base64')) {
     const fewestBytes = body.replaceAll(/\s/g, '').length * 0.75 - 2;
-    if (fewestBytes > MAX_RENDER_IMAGE_BYTES) return TOO_LARGE;
+    if (fewestBytes > maxBytes) return TOO_LARGE;
     return { data: Buffer.from(body, 'base64'), svg };
   }
-  if (body.length / 3 > MAX_RENDER_IMAGE_BYTES) return TOO_LARGE;
+  if (body.length / 3 > maxBytes) return TOO_LARGE;
   const data = percentDecoded(body);
   return data ? { data, svg } : { problem: 'cannot be read' };
 }
 
 function loadFile(
   src: string,
-  media: CanvasMediaSource
+  media: CanvasMediaSource,
+  maxBytes: number
 ): Promise<ImageFile | ImageProblem> | ImageFile | ImageProblem {
-  if (src.startsWith('media:')) return loadMediaFile(src, media);
-  if (src.startsWith('data:')) return readInlineFile(src);
+  if (src.startsWith('media:')) return loadMediaFile(src, media, maxBytes);
+  if (src.startsWith('data:')) return readInlineFile(src, maxBytes);
   // The server fetches nothing on a canvas's say-so: that would let anyone
   // with edit access make it request any address it can reach.
   return { problem: 'is an external URL, which the server does not fetch' };
@@ -157,6 +169,31 @@ function imagesBySource(objects: readonly CanvasObject[]): Map<string, CanvasIma
   return bySource;
 }
 
+/** An image's file, and the places that show it. */
+type SharedImage = [src: string, places: CanvasImage[]];
+
+/** Resolves with what is wrong with an image, or null when it can be drawn. */
+type PrepareImage = (image: SharedImage, maxBytes: number) => Promise<string | null>;
+
+/**
+ * Prepare images side by side, and then the ones whose file is so large that
+ * only sharp can make a copy for the rasteriser.
+ */
+async function prepareAll(
+  images: SharedImage[],
+  prepare: PrepareImage
+): Promise<(string | null)[]> {
+  const problems = await mapWithConcurrency(images, READ_CONCURRENCY, (image) =>
+    prepare(image, MAX_RENDER_IMAGE_BYTES)
+  );
+  if (!(await imageService.canResize())) return problems;
+
+  // One after the other, as a server may have only 512 MB for everything
+  return mapSequential(images, async (image, index) =>
+    problems[index] === TOO_LARGE.problem ? prepare(image, MAX_COPIED_IMAGE_BYTES) : problems[index]
+  );
+}
+
 /**
  * Load the images among the objects a render draws. A failure costs a
  * placeholder, not the render.
@@ -182,11 +219,13 @@ export async function loadCanvasImages(
 
   // Decided as each one arrives, so a canvas of large images only ever holds what
   // fits. Once one does not, the rest are not read, even any small enough to fit.
-  const problems = await mapWithConcurrency(bySource, READ_CONCURRENCY, async ([src, places]) => {
+  const prepare: PrepareImage = async ([src, places], maxBytes) => {
     if (full) return PAST_THE_BUDGET;
-    const file = await loadFile(src, media);
+    const file = await loadFile(src, media, maxBytes);
     if ('problem' in file) return file.problem;
-    if (file.data.byteLength > MAX_RENDER_IMAGE_BYTES) return TOO_LARGE.problem;
+    if (file.data.byteLength > (file.svg ? MAX_RENDER_IMAGE_BYTES : maxBytes)) {
+      return TOO_LARGE.problem;
+    }
     const image = file.svg ? readSvgImage(file.data) : await readRasterImage(file.data, mayDecode);
     if ('problem' in image) return image.problem;
 
@@ -210,8 +249,9 @@ export async function loadCanvasImages(
       drawn.set(places[index], placed ? { href, ...placed } : href);
     });
     return null;
-  });
+  };
 
+  const problems = await prepareAll(bySource, prepare);
   const warnings = bySource.flatMap(([src], index) => {
     const problem = problems[index];
     if (!problem) return [];

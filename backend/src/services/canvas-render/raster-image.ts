@@ -62,6 +62,9 @@ export interface ImageFileCopy {
 
 export const TOO_LARGE: ImageProblem = { problem: 'is too large to draw here' };
 
+/** The largest file that the rasteriser gets as it is. It holds it three times. */
+export const MAX_RENDER_IMAGE_BYTES = 16 * 1024 * 1024;
+
 /**
  * The most pixels of one image that the rasteriser decodes. The size of a file
  * says little about them: a 1.5 MB PNG of one colour can hold 400 million.
@@ -259,6 +262,7 @@ export async function readRasterImage(
     made.set(key, image);
     return image;
   };
+  const mayGoAsStored = stored?.orientation === 1 && data.byteLength <= MAX_RENDER_IMAGE_BYTES;
   const asStored = (type: string) =>
     Promise.resolve({
       href: dataUri(type, data),
@@ -271,7 +275,7 @@ export async function readRasterImage(
     async copyFor(place, view) {
       const cut = cutFor(place, size, view);
       if (!cut) return NOTHING;
-      if (stored?.orientation === 1 && pixelsIn(cut.size) > pixelsIn(size) * NOT_WORTH_COPYING) {
+      if (mayGoAsStored && pixelsIn(cut.size) > pixelsIn(size) * NOT_WORTH_COPYING) {
         return once('as stored', () => asStored(stored.type));
       }
       const copy = await once(JSON.stringify([cut.part, cut.size]), () =>
