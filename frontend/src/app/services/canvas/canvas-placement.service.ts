@@ -34,6 +34,12 @@ import {
   removePinRelationship,
 } from '../../pages/project/tabs/canvas/canvas-pin-helpers';
 
+/** Pixels an image is saved with at most: a map stays sharp when zoomed in. */
+const SAVED_IMAGE_SIZE = { width: 4096, height: 4096 };
+
+/** Room a new image takes at most: beside a larger one, pins would be tiny. */
+const NEW_IMAGE_ROOM = { width: 1024, height: Infinity };
+
 /**
  * Callback bag the placement service uses to read transient component state
  * (active layer, pointer position, owning element id) without taking a
@@ -335,6 +341,7 @@ export class CanvasPlacementService {
     const result = await this.dialogGateway.openInsertImageDialog({
       username: project.username,
       slug: project.slug,
+      maxSize: SAVED_IMAGE_SIZE,
     });
     if (!result?.mediaId || !result?.imageBlob) return null;
 
@@ -369,13 +376,16 @@ export class CanvasPlacementService {
         }
         // An image larger than the page (canvas-size frame) is scaled down
         // to fit it, so a cover photo dropped onto a cover canvas lands
-        // inside the frame instead of spilling past its edges.
+        // inside the frame instead of spilling past its edges. One from the
+        // library otherwise keeps its size, so that scans of a map fit
+        // together.
         const page = canvasSizeFrame(this.canvasService.activeConfig()?.frames);
-        const scale = page
+        const room = page ?? (result.reused ? null : NEW_IMAGE_ROOM);
+        const scale = room
           ? Math.min(
               1,
-              page.width / img.naturalWidth,
-              page.height / img.naturalHeight
+              room.width / img.naturalWidth,
+              room.height / img.naturalHeight
             )
           : 1;
         const imageObj: CanvasImage = {

@@ -136,7 +136,10 @@
     "selectFromLibrary": "Select from Library",
     "generateWithAI": "Generate with AI",
     "selectFileAria": "Select image file",
+    "keepFullSize": "Keep the full size",
+    "size": "Size: {{width}} × {{height}} pixels",
     "insert": "Insert",
+    "cropFailed": "Your browser couldn't save an image of this size. Select a smaller part and try again.",
     "processingFailed": "Failed to process generated image. Please try again."
   },
   "editProject": {

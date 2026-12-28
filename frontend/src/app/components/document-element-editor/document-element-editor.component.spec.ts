@@ -1062,6 +1062,7 @@ describe('DocumentElementEditorComponent', () => {
         dialogGatewayMock.openInsertImageDialog = vi.fn().mockResolvedValue({
           mediaId: 'img-1',
           imageBlob: new Blob(['map']),
+          filename: 'Harbour map.png',
         });
         const store = vi
           .spyOn(TestBed.inject(InsertImageService), 'store')
@@ -1072,7 +1073,12 @@ describe('DocumentElementEditorComponent', () => {
         component.editor = { view, destroy: vi.fn() } as unknown as Editor;
 
         await component.openInsertImageDialog();
-        expect(store).toHaveBeenCalledOnce();
+        expect(store).toHaveBeenCalledExactlyOnceWith(
+          'testuser/test-project',
+          'img-1',
+          expect.any(Blob),
+          'Harbour map.png'
+        );
         expect(view.state.doc.toString()).not.toContain('image');
 
         store.mockResolvedValue(true);

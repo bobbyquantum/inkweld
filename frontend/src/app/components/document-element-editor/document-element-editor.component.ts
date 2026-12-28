@@ -1131,7 +1131,8 @@ export class DocumentElementEditorComponent
         (await this.insertImageService.store(
           projectKey,
           result.mediaId,
-          result.imageBlob
+          result.imageBlob,
+          result.filename
         ));
       if (!isStored) return;
 

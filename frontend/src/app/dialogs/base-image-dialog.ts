@@ -16,7 +16,6 @@ import { ProjectStateService } from '@services/project/project-state.service';
 import { base64ToBlob } from '@utils/base64-utils';
 import type {
   CropperPosition,
-  Dimensions,
   ImageCroppedEvent,
   LoadedImage,
 } from 'ngx-image-cropper';
@@ -50,21 +49,50 @@ export abstract class BaseImageDialogComponent {
   description = '';
 
   // Image cropper state
-  readonly imageChangedEvent = signal<Event | null>(null);
-  readonly imageBase64 = signal<string | undefined>(undefined);
+  /** The picked image as it is, with the name of its file. */
+  readonly pickedFile = signal<File | undefined>(undefined);
   readonly croppedImage = signal<SafeUrl | null>(null);
   readonly croppedBlob = signal<Blob | null>(null);
   readonly isCropperReady = signal(false);
   readonly hasImageLoaded = signal(false);
   readonly hasLoadFailed = signal(false);
   readonly showCropper = signal(false);
-  readonly pendingFileName = signal('');
   readonly isLoading = signal(false);
 
   /** The library item being cropped, when the image came from the library. */
   readonly libraryMediaId = signal<string | null>(null);
-  private loadedImageSize: Dimensions | null = null;
-  private lastImagePosition: CropperPosition | null = null;
+
+  /** The image in the cropper, the way up that it is shown. */
+  protected readonly loadedImage = signal<LoadedImage['transformed'] | null>(
+    null
+  );
+
+  /** What the frame is around, in the image's own pixels. */
+  protected readonly selection = signal<CropperPosition | null>(null);
+
+  protected readonly isWholeSelected = computed(() => {
+    const size = this.loadedImage()?.size;
+    const selection = this.selection();
+    if (!size || !selection) return false;
+    const tolerance = 1;
+    return (
+      selection.x1 <= tolerance &&
+      selection.y1 <= tolerance &&
+      selection.x2 >= size.width - tolerance &&
+      selection.y2 >= size.height - tolerance
+    );
+  });
+
+  /**
+   * The library item picked, when the crop still covers the whole picture,
+   * so the existing media item can be referenced instead of storing a copy.
+   */
+  protected readonly uncroppedLibraryMediaId = computed(() => {
+    const mediaId = this.libraryMediaId();
+    // A cover's file goes when the cover does, so what uses it needs its own
+    if (!mediaId || mediaId.startsWith('cover')) return null;
+    return this.isWholeSelected() ? mediaId : null;
+  });
 
   abstract readonly aspectRatio: number;
 
@@ -75,10 +103,7 @@ export abstract class BaseImageDialogComponent {
     if (input.files && input.files.length > 0) {
       const file = input.files[0];
       if (this.isValidImageFile(file)) {
-        this.resetCropperState();
-        this.imageChangedEvent.set(event);
-        this.pendingFileName.set(file.name);
-        this.showCropper.set(true);
+        this.startCropping(file);
       } else {
         this.showError(
           this.transloco.translate('dialogs.baseImage.invalidImage')
@@ -107,14 +132,11 @@ export abstract class BaseImageDialogComponent {
     });
 
     if (result?.blob) {
-      const base64 = await this.blobToBase64(result.blob);
       const filename = result.selected?.filename || 'selected-image.png';
-
-      this.resetCropperState();
-      this.libraryMediaId.set(result.selected?.mediaId ?? null);
-      this.pendingFileName.set(filename);
-      this.imageBase64.set(base64);
-      this.showCropper.set(true);
+      this.startCropping(
+        new File([result.blob], filename, { type: result.blob.type }),
+        result.selected?.mediaId
+      );
     }
   }
 
@@ -142,48 +164,27 @@ export abstract class BaseImageDialogComponent {
 
   // --- Image Cropper ---
 
+  /** Show an image in the cropper, which may already be in the library. */
+  protected startCropping(file: File, libraryMediaId?: string): void {
+    this.resetCropperState();
+    this.pickedFile.set(file);
+    this.libraryMediaId.set(libraryMediaId ?? null);
+    this.showCropper.set(true);
+  }
+
   imageCropped(event: ImageCroppedEvent): void {
     if (event.objectUrl && event.blob) {
       this.croppedImage.set(
         this.sanitizer.bypassSecurityTrustUrl(event.objectUrl) // NOSONAR — URL from ngx-image-cropper output
       );
       this.croppedBlob.set(event.blob);
-      this.lastImagePosition = event.imagePosition ?? null;
+      this.selection.set(event.imagePosition);
     }
   }
 
   onImageLoaded(image: LoadedImage): void {
-    // A rotated (EXIF) image is shown transformed; cropping it is never the
-    // stored original, so only an untransformed size counts as "whole".
-    const { original, transformed } = image ?? {};
-    this.loadedImageSize =
-      original?.size &&
-      transformed?.size &&
-      original.size.width === transformed.size.width &&
-      original.size.height === transformed.size.height
-        ? original.size
-        : null;
+    this.loadedImage.set(image.transformed);
     this.hasImageLoaded.set(true);
-  }
-
-  /**
-   * The library item picked, when the crop still covers the whole picture,
-   * so the existing media item can be referenced instead of storing a copy.
-   */
-  protected uncroppedLibraryMediaId(): string | null {
-    const mediaId = this.libraryMediaId();
-    const size = this.loadedImageSize;
-    const pos = this.lastImagePosition;
-    if (!mediaId || !size || !pos) return null;
-    // A cover's file goes when the cover does, so what uses it needs its own
-    if (mediaId.startsWith('cover')) return null;
-    const tolerance = 1;
-    const whole =
-      pos.x1 <= tolerance &&
-      pos.y1 <= tolerance &&
-      pos.x2 >= size.width - tolerance &&
-      pos.y2 >= size.height - tolerance;
-    return whole ? mediaId : null;
   }
 
   onCropperReady(): void {
@@ -197,20 +198,18 @@ export abstract class BaseImageDialogComponent {
   }
 
   resetCropperState(): void {
-    this.imageChangedEvent.set(null);
-    this.imageBase64.set(undefined);
+    this.pickedFile.set(undefined);
     this.croppedImage.set(null);
     this.croppedBlob.set(null);
     this.hasImageLoaded.set(false);
     this.isCropperReady.set(false);
     this.hasLoadFailed.set(false);
-    this.pendingFileName.set('');
     this.libraryMediaId.set(null);
-    this.loadedImageSize = null;
-    this.lastImagePosition = null;
+    this.loadedImage.set(null);
+    this.selection.set(null);
   }
 
-  abstract applyCroppedImage(): void;
+  abstract applyCroppedImage(): void | Promise<void>;
 
   cancelCropping(): void {
     this.showCropper.set(false);

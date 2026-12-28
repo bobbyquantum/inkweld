@@ -109,8 +109,7 @@ describe('BaseImageDialogComponent', () => {
       component.onFileSelected(event);
 
       expect(component.showCropper()).toBe(true);
-      expect(component.pendingFileName()).toBe('image.png');
-      expect(component.imageChangedEvent()).toBe(event);
+      expect(component.pickedFile()).toBe(file);
     });
 
     it('should accept valid JPEG file', () => {
@@ -120,7 +119,7 @@ describe('BaseImageDialogComponent', () => {
       component.onFileSelected(event);
 
       expect(component.showCropper()).toBe(true);
-      expect(component.pendingFileName()).toBe('photo.jpg');
+      expect(component.pickedFile()).toBe(file);
     });
 
     it('should accept valid JPG file', () => {
@@ -159,8 +158,7 @@ describe('BaseImageDialogComponent', () => {
     });
 
     it('should select a new file after a previous selection resets state', () => {
-      component.imageChangedEvent.set({} as Event);
-      component.pendingFileName.set('old.png');
+      component.pickedFile.set(new File(['test'], 'old.png'));
       component.showCropper.set(true);
       component.hasImageLoaded.set(true);
 
@@ -169,7 +167,7 @@ describe('BaseImageDialogComponent', () => {
 
       component.onFileSelected(event);
 
-      expect(component.pendingFileName()).toBe('new.png');
+      expect(component.pickedFile()).toBe(file);
       expect(component.hasImageLoaded()).toBe(false);
       expect(component.isCropperReady()).toBe(false);
     });
@@ -219,25 +217,21 @@ describe('BaseImageDialogComponent', () => {
     });
 
     it('resetCropperState should reset all cropper state', () => {
-      component.imageChangedEvent.set({} as Event);
-      component.imageBase64.set('base64data');
+      component.pickedFile.set(new File(['test'], 'test.png'));
       component.croppedImage.set('safe-url');
       component.croppedBlob.set(new Blob(['test']));
       component.hasImageLoaded.set(true);
       component.isCropperReady.set(true);
       component.hasLoadFailed.set(true);
-      component.pendingFileName.set('test.png');
 
       component.resetCropperState();
 
-      expect(component.imageChangedEvent()).toBeNull();
-      expect(component.imageBase64()).toBeUndefined();
+      expect(component.pickedFile()).toBeUndefined();
       expect(component.croppedImage()).toBeNull();
       expect(component.croppedBlob()).toBeNull();
       expect(component.hasImageLoaded()).toBe(false);
       expect(component.isCropperReady()).toBe(false);
       expect(component.hasLoadFailed()).toBe(false);
-      expect(component.pendingFileName()).toBe('');
     });
   });
 
@@ -348,7 +342,7 @@ describe('BaseImageDialogComponent', () => {
     it('should hide cropper and reset state', () => {
       component.showCropper.set(true);
       component.croppedBlob.set(new Blob(['test']));
-      component.pendingFileName.set('test.png');
+      component.pickedFile.set(new File(['test'], 'test.png'));
       component.hasImageLoaded.set(true);
       component.fileInput = {
         nativeElement: { value: 'selected-file' },
@@ -358,7 +352,7 @@ describe('BaseImageDialogComponent', () => {
 
       expect(component.showCropper()).toBe(false);
       expect(component.croppedBlob()).toBeNull();
-      expect(component.pendingFileName()).toBe('');
+      expect(component.pickedFile()).toBeUndefined();
       expect(component.hasImageLoaded()).toBe(false);
       expect(component.fileInput.nativeElement.value).toBe('');
     });
@@ -377,14 +371,18 @@ describe('BaseImageDialogComponent', () => {
       const blob = new Blob(['image-data'], { type: 'image/png' });
       dialogGatewayMock.openMediaSelectorDialog.mockResolvedValue({
         blob,
-        selected: { filename: 'library-image.png' },
+        selected: { mediaId: 'upload-1', filename: 'library-image.png' },
       });
 
       await component.openMediaLibrary();
 
       expect(component.showCropper()).toBe(true);
-      expect(component.pendingFileName()).toBe('library-image.png');
-      expect(component.imageBase64()).toContain('base64,');
+      expect(component.libraryMediaId()).toBe('upload-1');
+      expect(component.pickedFile()).toMatchObject({
+        name: 'library-image.png',
+        type: 'image/png',
+        size: blob.size,
+      });
     });
   });
 

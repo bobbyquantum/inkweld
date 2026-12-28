@@ -455,6 +455,56 @@ describe('CanvasPlacementService', () => {
       );
     });
 
+    describe('the room it takes', () => {
+      /** Add an image of 4000 x 3000 pixels, and see how it is placed. */
+      const placed = async (reused?: boolean) => {
+        dialogGateway.openInsertImageDialog.mockResolvedValue({
+          mediaId: 'm1',
+          imageBlob: new Blob(['x'], { type: 'image/png' }),
+          reused,
+        });
+        vi.stubGlobal(
+          'Image',
+          class {
+            onload: (() => void) | null = null;
+            naturalWidth = 4000;
+            naturalHeight = 3000;
+            set src(_url: string) {
+              queueMicrotask(() => this.onload?.());
+            }
+          }
+        );
+        try {
+          return await service.addImage(handlers);
+        } finally {
+          vi.unstubAllGlobals();
+        }
+      };
+
+      it('is saved sharp enough to zoom in', async () => {
+        await placed();
+
+        expect(dialogGateway.openInsertImageDialog).toHaveBeenCalledWith({
+          username: 'u',
+          slug: 's',
+          maxSize: { width: 4096, height: 4096 },
+        });
+      });
+
+      it('is no more than pins and texts can stand beside', async () => {
+        expect(await placed()).toMatchObject({
+          width: 4000,
+          height: 3000,
+          scaleX: 0.256,
+          scaleY: 0.256,
+        });
+      });
+
+      it('is its own size for a library image, so that scans fit together', async () => {
+        expect(await placed(true)).toMatchObject({ scaleX: 1, scaleY: 1 });
+      });
+    });
+
     it('scales an image down to fit the canvas-size frame', async () => {
       canvasService.activeConfig.mockReturnValue({
         frames: [
