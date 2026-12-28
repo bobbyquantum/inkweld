@@ -13,7 +13,7 @@ import {
   vi,
 } from 'vitest';
 
-import { photoBytes, photoFile } from '../../../testing/photo';
+import { photoFile } from '../../../testing/photo';
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
 import { DialogGatewayService } from '../../services/core/dialog-gateway.service';
 import { SystemConfigService } from '../../services/core/system-config.service';
@@ -196,23 +196,12 @@ describe('InsertImageDialogComponent', () => {
       expect(drawn).toEqual([]);
     });
 
-    it('is a photo without the notes of the camera', async () => {
-      upload(photoFile('IMG_1.JPG', { orientation: 1, after: 'film' }), 80, 60);
+    it('is a photo itself, however the phone was held', async () => {
+      const photo = photoFile('IMG_1.JPG', { orientation: 6 });
+      upload(photo, 60, 80);
 
-      const { imageBlob, filename } = await inserted();
-      expect([...new Uint8Array(await imageBlob.arrayBuffer())]).toEqual(
-        photoBytes()
-      );
-      expect(filename).toBe('IMG_1.JPG');
+      expect((await inserted()).imageBlob).toBe(photo);
       expect(drawn).toEqual([]);
-    });
-
-    it('is a photo that stands upright by itself', async () => {
-      // Only the notes say that it was taken with the phone held upright
-      upload(photoFile('IMG_1.JPG', { orientation: 6 }), 60, 80);
-
-      expect((await inserted()).filename).toBe('IMG_1.JPG');
-      expect(drawn).toEqual([{ width: 60, height: 80, type: 'image/jpeg' }]);
     });
 
     it('has the pixels of the original where the frame is', async () => {

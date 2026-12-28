@@ -1,5 +1,5 @@
 /** Letters, or numbers from 0 to 255. */
-type Bytes = string | readonly number[];
+export type Bytes = string | readonly number[];
 
 /** What a phone's photo is made of, in the order it is in the file. */
 export interface PhotoParts {
@@ -15,7 +15,7 @@ export interface PhotoParts {
   after?: Bytes;
 }
 
-const bytesOf = (content: Bytes): number[] =>
+export const bytesOf = (content: Bytes): number[] =>
   typeof content === 'string'
     ? Array.from(content, letter => letter.codePointAt(0) ?? 0)
     : [...content];
@@ -28,7 +28,7 @@ export function jpegSegment(marker: number, ...content: Bytes[]): number[] {
 }
 
 /** The notes of a camera, with its name and how the photo has to be turned. */
-export function exifSegment(orientation = 1, littleEndian = false): number[] {
+export function cameraNotes(orientation = 1, littleEndian = false): number[] {
   const number = (value: number, size: number): number[] => {
     const bytes = Array.from(
       { length: size },
@@ -42,18 +42,23 @@ export function exifSegment(orientation = 1, littleEndian = false): number[] {
     ...number(count, 4),
     ...value,
   ];
-  return jpegSegment(
-    0xe1,
-    'Exif\0\0',
-    littleEndian ? 'II' : 'MM',
-    number(42, 2),
-    number(8, 4),
-    number(2, 2),
-    entry(0x010f, 2, 4, bytesOf('ACME')),
-    entry(0x0112, 3, 1, [...number(orientation, 2), 0, 0]),
-    number(0, 4)
-  );
+  return [
+    ...bytesOf(littleEndian ? 'II' : 'MM'),
+    ...number(42, 2),
+    ...number(8, 4),
+    ...number(2, 2),
+    ...entry(0x010f, 2, 4, bytesOf('ACME')),
+    ...entry(0x0112, 3, 1, [...number(orientation, 2), 0, 0]),
+    ...number(0, 4),
+  ];
 }
+
+/** The same notes as they are in a JPEG. */
+export const exifSegment = (
+  orientation?: number,
+  littleEndian?: boolean
+): number[] =>
+  jpegSegment(0xe1, 'Exif\0\0', cameraNotes(orientation, littleEndian));
 
 /** Stands in for the pixels: a byte 0xFF in them is followed by a zero. */
 const PIXELS = [1, 2, 0xff, 0, 3, 0xff, 0xd0, 4];
@@ -85,3 +90,7 @@ export function photoFile(name: string, parts?: PhotoParts): File {
     type: 'image/jpeg',
   });
 }
+
+/** The same as text. */
+export const photoDataUrl = (parts?: PhotoParts): string =>
+  `data:image/jpeg;base64,${btoa(String.fromCodePoint(...photoBytes(parts)))}`;

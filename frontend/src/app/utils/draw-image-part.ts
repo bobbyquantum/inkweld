@@ -15,6 +15,17 @@ export interface ImagePart extends PixelSize {
   y: number;
 }
 
+/** Read an image file, which stands upright then whatever its camera noted. */
+export async function loadPicture(url: string): Promise<HTMLImageElement> {
+  const picture = new Image();
+  picture.src = url;
+  await picture.decode();
+  if (!picture.naturalWidth || !picture.naturalHeight) {
+    throw new Error('The image has no size');
+  }
+  return picture;
+}
+
 /** The size, or the largest one of the same shape that fits into `limit`. */
 export function sizeWithin(size: PixelSize, limit: PixelSize): PixelSize {
   const scale = Math.min(

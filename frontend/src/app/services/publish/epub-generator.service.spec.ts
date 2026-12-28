@@ -8,6 +8,7 @@ import JSZip from 'jszip';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createCoverSourceMock } from '../../../testing/cover-source.mock';
+import { photoBytes, photoFile } from '../../../testing/photo';
 import { skipTimerWaits } from '../../../testing/skip-timer-waits';
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
 import {
@@ -1214,6 +1215,19 @@ describe('EpubGeneratorService', () => {
       expect(chapter).toContain('Image unavailable: Lost');
       expect(chapter).not.toContain('media:');
       expect(result.warnings.some(w => w.includes('media:gone'))).toBe(true);
+    });
+
+    it('leaves out what a camera wrote in a photo', async () => {
+      localStorageMock.getMedia.mockResolvedValue(
+        photoFile('IMG_1.JPG', { orientation: 1, after: 'film' })
+      );
+      contentByDoc({
+        'doc-1': [{ type: 'image', attrs: { src: 'media:img-1' } }],
+      });
+
+      const { zip } = await build(planWith([chapterItem('i1', 'doc-1')]));
+      const packaged = zip.file('OEBPS/images/image_001.jpg');
+      expect(await packaged?.async('array')).toEqual(photoBytes());
     });
 
     it('decodes data URL images and rejects unsupported types', async () => {

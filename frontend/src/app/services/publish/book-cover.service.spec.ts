@@ -9,6 +9,7 @@ import { ProjectStateService } from '@services/project/project-state.service';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createCoverSourceMock } from '../../../testing/cover-source.mock';
+import { photoBytes, photoFile } from '../../../testing/photo';
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
 import { BookCoverService } from './book-cover.service';
 
@@ -116,6 +117,19 @@ describe('BookCoverService', () => {
 
     expect(await cover()).toBe(stored);
     expect(warnings).toEqual([]);
+  });
+
+  it('leaves out what a camera wrote in a stored cover', async () => {
+    coverMediaId.set('cover-1');
+    onDevice['alice/novel/cover-1'] = photoFile('IMG_1.JPG', {
+      orientation: 1,
+      after: 'film',
+    });
+
+    const stored = await cover();
+    expect([...new Uint8Array(await stored!.arrayBuffer())]).toEqual(
+      photoBytes()
+    );
   });
 
   it("takes the one of the project's record otherwise", async () => {

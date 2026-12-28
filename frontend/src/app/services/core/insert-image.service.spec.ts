@@ -4,6 +4,7 @@ import { MatSnackBar } from '@angular/material/snack-bar';
 import { LocalStorageService } from '@services/local/local-storage.service';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { photoBytes, photoFile } from '../../../testing/photo';
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
 import { InsertImageService } from './insert-image.service';
 import { LoggerService } from './logger.service';
@@ -42,6 +43,17 @@ describe('InsertImageService', () => {
       'map.png'
     );
     expect(open).not.toHaveBeenCalled();
+  });
+
+  it('stores a photo without what the camera wrote in it', async () => {
+    const photo = photoFile('IMG_1.JPG', { orientation: 1, after: 'film' });
+    await service.store('alice/novel', 'img-1', photo, 'IMG_1.JPG');
+
+    const stored = saveMedia.mock.calls[0][2] as Blob;
+    expect([...new Uint8Array(await stored.arrayBuffer())]).toEqual(
+      photoBytes()
+    );
+    expect(stored.type).toBe('image/jpeg');
   });
 
   it('says that the browser refuses an image', async () => {

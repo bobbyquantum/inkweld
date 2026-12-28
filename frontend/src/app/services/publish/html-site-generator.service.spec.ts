@@ -7,6 +7,7 @@ import { CoverSourceService } from '@services/project/cover-source.service';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createCoverSourceMock } from '../../../testing/cover-source.mock';
+import { photoBytes, photoFile } from '../../../testing/photo';
 import { skipTimerWaits } from '../../../testing/skip-timer-waits';
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
 import {
@@ -686,6 +687,19 @@ describe('HtmlSiteGeneratorService', () => {
         localStorageMock.getMedia.mock.calls.filter(c => c[1] === 'img-1')
       ).toHaveLength(1);
       expect(result.warnings).toEqual([]);
+    });
+
+    it('should leave out what a camera wrote in a photo', async () => {
+      localStorageMock.getMedia.mockResolvedValue(
+        photoFile('IMG_1.JPG', { orientation: 1, after: 'film' })
+      );
+
+      const result = await service.generateSite(
+        buildPlan([elementItem('doc-5')])
+      );
+      const zip = await new JSZip().loadAsync(result.file!);
+      const written = zip.file('assets/media/img-1.jpg');
+      expect(await written?.async('array')).toEqual(photoBytes());
     });
 
     it('should warn and render a placeholder for media that is not available locally', async () => {

@@ -26,6 +26,7 @@ import { of } from 'rxjs';
 import { type Mock, vi } from 'vitest';
 import * as Y from 'yjs';
 
+import { photoBytes, photoFile } from '../../../../../testing/photo';
 import { translocoTestProvider } from '../../../../../testing/transloco-test-provider';
 import { DocumentSyncState } from '../../../../models/document-sync-state';
 import { FileSizePipe } from '../../../../pipes/file-size.pipe';
@@ -750,6 +751,31 @@ describe('MediaTabComponent', () => {
 
       expect(open).toHaveBeenCalledTimes(1);
       expect(open.mock.calls[0][0]).toBe(FileUploadComponent);
+    });
+
+    const upload = async (file: File): Promise<Blob> => {
+      mockAiStatus('hidden');
+      vi.spyOn(TestBed.inject(MatDialog), 'open').mockReturnValue({
+        afterClosed: () => of(file),
+      } as never);
+      await component.openAddMedia();
+      const { saveMedia } = TestBed.inject(LocalStorageService);
+      return vi.mocked(saveMedia).mock.calls[0][2];
+    };
+
+    it('should store a photo without what the camera wrote in it', async () => {
+      const photo = photoFile('IMG_1.JPG', { orientation: 1, after: 'film' });
+
+      const stored = await upload(photo);
+      expect([...new Uint8Array(await stored.arrayBuffer())]).toEqual(
+        photoBytes()
+      );
+    });
+
+    it('should store any other file as it is', async () => {
+      const film = new File(['film'], 'harbour.mp4', { type: 'video/mp4' });
+
+      expect(await upload(film)).toBe(film);
     });
 
     it('should offer the upload/generate chooser when AI generation is available', async () => {

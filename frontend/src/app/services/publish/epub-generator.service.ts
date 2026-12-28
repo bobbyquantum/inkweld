@@ -63,6 +63,7 @@ import {
 } from './matter-content';
 import { nestHeadings, TAB_HEADING_LEVEL } from './nested-headings';
 import { PublishCssEmitterService } from './publish-css-emitter.service';
+import { imageForReaders } from './publish-image';
 import { canonicalMarkName } from './publish-marks-helper';
 import { countHtmlWords } from './publish-word-count';
 import {
@@ -1009,7 +1010,8 @@ export class EpubGeneratorService {
     return null;
   }
 
-  private async packageImage(blob: Blob, src: string): Promise<string | null> {
+  private async packageImage(file: Blob, src: string): Promise<string | null> {
+    const blob = await imageForReaders(file);
     const mediaType = await detectImageType(blob);
     const ext = mediaType ? coreImageExtension(mediaType) : null;
     if (!mediaType || !ext) {

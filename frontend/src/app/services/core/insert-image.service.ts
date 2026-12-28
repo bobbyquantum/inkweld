@@ -2,6 +2,7 @@ import { inject, Injectable, signal } from '@angular/core';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { TranslocoService } from '@jsverse/transloco';
 import { LocalStorageService } from '@services/local/local-storage.service';
+import { imageToStore } from '@utils/image-metadata';
 
 import { LoggerService } from './logger.service';
 
@@ -36,9 +37,9 @@ export class InsertImageService {
   }
 
   /**
-   * Store an image that somebody adds. Resolves with `false`, after saying so,
-   * when the browser refuses it: then it must not be added, or there would be
-   * an empty frame in its place.
+   * Store an image that somebody adds, without what the camera wrote in it.
+   * Resolves with `false`, after saying so, when the browser refuses it: then
+   * it must not be added, or there would be an empty frame in its place.
    */
   async store(
     projectKey: string,
@@ -47,7 +48,12 @@ export class InsertImageService {
     filename?: string
   ): Promise<boolean> {
     try {
-      await this.localStorage.saveMedia(projectKey, mediaId, image, filename);
+      await this.localStorage.saveMedia(
+        projectKey,
+        mediaId,
+        await imageToStore(image),
+        filename
+      );
       return true;
     } catch (error) {
       this.sayNotStored(error);

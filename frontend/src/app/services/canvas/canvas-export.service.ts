@@ -10,6 +10,7 @@ import {
 import { CanvasService } from '@services/canvas/canvas.service';
 import { CanvasRendererService } from '@services/canvas/canvas-renderer.service';
 import { ProjectStateService } from '@services/project/project-state.service';
+import { imageForReaders } from '@services/publish/publish-image';
 import { blobToDataUrl } from '@utils/base64-utils';
 import type Konva from 'konva';
 
@@ -219,7 +220,8 @@ export class CanvasExportService {
       URL.revokeObjectURL(blobUrl);
     }
     if (images.some(image => !embedded.parts.has(image.id))) {
-      embedded.whole.set(src, await blobToDataUrl(blob));
+      const image = await imageForReaders(blob);
+      embedded.whole.set(src, await blobToDataUrl(image));
     }
   }
 

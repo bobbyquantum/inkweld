@@ -20,7 +20,6 @@ import {
   sizeWithin,
 } from '@utils/draw-image-part';
 import { mediaExtension } from '@utils/media-extension';
-import { withoutPhotoNotes } from '@utils/photo-notes';
 import {
   type CropperPosition,
   ImageCropperComponent,
@@ -202,9 +201,9 @@ export class InsertImageDialogComponent
     }
 
     const isWhole = this.isWholeSelected() && size.width === part.width;
-    const imageBlob =
-      (isWhole ? await withoutPhotoNotes(file) : null) ??
-      (await drawImagePart(image.image, part, size, file.type));
+    const imageBlob = isWhole
+      ? file
+      : await drawImagePart(image.image, part, size, file.type);
     if (!imageBlob) {
       throw new Error(`No room for ${size.width} x ${size.height} pixels`);
     }

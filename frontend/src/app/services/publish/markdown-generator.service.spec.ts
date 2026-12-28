@@ -4,6 +4,7 @@ import { type Element, ElementType, type Project } from '@inkweld/index';
 import { createDefaultPublishStyles } from '@models/publish-style';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { photoDataUrl, photoFile } from '../../../testing/photo';
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
 import {
   BackmatterType,
@@ -1237,6 +1238,23 @@ describe('MarkdownGeneratorService', () => {
           },
         ],
       };
+
+      it('leaves out what a camera wrote in a photo', async () => {
+        const photo = { orientation: 1, after: 'film' };
+        vi.spyOn(
+          TestBed.inject(LocalStorageService),
+          'getMedia'
+        ).mockResolvedValue(photoFile('IMG_1.JPG', photo));
+        documentServiceMock.getDocumentContent.mockResolvedValue([
+          { type: 'image', attrs: { src: 'media:img-1', alt: 'Stored' } },
+          { type: 'image', attrs: { src: photoDataUrl(photo), alt: 'Pasted' } },
+        ]);
+
+        const result = await service.generateMarkdown(plan);
+        const text = await result.file!.text();
+        expect(text).toContain(`![Stored](${photoDataUrl()})`);
+        expect(text).toContain(`![Pasted](${photoDataUrl()})`);
+      });
 
       it('inlines a media: document image as a data URL', async () => {
         const getMedia = vi
