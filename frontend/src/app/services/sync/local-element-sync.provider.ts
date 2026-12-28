@@ -24,6 +24,7 @@ import {
 } from '@models/trash';
 import {
   BehaviorSubject,
+  distinctUntilChanged,
   EMPTY,
   filter,
   map,
@@ -246,20 +247,29 @@ export class LocalElementSyncProvider implements IElementSyncProvider {
     elements: Element[],
     canvasId: string
   ): CanvasContents | null {
+    return parseCanvasContents(this.readStoredCanvas(elements, canvasId));
+  }
+
+  private readStoredCanvas(
+    elements: Element[],
+    canvasId: string
+  ): string | undefined {
     const { elementId } = parseCanvasId(canvasId);
     const element = elements.find(e => e.id === elementId);
-    return parseCanvasContents(
-      element?.metadata?.[canvasMetadataKey(canvasId)]
-    );
+    return element?.metadata?.[canvasMetadataKey(canvasId)];
   }
 
   canvasContents$(canvasId: string): Observable<CanvasContents> {
     return this.elements$.pipe(
+      map(elements => this.readStoredCanvas(elements, canvasId)),
+      // A change of anything else in the project is no news of this canvas. An
+      // editor would take it for somebody else's edit and drop its undo steps.
+      distinctUntilChanged(),
       // Our own write is already reflected in the editor's state; echoing it
       // back would hand every object a new identity and make the next edit
       // look like the whole canvas changed.
       filter(() => !this.canvasEchoGuard.has(canvasId)),
-      map(elements => this.readSnapshot(elements, canvasId)),
+      map(stored => parseCanvasContents(stored)),
       filter((contents): contents is CanvasContents => contents !== null)
     );
   }

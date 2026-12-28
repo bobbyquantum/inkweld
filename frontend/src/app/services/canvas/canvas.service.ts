@@ -48,6 +48,7 @@ import {
   seedCanvasEdit,
 } from '@models/canvas-edit';
 import { UndoHistory } from '@services/canvas/canvas-history';
+import { CanvasLinks } from '@services/canvas/canvas-links';
 import { LoggerService } from '@services/core/logger.service';
 import { StorageContextService } from '@services/core/storage-context.service';
 import { CoverSourceService } from '@services/project/cover-source.service';
@@ -71,7 +72,7 @@ export interface SaveOptions {
    * key (a slider drag, a multi-object nudge) collapse to one entry.
    */
   coalesceKey?: string;
-  /** Skip the undo stack entirely — used by undo/redo themselves. */
+  /** Skip the undo stack entirely — for tidying up, not for an edit. */
   skipHistory?: boolean;
 }
 
@@ -139,6 +140,12 @@ export class CanvasService {
 
   private readonly history = new UndoHistory<CanvasConfig>();
 
+  // Resolved lazily: RelationshipService is root-provided and only needed for
+  // canvases with links.
+  private readonly links = new CanvasLinks(() =>
+    this.injector.get(RelationshipService)
+  );
+
   /** Bumped whenever the history stack changes so the UI can re-read it. */
   private readonly historyVersion = signal(0);
 
@@ -158,24 +165,30 @@ export class CanvasService {
 
   /** Undo the last local change. Returns true when something was undone. */
   undo(): boolean {
-    const current = this.activeConfigSignal();
-    if (!current) return false;
-    const previous = this.history.undo(current);
-    if (!previous) return false;
-    this.applyConfig(previous);
-    this.historyVersion.update(v => v + 1);
-    return true;
+    return this.step(current => this.history.undo(current));
   }
 
   /** Redo the most recently undone change. */
   redo(): boolean {
+    return this.step(current => this.history.redo(current));
+  }
+
+  private step(move: (current: CanvasConfig) => CanvasConfig | null): boolean {
     const current = this.activeConfigSignal();
-    if (!current) return false;
-    const next = this.history.redo(current);
-    if (!next) return false;
-    this.applyConfig(next);
+    const config = current && move(current);
+    if (!config) return false;
+    this.links.follow(current.objects, config.objects);
+    this.applyConfig(config);
     this.historyVersion.update(v => v + 1);
+    // An element can be gone since the object that comes back was linked to it.
+    this.unlinkDanglingObjects(this.projectState.elements());
     return true;
+  }
+
+  private clearHistory(): void {
+    this.history.clear();
+    this.links.forget();
+    this.historyVersion.update(v => v + 1);
   }
 
   /**
@@ -214,8 +227,7 @@ export class CanvasService {
    */
   loadConfig(canvasId: string): CanvasConfig {
     this.unbind();
-    this.history.clear();
-    this.historyVersion.update(v => v + 1);
+    this.clearHistory();
 
     this.boundCanvasId = canvasId;
     this.activeConfigSignal.set(createDefaultCanvasConfig(canvasId));
@@ -309,8 +321,7 @@ export class CanvasService {
     // Someone else's work landed underneath us. Every snapshot on the stack
     // predates it, so undoing one would send deletes for objects the other
     // author just added — drop the history instead.
-    this.history.clear();
-    this.historyVersion.update(v => v + 1);
+    this.clearHistory();
   }
 
   /**
@@ -331,8 +342,9 @@ export class CanvasService {
 
   /**
    * Persist a canvas config and record the previous state on the undo stack.
-   * Only the objects that actually changed are sent to the sync provider.
-   * Excludes viewport (local-only state).
+   * Only the objects that actually changed are sent to the sync provider, and
+   * a link that goes takes its relationship along. Excludes viewport
+   * (local-only state).
    */
   saveConfig(config: CanvasConfig, options?: SaveOptions): void {
     if (!this.projectState.canWrite()) {
@@ -343,6 +355,7 @@ export class CanvasService {
     if (previous && !options?.skipHistory) {
       this.history.push(previous, options?.coalesceKey);
       this.historyVersion.update(v => v + 1);
+      this.links.follow(previous.objects, config.objects);
     }
     this.applyConfig(config);
   }
@@ -445,11 +458,6 @@ export class CanvasService {
 
     const layers = config.layers.filter(l => l.id !== layerId);
     const fallbackLayerId = [...layers].sort((a, b) => a.order - b.order)[0].id;
-
-    // Linked artwork on the layer dies with it — drop its relationships.
-    this.cleanupRelationshipsFor(
-      config.objects.filter(o => o.type !== 'pin' && o.layerId === layerId)
-    );
 
     this.saveConfig({
       ...config,
@@ -656,10 +664,6 @@ export class CanvasService {
   /**
    * Remove several objects in one edit — one undo step and one write for a
    * whole eraser sweep or multi-object delete.
-   *
-   * This is the single choke point for object deletion (sidebar, keyboard,
-   * context menu, eraser), so it also removes the relationships backing any
-   * deleted linked object (pins and region shapes).
    */
   removeObjects(objectIds: string[]): void {
     const config = this.activeConfigSignal();
@@ -669,21 +673,7 @@ export class CanvasService {
     const objects = config.objects.filter(o => !doomed.has(o.id));
     if (objects.length === config.objects.length) return;
 
-    this.cleanupRelationshipsFor(config.objects.filter(o => doomed.has(o.id)));
     this.saveConfig({ ...config, objects });
-  }
-
-  /** Remove the relationships backing any linked objects in `objects`. */
-  private cleanupRelationshipsFor(objects: CanvasObject[]): void {
-    // Resolved lazily: RelationshipService is root-provided and only needed
-    // on deletions.
-    const ids = objects.flatMap(obj =>
-      'relationshipId' in obj && obj.relationshipId ? [obj.relationshipId] : []
-    );
-    if (ids.length === 0) return;
-    // One write for the whole batch: each relationship removal rewrites the
-    // shared relationships array and broadcasts it.
-    this.injector.get(RelationshipService).removeRelationships(ids);
   }
 
   /**

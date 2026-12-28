@@ -243,7 +243,6 @@ describe('CanvasTabComponent', () => {
 
   const mockRelationshipService = {
     addRelationship: vi.fn(() => ({ id: 'relationship-1' })),
-    removeRelationship: vi.fn(() => true),
     getTypeById: vi.fn(() => ({ id: 'canvas-pin' })),
     addRawType: vi.fn(),
   };
@@ -1460,7 +1459,6 @@ describe('CanvasTabComponent', () => {
         mockCanvasService.reorderObject,
         mockCanvasService.updateObject,
         mockCanvasService.updateObjects,
-        mockRelationshipService.removeRelationship,
         mockDialogGateway.openElementPickerDialog,
         mockDialog.open,
       ].flatMap(fn => (fn.mock.calls as unknown[][]).filter(isEdit));
@@ -3873,14 +3871,11 @@ describe('CanvasTabComponent', () => {
       expect(mockCanvasService.updateObject).not.toHaveBeenCalled();
     });
 
-    it('unlinks a shape and drops its relationship', () => {
+    it('unlinks a shape', () => {
       withObjects([linkedShape]);
       component['selectedObjectId'].set('shape-linked');
 
       component['onUnlinkShape']();
-      expect(mockRelationshipService.removeRelationship).toHaveBeenCalledWith(
-        'rel-9'
-      );
       expect(mockCanvasService.updateObject).toHaveBeenCalledWith(
         'shape-linked',
         { linkedElementId: undefined, relationshipId: undefined }

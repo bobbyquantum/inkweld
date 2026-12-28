@@ -7,6 +7,7 @@ import {
   type CanvasEdit,
   emptyCanvasContents,
 } from '@models/canvas-edit';
+import type { ElementRelationship } from '@models/element-ref.model';
 import { CoverSourceService } from '@services/project/cover-source.service';
 import { Subject } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -175,9 +176,16 @@ describe('CanvasService', () => {
 
   const coverSourceMock = createCoverSourceMock();
 
+  /** The relationships of the project. */
+  let relationships: ElementRelationship[];
   const mockRelationships = {
-    removeRelationship: vi.fn(),
-    removeRelationships: vi.fn(),
+    getAllRelationships: vi.fn(() => relationships),
+    removeRelationships: vi.fn((ids: readonly string[]) => {
+      relationships = relationships.filter(r => !ids.includes(r.id));
+    }),
+    restoreRelationships: vi.fn((back: readonly ElementRelationship[]) => {
+      relationships = [...relationships, ...back];
+    }),
   };
 
   beforeEach(() => {
@@ -198,6 +206,7 @@ describe('CanvasService', () => {
     mockTrashedIds.set(new Set());
     canvasStore.clear();
     canvasStreams.clear();
+    relationships = [];
     vi.clearAllMocks();
     localStorage.clear();
   });
@@ -1321,6 +1330,80 @@ describe('CanvasService', () => {
       service.undo();
       expect(service.activeConfig()?.objects).toHaveLength(0);
       expect(service.canUndo()).toBe(false);
+    });
+
+    describe('of a linked pin', () => {
+      const linkedPin = makePinObject({
+        id: 'p1',
+        linkedElementId: 'harbour',
+        relationshipId: 'rel-1',
+      });
+      const link: ElementRelationship = {
+        id: 'rel-1',
+        sourceElementId: 'canvas-1',
+        targetElementId: 'harbour',
+        relationshipTypeId: 'canvas-pin',
+        createdAt: '',
+        updatedAt: '',
+      };
+      const objects = () => service.activeConfig()!.objects;
+
+      beforeEach(() => {
+        mockElements.set([
+          makeElement({ id: 'canvas-1', type: ElementType.Canvas }),
+          makeElement({ id: 'harbour' }),
+        ]);
+        relationships = [link];
+        service.addObject(linkedPin);
+      });
+
+      it('takes its relationship away, and redo brings it back', () => {
+        service.undo();
+        expect(objects()).toEqual([]);
+        expect(relationships).toEqual([]);
+
+        service.redo();
+        expect(objects()).toEqual([linkedPin]);
+        expect(relationships).toEqual([link]);
+      });
+
+      it('brings its relationship back with a deleted pin', () => {
+        service.removeObjects(['p1']);
+        expect(relationships).toEqual([]);
+
+        service.undo();
+        expect(relationships).toEqual([link]);
+
+        service.redo();
+        expect(relationships).toEqual([]);
+      });
+
+      it('drops the link when its element is gone by now', () => {
+        service.removeObjects(['p1']);
+        mockElements.set([
+          makeElement({ id: 'canvas-1', type: ElementType.Canvas }),
+        ]);
+
+        service.undo();
+        expect(objects()).toEqual([
+          {
+            ...linkedPin,
+            linkedElementId: undefined,
+            relationshipId: undefined,
+          },
+        ]);
+        expect(canvasStore.get('canvas-1')?.objects).toEqual(objects());
+      });
+
+      it('forgets the relationship once someone else changes the canvas', () => {
+        service.removeObjects(['p1']);
+        canvasStream('canvas-1').next(canvasStore.get('canvas-1')!);
+
+        expect(service.undo()).toBe(false);
+        // The pin is pasted from an earlier export, for example
+        service.addObject(linkedPin);
+        expect(relationships).toEqual([]);
+      });
     });
 
     it('drops the redo branch once a new edit lands', () => {

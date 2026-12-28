@@ -319,7 +319,7 @@ both. A continuous gesture — dragging an object, sweeping the eraser across
 several strokes, dragging through a colour field — counts as a single step, so
 one undo takes back the whole action rather than unpicking it piece by piece.
 
-Undo restores objects and their positions. If you delete a linked pin or region and undo, the pin comes back with its link, but the relationship entry shown on the element's Relationships tab is not recreated — re-link it if you need the backlink.
+Undo restores objects, their positions and their links. The entry on the element's **Relationships** tab goes and comes back together with the linked pin or region.
 
 A change made by someone else clears your undo history for that canvas, because undoing an older step could remove their work. That includes AI tools. To go back after an AI tool has edited a canvas, ask it to reverse the edit. It is given what it needs to do so, unless the edit was very large.
 

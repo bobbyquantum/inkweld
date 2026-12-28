@@ -39,7 +39,7 @@ describe('CanvasPlacementService', () => {
   };
   let relationship: {
     addRelationship: ReturnType<typeof vi.fn>;
-    removeRelationship: ReturnType<typeof vi.fn>;
+    getTypeById: ReturnType<typeof vi.fn>;
   };
 
   const handlers = {
@@ -68,7 +68,7 @@ describe('CanvasPlacementService', () => {
     };
     relationship = {
       addRelationship: vi.fn().mockReturnValue({ id: 'rel-1' }),
-      removeRelationship: vi.fn(),
+      getTypeById: vi.fn(() => ({})),
     };
 
     TestBed.configureTestingModule({
@@ -411,10 +411,26 @@ describe('CanvasPlacementService', () => {
         afterClosed: () => of({ label: 'old', color: '#000' }),
       });
       service.openPinEditDialog(pin, 'elem-1');
-      expect(relationship.removeRelationship).toHaveBeenCalledWith('rel-9');
+      expect(relationship.addRelationship).not.toHaveBeenCalled();
+      // Strict: a property that is left out would keep its value
+      expect(canvasService.updateObject.mock.lastCall).toStrictEqual([
+        'p1',
+        { linkedElementId: undefined, relationshipId: undefined },
+      ]);
+    });
+
+    it('makes a relationship for a link to another element', () => {
+      dialog.open.mockReturnValue(
+        closedDialog({ label: 'old', color: '#000', linkedElementId: 'el-7' })
+      );
+      service.openPinEditDialog(pin, 'elem-1');
+      expect(relationship.addRelationship.mock.calls[0].slice(0, 2)).toEqual([
+        'elem-1',
+        'el-7',
+      ]);
       expect(canvasService.updateObject).toHaveBeenCalledWith('p1', {
-        linkedElementId: undefined,
-        relationshipId: undefined,
+        linkedElementId: 'el-7',
+        relationshipId: 'rel-1',
       });
     });
   });

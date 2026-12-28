@@ -954,6 +954,68 @@ test.describe('Canvas Tab', () => {
     });
   });
 
+  test('undo: the relationship of a linked pin goes and comes back with it', async ({
+    localPageWithProject: page,
+  }) => {
+    await createCanvasAndOpen(page);
+    const toolbar = page.getByTestId('canvas-toolbar');
+    const stage = page.getByTestId('canvas-stage');
+    const pins = page.getByTestId('canvas-sidebar').getByTestId('pin-item');
+
+    /** Looks at Bree's page for the canvas, and goes back to the canvas. */
+    const expectOneRelationship = async () => {
+      await page.getByTestId('element-Bree').click();
+      await page.getByTestId('nav-relationships').click();
+      await expect(
+        page.getByTestId('relationship-item').filter({ hasText: 'My Canvas' })
+      ).toHaveCount(1);
+      await page.getByTestId('element-My Canvas').click();
+      await expect(page.getByTestId('canvas-container')).toBeVisible();
+      await expect(pins).toHaveCount(1);
+    };
+
+    await test.step('place a pin that is linked to a character', async () => {
+      await page.getByTestId('create-new-element').click();
+      await page.getByTestId('element-type-character-v1').click();
+      await page.getByTestId('element-name-input').fill('Bree');
+      await page.getByTestId('create-element-button').click();
+      await page.getByTestId('element-My Canvas').click();
+
+      await toolbar.getByTestId('pin-tool').click();
+      await stage.click({ position: { x: 400, y: 300 } });
+      await page.getByTestId('canvas-pin-link-element').click();
+      await page
+        .getByTestId('element-picker-item')
+        .filter({ hasText: 'Bree' })
+        .click();
+      await page.getByTestId('element-picker-confirm').click();
+      await page.getByTestId('canvas-pin-confirm').click();
+      await expect(pins).toHaveCount(1);
+    });
+
+    await test.step('a deleted pin comes back with its relationship', async () => {
+      await toolbar.getByTestId('select-tool').click();
+      await stage.click({ position: { x: 400, y: 300 } });
+      await page.keyboard.press('Delete');
+      await expect(pins).toHaveCount(0);
+      await page.keyboard.press('Control+z');
+      await expect(pins).toHaveCount(1);
+
+      await expectOneRelationship();
+    });
+
+    await test.step('a copy that is undone takes its relationship along', async () => {
+      await toolbar.getByTestId('select-tool').click();
+      await stage.click({ position: { x: 400, y: 300 } });
+      await page.keyboard.press('Control+d');
+      await expect(pins).toHaveCount(2);
+      await page.keyboard.press('Control+z');
+      await expect(pins).toHaveCount(1);
+
+      await expectOneRelationship();
+    });
+  });
+
   test('interactive maps: map preset, linked pins, and regions', async ({
     localPageWithProject: page,
   }) => {

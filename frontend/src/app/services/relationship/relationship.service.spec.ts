@@ -59,7 +59,10 @@ describe('RelationshipService', () => {
     warn: ReturnType<typeof vi.fn>;
     error: ReturnType<typeof vi.fn>;
   };
-  let mockProjectState: { elements: ReturnType<typeof signal<Element[]>> };
+  let mockProjectState: {
+    elements: ReturnType<typeof signal<Element[]>>;
+    trashedElementIds: () => Set<string>;
+  };
   let mockSyncProvider: {
     getRelationships: ReturnType<typeof vi.fn>;
     updateRelationships: ReturnType<typeof vi.fn>;
@@ -128,6 +131,7 @@ describe('RelationshipService', () => {
 
     mockProjectState = {
       elements: signal(mockElements),
+      trashedElementIds: () => new Set(['in-the-trash']),
     };
 
     // Create mock sync provider that uses the stores
@@ -293,6 +297,34 @@ describe('RelationshipService', () => {
         writes + 1
       );
       expect(service.removeRelationships([])).toBe(0);
+    });
+
+    it('puts relationships back as they were, in a single write', () => {
+      const removed = [
+        service.addRelationship('char-1', 'char-2', 'parent-of', {
+          note: 'Father',
+        }),
+        service.addRelationship('char-1', 'in-the-trash', 'parent-of'),
+      ];
+      const kept = service.addRelationship('char-2', 'loc-1', 'lives-at');
+      service.removeRelationships(removed.map(r => r.id));
+      const { calls } = mockSyncProvider.updateRelationships.mock;
+      const writes = calls.length;
+
+      service.restoreRelationships([...removed, kept]);
+      expect(relationshipsStore).toEqual([kept, ...removed]);
+
+      service.restoreRelationships(removed);
+      expect(calls).toHaveLength(writes + 1);
+    });
+
+    it('puts back no relationship of an element that is gone', () => {
+      const from = service.addRelationship('gone', 'char-1', 'parent-of');
+      const to = service.addRelationship('char-1', 'gone', 'parent-of');
+      service.removeRelationships([from.id, to.id]);
+
+      service.restoreRelationships([from, to]);
+      expect(relationshipsStore).toEqual([]);
     });
 
     it('should return false when removing non-existent relationship', () => {

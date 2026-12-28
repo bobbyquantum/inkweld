@@ -544,6 +544,39 @@ describe('LocalElementSyncProvider', () => {
       expect(seen).toEqual([['own', 'agent']]);
     });
 
+    it('reports nothing when only the rest of the project changes', async () => {
+      await provider.connect(config);
+      const folder: Element = { ...mockElement, id: 'folder', name: 'Notes' };
+      provider.updateElements([canvasElement, folder]);
+      const seen: string[][] = [];
+      provider
+        .canvasContents$('canvas-1')
+        .subscribe(contents => seen.push(contents.objects.map(o => o.id)));
+      provider.applyCanvasEdit('canvas-1', {
+        layers,
+        upserts: [makePath('own')],
+      });
+
+      // An open canvas would take a report for somebody else's edit
+      const rename = (id: string, name: string) =>
+        provider.updateElements(
+          provider.getElements().map(e => (e.id === id ? { ...e, name } : e))
+        );
+      rename('folder', 'Old notes');
+      rename('canvas-1', 'Map');
+      provider.updateElements(
+        provider.getElements().filter(e => e.id !== 'folder')
+      );
+      expect(seen).toEqual([]);
+
+      provider.applyCanvasEdit(
+        'canvas-1',
+        { deletes: ['own'] },
+        { external: true }
+      );
+      expect(seen).toEqual([[]]);
+    });
+
     it('applies successive edits on top of each other', async () => {
       await provider.connect(config);
       provider.updateElements([canvasElement]);

@@ -119,10 +119,7 @@ import type {
   CanvasFrameDialogData,
   CanvasFrameDialogResult,
 } from '../../../../dialogs/canvas-frame-dialog/canvas-frame-dialog.component';
-import {
-  createLinkRelationship,
-  removeLinkRelationship,
-} from './canvas-pin-helpers';
+import { createLinkRelationship } from './canvas-pin-helpers';
 import { getObjectIcon, getObjectLabel } from './canvas-utils';
 
 /**
@@ -1378,9 +1375,6 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
     const target = result?.elements?.[0];
     if (!target) return;
 
-    if (shape.relationshipId) {
-      removeLinkRelationship(this.relationshipService, shape);
-    }
     const relationshipId = createLinkRelationship(
       this.relationshipService,
       this.elementId(),
@@ -1397,7 +1391,6 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
   protected onUnlinkShape(): void {
     const shape = this.selectedShape();
     if (!shape?.linkedElementId || !this.mayChange(shape.id)) return;
-    removeLinkRelationship(this.relationshipService, shape);
     this.canvasService.updateObject(shape.id, {
       linkedElementId: undefined,
       relationshipId: undefined,

@@ -29,10 +29,7 @@ import { ProjectStateService } from '@services/project/project-state.service';
 import { RelationshipService } from '@services/relationship/relationship.service';
 import { nanoid } from 'nanoid';
 
-import {
-  createPinRelationship,
-  removePinRelationship,
-} from '../../pages/project/tabs/canvas/canvas-pin-helpers';
+import { createPinRelationship } from '../../pages/project/tabs/canvas/canvas-pin-helpers';
 import { editedTextWidth, newTextWidth } from './canvas-text-width';
 
 /** Pixels an image is saved with at most: a map stays sharp when zoomed in. */
@@ -286,22 +283,16 @@ export class CanvasPlacementService {
       .subscribe((result: CanvasPinDialogResult | undefined) => {
         if (!result) return;
 
-        const oldLink = obj.linkedElementId;
         const newLink = result.linkedElementId;
         let relationshipId = obj.relationshipId;
-
-        if (oldLink !== newLink) {
-          if (oldLink && relationshipId) {
-            removePinRelationship(this.relationshipService, obj);
-            relationshipId = undefined;
-          }
-          if (newLink) {
-            relationshipId = createPinRelationship(
-              this.relationshipService,
-              elementId,
-              newLink
-            );
-          }
+        if (newLink !== obj.linkedElementId) {
+          relationshipId = newLink
+            ? createPinRelationship(
+                this.relationshipService,
+                elementId,
+                newLink
+              )
+            : undefined;
         }
 
         this.saveChanges(obj, {
