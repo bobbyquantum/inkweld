@@ -13,8 +13,9 @@ import { CoverSourceService } from '@services/project/cover-source.service';
 import { ProjectStateService } from '@services/project/project-state.service';
 import { RelationshipService } from '@services/relationship/relationship.service';
 import { of } from 'rxjs';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { closedDialog } from '../../../testing/closed-dialog';
 import { createCoverSourceMock } from '../../../testing/cover-source.mock';
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
 
@@ -84,6 +85,12 @@ describe('CanvasPlacementService', () => {
       ],
     });
     service = TestBed.inject(CanvasPlacementService);
+    // Nothing to measure with, so a letter counts as half its font's height
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
   });
 
   describe('placePin', () => {
@@ -125,13 +132,38 @@ describe('CanvasPlacementService', () => {
       expect(dialog.open).not.toHaveBeenCalled();
     });
 
+    /** What the dialog hands back for a new text. */
+    const entered = {
+      text: 'Hello',
+      color: '#111',
+      fontFamily: 'Arial',
+      fontStyle: 'normal',
+      fontSize: 16,
+    };
+
     it('adds text object on confirm', () => {
-      dialog.open.mockReturnValue({
-        afterClosed: () => of({ text: 'Hello', color: '#111' }),
-      });
+      dialog.open.mockReturnValue(closedDialog(entered));
       service.placeText(handlers, settings);
       expect(canvasService.addObject).toHaveBeenCalledWith(
         expect.objectContaining({ type: 'text', text: 'Hello', fill: '#111' })
+      );
+    });
+
+    it.each([
+      ['a canvas without an end', [], 0],
+      [
+        'a page',
+        [{ kind: 'canvas', x: 0, y: 0, width: 300, height: 500 }],
+        300,
+      ],
+    ])('gives a title the room it needs on %s', (_, frames, width) => {
+      canvasService.activeConfig.mockReturnValue({ frames });
+      dialog.open.mockReturnValue(
+        closedDialog({ ...entered, text: 'THE LONG ROAD', fontSize: 100 })
+      );
+      service.placeText(handlers, settings);
+      expect(canvasService.addObject).toHaveBeenCalledWith(
+        expect.objectContaining({ width })
       );
     });
 
@@ -323,6 +355,20 @@ describe('CanvasPlacementService', () => {
       expect(canvasService.updateObject).toHaveBeenCalledWith('t1', {
         fontSize: 40,
         lineHeight: undefined,
+      });
+    });
+
+    it('keeps the words whole when their font grows', () => {
+      canvasService.activeConfig.mockReturnValue({
+        objects: [{ ...text, width: 200, letterSpacing: 0 }],
+      });
+      dialog.open.mockReturnValue(
+        closedDialog({ ...unchanged, letterSpacing: 0, fontSize: 200 })
+      );
+      service.openTextEditDialog('t1');
+      expect(canvasService.updateObject).toHaveBeenCalledWith('t1', {
+        fontSize: 200,
+        width: 300,
       });
     });
 

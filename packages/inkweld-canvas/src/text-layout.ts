@@ -115,7 +115,7 @@ const segmenter =
     : null;
 
 /** What a reader takes for characters, such as an emoji made of several. */
-function charactersOf(text: string): string[] {
+export function charactersOf(text: string): string[] {
   if (segmenter) return Array.from(segmenter.segment(text), (s) => s.segment);
   return (
     text.match(
@@ -216,15 +216,53 @@ function wrapParagraph(
   return lines;
 }
 
+/** Measures a piece of a text as wide as the canvas draws it. */
+function pieceMeasurer(
+  obj: CanvasTextLayoutInput,
+  measure: TextMeasurer,
+): (text: string) => number {
+  const font = canvasTextFont(obj);
+  const spacing = obj.letterSpacing ?? 0;
+  return (text) =>
+    measure(text, font).width +
+    (spacing ? spacing * charactersOf(text).length : 0);
+}
+
+/** The pieces of a paragraph inside of which no line should end. */
+function wordsOf(paragraph: string): string[] {
+  const characters = charactersOf(paragraph);
+  const words: string[] = [];
+  let word = '';
+  characters.forEach((character, index) => {
+    // A line that ends at a soft hyphen shows a dash.
+    word += character === SOFT_HYPHEN ? '-' : character;
+    const next = characters[index + 1];
+    if (next !== undefined && !canBreak(character, next)) return;
+    words.push(word);
+    word = '';
+  });
+  return words;
+}
+
+/** How wide a text's box has to be for all of its words to stay whole. */
+export function widestWord(
+  obj: CanvasTextLayoutInput,
+  measure: TextMeasurer,
+): number {
+  const widthOf = pieceMeasurer(obj, measure);
+  const words = new Set(obj.text.split(/\r?\n/).flatMap(wordsOf));
+  return [...words].reduce(
+    (widest, word) => Math.max(widest, widthOf(word)),
+    0,
+  );
+}
+
 export function layoutCanvasText(
   obj: CanvasTextLayoutInput,
   measure: TextMeasurer,
 ): CanvasTextLayout {
   const font = canvasTextFont(obj);
-  const spacing = obj.letterSpacing ?? 0;
-  const widthOf = (text: string): number =>
-    measure(text, font).width +
-    (spacing ? spacing * charactersOf(text).length : 0);
+  const widthOf = pieceMeasurer(obj, measure);
 
   const lines: CanvasTextLine[] = [];
   for (const paragraph of obj.text.split(/\r?\n/)) {

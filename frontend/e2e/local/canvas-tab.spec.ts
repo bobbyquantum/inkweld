@@ -672,6 +672,51 @@ test.describe('Canvas Tab', () => {
     });
   });
 
+  test('text: a large title keeps its words whole, and its side moves the line ends', async ({
+    localPageWithProject: page,
+  }) => {
+    await createCanvasAndOpen(page);
+    const toolbar = page.getByTestId('canvas-toolbar');
+    const stage = (await page.getByTestId('canvas-stage').boundingBox())!;
+    /** The lines of the title, as an exported file holds them. */
+    const lines = async () => {
+      const download = page.waitForEvent('download');
+      await page.getByTestId('export-menu-button').click();
+      await page.getByTestId('export-whole-svg').click();
+      const svg = await readFile(await (await download).path(), 'utf8');
+      return Array.from(
+        svg.matchAll(/<tspan[^>]*>([^<]*)</g),
+        ([, line]) => line
+      );
+    };
+
+    await test.step('place a large title', async () => {
+      await toolbar.getByTestId('text-tool').click();
+      await page.mouse.click(stage.x + 100, stage.y + 200);
+      await page.getByTestId('canvas-text-input').fill('THE LONG ROAD');
+      await page.getByTestId('canvas-text-size').fill('100');
+      await page.getByTestId('canvas-text-confirm').click();
+      await expect(page.getByTestId('object-item')).toHaveCount(1);
+      expect(await lines()).toEqual(['THE LONG ROAD']);
+    });
+
+    await test.step('drag the handle at its left side', async () => {
+      await toolbar.getByTestId('select-tool').click();
+      await page.getByTestId('object-item').click();
+      const handle = { x: stage.x + 100, y: stage.y + 250 };
+      await page.mouse.move(handle.x, handle.y);
+      await page.mouse.down();
+      await page.mouse.move(handle.x + 150, handle.y, { steps: 5 });
+      await page.mouse.up();
+      expect(await lines()).toEqual(['THE LONG', 'ROAD']);
+    });
+
+    await test.step('one undo gives the line back', async () => {
+      await toolbar.getByTestId('undo-button').click();
+      expect(await lines()).toEqual(['THE LONG ROAD']);
+    });
+  });
+
   test('undo: a whole drag through the colour field is one step', async ({
     localPageWithProject: page,
   }) => {

@@ -33,6 +33,7 @@ import {
   createPinRelationship,
   removePinRelationship,
 } from '../../pages/project/tabs/canvas/canvas-pin-helpers';
+import { editedTextWidth, newTextWidth } from './canvas-text-width';
 
 /** Pixels an image is saved with at most: a map stays sharp when zoomed in. */
 const SAVED_IMAGE_SIZE = { width: 4096, height: 4096 };
@@ -170,11 +171,13 @@ export class CanvasPlacementService {
           lineHeight: result.lineHeight,
           letterSpacing: result.letterSpacing,
           fill: result.color,
-          width: 200,
+          width: 0,
           align: 'left',
           opacity: settings.opacity,
           name: result.text.substring(0, 30),
         };
+        const page = canvasSizeFrame(this.canvasService.activeConfig()?.frames);
+        textObj.width = newTextWidth(textObj, page?.width);
         this.canvasService.addObject(textObj);
       });
   }
@@ -249,16 +252,13 @@ export class CanvasPlacementService {
       .afterClosed()
       .subscribe((result: CanvasTextDialogResult | undefined) => {
         if (!result) return;
+        const { color, ...edited } = result;
         this.saveChanges(obj, {
-          text: result.text,
-          fill: result.color,
+          ...edited,
+          fill: color,
           name:
             result.text === obj.text ? obj.name : result.text.substring(0, 30),
-          fontFamily: result.fontFamily,
-          fontStyle: result.fontStyle,
-          fontSize: result.fontSize,
-          lineHeight: result.lineHeight,
-          letterSpacing: result.letterSpacing,
+          width: editedTextWidth(obj, { ...obj, ...edited }),
         });
       });
   }

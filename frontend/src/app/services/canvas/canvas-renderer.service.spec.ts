@@ -1258,6 +1258,29 @@ describe('CanvasRendererService', () => {
         expect(service.konvaNodes.get('o2')!.x()).toBe(70);
       });
 
+      it('leaves the side of a text where the pointer holds it', () => {
+        sync({ ...text, width: 200 });
+        const words = node as Konva.Text;
+        expect(words.width()).toBe(200);
+        service.transformer!.nodes([node]);
+        const transforming = vi
+          .spyOn(service.transformer!, 'isTransforming')
+          .mockReturnValue(true);
+        words.width(300);
+
+        sync({ ...text, width: 200, fill: '#ff0000' });
+        expect(words.width()).toBe(300);
+        expect(words.fill()).toBe('#ff0000');
+
+        // A second finger ended the gesture
+        service.putBack({ ...text, width: 200 });
+        expect(words.width()).toBe(200);
+
+        transforming.mockReturnValue(false);
+        sync(text);
+        expect(words.getAttrs().width).toBeUndefined();
+      });
+
       it('puts an object back that was locked under the pointer', () => {
         node.startDrag();
         node.position({ x: 150, y: 160 });
@@ -2133,7 +2156,40 @@ describe('CanvasRendererService', () => {
       service.initStage(container, [layer], [obj], null, handlers);
       const node = service.konvaNodes.get('o1')!;
       node.fire('transformend');
-      expect(handlers.onTransformEnd).toHaveBeenCalled();
+      expect(handlers.onTransformEnd).toHaveBeenCalledWith('o1', {
+        x: 10,
+        y: 20,
+        scaleX: 1,
+        scaleY: 1,
+        rotation: 0,
+      });
+    });
+
+    it('tells the new width of a text whose side was moved', () => {
+      const handlers = makeHandlers();
+      const texts = [makeText(), makeText({ id: 'o2' })];
+      service.initStage(container, [makeLayer()], texts, null, handlers);
+      const [node, other] = ['o1', 'o2'].map(
+        id => service.konvaNodes.get(id) as Konva.Text
+      );
+      node.width(320);
+      const transformer = service.transformer!;
+      vi.spyOn(transformer, 'getActiveAnchor').mockReturnValue('middle-left');
+
+      transformer.nodes([node]);
+      node.fire('transformend');
+      expect(handlers.onTransformEnd).toHaveBeenLastCalledWith(
+        'o1',
+        expect.objectContaining({ width: 320 })
+      );
+
+      // The sides of several objects scale them all, texts too
+      transformer.nodes([node, other]);
+      node.fire('transformend');
+      expect(handlers.onTransformEnd).toHaveBeenLastCalledWith(
+        'o1',
+        expect.not.objectContaining({ width: 320 })
+      );
     });
   });
 });

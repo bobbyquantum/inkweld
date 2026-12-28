@@ -292,6 +292,8 @@ What you cut or copy stays ready to paste, on the same canvas or on another one 
 
 Click with the **Text** tool to add text, and double-click it later to change it. Besides the words and the colour you can set the font, style, size, line height and letter spacing.
 
+A new text takes the room it needs. Its lines only go on below when they would get wider than the page, or longer than about 50 letters. To choose where they end, select the text and drag the handle in the middle of its left or right side: the words flow into the new width, and the letters keep their size. The handles at the corners make the whole text larger or smaller.
+
 The first fonts in the list ship with Inkweld, so they look the same on every device. The others are whatever the device showing the canvas has installed, so text in them can wrap differently from one screen to the next. Use a shipped font for anything with a careful layout, like a cover.
 
 ## Effects

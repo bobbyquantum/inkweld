@@ -7,6 +7,7 @@ import {
   estimateTextSize,
   layoutCanvasText,
   type TextMeasurer,
+  widestWord,
 } from '../src/text-layout';
 
 /** Every character is 10 wide, which makes the expected breaks easy to see. */
@@ -192,6 +193,49 @@ describe('layoutCanvasText', () => {
       return measure(text, font);
     });
     expect(new Set(fonts)).toEqual(new Set(['Lato 20 true true']));
+  });
+});
+
+describe('widestWord', () => {
+  const widest = (overrides: Partial<CanvasTextLayoutInput>): number =>
+    widestWord({ ...input, ...overrides }, measure);
+
+  it.each([
+    ['words', 'one two three', 50],
+    ['lines', 'one\ntwo\r\nseventeen', 90],
+    ['a dash, which stays with the word before it', 'well-known', 50],
+    ['Chinese, which breaks anywhere but before a mark', '她走了很久。', 20],
+    ['nothing', '', 0],
+  ])('looks at %s', (_, text, width) => {
+    expect(widest({ text })).toBe(width);
+  });
+
+  it('counts the space between letters', () => {
+    expect(widest({ letterSpacing: 2 })).toBe(60);
+  });
+
+  it('has room for the dash that a soft hyphen turns into', () => {
+    const text = 'coun\u00ADter';
+    const unseen: TextMeasurer = (piece, font) =>
+      measure(piece.replaceAll('\u00AD', ''), font);
+    expect(widestWord({ ...input, text }, unseen)).toBe(50);
+    expect(widestWord({ ...input, text: 'counter' }, unseen)).toBe(70);
+  });
+
+  it('is the narrowest box in which every word is whole', () => {
+    const text =
+      'Up-to-date art in half-forgotten towns, coun\u00ADter\u00ADfeits';
+    const width = widest({ text });
+    expect(lines({ text, width })).toEqual([
+      'Up-to-',
+      'date art',
+      'in half-',
+      'forgotten',
+      'towns,',
+      'coun\u00ADter-',
+      'feits',
+    ]);
+    expect(lines({ text, width: width - 1 })).toContain('forgotte');
   });
 });
 

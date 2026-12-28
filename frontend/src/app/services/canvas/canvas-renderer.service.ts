@@ -40,6 +40,16 @@ import {
 } from '../../pages/project/tabs/canvas/canvas-utils';
 import { buildInkOutline } from '../../pages/project/tabs/canvas/ink-stroke';
 import { fadeLayer } from './canvas-layer-fade';
+import { textBeingWidened, widenTextsAtTheirSides } from './canvas-text-width';
+
+/** What a drag at the handles of an object changes about it. */
+export type CanvasTransform = Pick<
+  CanvasObject,
+  'x' | 'y' | 'scaleX' | 'scaleY' | 'rotation'
+> & {
+  /** Only when a side of a text was moved. */
+  width?: number;
+};
 
 export interface CanvasNodeHandlers {
   onSelect: (objId: string) => void;
@@ -49,14 +59,7 @@ export interface CanvasNodeHandlers {
   /** Fired in place of the end of a gesture of which nothing is to be kept. */
   onGestureCancel?: (objId: string) => void;
   onDragEnd: (objId: string, x: number, y: number) => void;
-  onTransformEnd: (
-    objId: string,
-    x: number,
-    y: number,
-    scaleX: number,
-    scaleY: number,
-    rotation: number
-  ) => void;
+  onTransformEnd: (objId: string, changes: CanvasTransform) => void;
   onDblClickText: (obj: CanvasText, textNode: Konva.Text) => void;
   /**
    * Fired when a linked object (pin or region shape) is double-clicked or
@@ -249,6 +252,7 @@ export class CanvasRendererService {
         'bottom-center',
       ],
     });
+    widenTextsAtTheirSides(this._transformer);
     this._selectionLayer.add(this._transformer);
 
     this._framesLayer = new Konva.Layer();
@@ -953,6 +957,9 @@ export class CanvasRendererService {
       node.position({ x: obj.x, y: obj.y });
       node.rotation(obj.rotation);
       node.scale({ x: obj.scaleX, y: obj.scaleY });
+      if (obj.type === 'text') {
+        node.setAttrs(CanvasRendererService.textBoxAttrs(obj));
+      }
     }
     node.visible(obj.visible);
     node.opacity(obj.opacity ?? 1);
@@ -1089,6 +1096,11 @@ export class CanvasRendererService {
     }
   }
 
+  /** The box of a text, which a handle at its side moves an edge of. */
+  private static textBoxAttrs(obj: CanvasText): Konva.NodeConfig {
+    return { width: obj.width || undefined };
+  }
+
   private static textAttrs(obj: CanvasText): Konva.TextConfig {
     return {
       text: obj.text,
@@ -1096,7 +1108,6 @@ export class CanvasRendererService {
       fontFamily: obj.fontFamily,
       fontStyle: obj.fontStyle,
       fill: obj.fill,
-      width: obj.width || undefined,
       align: obj.align,
       lineHeight: obj.lineHeight ?? 1,
       letterSpacing: obj.letterSpacing ?? 0,
@@ -1289,14 +1300,14 @@ export class CanvasRendererService {
           handlers.onGestureCancel?.(obj.id);
           return;
         }
-        handlers.onTransformEnd(
-          obj.id,
-          n.x(),
-          n.y(),
-          n.scaleX(),
-          n.scaleY(),
-          n.rotation()
-        );
+        const widened = textBeingWidened(this._transformer) === n;
+        handlers.onTransformEnd(obj.id, {
+          ...n.position(),
+          scaleX: n.scaleX(),
+          scaleY: n.scaleY(),
+          rotation: n.rotation(),
+          ...(widened && { width: n.width() }),
+        });
       });
     }
 
@@ -1462,6 +1473,7 @@ export class CanvasRendererService {
   ): Konva.Text {
     const textNode = new Konva.Text({
       ...attrs,
+      ...CanvasRendererService.textBoxAttrs(obj),
       ...CanvasRendererService.textAttrs(obj),
       ...CanvasRendererService.effectAttrs(obj),
     });

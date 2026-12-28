@@ -3016,6 +3016,20 @@ describe('CanvasTabComponent', () => {
       expect(second).not.toBe(first);
     });
 
+    it('stores all that a drag at a handle changed as one step', () => {
+      const { onGestureStart, onTransformEnd } = component['nodeHandlers'];
+      const changes = { x: 5, y: 6, scaleX: 1, scaleY: 1, rotation: 0 };
+      onGestureStart();
+      onTransformEnd('title', { ...changes, width: 640 });
+
+      expect(mockCanvasService.updateObject).toHaveBeenCalledExactlyOnceWith(
+        'title',
+        { ...changes, width: 640 },
+        { coalesceKey: component['gestureKey'] }
+      );
+      expect(component['gestureKey']).toBeTruthy();
+    });
+
     it('keeps a colour apart from the drag before it', () => {
       const { onGestureStart, onDragEnd } = component['nodeHandlers'];
       onGestureStart();

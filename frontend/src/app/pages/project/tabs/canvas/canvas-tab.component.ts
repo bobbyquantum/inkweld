@@ -83,7 +83,10 @@ import {
   CanvasPlacementService,
   type PlacementHandlers,
 } from '@services/canvas/canvas-placement.service';
-import { CanvasRendererService } from '@services/canvas/canvas-renderer.service';
+import {
+  CanvasRendererService,
+  type CanvasTransform,
+} from '@services/canvas/canvas-renderer.service';
 import {
   CanvasSelectionService,
   type SelectionCallbacks,
@@ -672,25 +675,10 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
         { x, y },
         { coalesceKey: this.gestureKey ?? undefined }
       ),
-    onTransformEnd: (
-      objId: string,
-      x: number,
-      y: number,
-      scaleX: number,
-      scaleY: number,
-      rotation: number
-    ) =>
-      this.canvasService.updateObject(
-        objId,
-        {
-          x,
-          y,
-          scaleX,
-          scaleY,
-          rotation,
-        },
-        { coalesceKey: this.gestureKey ?? undefined }
-      ),
+    onTransformEnd: (objId: string, changes: CanvasTransform) =>
+      this.canvasService.updateObject(objId, changes, {
+        coalesceKey: this.gestureKey ?? undefined,
+      }),
     onDblClickText: (obj: CanvasText) =>
       this.canvasPlacement.openTextEditDialog(obj.id),
     onOpenLinkedObject: (obj: CanvasPin | CanvasShape) =>

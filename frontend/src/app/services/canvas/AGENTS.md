@@ -48,6 +48,9 @@ delta instead of a rewrite of the whole element array.
   so that SVG export and the server's renderer break lines where the app does.
   Check it when upgrading Konva. SVG and rendering code live in that package
   too, and take their fonts and images through `SvgOptions`.
+- **The handles at the sides of a text move the edge of its box**, they don't
+  scale it (`canvas-text-width.ts`). Whoever places a text asks `newTextWidth`
+  for its width. `0` means no box: a line ends where somebody typed a break.
 - **Konva does not redraw when a web font arrives**, so text in a shipped font
   redraws itself once it loads (`redrawWhenFontLoads`).
 - **Every change syncs every node**, somebody else's stroke too, and patches it
