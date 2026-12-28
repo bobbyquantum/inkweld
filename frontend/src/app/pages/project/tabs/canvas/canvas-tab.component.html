@@ -880,7 +880,9 @@
       </div>
 
       <!-- Konva canvas container. Konva clears this element, so the brush
-           cursor lives beside it rather than inside it. -->
+           cursor lives beside it rather than inside it. With text of the page
+           marked, the browser would take every stroke for a drag of that text
+           and keep the rest of it (dragstart). -->
       <div class="canvas-stage-wrap">
         <div
           class="canvas-area"
@@ -893,7 +895,8 @@
           (pointermove)="onStagePointerMove($event)"
           (pointerup)="cancelLongPress()"
           (pointercancel)="cancelLongPress()"
-          (pointerleave)="cancelLongPress()"></div>
+          (pointerleave)="cancelLongPress()"
+          (dragstart)="$event.preventDefault()"></div>
         <div
           class="brush-cursor"
           #brushCursor
@@ -1330,6 +1333,7 @@
   (closed)="beginGesture()">
   <ng-template matMenuContent>
     <div
+      appMenuPanel
       class="picker-panel"
       data-testid="stroke-color-panel"
       (pointerdown)="beginGesture()">
@@ -1350,6 +1354,7 @@
   (closed)="beginGesture()">
   <ng-template matMenuContent>
     <div
+      appMenuPanel
       class="picker-panel"
       data-testid="fill-color-panel"
       (pointerdown)="beginGesture()">
@@ -1382,7 +1387,7 @@
 <!-- Stroke width picker -->
 <mat-menu #strokeWidthMenu="matMenu" class="canvas-picker-menu">
   <ng-template matMenuContent>
-    <div class="picker-panel" data-testid="stroke-width-panel">
+    <div appMenuPanel class="picker-panel" data-testid="stroke-width-panel">
       <span class="picker-title">{{
         'canvas.toolbar.strokeWidth' | transloco
       }}</span>
@@ -1416,7 +1421,6 @@
           step="1"
           [value]="toolSettings().strokeWidth"
           (click)="$event.stopPropagation()"
-          (keydown)="$event.stopPropagation()"
           (input)="onStrokeWidthChange(widthSlider.value)" />
         <span class="picker-value">{{ toolSettings().strokeWidth }}</span>
       </label>
@@ -1427,7 +1431,7 @@
 <!-- Brush options -->
 <mat-menu #brushOptionsMenu="matMenu" class="canvas-picker-menu">
   <ng-template matMenuContent>
-    <div class="picker-panel" data-testid="brush-options-panel">
+    <div appMenuPanel class="picker-panel" data-testid="brush-options-panel">
       <button
         type="button"
         class="picker-toggle wide"
@@ -1452,7 +1456,6 @@
           step="0.05"
           [value]="toolSettings().tension"
           (click)="$event.stopPropagation()"
-          (keydown)="$event.stopPropagation()"
           (input)="onSmoothingChange(smoothingSlider.value)" />
       </label>
       <label class="picker-row">
@@ -1468,7 +1471,6 @@
           step="0.05"
           [value]="toolSettings().opacity"
           (click)="$event.stopPropagation()"
-          (keydown)="$event.stopPropagation()"
           (input)="onOpacityChange(opacitySlider.value)" />
       </label>
       <label class="picker-row">
@@ -1484,7 +1486,6 @@
           step="2"
           [value]="toolSettings().eraserSize"
           (click)="$event.stopPropagation()"
-          (keydown)="$event.stopPropagation()"
           (input)="onEraserSizeChange(eraserSlider.value)" />
       </label>
     </div>

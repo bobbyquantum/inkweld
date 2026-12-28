@@ -55,6 +55,7 @@ describe('CanvasSelectionService', () => {
   let getPointerPosition: ReturnType<typeof vi.fn>;
   let konvaNodes: Map<string, MockNode>;
   let konvaLayers: Map<string, MockLayer>;
+  let annotationsLayer: MockLayer | null;
   let activeConfigSig: {
     layers?: { id: string; locked: boolean; visible: boolean }[];
     objects: { id: string; type: string; layerId?: string }[];
@@ -68,6 +69,7 @@ describe('CanvasSelectionService', () => {
     getPointerPosition = vi.fn();
     konvaNodes = new Map();
     konvaLayers = new Map();
+    annotationsLayer = null;
     activeConfigSig = { objects: [] };
 
     const renderer = {
@@ -88,6 +90,9 @@ describe('CanvasSelectionService', () => {
       },
       get konvaLayers() {
         return konvaLayers;
+      },
+      get annotationsLayer() {
+        return annotationsLayer;
       },
     };
 
@@ -178,6 +183,35 @@ describe('CanvasSelectionService', () => {
     service.selectNodesInRect(rect, callbacks);
     expect(callbacks.onSingleSelected).toHaveBeenCalledWith('c');
     expect(callbacks.onMultiSelected).not.toHaveBeenCalled();
+  });
+
+  it('selectAll takes everything that a rectangle could, and pins', () => {
+    const rect = { x: -500, y: 9000, width: 10, height: 10 };
+    const node = (id: string) => makeNode(id, rect);
+    const backdrop = {
+      ...node('backdrop'),
+      getAttr: (key: string) => key === 'inkBackground',
+    };
+    const invisible = { ...node('invisible'), visible: () => false };
+    konvaLayers.set('one', makeLayer([backdrop, node('a'), invisible]));
+    konvaLayers.set('hidden', makeLayer([node('b')], { visible: false }));
+    konvaLayers.set('locked', makeLayer([node('c')], { locked: true }));
+    konvaLayers.set('two', makeLayer([node('d')]));
+    annotationsLayer = makeLayer([node('pin')]);
+    const callbacks = {
+      onSingleSelected: vi.fn(),
+      onMultiSelected: vi.fn(),
+      onCleared: vi.fn(),
+    };
+
+    service.selectAll(callbacks);
+    expect(callbacks.onMultiSelected).toHaveBeenCalledWith(['a', 'd', 'pin']);
+
+    konvaLayers.clear();
+    annotationsLayer = null;
+    service.selectAll(callbacks);
+    expect(callbacks.onCleared).toHaveBeenCalledTimes(1);
+    expect(transformerNodes).toHaveBeenLastCalledWith([]);
   });
 
   it('selectNodesInRect with no match notifies onCleared and clears nodes', () => {

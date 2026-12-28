@@ -71,12 +71,28 @@ export class CanvasSelectionService {
     rect: { x: number; y: number; width: number; height: number },
     callbacks: SelectionCallbacks
   ): void {
+    this.selectWhere(
+      (node, kLayer) =>
+        rectsIntersect(rect, node.getClientRect({ relativeTo: kLayer })),
+      callbacks
+    );
+  }
+
+  /** Select everything that a rectangle around the whole canvas would. */
+  selectAll(callbacks: SelectionCallbacks): void {
+    this.selectWhere(() => true, callbacks);
+  }
+
+  private selectWhere(
+    matches: (node: Konva.Node, kLayer: Konva.Layer) => boolean,
+    callbacks: SelectionCallbacks
+  ): void {
     const transformer = this.renderer.transformer;
     if (!transformer) return;
 
     const selected: Konva.Node[] = [];
     const searchLayers: Konva.Layer[] = [...this.renderer.konvaLayers.values()];
-    // Pins live on the annotations overlay but stay rect-selectable.
+    // Pins live on the annotations overlay but can be selected with the rest.
     if (this.renderer.annotationsLayer) {
       searchLayers.push(this.renderer.annotationsLayer);
     }
@@ -84,11 +100,7 @@ export class CanvasSelectionService {
       if (!kLayer.visible() || kLayer.getAttr('inkLocked') === true) continue;
       kLayer.getChildren().forEach(child => {
         if ((child as Konva.Node).getAttr('inkBackground') === true) return;
-        if (!child.visible()) return;
-        const box = child.getClientRect({ relativeTo: kLayer });
-        if (rectsIntersect(rect, box)) {
-          selected.push(child);
-        }
+        if (child.visible() && matches(child, kLayer)) selected.push(child);
       });
     }
 

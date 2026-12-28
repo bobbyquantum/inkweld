@@ -598,23 +598,6 @@ describe('CanvasRendererService', () => {
       );
     });
 
-    it('never makes background images draggable', () => {
-      const calls: unknown[] = [];
-      const node = {
-        position: () => {},
-        rotation: () => {},
-        scale: () => {},
-        visible: () => {},
-        opacity: () => {},
-        draggable: (v: boolean) => calls.push(v),
-      } as unknown as Konva.Node;
-      CanvasRendererService.applyCommonAttrs(
-        node,
-        makeImage({ isBackground: true, locked: false })
-      );
-      expect(calls).toEqual([false]);
-    });
-
     it('distinguishes background from regular images', () => {
       expect(CanvasRendererService.getObjectStructure(makeImage())).not.toBe(
         CanvasRendererService.getObjectStructure(
@@ -1485,6 +1468,81 @@ describe('CanvasRendererService', () => {
 
       service.setContentInteractive(true);
       expect(service.konvaLayers.get('L1')!.listening()).toBe(true);
+    });
+
+    describe('what the pointer moves', () => {
+      const layer = makeLayer();
+      const text = makeText({ id: 'text' });
+      const objects = [
+        text,
+        makePin({ id: 'pin' }),
+        makePath({ id: 'locked', locked: true }),
+        makeImage({ id: 'backdrop', isBackground: true }),
+      ];
+      const draggable = () =>
+        [...service.konvaNodes]
+          .filter(([, node]) => node.draggable())
+          .map(([id]) => id);
+
+      it('is every object that is neither locked nor a backdrop', () => {
+        service.initStage(container, [layer], objects, null, makeHandlers());
+        expect(draggable()).toEqual(['text', 'pin']);
+
+        service.syncKonvaFromConfig(
+          [layer],
+          objects.map(o => ({ ...o, locked: o.id === 'text' })),
+          null,
+          makeHandlers()
+        );
+        expect(draggable()).toEqual(['pin', 'locked']);
+      });
+
+      it('is nothing with the Pan tool, also after a change by others', () => {
+        const handlers = makeHandlers();
+        service.initStage(container, [layer], objects, null, handlers);
+
+        service.setContentMovable(false);
+        expect(draggable()).toEqual([]);
+        // A click still selects, and a double click still opens a link.
+        expect(service.konvaLayers.get('L1')!.listening()).toBe(true);
+        expect(service.annotationsLayer!.listening()).toBe(true);
+
+        const changed = { ...text, fill: '#ff0000' };
+        const added = makePath({ id: 'added' });
+        service.syncKonvaFromConfig(
+          [layer],
+          [changed, ...objects.slice(1), added],
+          null,
+          handlers
+        );
+        service.putBack(changed);
+        expect(draggable()).toEqual([]);
+
+        service.setContentMovable(true);
+        expect(draggable()).toEqual(['text', 'pin', 'added']);
+      });
+
+      it('leaves out the handles while a stroke or a pan can start there', () => {
+        service.initStage(container, [layer], objects, null, makeHandlers());
+        service.syncFrames([makeFrame()], frameOpts());
+        service.setFrameEditing('F1', vi.fn());
+        const handles = () => [
+          service.selectionLayer!.listening(),
+          service.framesLayer!.listening(),
+        ];
+        expect(handles()).toEqual([true, true]);
+
+        service.setContentInteractive(false);
+        expect(handles()).toEqual([false, false]);
+        service.setContentInteractive(true);
+        service.setContentMovable(false);
+        expect(handles()).toEqual([false, false]);
+        service.setContentMovable(true);
+        expect(handles()).toEqual([true, true]);
+
+        service.setFrameEditing(null);
+        expect(handles()).toEqual([true, false]);
+      });
     });
 
     it('keeps locked layers unlistening when interactivity returns', () => {

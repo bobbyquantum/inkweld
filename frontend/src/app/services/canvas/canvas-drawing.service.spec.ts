@@ -874,6 +874,88 @@ describe('CanvasDrawingService', () => {
       expect(service.finishPolygon(baseSettings, handlers)).toBe(false);
     });
 
+    /** The outline as it is drawn, and the mark at its first corner. */
+    function preview() {
+      const [[outline], [mark]] = renderer.previewLayer!.add.mock.calls as [
+        [Konva.Line],
+        [Konva.Circle],
+      ];
+      return { outline, mark };
+    }
+
+    it('is no stroke that has to be finished before the map can be moved', () => {
+      expect(service.isTracing()).toBe(false);
+      clickAt(0, 0);
+      expect(service.isTracing()).toBe(true);
+      expect(service.isDrawing()).toBe(true);
+      expect(service.isPressed()).toBe(false);
+
+      service.start('line', baseSettings, handlers);
+      expect(service.isPressed()).toBe(true);
+    });
+
+    it('takes corners back one by one and sets them again', () => {
+      clickAt(0, 0);
+      clickAt(50, 0);
+      clickAt(50, 50);
+      clickAt(80, 90);
+      expect(service.canRestoreVertex()).toBe(false);
+
+      service.takeBackVertex();
+      service.takeBackVertex();
+      // It ends at the last corner that is left, not at the pointer.
+      expect(preview().outline.points()).toEqual([0, 0, 50, 0]);
+      service.updatePolygonCursor({ x: 60, y: 10 });
+      expect(preview().outline.points()).toEqual([0, 0, 50, 0, 60, 10]);
+
+      service.restoreVertex();
+      expect(preview().outline.points()).toEqual([0, 0, 50, 0, 50, 50]);
+      expect(service.canRestoreVertex()).toBe(true);
+      service.finishPolygon(baseSettings, handlers);
+      expect(canvasSvc.addObject.mock.calls[0][0].points).toEqual([
+        0, 0, 50, 0, 50, 50,
+      ]);
+      expect(service.canRestoreVertex()).toBe(false);
+    });
+
+    it('forgets the corners that were taken back when another one is set', () => {
+      clickAt(0, 0);
+      clickAt(50, 0);
+      clickAt(50, 50);
+      service.takeBackVertex();
+      clickAt(70, 70);
+
+      expect(service.canRestoreVertex()).toBe(false);
+      service.restoreVertex();
+      service.finishPolygon(baseSettings, handlers);
+      expect(canvasSvc.addObject.mock.calls[0][0].points).toEqual([
+        0, 0, 50, 0, 70, 70,
+      ]);
+    });
+
+    it('is over when its first corner is taken back', () => {
+      clickAt(0, 0);
+      clickAt(50, 0);
+      const destroy = vi.spyOn(preview().outline, 'destroy');
+
+      service.takeBackVertex();
+      service.takeBackVertex();
+
+      expect(service.isTracing()).toBe(false);
+      expect(service.canRestoreVertex()).toBe(false);
+      expect(destroy).toHaveBeenCalledTimes(1);
+    });
+
+    it('marks the first corner as large as the place that closes it', () => {
+      renderer.stage = { scaleX: () => 1 };
+      clickAt(0, 0);
+      expect(preview().mark.radius()).toBe(5);
+
+      renderer.stage = { scaleX: () => 4 };
+      service.updatePolygonCursor({ x: 60, y: 10 });
+      expect(preview().mark.radius()).toBe(1.25);
+    });
+
     it('keeps the corners when a second finger zooms in between', () => {
       clickAt(0, 0);
       clickAt(50, 0);

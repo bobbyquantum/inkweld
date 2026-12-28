@@ -9,6 +9,7 @@ import {
   isMacPlatform,
   matchesShortcut,
   parseShortcut,
+  shortcutKey,
 } from './keyboard-shortcut';
 
 function key(init: KeyboardEventInit): KeyboardEvent {
@@ -102,6 +103,44 @@ describe('matchesShortcut', () => {
         false
       )
     ).toBe(false);
+  });
+});
+
+describe('shortcutKey', () => {
+  it.each([
+    ['z', 'KeyY', 'z'], // German: the letter counts, not its place
+    ['Z', 'KeyZ', 'z'],
+    ['я', 'KeyZ', 'z'], // Russian
+    ['Я', 'KeyZ', 'z'],
+    ['ω', 'KeyV', 'v'], // Greek
+    ['ז', 'KeyZ', 'z'], // Hebrew
+    ['х', 'BracketLeft', '['],
+    ['ъ', 'BracketRight', ']'],
+    ['ж', 'Semicolon', 'ж'],
+    ['é', 'Digit2', 'é'], // French
+    ['€', 'KeyE', '€'],
+    ['µ', 'KeyM', 'µ'],
+    ['?', 'Digit7', '?'],
+    ['Escape', 'Escape', 'Escape'],
+  ])('%s at %s is %s', (typed, code, expected) => {
+    expect(shortcutKey(key({ key: typed, code }))).toBe(expected);
+  });
+
+  it('leaves the signs that a Mac types with Option', () => {
+    expect(shortcutKey(key({ key: 'π', code: 'KeyP', altKey: true }))).toBe(
+      'π'
+    );
+  });
+
+  it('lets shortcuts work on a keyboard for another alphabet', () => {
+    const cyrillic = key({
+      key: 'З',
+      code: 'KeyP',
+      ctrlKey: true,
+      shiftKey: true,
+    });
+    expect(matchesShortcut(cyrillic, 'Mod-Shift-p', false)).toBe(true);
+    expect(matchesShortcut(cyrillic, 'Mod-Shift-f', false)).toBe(false);
   });
 });
 

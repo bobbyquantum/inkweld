@@ -127,6 +127,7 @@ export class CanvasRendererService {
   private readonly _objectStructures = new Map<string, string>();
   private _resizeObserver: ResizeObserver | null = null;
   private _contentInteractive = true;
+  private _contentMovable = true;
 
   get stage(): Konva.Stage | null {
     return this._stage;
@@ -184,8 +185,32 @@ export class CanvasRendererService {
     }
     // Annotations follow the same rule but are never layer-locked.
     this._annotationsLayer?.listening(interactive);
-    // A frame being edited must not swallow strokes from a creation tool.
-    this._framesLayer?.listening(interactive && this._editingFrameId !== null);
+    this.updateHandles();
+  }
+
+  /**
+   * Whether the pointer moves and resizes things. Turned off for the Pan tool,
+   * which still selects objects and opens what they are linked to.
+   */
+  setContentMovable(movable: boolean): void {
+    if (this._contentMovable === movable) return;
+    this._contentMovable = movable;
+    for (const node of this._konvaNodes.values()) this.updateDraggable(node);
+    this.updateHandles();
+  }
+
+  private updateDraggable(node: Konva.Node): void {
+    node.draggable(this._contentMovable && node.getAttr('inkMovable') === true);
+  }
+
+  /**
+   * The handles of a selection and of a frame that is being edited. A stroke or
+   * a pan that starts on one of them must not resize what they belong to.
+   */
+  private updateHandles(): void {
+    const usable = this._contentInteractive && this._contentMovable;
+    this._selectionLayer?.listening(usable);
+    this._framesLayer?.listening(usable && this._editingFrameId !== null);
   }
 
   initStage(
@@ -226,7 +251,8 @@ export class CanvasRendererService {
     });
     this._selectionLayer.add(this._transformer);
 
-    this._framesLayer = new Konva.Layer({ listening: false });
+    this._framesLayer = new Konva.Layer();
+    this.updateHandles();
     this._annotationsLayer = new Konva.Layer({
       listening: this._contentInteractive,
     });
@@ -501,6 +527,7 @@ export class CanvasRendererService {
       this.projectState.canWrite(),
       this.isInHand(node)
     );
+    this.updateDraggable(node);
     CanvasRendererService.applyStyle(node, obj);
   }
 
@@ -513,6 +540,7 @@ export class CanvasRendererService {
       obj,
       this.projectState.canWrite()
     );
+    this.updateDraggable(node);
   }
 
   /** Whether the user is dragging, resizing or turning this object now. */
@@ -713,13 +741,13 @@ export class CanvasRendererService {
     this._frameTransformer?.destroy();
     this._frameTransformer = null;
     this._editingFrameId = frameId;
-    layer.listening(frameId !== null && this._contentInteractive);
+    this.updateHandles();
 
     const group = frameId ? this._frameNodes.get(frameId) : undefined;
     const rect = group?.findOne<Konva.Rect>('.frameRect');
     if (!frameId || !group || !rect || !onChange) {
       this._editingFrameId = null;
-      layer.listening(false);
+      this.updateHandles();
       layer.batchDraw();
       return;
     }
@@ -920,15 +948,15 @@ export class CanvasRendererService {
     editable = true,
     inHand = false
   ): void {
-    const draggable = editable && !obj.locked && !isBackgroundImage(obj);
-    if (!inHand || !draggable) {
+    const movable = editable && !obj.locked && !isBackgroundImage(obj);
+    if (!inHand || !movable) {
       node.position({ x: obj.x, y: obj.y });
       node.rotation(obj.rotation);
       node.scale({ x: obj.scaleX, y: obj.scaleY });
     }
     node.visible(obj.visible);
     node.opacity(obj.opacity ?? 1);
-    node.draggable(draggable);
+    node.setAttr('inkMovable', movable);
   }
 
   /** Konva attributes for an object's shadow and blend mode. */
@@ -1179,6 +1207,7 @@ export class CanvasRendererService {
     handlers: CanvasNodeHandlers
   ): Konva.Group | Konva.Shape | null {
     const background = isBackgroundImage(obj);
+    const movable = this.projectState.canWrite() && !obj.locked && !background;
     const commonAttrs: Konva.NodeConfig = {
       id: obj.id,
       x: obj.x,
@@ -1188,7 +1217,8 @@ export class CanvasRendererService {
       scaleY: obj.scaleY,
       visible: obj.visible,
       opacity: obj.opacity ?? 1,
-      draggable: this.projectState.canWrite() && !obj.locked && !background,
+      inkMovable: movable,
+      draggable: movable && this._contentMovable,
       listening: !background,
     };
 
@@ -1670,6 +1700,7 @@ export class CanvasRendererService {
     this._framesLayer = null;
     this._annotationsLayer = null;
     this._contentInteractive = true;
+    this._contentMovable = true;
     this._pendingImageLoads.clear();
     this._failedImages.clear();
   }

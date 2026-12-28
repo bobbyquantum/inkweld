@@ -763,6 +763,88 @@ test.describe('Canvas Tab', () => {
     });
   });
 
+  test('tools and keys: pan, corners of a region, select all, choosers', async ({
+    localPageWithProject: page,
+  }) => {
+    await createCanvasAndOpen(page);
+    const toolbar = page.getByTestId('canvas-toolbar');
+    const objects = page.getByTestId('object-item');
+    const stage = (await page.getByTestId('canvas-stage').boundingBox())!;
+    const middle = {
+      x: stage.x + stage.width / 2,
+      y: stage.y + stage.height / 2,
+    };
+    const drag = async (across: number, down: number) => {
+      await page.mouse.move(middle.x, middle.y);
+      await page.mouse.down();
+      await page.mouse.move(middle.x + across, middle.y + down, { steps: 4 });
+      await page.mouse.up();
+    };
+    const click = (across: number, down: number) =>
+      page.mouse.click(middle.x + across, middle.y + down);
+
+    await test.step('Pan leaves the object under the pointer alone', async () => {
+      await page.keyboard.press('s');
+      await drag(80, 60);
+      await expect(objects).toHaveCount(1);
+      await page.keyboard.press('h');
+      await drag(20, 20);
+      // One step back is the shape itself: it was not moved in between.
+      await page.keyboard.press('Control+z');
+      await expect(objects).toHaveCount(0);
+      await page.keyboard.press('Control+Shift+z');
+      await expect(objects).toHaveCount(1);
+    });
+
+    await test.step('a corner can be taken back, and Space moves the map', async () => {
+      await page.keyboard.press('g');
+      await click(-100, -100);
+      await click(0, -100);
+      await click(0, -50);
+      await click(100, 100);
+      await page.keyboard.press('Control+z');
+      await expect(objects).toHaveCount(1);
+
+      await page.keyboard.down('Space');
+      await drag(40, 0);
+      await page.keyboard.up('Space');
+      // The first corner has moved with the map, and three are left to close.
+      await click(-60, -100);
+      await expect(objects).toHaveCount(2);
+    });
+
+    await test.step('Ctrl+A selects the objects, not the text of the page', async () => {
+      await page.keyboard.press('Control+a');
+      await expect(toolbar.getByTestId('select-tool')).toHaveClass(/active/);
+      expect(await page.evaluate(() => String(getSelection()))).toBe('');
+      await page.keyboard.press('Delete');
+      await expect(objects).toHaveCount(0);
+      await page.keyboard.press('Control+z');
+      await expect(objects).toHaveCount(2);
+    });
+
+    await test.step('Escape closes a chooser and keeps the pen', async () => {
+      await toolbar.getByTestId('draw-tool').click();
+      await toolbar.getByTestId('stroke-color-button').click();
+      await expect(page.getByTestId('stroke-color-panel')).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(page.getByTestId('stroke-color-panel')).toBeHidden();
+      await expect(toolbar.getByTestId('draw-tool')).toHaveClass(/active/);
+    });
+
+    await test.step('a chooser works with the keyboard alone', async () => {
+      const button = toolbar.getByTestId('brush-options-button');
+      await button.focus();
+      await page.keyboard.press('Enter');
+      await expect(page.getByTestId('pressure-toggle')).toBeFocused();
+      await page.keyboard.press('Tab');
+      await expect(page.getByTestId('smoothing-slider')).toBeFocused();
+      await page.keyboard.press('Escape');
+      await expect(page.getByTestId('brush-options-panel')).toBeHidden();
+      await expect(button).toBeFocused();
+    });
+  });
+
   test('interactive maps: map preset, linked pins, and regions', async ({
     localPageWithProject: page,
   }) => {

@@ -315,6 +315,7 @@ describe('CanvasTabComponent', () => {
     r.buildKonvaLayers = vi.fn();
     r.buildKonvaObjects = vi.fn();
     r.setContentInteractive = vi.fn();
+    r.setContentMovable = vi.fn();
     r.syncFrames = vi.fn();
     r.syncPage = vi.fn();
     r.setFrameEditing = vi.fn();
@@ -1209,7 +1210,7 @@ describe('CanvasTabComponent', () => {
         component['syncGroupSelection'](objects, canWrite);
 
       beforeEach(() => {
-        component['onRectSelected'](['shape-1', 'shape-2']);
+        component['onNodesSelected'](['shape-1', 'shape-2']);
       });
 
       it('drops an object that a collaborator deleted', () => {
@@ -1219,7 +1220,7 @@ describe('CanvasTabComponent', () => {
       });
 
       it('drops an image that became a backdrop', () => {
-        component['onRectSelected'](['shape-1', 'shape-2', 'shape-3']);
+        component['onNodesSelected'](['shape-1', 'shape-2', 'shape-3']);
         const backdrop = {
           ...third,
           type: 'image',
@@ -1252,7 +1253,7 @@ describe('CanvasTabComponent', () => {
         objects: [testObj, other],
       });
       component['activeTool'].set('rectSelect');
-      component['onRectSelected'](['shape-1', 'shape-2']);
+      component['onNodesSelected'](['shape-1', 'shape-2']);
 
       // Ready to drag the group, and to act on all of it
       expect(component['activeTool']()).toBe('select');
@@ -1268,7 +1269,7 @@ describe('CanvasTabComponent', () => {
       component['onDuplicateObject']();
       expect(mockCanvasService.addObjects.mock.calls[0][0]).toHaveLength(2);
 
-      component['onRectSelected'](['shape-1', 'shape-2']);
+      component['onNodesSelected'](['shape-1', 'shape-2']);
       component['deleteSelectedObjects']();
       expect(mockCanvasService.removeObjects).toHaveBeenCalledWith([
         'shape-1',
@@ -2463,6 +2464,17 @@ describe('CanvasTabComponent', () => {
       );
     });
 
+    it('leaves the objects in their places while panning', () => {
+      component['onToolChange']('pan');
+      expect(mockCanvasRenderer.setContentMovable).toHaveBeenLastCalledWith(
+        false
+      );
+      component['onToolChange']('select');
+      expect(mockCanvasRenderer.setContentMovable).toHaveBeenLastCalledWith(
+        true
+      );
+    });
+
     it('drags the stage rather than objects while space-panning', () => {
       component['onToolChange']('select');
       component['setSpacePanning'](true);
@@ -2495,9 +2507,127 @@ describe('CanvasTabComponent', () => {
     });
 
     it('ignores space while a stroke is being drawn', () => {
-      vi.spyOn(component['canvasDrawing'], 'isDrawing').mockReturnValue(true);
+      vi.spyOn(component['canvasDrawing'], 'isPressed').mockReturnValue(true);
       component['setSpacePanning'](true);
       expect(component.toolClass).not.toBe('tool-pan');
+    });
+  });
+
+  describe('keys on the canvas', () => {
+    function press(key: string, init: KeyboardEventInit = {}): KeyboardEvent {
+      const event = new KeyboardEvent('keydown', {
+        key,
+        cancelable: true,
+        ...init,
+      });
+      document.dispatchEvent(event);
+      return event;
+    }
+
+    /** Click the canvas with the region pen. */
+    function corner(x: number, y: number): void {
+      mockCanvasRenderer.getCanvasPointerPosition.mockReturnValue({ x, y });
+      component['handleStageClick'](
+        {} as Parameters<(typeof component)['handleStageClick']>[0]
+      );
+    }
+
+    const undoButton = () => {
+      fixture.detectChanges();
+      return fixture.debugElement.query(By.css('[data-testid="undo-button"]'))
+        .nativeElement as HTMLButtonElement;
+    };
+
+    beforeEach(() => {
+      fixture.detectChanges();
+      mockCanvasRenderer.stage = createStageStub({ on: vi.fn() }) as never;
+      vi.runAllTimers();
+      mockCanvasService.addObject.mockClear();
+      mockCanvasService.removeObjects.mockClear();
+      mockCanvasService.undo.mockClear();
+      mockCanvasService.redo.mockClear();
+    });
+
+    it('take back the corners of a region, and nothing that is stored', () => {
+      expect(undoButton().disabled).toBe(true);
+      component['selectedObjectId'].set('shape-1');
+      component['onToolChange']('polygon');
+      [0, 50, 90, 200, 300].forEach(place => corner(place, place * place));
+
+      press('z', { ctrlKey: true });
+      press('Backspace');
+      expect(undoButton().disabled).toBe(false);
+      undoButton().click();
+      press('z', { ctrlKey: true, shiftKey: true });
+      corner(0, 0);
+
+      expect(mockCanvasService.addObject).toHaveBeenCalledWith(
+        expect.objectContaining({ points: [0, 0, 50, 2500, 90, 8100] })
+      );
+      expect(mockCanvasService.undo).not.toHaveBeenCalled();
+      expect(mockCanvasService.redo).not.toHaveBeenCalled();
+      expect(mockCanvasService.removeObjects).not.toHaveBeenCalled();
+    });
+
+    it('go back to what is stored once the outline is closed or given up', () => {
+      component['onToolChange']('polygon');
+      corner(0, 0);
+      press('z', { ctrlKey: true });
+      press('z', { ctrlKey: true });
+      expect(mockCanvasService.undo).toHaveBeenCalledTimes(1);
+
+      corner(0, 0);
+      press('Escape');
+      press('y', { ctrlKey: true });
+      expect(mockCanvasService.redo).toHaveBeenCalledTimes(1);
+    });
+
+    it('move the map with Space while a region is traced', () => {
+      component['onToolChange']('polygon');
+      corner(0, 0);
+      corner(50, 0);
+
+      press(' ');
+      expect(component.toolClass).toBe('tool-pan');
+      corner(200, 200);
+      document.dispatchEvent(new KeyboardEvent('keyup', { key: ' ' }));
+      expect(component.toolClass).toBe('tool-polygon');
+
+      corner(50, 50);
+      corner(0, 0);
+      expect(mockCanvasService.addObject).toHaveBeenCalledWith(
+        expect.objectContaining({ points: [0, 0, 50, 0, 50, 50] })
+      );
+    });
+
+    it('select everything with Ctrl+A, unless something is being drawn', () => {
+      const selectAll = vi
+        .spyOn(component['canvasSelection'], 'selectAll')
+        .mockImplementation(({ onMultiSelected }) =>
+          onMultiSelected(['shape-1', 'shape-2'])
+        );
+      component['onToolChange']('pan');
+
+      expect(press('a', { ctrlKey: true }).defaultPrevented).toBe(true);
+      expect(component['selectedIds']()).toEqual(['shape-1', 'shape-2']);
+      // Ready to drag them.
+      expect(component['activeTool']()).toBe('select');
+      expect(mockCanvasRenderer.setContentMovable).toHaveBeenLastCalledWith(
+        true
+      );
+
+      component['onToolChange']('polygon');
+      corner(0, 0);
+      expect(press('a', { ctrlKey: true }).defaultPrevented).toBe(true);
+      expect(selectAll).toHaveBeenCalledTimes(1);
+    });
+
+    it('leave no marked text that a stroke would drag along', () => {
+      const drag = new Event('dragstart', { bubbles: true, cancelable: true });
+      fixture.debugElement
+        .query(By.css('[data-testid="canvas-stage"]'))
+        .nativeElement.dispatchEvent(drag);
+      expect(drag.defaultPrevented).toBe(true);
     });
   });
 

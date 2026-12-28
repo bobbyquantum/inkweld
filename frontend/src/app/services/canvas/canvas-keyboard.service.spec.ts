@@ -31,6 +31,7 @@ function createHandlers(): CanvasKeyboardHandlers {
     onCut: vi.fn(),
     onPaste: vi.fn(),
     onDuplicate: vi.fn(),
+    onSelectAll: vi.fn(),
     onDelete: vi.fn(),
     onEscape: vi.fn(),
     onToolChange: vi.fn(),
@@ -47,6 +48,7 @@ function createHandlers(): CanvasKeyboardHandlers {
 function makeEvent(
   key: string,
   opts: {
+    code?: string;
     ctrl?: boolean;
     meta?: boolean;
     shift?: boolean;
@@ -56,9 +58,11 @@ function makeEvent(
 ): KeyboardEvent {
   const ev = new KeyboardEvent(opts.type ?? 'keydown', {
     key,
+    code: opts.code,
     ctrlKey: opts.ctrl,
     metaKey: opts.meta,
     shiftKey: opts.shift,
+    cancelable: true,
   });
   if (opts.target) Object.defineProperty(ev, 'target', { value: opts.target });
   vi.spyOn(ev, 'preventDefault');
@@ -143,6 +147,14 @@ describe('CanvasKeyboardService', () => {
       expect(handlers.onDelete).not.toHaveBeenCalled();
     });
 
+    it('leaves a key alone that something else has answered', () => {
+      // Escape closed a menu whose button still has the focus.
+      const ev = makeEvent('Escape');
+      ev.preventDefault();
+      svc.dispatch(ev, handlers);
+      expect(handlers.onEscape).not.toHaveBeenCalled();
+    });
+
     it('does not delete objects when focus is elsewhere on the page', () => {
       const outside = button(document.body);
       press(outside, 'Delete');
@@ -213,6 +225,16 @@ describe('CanvasKeyboardService', () => {
       expect(handlers.onDuplicate).toHaveBeenCalled();
     });
 
+    it('Ctrl+A → onSelectAll, and the text of the page is not marked', () => {
+      const ev = makeEvent('a', { ctrl: true });
+      svc.dispatch(ev, handlers);
+      expect(handlers.onSelectAll).toHaveBeenCalledTimes(1);
+      expect(ev.defaultPrevented).toBe(true);
+
+      svc.dispatch(makeEvent('a'), handlers);
+      expect(handlers.onSelectAll).toHaveBeenCalledTimes(1);
+    });
+
     it('plain "c" without modifier does not trigger copy', () => {
       svc.dispatch(makeEvent('c'), handlers);
       expect(handlers.onCopy).not.toHaveBeenCalled();
@@ -236,6 +258,23 @@ describe('CanvasKeyboardService', () => {
     it('does not switch tool when modifier is held', () => {
       svc.dispatch(makeEvent('p', { ctrl: true }), handlers);
       expect(handlers.onToolChange).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('on a keyboard for another alphabet', () => {
+    it('goes by the place of a key', () => {
+      svc.dispatch(makeEvent('я', { code: 'KeyZ', ctrl: true }), handlers);
+      expect(handlers.onUndo).toHaveBeenCalledTimes(1);
+
+      const redo = { code: 'KeyZ', ctrl: true, shift: true };
+      svc.dispatch(makeEvent('Я', redo), handlers);
+      expect(handlers.onRedo).toHaveBeenCalledTimes(1);
+
+      svc.dispatch(makeEvent('у', { code: 'KeyE' }), handlers);
+      expect(handlers.onToolChange).toHaveBeenLastCalledWith('eraser');
+
+      svc.dispatch(makeEvent('ъ', { code: 'BracketRight' }), handlers);
+      expect(handlers.onAdjustStrokeWidth).toHaveBeenLastCalledWith(1);
     });
   });
 

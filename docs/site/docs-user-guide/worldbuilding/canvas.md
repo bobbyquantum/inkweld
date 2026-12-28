@@ -96,7 +96,7 @@ Objects on hidden layers are not exported. Pins are the exception: they live on 
 | -------------------- | -------- | -------------------------------------------------------------------------------------- |
 | **Select**           | `V`      | Click to select and move objects                                                       |
 | **Rectangle Select** | `R`      | Drag to select multiple objects, then move them with the Select tool, which takes over |
-| **Pan**              | `H`      | Click and drag to scroll the canvas                                                    |
+| **Pan**              | `H`      | Click and drag to scroll the canvas; nothing on it moves                               |
 
 ### Creation Tools
 
@@ -130,6 +130,8 @@ The region pen is made for tracing irregular areas — a kingdom's border, a for
 2. Keep clicking to add vertices; a dashed preview follows your pointer
 3. Close the loop by clicking the **first vertex** again, or by clicking the **last vertex** a second time
 4. Press `Esc` at any point to abandon the loop
+
+While you trace, `Ctrl+Z` / `Cmd+Z`, `Backspace` or the **Undo** button takes back the last vertex, and **Redo** sets it again. To reach the rest of a long border, hold **Space** and drag the map, or scroll.
 
 The result is an ordinary polygon shape: it takes the current stroke and fill settings, can be recoloured later, and can be [linked to an element](./interactive-maps#linked-regions) to become a clickable region.
 
@@ -279,7 +281,7 @@ Right-click anywhere on the canvas (or on a selected object) to open the context
 | **Edit pin…**                                      | Change a pin's label, colour, or linked element                             |
 | **Open linked element**                            | Open the element a pin or region points at                                  |
 
-Standard keyboard shortcuts also work: `Ctrl+C` / `Cmd+C` to copy, `Ctrl+X` / `Cmd+X` to cut, `Ctrl+V` / `Cmd+V` to paste, `Ctrl+D` / `Cmd+D` to duplicate, and `Delete` or `Backspace` to remove. With several objects selected by **Rectangle Select**, these commands, **Send to Layer** and dragging act on all of them, and one undo takes the whole action back. The other context menu actions need a single selected object.
+Standard keyboard shortcuts also work: `Ctrl+C` / `Cmd+C` to copy, `Ctrl+X` / `Cmd+X` to cut, `Ctrl+V` / `Cmd+V` to paste, `Ctrl+D` / `Cmd+D` to duplicate, `Ctrl+A` / `Cmd+A` to select everything on the visible, unlocked layers, and `Delete` or `Backspace` to remove. With several objects selected, these commands, **Send to Layer** and dragging act on all of them, and one undo takes the whole action back. The other context menu actions need a single selected object.
 
 What you cut or copy stays ready to paste, on the same canvas or on another one of the project, until you cut or copy something else or reload the page.
 

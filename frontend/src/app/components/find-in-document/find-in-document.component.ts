@@ -28,6 +28,7 @@ import { MatTooltipModule } from '@angular/material/tooltip';
 import { TooltipAriaLabelDirective } from '@directives/tooltip-aria-label.directive';
 import { TranslocoModule } from '@jsverse/transloco';
 import { FindInDocumentService } from '@services/core/find-in-document.service';
+import { shortcutKey } from '@utils/keyboard-shortcut';
 
 @Component({
   selector: 'app-find-in-document',
@@ -98,7 +99,7 @@ export class FindInDocumentComponent implements OnInit, OnDestroy {
    * Handle keyboard shortcuts within the search input.
    */
   onKeydown(event: KeyboardEvent): void {
-    switch (event.key) {
+    switch (shortcutKey(event)) {
       case 'Enter':
         event.preventDefault();
         if (event.shiftKey) {
@@ -108,7 +109,6 @@ export class FindInDocumentComponent implements OnInit, OnDestroy {
         }
         break;
 
-      case 'F':
       case 'f':
         // Prevent Ctrl+F from triggering browser find
         if (event.ctrlKey || event.metaKey) {

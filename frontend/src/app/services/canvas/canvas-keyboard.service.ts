@@ -1,6 +1,7 @@
 import { InputModalityDetector } from '@angular/cdk/a11y';
 import { DestroyRef, inject, Injectable } from '@angular/core';
 import type { CanvasTool } from '@models/canvas.model';
+import { shortcutKey } from '@utils/keyboard-shortcut';
 
 /**
  * Behaviour callbacks that the canvas component supplies to the keyboard
@@ -18,6 +19,8 @@ export interface CanvasKeyboardHandlers {
   /** Paste from the keyboard (no context-menu position available). */
   onPaste(): void;
   onDuplicate(): void;
+  /** Ctrl+A. The page's own text is never marked by it. */
+  onSelectAll(): void;
   /** Delete or backspace on the selected object. */
   onDelete(): void;
   /** Escape: clear selection and revert to the select tool. */
@@ -124,10 +127,12 @@ export class CanvasKeyboardService {
 
   /** Exposed for unit tests. */
   dispatch(e: KeyboardEvent, h: CanvasKeyboardHandlers): void {
+    // Something else has answered this key: Escape has closed an open menu.
+    if (e.defaultPrevented) return;
     if (this.isTypingTarget(e.target)) return;
     if (!h.isEnabled() || this.isInOverlay(e.target)) return;
 
-    const key = e.key.toLowerCase();
+    const key = shortcutKey(e).toLowerCase();
     if (this.belongsToFocusedControl(key, e.target)) return;
     if (this.handleHistoryShortcuts(e, key, h)) return;
     if (this.handleClipboardShortcuts(e, key, h)) return;
@@ -282,6 +287,10 @@ export class CanvasKeyboardService {
       case 'd':
         e.preventDefault();
         h.onDuplicate();
+        return true;
+      case 'a':
+        e.preventDefault();
+        h.onSelectAll();
         return true;
       default:
         return false;

@@ -28,6 +28,7 @@ import { ActivatedRoute } from '@angular/router';
 import { ColorSwatchesComponent } from '@components/color-swatches/color-swatches.component';
 import { DocumentBreadcrumbsComponent } from '@components/document-breadcrumbs/document-breadcrumbs.component';
 import { TabPresenceIndicatorComponent } from '@components/tab-presence-indicator/tab-presence-indicator.component';
+import { MenuPanelDirective } from '@directives/menu-panel.directive';
 import { TooltipAriaLabelDirective } from '@directives/tooltip-aria-label.directive';
 import { ElementType } from '@inkweld/index';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
@@ -83,7 +84,10 @@ import {
   type PlacementHandlers,
 } from '@services/canvas/canvas-placement.service';
 import { CanvasRendererService } from '@services/canvas/canvas-renderer.service';
-import { CanvasSelectionService } from '@services/canvas/canvas-selection.service';
+import {
+  CanvasSelectionService,
+  type SelectionCallbacks,
+} from '@services/canvas/canvas-selection.service';
 import { CanvasStageEventsService } from '@services/canvas/canvas-stage-events.service';
 import { CanvasZoomService } from '@services/canvas/canvas-zoom.service';
 import { DialogGatewayService } from '@services/core/dialog-gateway.service';
@@ -189,6 +193,7 @@ function sameFrames(a: CanvasFrame[], b: CanvasFrame[]): boolean {
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
     TooltipAriaLabelDirective,
+    MenuPanelDirective,
     MatButtonModule,
     MatDividerModule,
     MatIconModule,
@@ -351,9 +356,18 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
 
   private toolbarResizeObserver: ResizeObserver | null = null;
 
-  /** Whether the last edit can be undone/redone */
-  protected readonly canUndo = this.canvasService.canUndo;
-  protected readonly canRedo = this.canvasService.canRedo;
+  /**
+   * Whether the last edit can be undone/redone. While a region is traced these
+   * are its corners: nothing of it is stored before the outline is closed.
+   */
+  protected readonly canUndo = computed(
+    () => this.canvasDrawing.isTracing() || this.canvasService.canUndo()
+  );
+  protected readonly canRedo = computed(() =>
+    this.canvasDrawing.isTracing()
+      ? this.canvasDrawing.canRestoreVertex()
+      : this.canvasService.canRedo()
+  );
 
   /**
    * Identifies the current gesture for undo coalescing: a drag or transform on
@@ -940,7 +954,8 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
   private handleStageClick(
     _e: Konva.KonvaEventObject<MouseEvent | TouchEvent>
   ): void {
-    if (this.isMenuOpen()) return;
+    // A click while Space is held is a pan that didn't get far.
+    if (this.isMenuOpen() || this.spacePanning()) return;
     const tool = this.activeTool();
 
     // This click is the tail of a drag that already did its work.
@@ -1178,14 +1193,23 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
     width: number;
     height: number;
   }): void {
-    this.canvasSelection.selectNodesInRect(rect, {
-      onSingleSelected: id => this.onRectSelected([id]),
-      onMultiSelected: ids => this.onRectSelected(ids),
-      onCleared: () => this.onRectSelected([]),
-    });
+    this.canvasSelection.selectNodesInRect(rect, this.selectionCallbacks);
   }
 
-  private onRectSelected(ids: readonly string[]): void {
+  /** Select everything that can be selected, unless something is being drawn. */
+  private selectAll(): void {
+    if (this.canvasDrawing.isDrawing()) return;
+    this.canvasSelection.selectAll(this.selectionCallbacks);
+    this.applyToolToStage(this.activeTool());
+  }
+
+  private readonly selectionCallbacks: SelectionCallbacks = {
+    onSingleSelected: id => this.onNodesSelected([id]),
+    onMultiSelected: ids => this.onNodesSelected(ids),
+    onCleared: () => this.onNodesSelected([]),
+  };
+
+  private onNodesSelected(ids: readonly string[]): void {
     this.selectedFrameId.set(null);
     this.setSelectedIds(ids);
     if (ids.length > 0) this.activeTool.set('select');
@@ -1212,7 +1236,14 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
           this.onPaste();
         },
         onDuplicate: () => this.onDuplicateObject(),
-        onDelete: () => this.deleteSelectedObjects(),
+        onSelectAll: () => this.selectAll(),
+        onDelete: () => {
+          if (this.canvasDrawing.isTracing()) {
+            this.canvasDrawing.takeBackVertex();
+          } else {
+            this.deleteSelectedObjects();
+          }
+        },
         onEscape: () => {
           this.canvasDrawing.cancel();
           this.clearCanvasSelection();
@@ -1387,13 +1418,15 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
     this.canvasRenderer.setContentInteractive(
       !panning && !capturesStageInput(tool)
     );
+    this.canvasRenderer.setContentMovable(tool !== 'pan');
     if (!this.showBrushCursor()) this.moveBrushCursor(null);
   }
 
   /** Space held down: pan from any tool without losing the current one. */
   private setSpacePanning(active: boolean): void {
     if (this.spacePanning() === active) return;
-    if (active && this.canvasDrawing.isDrawing()) return;
+    // A stroke goes on. The outline of a region waits until the map has moved.
+    if (active && this.canvasDrawing.isPressed()) return;
     this.spacePanning.set(active);
     this.applyToolToStage(this.activeTool());
   }
@@ -1476,11 +1509,13 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
   }
 
   protected onUndo(): void {
-    if (this.canvasService.undo()) this.afterHistoryStep();
+    if (this.canvasDrawing.isTracing()) this.canvasDrawing.takeBackVertex();
+    else if (this.canvasService.undo()) this.afterHistoryStep();
   }
 
   protected onRedo(): void {
-    if (this.canvasService.redo()) this.afterHistoryStep();
+    if (this.canvasDrawing.isTracing()) this.canvasDrawing.restoreVertex();
+    else if (this.canvasService.redo()) this.afterHistoryStep();
   }
 
   /** An undone edit may have removed selected objects. */

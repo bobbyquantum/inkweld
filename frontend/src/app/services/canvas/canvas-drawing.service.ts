@@ -1,4 +1,4 @@
-import { inject, Injectable } from '@angular/core';
+import { computed, inject, Injectable, signal } from '@angular/core';
 import {
   type CanvasLayer,
   type CanvasObject,
@@ -148,21 +148,33 @@ export class CanvasDrawingService {
   private rectSelectStart: { x: number; y: number } | null = null;
 
   // Polygon pen state (click-to-place vertices, not drag-driven)
-  private polygonPoints: number[] = [];
+  private readonly polygonPoints = signal<readonly number[]>([]);
+  /** Vertices that were taken back, the last one at the end. */
+  private readonly takenVertices = signal<readonly CanvasPoint[]>([]);
   private polygonPreview: Konva.Line | null = null;
   private polygonStartHandle: Konva.Circle | null = null;
 
   /** The eraser at work, or null. */
   private erasure: Erasure | null = null;
 
+  /** Whether the outline of a polygon has been begun and not closed yet. */
+  readonly isTracing = computed(() => this.polygonPoints().length > 0);
+
+  /** Whether a vertex was taken back that can be set again. */
+  readonly canRestoreVertex = computed(() => this.takenVertices().length > 0);
+
   // Visible-for-tests helpers ────────────────────────────────────────────
   /** Whether a draw operation is currently in progress. */
   isDrawing(): boolean {
+    return this.isPressed() || this.isTracing();
+  }
+
+  /** Whether a pointer that is held down draws, selects or erases. */
+  isPressed(): boolean {
     return (
       !!this.drawingLine ||
       !!this.drawingShape ||
       !!this.rectSelectRect ||
-      this.polygonPoints.length > 0 ||
       !!this.erasure
     );
   }
@@ -314,11 +326,10 @@ export class CanvasDrawingService {
     const pos = h.pointer();
     if (!pos) return false;
 
-    const scale = this.canvasRenderer.stage?.scaleX() || 1;
-    const points = this.polygonPoints;
+    const points = this.polygonPoints();
 
     if (points.length >= 4) {
-      const closeDistance = POLYGON_CLOSE_PX / scale;
+      const closeDistance = this.onCanvas(POLYGON_CLOSE_PX);
       if (Math.hypot(pos.x - points[0], pos.y - points[1]) <= closeDistance) {
         // Closing needs at least three vertices; until then a click on the
         // first vertex is ignored so it can't become a degenerate loop.
@@ -332,7 +343,7 @@ export class CanvasDrawingService {
     // clicks within 400ms regardless of position, so quick vertex placement
     // would constantly "double-click".
     if (points.length >= 2) {
-      const dedupeDistance = POLYGON_DEDUPE_PX / scale;
+      const dedupeDistance = this.onCanvas(POLYGON_DEDUPE_PX);
       const lastX = points.at(-2)!;
       const lastY = points.at(-1)!;
       if (Math.hypot(pos.x - lastX, pos.y - lastY) <= dedupeDistance) {
@@ -341,10 +352,34 @@ export class CanvasDrawingService {
       }
     }
 
-    points.push(pos.x, pos.y);
-    this.ensurePolygonPreview(pos, scale);
+    this.polygonPoints.set([...points, pos.x, pos.y]);
+    this.takenVertices.set([]);
+    this.ensurePolygonPreview(pos);
     this.updatePolygonPreview(pos);
     return false;
+  }
+
+  /** Take back the vertex that was set last. Without any left it is over. */
+  takeBackVertex(): void {
+    const points = this.polygonPoints();
+    if (points.length <= 2) {
+      this.clearPolygonPreview();
+      this.canvasRenderer.previewLayer?.batchDraw();
+      return;
+    }
+    const vertex = { x: points.at(-2)!, y: points.at(-1)! };
+    this.takenVertices.update(taken => [...taken, vertex]);
+    this.polygonPoints.set(points.slice(0, -2));
+    this.updatePolygonPreview();
+  }
+
+  /** Set the vertex again that was taken back last. */
+  restoreVertex(): void {
+    const vertex = this.takenVertices().at(-1);
+    if (!vertex) return;
+    this.takenVertices.update(taken => taken.slice(0, -1));
+    this.polygonPoints.update(points => [...points, vertex.x, vertex.y]);
+    this.updatePolygonPreview();
   }
 
   /** Rubber-band the pending segment to the cursor. */
@@ -359,7 +394,7 @@ export class CanvasDrawingService {
    * Returns true when a polygon was committed.
    */
   finishPolygon(settings: CanvasToolSettings, h: DrawingHandlers): boolean {
-    const points = [...this.polygonPoints];
+    const points = this.polygonPoints();
     this.clearPolygonPreview();
     this.canvasRenderer.previewLayer?.batchDraw();
 
@@ -406,10 +441,7 @@ export class CanvasDrawingService {
     return true;
   }
 
-  private ensurePolygonPreview(
-    firstPos: { x: number; y: number },
-    scale: number
-  ): void {
+  private ensurePolygonPreview(firstPos: { x: number; y: number }): void {
     if (this.polygonPreview) return;
     const previewLayer = this.canvasRenderer.previewLayer;
     if (!previewLayer) return;
@@ -432,7 +464,6 @@ export class CanvasDrawingService {
     this.polygonStartHandle = new Konva.Circle({
       x: firstPos.x,
       y: firstPos.y,
-      radius: POLYGON_CLOSE_PX / 2 / scale,
       fill: '#fff',
       stroke: '#1976d2',
       strokeWidth: 1.5,
@@ -442,14 +473,23 @@ export class CanvasDrawingService {
     previewLayer.add(this.polygonStartHandle);
   }
 
-  private updatePolygonPreview(cursor: { x: number; y: number }): void {
+  /**
+   * Draw the outline so far, up to the pointer. After a vertex was taken back
+   * it ends at the one before until the pointer moves: a finger has gone.
+   */
+  private updatePolygonPreview(cursor?: { x: number; y: number }): void {
     if (!this.polygonPreview) return;
-    this.polygonPreview.points([...this.polygonPoints, cursor.x, cursor.y]);
+    const points = [...this.polygonPoints()];
+    if (cursor) points.push(cursor.x, cursor.y);
+    this.polygonPreview.points(points);
+    // The mark keeps its size on the screen when the canvas is zoomed.
+    this.polygonStartHandle?.radius(this.onCanvas(POLYGON_CLOSE_PX / 2));
     this.polygonPreview.getLayer()?.batchDraw();
   }
 
   private clearPolygonPreview(): void {
-    this.polygonPoints = [];
+    this.polygonPoints.set([]);
+    this.takenVertices.set([]);
     this.polygonPreview?.destroy();
     this.polygonPreview = null;
     this.polygonStartHandle?.destroy();
