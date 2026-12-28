@@ -54,6 +54,10 @@ delta instead of a rewrite of the whole element array.
   in place. So an object in the user's hand keeps its place, size and turn
   (`isInHand`), and a node's handlers must not trust the object they were made
   with: pass its id on and look it up.
+- **The eraser goes by the objects, not by Konva's nodes** (`canvas-eraser.ts`):
+  the layers don't listen while a tool draws. A wipe takes the lines it touches,
+  a click also a filled shape or a picture. A new kind of object needs its lines
+  and its area there, or nobody can erase it.
 - **What was cut or copied is kept in the root** (`CanvasClipboardContentsService`)
   because the other services here end with the open canvas. It is offered only in
   the project it comes from.

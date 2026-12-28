@@ -910,7 +910,10 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
       onDrawMove: input => this.handleDrawMove(input),
       onDrawEnd: () => this.handleDrawEnd(),
       onDrawCancel: () => this.handleDrawCancel(),
-      onPointerFrame: position => this.moveBrushCursor(position),
+      onPointerFrame: position => {
+        if (!position) this.canvasDrawing.pointerLeft();
+        this.moveBrushCursor(position);
+      },
     });
 
     this.applyToolToStage(this.activeTool());
@@ -1983,9 +1986,10 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
     }
     event.preventDefault();
     event.stopPropagation();
-    this.cancelLongPress();
-    // Android also fires contextmenu for a long-press, which the timer below
-    // may already have handled.
+    // A finger held down on Android, or a click with Ctrl on a Mac, asks for
+    // the menu while it draws. It leaves nothing on the canvas then.
+    this.handleDrawCancel();
+    // The timer below may already have opened it for that finger.
     if (this.isMenuOpen()) return;
     this.openContextMenuAt(event.clientX, event.clientY);
   }

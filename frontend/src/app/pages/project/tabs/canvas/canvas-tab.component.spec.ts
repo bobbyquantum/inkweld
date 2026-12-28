@@ -991,6 +991,20 @@ describe('CanvasTabComponent', () => {
       expect((stage as { on: ReturnType<typeof vi.fn> }).on).toHaveBeenCalled();
     });
 
+    it('tells the eraser when the pointer leaves the canvas', () => {
+      const attach = vi.spyOn(component['canvasStageEvents'], 'attach');
+      const pointerLeft = vi.spyOn(component['canvasDrawing'], 'pointerLeft');
+      fixture.detectChanges();
+      mockCanvasRenderer.stage = createStageStub({ on: vi.fn() }) as never;
+      vi.runAllTimers();
+
+      const { onPointerFrame } = attach.mock.calls[0][1];
+      onPointerFrame?.({ x: 10, y: 10 });
+      expect(pointerLeft).not.toHaveBeenCalled();
+      onPointerFrame?.(null);
+      expect(pointerLeft).toHaveBeenCalledOnce();
+    });
+
     it('has keyboard shortcuts only while the user may edit', () => {
       const pressUndo = () =>
         document.dispatchEvent(
@@ -3782,6 +3796,15 @@ describe('CanvasTabComponent', () => {
       } finally {
         vi.useRealTimers();
       }
+    });
+
+    it('keeps nothing of what the press that opens the menu has drawn', () => {
+      const abandon = vi.spyOn(component['canvasDrawing'], 'cancelStroke');
+      const openAt = vi.spyOn(component['canvasContextMenu'], 'openAt');
+
+      component['onContextMenu'](new MouseEvent('contextmenu'));
+      expect(abandon).toHaveBeenCalled();
+      expect(openAt).toHaveBeenCalled();
     });
 
     it('two resting fingers are no long press', () => {

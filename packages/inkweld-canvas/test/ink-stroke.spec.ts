@@ -11,6 +11,7 @@ import {
   sampleWidthFactor,
   simplifyIndices,
   simplifyPath,
+  straightenPath,
 } from '../src/ink-stroke';
 
 /** Pull [x, y] pairs out of a flat coordinate array. */
@@ -228,6 +229,39 @@ describe('buildInkOutline', () => {
     const outline = buildInkOutline(points, factors, 6);
     expect(outline.every(Number.isFinite)).toBe(true);
     expect(outline.length).toBeGreaterThan(points.length);
+  });
+});
+
+describe('straightenPath', () => {
+  it('leaves straight pieces as they are, and closes a closed path', () => {
+    const corner = [0, 0, 10, 0, 10, 10];
+    expect(straightenPath(corner, 0)).toEqual(corner);
+    expect(straightenPath(corner, 0, true)).toEqual([...corner, 0, 0]);
+    // Two points have nothing to smooth, and one or none is no line
+    expect(straightenPath([0, 0, 10, 0], 0.5)).toEqual([0, 0, 10, 0]);
+    expect(straightenPath([1, 2], 0.5, true)).toEqual([1, 2]);
+    expect(straightenPath([], 0.5, true)).toEqual([]);
+  });
+
+  it('follows the curve through every point', () => {
+    const line = pairs(straightenPath([0, 0, 50, 50, 100, 0], 1));
+    expect(line).toHaveLength(17);
+    expect(line[0]).toEqual([0, 0]);
+    expect(line[8]).toEqual([50, 50]);
+    expect(line[16]).toEqual([100, 0]);
+    // The first piece bends around (0, 50), where Konva has its control point
+    expect(line[4]).toEqual([12.5, 37.5]);
+  });
+
+  it('goes all the way round a closed path', () => {
+    const square = [0, 0, 100, 0, 100, 100, 0, 100];
+    const line = pairs(straightenPath(square, 1, true));
+    expect(line).toHaveLength(33);
+    expect(line[32]).toEqual([0, 0]);
+    // Every side bulges outwards by the same amount
+    expect(line[4]).toEqual([50, -37.5]);
+    expect(line[12]).toEqual([137.5, 50]);
+    expect(line[28]).toEqual([-37.5, 50]);
   });
 });
 

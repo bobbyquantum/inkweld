@@ -107,14 +107,20 @@ Creation tools are enabled when a layer is active. Objects are added to whicheve
 | **Pin**           | `P`      | Drop a location marker, optionally linked to an element                    |
 | **Image**         | —        | Upload an image, or pick one from the media library, and place it          |
 | **Text**          | `T`      | Click on the canvas to add a text label                                    |
-| **Freehand Draw** | `D`      | Draw freely with the pointer                                               |
-| **Eraser**        | `E`      | Drag across strokes and objects to remove them (pins are never erased)     |
+| **Freehand Draw** | `D`      | Draw freely with the pointer; a tap makes a dot                            |
+| **Eraser**        | `E`      | Drag across lines and text to remove them (see [below](#using-the-eraser)) |
 | **Line**          | `L`      | Click and drag to draw a straight line                                     |
 | **Shape**         | `S`      | Draw a shape — click the button to pick Rectangle, Ellipse, Arrow, or Line |
 | **Region pen**    | `G`      | Click to place vertices one at a time; close the loop to make a polygon    |
 
 Drawing tools work on top of whatever is already on the canvas, so you can
 annotate directly over a placed map without selecting it by mistake.
+
+#### Using the Eraser
+
+A drag removes every stroke, line, arrow, outline and text that it touches. The inside of a filled shape and pictures stay, so you can rub out a road without losing the map under it. To remove a filled shape or a picture, click it.
+
+Pins, background images and anything that is locked or hidden are never erased.
 
 #### Using the Region Pen
 

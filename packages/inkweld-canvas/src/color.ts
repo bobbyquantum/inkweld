@@ -219,6 +219,19 @@ export function isCssColor(text: string): boolean {
   );
 }
 
+/** Whether a text is a CSS colour that nothing shows through. */
+export function isOpaqueColor(text: string): boolean {
+  const color = normalized(text);
+  if (isHexColor(color)) {
+    const digits = color.length - 1;
+    // Four digits or eight, of which the last quarter is the alpha
+    const alpha = digits % 4 === 0 ? color.slice(1 + (digits * 3) / 4) : 'f';
+    return /^f+$/.test(alpha);
+  }
+  if (COLOR_NAMES.has(color)) return color !== 'transparent';
+  return readColorFunction(color)?.[3] === 1;
+}
+
 /**
  * The same colour in a notation that programs know which don't follow every
  * change of CSS. What is no colour stays as it is.

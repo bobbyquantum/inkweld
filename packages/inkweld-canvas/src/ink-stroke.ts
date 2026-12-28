@@ -428,6 +428,55 @@ export function pathHullPoints(
   ];
 }
 
+/** How many straight pieces stand for the curve between two points. */
+const CURVE_PIECES = 8;
+
+/** The place on a curve at `t` (0 to 1), from its ends and what bends it. */
+function placeOnCurve(bends: number[][], t: number): number[] {
+  let row = bends;
+  while (row.length > 1) {
+    const before = row;
+    row = before
+      .slice(1)
+      .map(([x, y], i) => [
+        before[i][0] + (x - before[i][0]) * t,
+        before[i][1] + (y - before[i][1]) * t,
+      ]);
+  }
+  return row[0];
+}
+
+/**
+ * The line that the canvas draws through a path's points, in straight pieces:
+ * smoothed when it has some tension, and back to the start when it is closed.
+ */
+export function straightenPath(
+  points: number[],
+  tension: number,
+  closed = false,
+): number[] {
+  if (points.length < 4) return points;
+  if (!isSmoothed(points, tension)) {
+    return closed ? [...points, points[0], points[1]] : points;
+  }
+  const controls = pathControls(points, tension, closed);
+  const count = Math.floor(points.length / 2);
+  const line = points.slice(0, 2);
+  for (let i = 0; i < (closed ? count : count - 1); i++) {
+    const next = (i + 1) % count;
+    const bends = [
+      points.slice(i * 2, i * 2 + 2),
+      controls.get(i)?.slice(2),
+      controls.get(next)?.slice(0, 2),
+      points.slice(next * 2, next * 2 + 2),
+    ].filter((place) => place !== undefined);
+    for (let piece = 1; piece <= CURVE_PIECES; piece++) {
+      line.push(...placeOnCurve(bends, piece / CURVE_PIECES));
+    }
+  }
+  return line;
+}
+
 /**
  * Build an SVG path `d` string for a polyline, optionally smoothed with the
  * same tension model Konva applies on the canvas.

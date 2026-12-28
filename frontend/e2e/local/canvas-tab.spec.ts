@@ -26,7 +26,11 @@ import { type Page } from '@playwright/test';
 import { readFile } from 'fs/promises';
 
 import { Finger } from '../common/finger';
-import { openProjectFromGrid } from '../common/test-helpers';
+import {
+  DEMO_ASSETS,
+  getDemoAssetPath,
+  openProjectFromGrid,
+} from '../common/test-helpers';
 import { expect, test } from './fixtures';
 // ─────────────────────────────────────────────────────────────────────────────
 // Helper: create a canvas element and navigate into it
@@ -705,6 +709,57 @@ test.describe('Canvas Tab', () => {
       await undo.click();
       await expect(objects).toHaveCount(0);
       await expect(undo).toBeDisabled();
+    });
+  });
+
+  test('eraser: the road goes, the map under it stays', async ({
+    localPageWithProject: page,
+  }) => {
+    await createCanvasAndOpen(page);
+    const toolbar = page.getByTestId('canvas-toolbar');
+    const objects = page.getByTestId('object-item');
+    const stage = (await page.getByTestId('canvas-stage').boundingBox())!;
+    const middle = {
+      x: stage.x + stage.width / 2,
+      y: stage.y + stage.height / 2,
+    };
+    // Reported at both ends only, as when the pointer is fast
+    const drag = async (across: number, down: number) => {
+      await page.mouse.move(middle.x - across, middle.y - down);
+      await page.mouse.down();
+      await page.mouse.move(middle.x + across, middle.y + down);
+      await page.mouse.up();
+    };
+
+    await test.step('draw a road on a picture', async () => {
+      await toolbar.getByTestId('add-image-button').click();
+      await page
+        .getByTestId('insert-image-file-input')
+        .setInputFiles(getDemoAssetPath(DEMO_ASSETS.covers.demo1));
+      await page.getByTestId('insert-image-apply').click();
+      await expect(objects).toHaveCount(1);
+      await toolbar.getByTestId('draw-tool').click();
+      await drag(100, 0);
+      await expect(objects).toHaveCount(2);
+    });
+
+    await test.step('wipe across the road', async () => {
+      await toolbar.getByTestId('eraser-tool').click();
+      await drag(0, 60);
+      await expect(objects).toHaveCount(1);
+      await drag(60, 60);
+      await expect(objects).toHaveCount(1);
+    });
+
+    await test.step('a click takes the picture', async () => {
+      await page.mouse.click(middle.x, middle.y);
+      await expect(objects).toHaveCount(0);
+    });
+
+    await test.step('a tap with the pen makes a dot', async () => {
+      await toolbar.getByTestId('draw-tool').click();
+      await page.mouse.click(middle.x, middle.y);
+      await expect(objects).toHaveCount(1);
     });
   });
 

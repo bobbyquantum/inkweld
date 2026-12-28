@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { isCssColor, plainColor } from '../src/color';
+import { isCssColor, isOpaqueColor, plainColor } from '../src/color';
 
 describe('isCssColor', () => {
   it.each([
@@ -107,4 +107,32 @@ describe('plainColor', () => {
       expect(plainColor(text)).toBe(text);
     },
   );
+});
+
+describe('isOpaqueColor', () => {
+  it.each([
+    'red',
+    '#fff',
+    '#FFFF',
+    '#336699',
+    '#336699ff',
+    'rgb(1, 2, 3)',
+    'rgba(1, 2, 3, 1)',
+    'hsl(210 50% 40% / 100%)',
+  ])('is true of %j', (text) => {
+    expect(isOpaqueColor(text)).toBe(true);
+  });
+
+  it.each([
+    'transparent',
+    '#fff8',
+    '#33669980',
+    '#3366990f',
+    'rgba(1, 2, 3, 0.99)',
+    'hsl(210 50% 40% / 0)',
+    '',
+    'no colour',
+  ])('is false of %j', (text) => {
+    expect(isOpaqueColor(text)).toBe(false);
+  });
 });

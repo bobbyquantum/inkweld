@@ -2,7 +2,13 @@ import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import {
   type CanvasConfig,
+  type CanvasImage,
+  type CanvasLayer,
+  type CanvasObject,
   type CanvasPath,
+  type CanvasPin,
+  type CanvasShape,
+  type CanvasText,
   type CanvasTool,
   type CanvasToolSettings,
   LIGHT_PAGE,
@@ -246,10 +252,10 @@ describe('CanvasDrawingService', () => {
 
   describe('move()', () => {
     it('no-ops when pointer is null', () => {
-      service.start('draw', baseSettings, handlers);
+      service.start('line', baseSettings, handlers);
       pointer.set(null);
-      service.move('draw', baseSettings, handlers);
-      service.end('draw', baseSettings, handlers);
+      service.move('line', baseSettings, handlers);
+      service.end('line', baseSettings, handlers);
       expect(canvasSvc.addObject).not.toHaveBeenCalled();
     });
   });
@@ -266,14 +272,6 @@ describe('CanvasDrawingService', () => {
         expect(canvasSvc.addObject).toHaveBeenCalledWith(
           expect.objectContaining({ type: 'path', layerId: 'L1' })
         );
-        expect(service.isDrawing()).toBe(false);
-      });
-
-      it('does not call addObject when path is too short', () => {
-        service.start('draw', baseSettings, handlers);
-        // Only starting point, no moves → drawingPoints has 2 values (< 4)
-        service.end('draw', baseSettings, handlers);
-        expect(canvasSvc.addObject).not.toHaveBeenCalled();
         expect(service.isDrawing()).toBe(false);
       });
 
@@ -467,6 +465,84 @@ describe('CanvasDrawingService', () => {
         expect(service.isDrawing()).toBe(false);
       });
     });
+  });
+
+  describe('tells a drag from a click by its length on the screen', () => {
+    type Added = CanvasShape | CanvasPath;
+
+    /** What a drag by so many pixels adds at a zoom. */
+    function dragAt(
+      zoom: number,
+      tool: CanvasTool,
+      [across, down]: [number, number],
+      shapeType: CanvasToolSettings['shapeType'] = 'rect'
+    ): Added | undefined {
+      const settings = { ...baseSettings, shapeType };
+      renderer.stage = { scaleX: () => zoom };
+      canvasSvc.addObject.mockClear();
+      pointer.set({ x: 10, y: 20 });
+      service.start(tool, settings, handlers);
+      pointer.set({ x: 10 + across / zoom, y: 20 + down / zoom });
+      service.move(tool, settings, handlers);
+      const kept = service.end(tool, settings, handlers);
+      const added = canvasSvc.addObject.mock.calls[0]?.[0] as Added | undefined;
+      expect(kept).toBe(!!added);
+      return added;
+    }
+
+    it.each([
+      ['rect', 8],
+      ['ellipse', 8],
+      ['rect', 0.1],
+      ['ellipse', 0.1],
+    ] as const)('keeps a small %s at a zoom of %d', (shapeType, zoom) => {
+      const added = dragAt(zoom, 'shape', [32, 24], shapeType);
+      expect(added).toMatchObject({ width: 32 / zoom, height: 24 / zoom });
+    });
+
+    it.each([
+      ['line', undefined],
+      ['shape', 'arrow'],
+      ['shape', 'line'],
+    ] as const)('keeps a short line of the tool %s, %s', (tool, shapeType) => {
+      expect(dragAt(8, tool, [32, 0], shapeType)?.points).toEqual([0, 0, 4, 0]);
+    });
+
+    it.each(['rect', 'ellipse', 'arrow', 'line'] as const)(
+      'takes a trembling click with %s for a click',
+      shapeType => {
+        expect(dragAt(0.1, 'shape', [3, 3], shapeType)).toBeUndefined();
+        expect(dragAt(8, 'shape', [3, 3], shapeType)).toBeUndefined();
+      }
+    );
+
+    it('keeps a bar that is flat, and high enough to be pulled larger', () => {
+      expect(dragAt(1, 'shape', [300, 4])).toMatchObject({
+        width: 300,
+        height: 4,
+      });
+      expect(dragAt(4, 'shape', [0, 300])).toMatchObject({
+        width: 0.25,
+        height: 75,
+      });
+    });
+
+    it.each([
+      [8, 3, true],
+      [8, 1, false],
+      [0.1, 1, false],
+      [0.1, 3, true],
+    ])(
+      'at a zoom of %d a rectangle of %d pixels selects: %s',
+      (zoom, pixels, selects) => {
+        renderer.stage = { scaleX: () => zoom };
+        service.start('rectSelect', baseSettings, handlers);
+        pointer.set({ x: 10 + pixels / zoom, y: 20 });
+        service.move('rectSelect', baseSettings, handlers);
+        expect(service.end('rectSelect', baseSettings, handlers)).toBe(selects);
+        expect(handlers.onRectSelect).toHaveBeenCalledTimes(selects ? 1 : 0);
+      }
+    );
   });
 
   describe('end() reports whether it committed', () => {
@@ -665,6 +741,45 @@ describe('CanvasDrawingService', () => {
       expect(path.pressures).toHaveLength(path.points.length / 2);
       // Outlined ink carries its own shape, so spline tension is dropped.
       expect(path.tension).toBe(0);
+    });
+  });
+
+  describe('a tap with the pen', () => {
+    const dot = () => canvasSvc.addObject.mock.calls[0][0] as CanvasPath;
+
+    it.each([true, false])('makes a dot, with pressure %s', pressure => {
+      const settings = { ...baseSettings, pressure, tension: 0.4 };
+      service.start('draw', settings, handlers, { pointerType: 'mouse' });
+      expect(service.end('draw', settings, handlers)).toBe(true);
+
+      expect(canvasSvc.addObject).toHaveBeenCalledTimes(1);
+      // Two points, because older versions don't export a path of one
+      expect(dot()).toMatchObject({ x: 10, y: 20, points: [0, 0, 0, 0] });
+      // A line without a length has no ink, an outline has
+      expect(dot()).toMatchObject({ pressures: [1, 1], tension: 0 });
+      expect(service.isDrawing()).toBe(false);
+    });
+
+    it('makes a dot as wide as the pen was pressed hardest', () => {
+      const settings = { ...baseSettings, pressure: true };
+      const press = (pressure: number) => ({ pressure, pointerType: 'pen' });
+      service.start('draw', settings, handlers, press(0.05));
+      for (const pressure of [0.3, 0.62, 0.4]) {
+        service.move('draw', settings, handlers, press(pressure));
+      }
+      service.end('draw', settings, handlers);
+      expect(dot().pressures).toEqual([0.62, 0.62]);
+    });
+
+    it('starts a stroke as lightly as the pen came down', () => {
+      const settings = { ...baseSettings, pressure: true };
+      const press = (pressure: number) => ({ pressure, pointerType: 'pen' });
+      service.start('draw', settings, handlers, press(0.05));
+      service.move('draw', settings, handlers, press(0.9));
+      pointer.set({ x: 100, y: 20 });
+      service.move('draw', settings, handlers, press(0.9));
+      service.end('draw', settings, handlers);
+      expect(dot().pressures?.[0]).toBe(0.05);
     });
   });
 
@@ -868,11 +983,33 @@ describe('CanvasDrawingService', () => {
   // Eraser
   // ───────────────────────────────────────────────────────────────────────
 
-  describe('pathHits', () => {
-    const path: CanvasPath = {
-      id: 'p1',
+  describe('eraser', () => {
+    const layer = (extra: Partial<CanvasLayer> = {}): CanvasLayer => ({
+      id: 'L1',
+      name: 'Layer 1',
+      visible: true,
+      locked: false,
+      opacity: 1,
+      order: 0,
+      ...extra,
+    });
+
+    /** Put objects on the canvas, with nodes that can show a preview. */
+    function seedCanvas(objects: CanvasObject[], layers = [layer()]): void {
+      const config: CanvasConfig = {
+        ...LIGHT_PAGE,
+        elementId: 'e1',
+        layers,
+        objects,
+      };
+      canvasSvc.activeConfig.mockReturnValue(config);
+      for (const { id, opacity } of objects) {
+        renderer.konvaNodes.set(id, new Konva.Rect({ id, opacity }));
+      }
+    }
+
+    const base = {
       layerId: 'L1',
-      type: 'path',
       x: 0,
       y: 0,
       rotation: 0,
@@ -880,163 +1017,274 @@ describe('CanvasDrawingService', () => {
       scaleY: 1,
       visible: true,
       locked: false,
+    };
+
+    /** A line from (0, 0) to (100, 0), unless told otherwise. */
+    const stroke = (extra: Partial<CanvasPath> = {}): CanvasPath => ({
+      ...base,
+      id: 'stroke',
+      type: 'path',
       points: [0, 0, 100, 0],
       stroke: '#000',
       strokeWidth: 4,
       closed: false,
       tension: 0,
+      ...extra,
+    });
+
+    /** 600 by 400, around the stroke. */
+    const box = {
+      ...base,
+      x: -300,
+      y: -200,
+      width: 600,
+      height: 400,
     };
-
-    it('hits a point on the stroke', () => {
-      expect(CanvasDrawingService.pathHits(path, { x: 50, y: 0 }, 1)).toBe(
-        true
-      );
+    const picture = (extra: Partial<CanvasImage> = {}): CanvasImage => ({
+      ...box,
+      id: 'picture',
+      type: 'image',
+      src: 'media://map',
+      ...extra,
+    });
+    const field = (extra: Partial<CanvasShape> = {}): CanvasShape => ({
+      ...box,
+      id: 'field',
+      type: 'shape',
+      shapeType: 'rect',
+      stroke: '#000',
+      strokeWidth: 4,
+      fill: '#336699',
+      ...extra,
     });
 
-    it('hits within the stroke half-width plus the radius', () => {
-      expect(CanvasDrawingService.pathHits(path, { x: 50, y: 5 }, 4)).toBe(
-        true
-      );
-    });
-
-    it('misses beyond the radius', () => {
-      expect(CanvasDrawingService.pathHits(path, { x: 50, y: 40 }, 4)).toBe(
-        false
-      );
-    });
-
-    it('misses past the end of the segment', () => {
-      expect(CanvasDrawingService.pathHits(path, { x: 140, y: 0 }, 4)).toBe(
-        false
-      );
-    });
-
-    it('treats a single-point path as a dot', () => {
-      const dot = { ...path, points: [10, 10] };
-      expect(CanvasDrawingService.pathHits(dot, { x: 11, y: 10 }, 1)).toBe(
-        true
-      );
-      expect(CanvasDrawingService.pathHits(dot, { x: 60, y: 10 }, 1)).toBe(
-        false
-      );
-    });
-  });
-
-  describe('eraser', () => {
-    /** Register a real Konva node so hit-testing has geometry to work with. */
-    function seedCanvas(objects: CanvasPath[]): void {
-      const config: CanvasConfig = {
-        ...LIGHT_PAGE,
-        elementId: 'e1',
-        layers: [
-          {
-            id: 'L1',
-            name: 'Layer 1',
-            visible: true,
-            locked: false,
-            opacity: 1,
-            order: 0,
-          },
-        ],
-        objects,
-      };
-      canvasSvc.activeConfig.mockReturnValue(config);
-      renderer.stage = {
-        scaleX: () => 1,
-        getAbsoluteTransform: () => ({
-          point: (p: { x: number; y: number }) => p,
-        }),
-      };
-      for (const obj of objects) {
-        renderer.konvaNodes.set(
-          obj.id,
-          new Konva.Line({
-            id: obj.id,
-            x: obj.x,
-            y: obj.y,
-            points: obj.points,
-            strokeWidth: obj.strokeWidth,
-          })
-        );
+    /** Press the eraser down, take it from place to place, and let go. */
+    function wipe(...places: [number, number][]): void {
+      const [[x, y], ...way] = places;
+      pointer.set({ x, y });
+      service.start('eraser', baseSettings, handlers);
+      for (const [nextX, nextY] of way) {
+        pointer.set({ x: nextX, y: nextY });
+        service.move('eraser', baseSettings, handlers);
       }
+      service.end('eraser', baseSettings, handlers);
     }
 
-    function makePath(overrides: Partial<CanvasPath> = {}): CanvasPath {
-      return {
-        id: 'p1',
-        layerId: 'L1',
-        type: 'path',
-        x: 0,
-        y: 0,
-        rotation: 0,
-        scaleX: 1,
-        scaleY: 1,
-        visible: true,
-        locked: false,
-        points: [0, 0, 100, 0],
-        stroke: '#000',
-        strokeWidth: 4,
-        closed: false,
-        tension: 0,
-        ...overrides,
-      };
+    /** The ids that were removed, all at once. */
+    function erased(): string[] {
+      expect(canvasSvc.removeObjects.mock.calls.length).toBeLessThan(2);
+      return (canvasSvc.removeObjects.mock.calls[0]?.[0] ?? []) as string[];
     }
 
     it('marks the object under the pointer and removes it on release', () => {
-      seedCanvas([makePath()]);
+      seedCanvas([stroke()]);
       pointer.set({ x: 50, y: 0 });
 
       expect(service.start('eraser', baseSettings, handlers)).toBe(true);
       expect(service.isDrawing()).toBe(true);
-      expect(renderer.konvaNodes.get('p1')?.opacity()).toBeLessThan(1);
+      expect(renderer.konvaNodes.get('stroke')?.opacity()).toBeLessThan(1);
+      expect(canvasSvc.removeObjects).not.toHaveBeenCalled();
 
       service.end('eraser', baseSettings, handlers);
-      expect(canvasSvc.removeObjects).toHaveBeenCalledWith(['p1']);
+      expect(erased()).toEqual(['stroke']);
       expect(service.isDrawing()).toBe(false);
+    });
+
+    it('shows what it has marked again when the wipe is given up', () => {
+      seedCanvas([stroke({ opacity: 0.8 }), stroke({ id: 'b' })]);
+      pointer.set({ x: 50, y: 0 });
+      service.start('eraser', baseSettings, handlers);
+      service.cancel();
+
+      expect(renderer.konvaNodes.get('stroke')?.opacity()).toBe(0.8);
+      expect(renderer.konvaNodes.get('b')?.opacity()).toBe(1);
+      service.end('eraser', baseSettings, handlers);
+      expect(erased()).toEqual([]);
     });
 
     it('collects everything swept in one gesture into a single removal', () => {
       seedCanvas([
-        makePath({ id: 'a' }),
-        makePath({ id: 'b', points: [0, 200, 100, 200] }),
+        stroke({ id: 'a' }),
+        stroke({ id: 'b', y: 200 }),
+        stroke({ id: 'far', y: 500 }),
       ]);
+      wipe([50, 0], [50, 100], [50, 200]);
+      expect(erased()).toEqual(['a', 'b']);
+    });
 
+    it('takes the strokes between two places that are far apart', () => {
+      const hatching = [0, 1, 2, 3, 4, 5].map(i =>
+        stroke({ id: `s${i}`, y: i * 40 })
+      );
+      seedCanvas(hatching);
+      wipe([50, -30], [60, 170]);
+      expect(erased().sort()).toEqual(['s0', 's1', 's2', 's3', 's4']);
+    });
+
+    it('takes nothing between leaving the canvas and coming back', () => {
+      seedCanvas([stroke({ id: 'a' }), stroke({ id: 'b', y: 400 })]);
       pointer.set({ x: 50, y: 0 });
       service.start('eraser', baseSettings, handlers);
-      pointer.set({ x: 50, y: 200 });
+      service.pointerLeft();
+      pointer.set({ x: 50, y: 800 });
       service.move('eraser', baseSettings, handlers);
       service.end('eraser', baseSettings, handlers);
-
-      expect(canvasSvc.removeObjects).toHaveBeenCalledTimes(1);
-      expect(canvasSvc.removeObjects.mock.calls[0][0]).toEqual(['a', 'b']);
+      expect(erased()).toEqual(['a']);
+      // Nothing to forget while the eraser is not in use
+      expect(() => service.pointerLeft()).not.toThrow();
     });
 
-    it('leaves untouched objects alone', () => {
-      seedCanvas([makePath({ id: 'far', points: [0, 500, 100, 500] })]);
-      pointer.set({ x: 50, y: 0 });
-
-      service.start('eraser', baseSettings, handlers);
-      service.end('eraser', baseSettings, handlers);
-      expect(canvasSvc.removeObjects).not.toHaveBeenCalled();
+    it.each<[string, CanvasObject]>([
+      ['the picture that a stroke was drawn on', picture()],
+      ['a filled shape under the stroke', field()],
+      ['a border around the stroke', field({ fill: undefined })],
+      [
+        'an arrow whose box the stroke is in',
+        field({ shapeType: 'arrow', points: [0, 0, 600, 400], y: -100 }),
+      ],
+    ])('leaves %s', (_what, below) => {
+      seedCanvas([below, stroke()]);
+      // As a hand does it, it starts and ends beside the stroke
+      wipe([50, -30], [55, 30]);
+      expect(erased()).toEqual(['stroke']);
+      canvasSvc.removeObjects.mockClear();
+      wipe([50, 0]);
+      expect(erased()).toEqual(['stroke']);
     });
 
-    it('skips locked and hidden objects', () => {
-      seedCanvas([
-        makePath({ id: 'locked', locked: true }),
-        makePath({ id: 'hidden', visible: false }),
-      ]);
-      pointer.set({ x: 50, y: 0 });
+    it.each<[string, CanvasObject]>([
+      ['picture', picture()],
+      ['filled shape', field()],
+    ])('takes a %s with a click on it, not with a wipe', (_what, obj) => {
+      seedCanvas([stroke({ id: 'hidden' }), obj]);
+      wipe([-150, 100], [-100, 100]);
+      expect(erased()).toEqual([]);
+      // A hand trembles
+      wipe([-150, 100], [-148, 101]);
+      expect(erased()).toEqual([obj.id]);
+    });
 
-      service.start('eraser', baseSettings, handlers);
-      service.end('eraser', baseSettings, handlers);
-      expect(canvasSvc.removeObjects).not.toHaveBeenCalled();
+    it('measures the trembling of a click on the screen', () => {
+      seedCanvas([picture()]);
+      renderer.stage = { scaleX: () => 8 };
+      wipe([-150, 100], [-148, 101]);
+      expect(erased()).toEqual([]);
+      renderer.stage = { scaleX: () => 0.1 };
+      wipe([-150, 100], [-130, 100]);
+      expect(erased()).toEqual(['picture']);
+    });
+
+    it('takes the topmost of what lies under a click', () => {
+      const back = layer({ id: 'back', order: 0 });
+      const front = layer({ id: 'front', order: 1 });
+      // The front one comes first in the list, and the layers are not in order
+      seedCanvas(
+        [
+          field({ id: 'top', layerId: 'front' }),
+          picture({ id: 'bottom', layerId: 'back' }),
+        ],
+        [front, back]
+      );
+      wipe([-150, 100]);
+      expect(erased()).toEqual(['top']);
+    });
+
+    it.each<[string, CanvasObject, Partial<CanvasLayer>]>([
+      ['a locked picture', picture({ locked: true }), {}],
+      ['a background', picture({ isBackground: true }), {}],
+      ['a picture on a locked layer', picture(), { locked: true }],
+    ])('takes nothing with a click on %s', (_what, top, extra) => {
+      seedCanvas(
+        [{ ...top, layerId: 'front' }, field({ id: 'below' })],
+        [layer(), layer({ id: 'front', order: 1, ...extra })]
+      );
+      wipe([-150, 100]);
+      expect(erased()).toEqual([]);
+    });
+
+    it('takes a shape on a background, whichever was there first', () => {
+      seedCanvas([field(), picture({ isBackground: true })]);
+      wipe([-150, 100]);
+      expect(erased()).toEqual(['field']);
+    });
+
+    it('goes by which layer is in front, not by which comes first', () => {
+      const behind = { layerId: 'behind' };
+      const layers = [layer({ id: 'behind' }), layer({ order: 1 })];
+      seedCanvas([field(), stroke(behind)], layers);
+      wipe([50, -20], [50, 20]);
+      expect(erased()).toEqual([]);
+
+      seedCanvas([stroke(), field(behind)], layers);
+      wipe([50, -20], [50, 20]);
+      expect(erased()).toEqual(['stroke']);
+    });
+
+    it('leaves what a filled shape hides, until that shape goes', () => {
+      seedCanvas([stroke(), field()]);
+      wipe([50, -30], [50, 30]);
+      expect(erased()).toEqual([]);
+      // Over the edge of the shape, which fades then and shows the stroke
+      wipe([50, 230], [50, 190], [50, 30], [50, -30]);
+      expect(erased()).toEqual(['field', 'stroke']);
+    });
+
+    it('takes what can be seen through a faded shape or a picture', () => {
+      seedCanvas([stroke(), field({ opacity: 0.5 }), picture()]);
+      wipe([50, -30], [50, 30]);
+      expect(erased()).toEqual(['stroke']);
+    });
+
+    it('takes a text that it touches', () => {
+      const text: CanvasText = {
+        ...base,
+        id: 'text',
+        type: 'text',
+        text: 'Rivendell',
+        fontSize: 20,
+        fontFamily: 'Arial',
+        fontStyle: 'normal',
+        fill: '#000',
+        width: 0,
+        align: 'left',
+      };
+      const context = makeCanvas2dStub();
+      context.measureText.mockImplementation(((words: string) => ({
+        width: words.length * 10,
+      })) as never);
+      vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(
+        context as never
+      );
+      seedCanvas([text]);
+      wipe([80, -30], [80, 30]);
+      expect(erased()).toEqual(['text']);
+      vi.restoreAllMocks();
+    });
+
+    it.each<[string, CanvasObject, Partial<CanvasLayer>]>([
+      ['a locked object', stroke({ locked: true }), {}],
+      ['a hidden object', stroke({ visible: false }), {}],
+      ['a locked layer', stroke(), { locked: true }],
+      ['a hidden layer', stroke(), { visible: false }],
+      ['an object that is far away', stroke({ y: 500 }), {}],
+      [
+        'a pin',
+        { ...base, id: 'pin', type: 'pin', label: 'Bree' } as CanvasPin,
+        {},
+      ],
+    ])('takes nothing of %s', (_what, obj, extra) => {
+      seedCanvas([obj], [layer(extra)]);
+      wipe([50, 0]);
+      wipe([50, -30], [50, 30]);
+      expect(erased()).toEqual([]);
     });
 
     it('does nothing without a pointer', () => {
-      seedCanvas([makePath()]);
+      seedCanvas([stroke(), picture()]);
       pointer.set(null);
 
       service.start('eraser', baseSettings, handlers);
+      service.move('eraser', baseSettings, handlers);
       service.end('eraser', baseSettings, handlers);
       expect(canvasSvc.removeObjects).not.toHaveBeenCalled();
     });
