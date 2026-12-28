@@ -230,6 +230,62 @@ describe('DocumentPersistence', () => {
     expect(await storedText()).toBe('.'.repeat(RECORDS_BEFORE_JOINING) + '!');
   });
 
+  describe('with changes that each hold the whole canvas', () => {
+    const strokes = (doc: Y.Doc) => doc.getMap<string>('canvas');
+    const draw = (doc: Y.Doc, stroke: number, size = 300_000) =>
+      strokes(doc).set('strokes', `${stroke}`.padEnd(size, '.'));
+    const sizes = async () =>
+      (await readRecords(NAME)).map(record => record.byteLength);
+
+    it('keeps no more than a few of them beside the document', async () => {
+      const first = open();
+      await first.whenSynced;
+      let most = 0;
+      for (let stroke = 1; stroke <= 12; stroke++) {
+        draw(first.doc, stroke);
+        await idle();
+        most = Math.max(most, (await sizes()).length);
+      }
+
+      expect(most).toBeGreaterThan(2);
+      expect(most).toBeLessThan(7);
+      const again = open({ isBrief: true });
+      await again.whenSynced;
+      expect(strokes(again.doc).get('strokes')).toMatch(/^12\./);
+    });
+
+    it('puts what an earlier version left in order at the opening', async () => {
+      const old = new IndexeddbPersistence(NAME, new Y.Doc());
+      await old.whenSynced;
+      for (let stroke = 1; stroke <= 12; stroke++) draw(old.doc, stroke);
+      await idle();
+      await old.destroy();
+      expect(await sizes()).toHaveLength(13);
+
+      // A look at it changes nothing
+      await open({ isBrief: true }).whenSynced;
+      await idle();
+      expect(await sizes()).toHaveLength(13);
+
+      const now = open();
+      await now.whenSynced;
+      await idle();
+      expect(await sizes()).toHaveLength(1);
+      expect(strokes(now.doc).get('strokes')).toMatch(/^12\./);
+    });
+
+    it('does not write a large document anew for small changes', async () => {
+      const first = open();
+      await first.whenSynced;
+      draw(first.doc, 1, 3_000_000);
+      await idle();
+      for (let i = 0; i < 20; i++) write(first.doc, 'word '.repeat(20_000));
+      await idle();
+
+      expect(await sizes()).toHaveLength(21);
+    });
+  });
+
   it('keeps what another window has added meanwhile', async () => {
     const here = open();
     await here.whenSynced;

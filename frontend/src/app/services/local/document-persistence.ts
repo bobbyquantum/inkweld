@@ -15,6 +15,14 @@ const NOTES = 'custom';
 /** With this many records, a document is written anew as a single one. */
 export const RECORDS_BEFORE_JOINING = 500;
 
+/**
+ * Changes can be large: in a project without a server, each pen stroke stores
+ * the whole canvas. So a document is also written anew once its changes have
+ * more bytes than this, and several times as many as the document itself.
+ */
+export const BYTES_BEFORE_JOINING = 1024 * 1024;
+const GROWTH_BEFORE_JOINING = 4;
+
 /** Waits before the browser is asked again. The last one repeats. */
 export const RETRY_DELAYS_MS = [1_000, 5_000, 30_000];
 
@@ -69,8 +77,8 @@ export interface PersistenceOptions {
 
 interface Connection {
   db: IDBDatabase;
-  /** The records whose changes the document has. */
-  keys: IDBValidKey[];
+  /** The records whose changes the document has, and how many bytes each has. */
+  records: Map<IDBValidKey, number>;
 }
 
 /**
@@ -156,8 +164,8 @@ export class DocumentPersistence {
    */
   async flush(): Promise<void> {
     await Promise.allSettled(this.writes);
-    const { keys } = await this.connect();
-    if (this.isIncomplete || keys.length === 0) await this.storeWhole();
+    const { records } = await this.connect();
+    if (this.isIncomplete || records.size === 0) await this.storeWhole();
   }
 
   /**
@@ -217,7 +225,7 @@ export class DocumentPersistence {
     // At once: the document may be opened again before the browser has it
     if (isUnsure && this.hasText()) this.hold();
     await Promise.allSettled(this.writes);
-    const records = this.connection?.keys.length ?? 0;
+    const records = this.connection?.records.size ?? 0;
     if (!this.isIncomplete && !this.held && records <= 1) return;
     await this.storeWhole().catch(() => undefined);
   }
@@ -241,7 +249,9 @@ export class DocumentPersistence {
   private async catchUp(): Promise<void> {
     try {
       if (!this.isRead) await this.read();
-      if (this.isIncomplete) await this.storeWhole();
+      // An earlier version may have left a lot
+      const isOvergrown = !!this.connection && hasOvergrown(this.connection);
+      if (this.isIncomplete || isOvergrown) await this.storeWhole();
     } catch {
       // The next try is planned already
     }
@@ -265,18 +275,20 @@ export class DocumentPersistence {
     this.noteSuccess();
   }
 
-  private async loadRecords({ db, keys }: Connection): Promise<void> {
+  private async loadRecords({ db, records }: Connection): Promise<void> {
     const transaction = db.transaction(UPDATES);
     const updates = transaction.objectStore(UPDATES);
-    const allKeys = updates.getAllKeys();
+    const keys = updates.getAllKeys();
     const changes = updates.getAll() as IDBRequest<Uint8Array[]>;
     await whenComplete(transaction);
     const applyAll = () =>
       changes.result.forEach(change => Y.applyUpdate(this.doc, change));
     Y.transact(this.doc, applyAll, this, false);
-    keys.push(...allKeys.result);
+    keys.result.forEach((key, index) =>
+      records.set(key, changes.result[index].byteLength)
+    );
     // An empty document counts as being on this device once it has a record
-    if (!keys.length && !this.options.isBrief) this.isIncomplete = true;
+    if (!records.size && !this.options.isBrief) this.isIncomplete = true;
   }
 
   /**
@@ -299,8 +311,8 @@ export class DocumentPersistence {
   private async add(connection: Connection, update: Uint8Array): Promise<void> {
     try {
       const key = await this.write(connection, store => store.add(update));
-      connection.keys.push(key);
-      if (connection.keys.length >= RECORDS_BEFORE_JOINING) {
+      connection.records.set(key, update.byteLength);
+      if (hasOvergrown(connection)) {
         // If that is refused, the single changes are still there
         this.storeWhole().catch(() => undefined);
       }
@@ -325,14 +337,15 @@ export class DocumentPersistence {
       // Changes from here on are stored by themselves again, after this
       this.isIncomplete = false;
       const { held } = this;
-      const { keys } = connection;
-      connection.keys = [];
+      const { records } = connection;
+      connection.records = new Map();
+      const whole = Y.encodeStateAsUpdate(this.doc);
       const key = await this.write(connection, updates => {
         // Not everything: another window may have added more
-        for (const known of keys) updates.delete(known);
-        return updates.add(Y.encodeStateAsUpdate(this.doc));
+        for (const known of records.keys()) updates.delete(known);
+        return updates.add(whole);
       });
-      connection.keys.push(key);
+      connection.records.set(key, whole.byteLength);
       if (held) this.keeper.release(this.name, held);
       if (this.held === held) this.held = undefined;
       this.noteSuccess();
@@ -427,7 +440,7 @@ export class DocumentPersistence {
   }
 
   private adopt(db: IDBDatabase): Connection {
-    const connection: Connection = { db, keys: [] };
+    const connection: Connection = { db, records: new Map() };
     // The system closed the database, or somebody cleared the browser's data
     db.onclose = () => this.disconnect(connection);
     // Another window wants to delete the database, or to change its stores
@@ -461,6 +474,19 @@ export async function storeHeldText(
   } finally {
     db.close();
   }
+}
+
+/** Whether the document is worth being written anew, as a single record. */
+function hasOvergrown({ records }: Connection): boolean {
+  let total = 0;
+  let largest = 0;
+  for (const bytes of records.values()) {
+    total += bytes;
+    largest = Math.max(largest, bytes);
+  }
+  // The document itself is about as large as the largest record, or larger
+  const room = Math.max(BYTES_BEFORE_JOINING, GROWTH_BEFORE_JOINING * largest);
+  return records.size >= RECORDS_BEFORE_JOINING || total - largest > room;
 }
 
 function hasStore(db: IDBDatabase, store: string): boolean {
