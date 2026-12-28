@@ -166,10 +166,10 @@ describe('wipeTouches', () => {
     const river = path({ points: [0, 0, 100, 100, 200, 0], tension: 1 });
     expect(touches(river, [25, 75])).toBe(true);
     expect(touches(river, [50, 50])).toBe(false);
-    // Ink of changing width has no curves
+    // Ink of changing width takes the same curves
     const ink = { ...river, pressures: [1, 1, 1] };
-    expect(touches(ink, [25, 75])).toBe(false);
-    expect(touches(ink, [50, 50])).toBe(true);
+    expect(touches(ink, [25, 75])).toBe(true);
+    expect(touches(ink, [50, 50])).toBe(false);
   });
 
   const right = { width: 400, align: 'right' } as const;

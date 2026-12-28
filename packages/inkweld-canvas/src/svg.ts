@@ -19,7 +19,13 @@ import {
   hasPictureCorners,
   type ImageSize,
 } from './image-crop';
-import { buildInkOutline, buildPathData, pathHullPoints } from './ink-stroke';
+import {
+  buildInkOutline,
+  buildPathData,
+  MAX_RADIUS_RATIO,
+  pathHullPoints,
+  roundCoords,
+} from './ink-stroke';
 import { arrowHead, lineInk, MITER_LIMIT } from './line-ink';
 import {
   CANVAS_BLEND_MODES,
@@ -251,10 +257,10 @@ function unrotatedBounds(
 }
 
 function pathBounds(obj: CanvasPath): CanvasRect | null {
-  const swell = obj.pressures?.length ? 1.4 : 1;
-  const points = obj.pressures?.length
-    ? obj.points
-    : pathHullPoints(obj.points, obj.tension, obj.closed);
+  // Ink that swells is one open line, whatever else the path says.
+  const swells = !!obj.pressures?.length;
+  const swell = swells ? MAX_RADIUS_RATIO : 1;
+  const points = pathHullPoints(obj.points, obj.tension, obj.closed && !swells);
   const box = rectAround(points);
   // Its corners are round, so its ink ends half its width past the points.
   return box && placedBox(obj, grownRect(box, (obj.strokeWidth / 2) * swell));
@@ -683,8 +689,13 @@ export function canvasPathToSvg(obj: CanvasPath, tf: string): string {
 
   // Pressure ink is a filled outline, matching how it renders on the canvas.
   if (obj.pressures?.length) {
-    const outline = buildInkOutline(obj.points, obj.pressures, obj.strokeWidth);
-    const d = buildPathData(outline, 0, true);
+    const outline = buildInkOutline(
+      obj.points,
+      obj.pressures,
+      obj.strokeWidth,
+      obj.tension,
+    );
+    const d = buildPathData(roundCoords(outline), 0, true);
     if (!d) return '';
     return `<path ${tf} d="${d}" fill="${colorAttr(obj.stroke)}" stroke="none"/>`;
   }

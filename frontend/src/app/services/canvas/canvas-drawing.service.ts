@@ -18,10 +18,12 @@ import {
   normalizeToOrigin,
   pickAt,
   rawWidthFactor,
+  refineByCurve,
   refineByValue,
   roundCoords,
   sampleWidthFactor,
   simplifyIndices,
+  smoothPath,
 } from '../../pages/project/tabs/canvas/ink-stroke';
 import { CanvasService } from './canvas.service';
 import {
@@ -66,6 +68,12 @@ export interface DrawInput {
   shiftKey?: boolean;
   /** Draw boxes and ellipses outward from the start point. */
   altKey?: boolean;
+  /**
+   * Where the pointer was since the last event, as steps (px on the screen)
+   * from where it is now. Browsers report a move once per picture that they
+   * draw, and a pen or a busy page gets far between two of them.
+   */
+  passed?: { dx: number; dy: number }[];
 }
 
 /**
@@ -90,8 +98,37 @@ const ERASE_PREVIEW_OPACITY = 0.15;
 /** Coordinate precision persisted for freehand strokes. */
 const STROKE_PRECISION = 2;
 
-/** Width-factor change worth keeping a sample for, as a fraction of full width. */
+/**
+ * How far a stored stroke may stray from what was drawn: this share of its
+ * width, and at least and at most so many px on the screen. Half a px is what
+ * the places of a mouse are rounded to, and more gives a thick line lumps.
+ */
+const STROKE_TOLERANCE = { share: 0.08, minPx: 0.15, maxPx: 0.5 };
+
+/** The spline tension with which a few places of a circle give a round one. */
+const ROUND_TENSION = 0.35;
+
+/** How much of a line (px on the screen), on both sides, evens it out at most. */
+const MAX_SMOOTHING_PX = 12;
+
+/**
+ * Width-factor change worth keeping a sample for, as a fraction of full width.
+ * With a thick pen it is less: its edges have the stroke's tolerance as well.
+ */
 const PRESSURE_TOLERANCE = 0.07;
+
+/**
+ * What the amount of smoothing (0 to 1) does to a freehand line. Up to its
+ * default it only bends the line between the places that the pointer has
+ * reported. From there on, it evens out the wobbles of the hand as well.
+ */
+function strokeSmoothing(amount: number): { tension: number; reach: number } {
+  const beyond = Math.max(amount - ROUND_TENSION, 0) / (1 - ROUND_TENSION);
+  return {
+    tension: Math.min(amount, ROUND_TENSION),
+    reach: beyond * MAX_SMOOTHING_PX,
+  };
+}
 
 /** One use of the eraser, from pressing down to letting go. */
 interface Erasure {
@@ -626,13 +663,15 @@ export class CanvasDrawingService {
     this.widthFactors = [this.lastWidthFactor];
     this.dotWidthFactor = this.lastWidthFactor;
 
+    const { tension } = strokeSmoothing(settings.tension);
     this.drawingLine = new Konva.Line({
       stroke: settings.stroke,
       strokeWidth: settings.strokeWidth,
       points: this.drawingPoints,
       lineCap: 'round',
       lineJoin: 'round',
-      tension: settings.tension,
+      // The outline of ink that swells is smoothed before it gets here.
+      tension: settings.pressure ? 0 : tension,
       opacity: settings.opacity,
       listening: false,
       perfectDrawEnabled: false,
@@ -730,55 +769,110 @@ export class CanvasDrawingService {
    * the ink actually drawn, at any zoom level.
    */
   private sampleFreeDraw(
-    pos: { x: number; y: number },
+    pos: CanvasPoint,
     settings: CanvasToolSettings,
     input?: DrawInput
   ): void {
     const line = this.drawingLine;
-    if (!line) return;
-
-    const scale = this.stageScale();
     const last = this.lastSample;
+    if (!line || !last) return;
+
     const now = Date.now();
-
-    if (last) {
-      const distance = Math.hypot(pos.x - last.x, pos.y - last.y);
-      if (distance < MIN_SAMPLE_DISTANCE / scale) {
-        this.pressDot(settings, input);
-        return;
-      }
-
-      if (settings.pressure) {
-        const elapsed = Math.max(now - last.time, 1);
-        const speed = (distance * scale) / elapsed;
-        this.lastWidthFactor = sampleWidthFactor(
-          input?.pressure,
-          input?.pointerType,
-          speed,
-          this.lastWidthFactor
-        );
-      }
+    const places = this.placesSince(last, pos, settings, input);
+    const end = places.at(-1);
+    if (!end) {
+      this.pressDot(settings, input);
+      return;
     }
 
-    this.drawingPoints.push(pos.x, pos.y);
-    this.widthFactors.push(settings.pressure ? this.lastWidthFactor : 1);
-    this.lastSample = { x: pos.x, y: pos.y, time: now };
-
+    const widthBefore = this.lastWidthFactor;
     if (settings.pressure) {
-      line.points(
-        buildInkOutline(
-          this.drawingPoints,
-          this.widthFactors,
-          settings.strokeWidth
-        )
+      const elapsed = Math.max(now - last.time, 1);
+      this.lastWidthFactor = sampleWidthFactor(
+        input?.pressure,
+        input?.pointerType,
+        (end.distance * this.stageScale()) / elapsed,
+        widthBefore
       );
-      line.closed(true);
-      line.fill(settings.stroke);
-      line.strokeWidth(0);
-      line.strokeEnabled(false);
-    } else {
-      line.points(this.drawingPoints);
     }
+
+    const growth = (this.lastWidthFactor - widthBefore) / end.distance;
+    for (const { x, y, distance } of places) {
+      this.drawingPoints.push(x, y);
+      this.widthFactors.push(widthBefore + growth * distance);
+    }
+    this.lastSample = { x: end.x, y: end.y, time: now };
+    this.showFreeDraw(line, settings);
+  }
+
+  /**
+   * The way of the pointer since the last sample: as few places as it takes,
+   * each with how far along the way it is.
+   */
+  private placesSince(
+    last: CanvasPoint,
+    pos: CanvasPoint,
+    settings: CanvasToolSettings,
+    input?: DrawInput
+  ): (CanvasPoint & { distance: number })[] {
+    const nearest = this.onCanvas(MIN_SAMPLE_DISTANCE);
+    // Not the last ones before the pointer, or the line would end at those
+    const passed = (input?.passed ?? [])
+      .filter(({ dx, dy }) => Math.hypot(dx, dy) >= MIN_SAMPLE_DISTANCE)
+      .map(({ dx, dy }) => ({
+        x: pos.x + this.onCanvas(dx),
+        y: pos.y + this.onCanvas(dy),
+      }));
+
+    let from = { x: last.x, y: last.y, distance: 0 };
+    const way = [from];
+    for (const { x, y } of [...passed, pos]) {
+      const step = Math.hypot(x - from.x, y - from.y);
+      if (step < nearest) continue;
+      from = { x, y, distance: from.distance + step };
+      way.push(from);
+    }
+
+    const kept = simplifyIndices(
+      way.flatMap(({ x, y }) => [x, y]),
+      this.strokeTolerance(settings)
+    );
+    return kept.slice(1).map(i => way[i]);
+  }
+
+  /** How far (canvas units) a stored stroke may stray from what was drawn. */
+  private strokeTolerance({ strokeWidth }: CanvasToolSettings): number {
+    const { share, minPx, maxPx } = STROKE_TOLERANCE;
+    const pixels = strokeWidth * this.stageScale() * share;
+    return this.onCanvas(Math.min(Math.max(pixels, minPx), maxPx));
+  }
+
+  /** Draw the stroke as it will be stored when the pen is lifted now. */
+  private showFreeDraw(line: Konva.Line, settings: CanvasToolSettings): void {
+    const { points, tension } = this.smoothedStroke(settings);
+    if (!settings.pressure) {
+      line.points(points);
+      return;
+    }
+    line.points(
+      buildInkOutline(points, this.widthFactors, settings.strokeWidth, tension)
+    );
+    line.closed(true);
+    line.fill(settings.stroke);
+    line.strokeWidth(0);
+    line.strokeEnabled(false);
+  }
+
+  /** The samples, evened out, and the tension of the curve through them. */
+  private smoothedStroke({ tension: amount }: CanvasToolSettings): {
+    points: number[];
+    tension: number;
+  } {
+    const { tension, reach } = strokeSmoothing(amount);
+    return {
+      points: smoothPath(this.drawingPoints, this.onCanvas(reach)),
+      tension,
+    };
   }
 
   /** A pen touches lightly at first and presses harder without moving. */
@@ -974,16 +1068,26 @@ export class CanvasDrawingService {
     return dragged;
   }
 
-  /** Which samples of a freehand stroke are worth storing. */
-  private samplesToKeep(settings: CanvasToolSettings): number[] {
-    // A tap leaves one sample, and a line takes two.
+  /** Which places of a freehand stroke are worth storing. */
+  private placesToKeep(
+    points: number[],
+    tension: number,
+    settings: CanvasToolSettings
+  ): number[] {
+    // A tap leaves one place, and a line takes two.
     if (this.widthFactors.length === 1) return [0, 0];
-    const epsilon =
-      Math.max(0.15, settings.strokeWidth * 0.08) / this.stageScale();
-    const geometry = simplifyIndices(this.drawingPoints, epsilon);
-    return settings.pressure
-      ? refineByValue(geometry, this.widthFactors, PRESSURE_TOLERANCE)
-      : geometry;
+    const tolerance = this.strokeTolerance(settings);
+    const geometry = simplifyIndices(points, tolerance);
+    if (!settings.pressure) {
+      return refineByCurve(points, geometry, tension, tolerance);
+    }
+    const kept = refineByValue(
+      points,
+      geometry,
+      this.widthFactors,
+      Math.min(PRESSURE_TOLERANCE, (2 * tolerance) / settings.strokeWidth)
+    );
+    return refineByCurve(points, kept, tension, tolerance);
   }
 
   /**
@@ -999,15 +1103,9 @@ export class CanvasDrawingService {
     if (layerId) {
       const isDot = this.widthFactors.length === 1;
       if (isDot) this.widthFactors = [this.dotWidthFactor];
-      const kept = this.samplesToKeep(settings);
-
-      const simplified: number[] = [];
-      for (const i of kept) {
-        simplified.push(
-          this.drawingPoints[i * 2],
-          this.drawingPoints[i * 2 + 1]
-        );
-      }
+      const { points, tension } = this.smoothedStroke(settings);
+      const kept = this.placesToKeep(points, tension, settings);
+      const simplified = kept.flatMap(i => [points[i * 2], points[i * 2 + 1]]);
 
       const normalized = normalizeToOrigin(simplified);
       const path: CanvasPath = {
@@ -1026,14 +1124,12 @@ export class CanvasDrawingService {
         stroke: settings.stroke,
         strokeWidth: settings.strokeWidth,
         closed: false,
-        tension: settings.tension,
+        tension,
       };
 
       // A line without a length has no ink, unless it is stored as an outline.
       if (settings.pressure || isDot) {
         path.pressures = roundCoords(pickAt(this.widthFactors, kept), 2);
-        // The outline already carries the shape of the stroke.
-        path.tension = 0;
       }
 
       this.canvasService.addObject(path);

@@ -1,5 +1,6 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { buildInkOutline } from '@inkweld/canvas';
 import type {
   CanvasFrame,
   CanvasImage,
@@ -649,6 +650,20 @@ describe('CanvasRendererService', () => {
       expect(attrs.stroke).toBeUndefined();
       expect(attrs.strokeWidth).toBe(0);
       expect(attrs.points.length).toBeGreaterThan(4);
+    });
+
+    it('smooths pressure ink before it is outlined, and not once more', () => {
+      const bend = { points: [0, 0, 50, 50, 100, 0], pressures: [1, 0.4, 1] };
+      const attrs = CanvasRendererService.pathAttrs(
+        makePath({ ...bend, strokeWidth: 8, tension: 0.35 })
+      );
+      expect(attrs.points).toEqual(
+        buildInkOutline(bend.points, bend.pressures, 8, 0.35)
+      );
+      expect(attrs.points).not.toEqual(
+        buildInkOutline(bend.points, bend.pressures, 8)
+      );
+      expect(attrs.tension).toBe(0);
     });
   });
 

@@ -380,6 +380,11 @@ export class CanvasStageEventsService {
       pointerType: evt?.pointerType,
       shiftKey: evt?.shiftKey,
       altKey: evt?.altKey,
+      // Older browsers don't have it, and none has it on a page without HTTPS.
+      passed: evt?.getCoalescedEvents?.().map(({ clientX, clientY }) => ({
+        dx: clientX - evt.clientX,
+        dy: clientY - evt.clientY,
+      })),
     };
   }
 }

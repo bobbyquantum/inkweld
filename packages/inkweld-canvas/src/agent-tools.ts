@@ -23,7 +23,7 @@ Colours are CSS colours: hex, names, rgb(), hsl(), oklch() and the like, each wi
 Object types and what add needs (everything else has a default):
 - text: text. Optional fontSize, fontFamily, fontStyle (normal, bold, italic, bold italic), fill, width (0 = no wrapping), align, lineHeight (a multiple of fontSize, default 1), letterSpacing, stroke and strokeWidth (an outline).
 - shape: shapeType (rect, ellipse, polygon, line, arrow), with width and height, or points for a polygon, line or arrow. Optional fill (without one it is only an outline), stroke, strokeWidth, cornerRadius, dash, linkedElementId (makes it a clickable region).
-- path: points, flat as [x1, y1, x2, y2, …]. Optional stroke, strokeWidth, closed, fill, tension (0 = straight, up to 1 = smooth), pressures.
+- path: points, flat as [x1, y1, x2, y2, …]. Optional stroke, strokeWidth, closed, fill, tension (0 = straight, 0.35 = smooth), pressures.
 - image: src, width, height. src is project media (media://name.png) or a small data: image. Optional fit (fill stretches, the default; cover crops to fill the box; contain fits inside it), cornerRadius, isBackground (a backdrop that cannot be selected).
 - pin: label. Optional icon (a Material icon name), color, note, linkedElementId (links the pin to that element).
 All objects also take id, layerId (default: the topmost visible, unlocked layer), x, y, rotation, scaleX, scaleY, visible, locked, name, opacity. All but pins take shadow ({ color, blur, offsetX, offsetY, opacity }) and blendMode (${CANVAS_BLEND_MODES.join(', ')}), which mixes with what is below it on the same layer.

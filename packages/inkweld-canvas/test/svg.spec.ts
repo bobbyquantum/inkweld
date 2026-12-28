@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { linearGradientLine } from '../src/gradient';
+import { buildInkOutline, buildPathData, roundCoords } from '../src/ink-stroke';
 import {
   type CanvasConfig,
   type CanvasImage,
@@ -670,6 +671,27 @@ describe('canvasPathToSvg', () => {
     expect(svg).toContain('fill="#123456"');
     expect(svg).toContain('stroke="none"');
     expect(svg).toContain('Z');
+  });
+
+  it('should smooth pressure ink like any other path', () => {
+    const points = [0, 0, 50, 50, 100, 0];
+    const pressures = [1, 0.5, 0.2];
+    const obj: CanvasPath = {
+      ...baseObj,
+      type: 'path',
+      points,
+      pressures,
+      stroke: '#123456',
+      strokeWidth: 10,
+      closed: false,
+      tension: 0.35,
+    };
+    const [, drawn] = /d="([^"]+)"/.exec(canvasPathToSvg(obj, tf)) ?? [];
+    const outline = buildInkOutline(points, pressures, 10, 0.35);
+    expect(drawn).toBe(buildPathData(roundCoords(outline), 0, true));
+    // Long numbers would make the file many times as large
+    expect(drawn).not.toMatch(/\.\d{3}/);
+    expect(outline).not.toEqual(buildInkOutline(points, pressures, 10));
   });
 
   it('should return empty string for paths with fewer than 4 points', () => {
@@ -1874,6 +1896,25 @@ describe('matching the canvas', () => {
       expect(canvasObjectBounds(untensioned)).toEqual(straight);
     });
 
+    it('takes in the curves of ink that swells', () => {
+      const ink: CanvasPath = {
+        ...baseObj,
+        type: 'path',
+        points: [0, 0, 100, 0, 100, 100],
+        pressures: [1, 1, 1],
+        stroke: '#000',
+        strokeWidth: 0,
+        tension: 1,
+        closed: false,
+      };
+      expect(canvasObjectBounds(ink)).toEqual({
+        x: 0,
+        y: -50,
+        width: 150,
+        height: 150,
+      });
+    });
+
     it('takes in the curve back to the start of a closed path', () => {
       const square: CanvasPath = {
         ...baseObj,
@@ -1886,6 +1927,9 @@ describe('matching the canvas', () => {
       };
       expect(canvasObjectBounds(square)?.x).toBe(0);
       expect(canvasObjectBounds({ ...square, closed: true })?.x).toBe(-50);
+      // Ink that swells is never closed, whatever the path says
+      const ink = { ...square, closed: true, pressures: [1, 1, 1, 1] };
+      expect(canvasObjectBounds(ink)?.x).toBe(0);
     });
 
     it('casts a shadow the same way, whatever the object has turned to', () => {

@@ -72,10 +72,9 @@ const isPainted = (fill: string | undefined): fill is string =>
   !!fill && fill !== 'transparent';
 
 function pathDrawing(obj: CanvasPath): Drawing {
-  // Ink that swells is one line, without curves or an area of its own.
-  const swells = !!obj.pressures?.length;
-  const closed = obj.closed && !swells;
-  const line = straightenPath(obj.points, swells ? 0 : obj.tension, closed);
+  // Ink that swells is one open line, without an area of its own.
+  const closed = obj.closed && !obj.pressures?.length;
+  const line = straightenPath(obj.points, obj.tension, closed);
   return {
     lines: [line],
     halfWidth: obj.strokeWidth / 2,

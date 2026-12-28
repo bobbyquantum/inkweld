@@ -61,6 +61,11 @@ delta instead of a rewrite of the whole element array.
   the layers don't listen while a tool draws. A wipe takes the lines it touches,
   a click also a filled shape or a picture. A new kind of object needs its lines
   and its area there, or nobody can erase it.
+- **A freehand stroke is shown as it will be stored.** The preview and the
+  stroke itself go through `smoothPath` and the same tension, and ink that swells
+  is what a round pen covers (`buildInkOutline`, for the SVG and the server too).
+  Whoever thins its places needs `refineByCurve` as well, or straight walls swing
+  out beside every corner.
 - **What was cut or copied is kept in the root** (`CanvasClipboardContentsService`)
   because the other services here end with the open canvas. It is offered only in
   the project it comes from.

@@ -165,9 +165,12 @@ needed.
 
 **Pressure & speed** makes freehand strokes vary in width: a stylus uses real
 pen pressure, and a mouse or trackpad uses drawing speed, so quick strokes taper
-the way ink does. Turn it off for a uniform line. **Smoothing** rounds off the
-corners in a hand-drawn line; **opacity** is useful for highlighter-style
-annotation over a map.
+the way ink does. Turn it off for a uniform line. **Smoothing** sets how closely
+a freehand line follows your hand, with either kind of line. At the left end it
+runs straight from place to place. Where it starts out, it draws round curves
+and keeps your corners. Further to the right it also evens out a shaky hand,
+which rounds off corners and small letters. **Opacity** is useful for
+highlighter-style annotation over a map.
 
 ### Other Controls
 

@@ -283,6 +283,36 @@ describe('CanvasStageEventsService', () => {
       });
     });
 
+    it('passes on where the pointer was between two events', () => {
+      const between = [
+        { clientX: 90, clientY: 45 },
+        { clientX: 96, clientY: 52 },
+        { clientX: 100, clientY: 50 },
+      ] as PointerEvent[];
+      fire('pointerdown', pointerEvent());
+      fire(
+        'pointermove',
+        pointerEvent({
+          clientX: 100,
+          clientY: 50,
+          getCoalescedEvents: () => between,
+        })
+      );
+      const passed = [
+        { dx: -10, dy: -5 },
+        { dx: -4, dy: 2 },
+        { dx: 0, dy: 0 },
+      ];
+      expect(callbacks.onDrawMove).toHaveBeenLastCalledWith(
+        expect.objectContaining({ passed })
+      );
+
+      // Not every browser keeps them
+      fire('pointermove', pointerEvent({ clientX: 120, clientY: 50 }));
+      const [input] = vi.mocked(callbacks.onDrawMove).mock.lastCall ?? [];
+      expect(input?.passed).toBeUndefined();
+    });
+
     it('finishes a stroke released outside the canvas', () => {
       fire('pointerdown', pointerEvent());
       window.dispatchEvent(new Event('pointerup'));

@@ -1494,7 +1494,12 @@ export class CanvasRendererService {
   } {
     if (obj.pressures?.length) {
       return {
-        points: buildInkOutline(obj.points, obj.pressures, obj.strokeWidth),
+        points: buildInkOutline(
+          obj.points,
+          obj.pressures,
+          obj.strokeWidth,
+          obj.tension
+        ),
         stroke: undefined,
         strokeWidth: 0,
         closed: true,

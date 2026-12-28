@@ -1,5 +1,6 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { buildInkOutline, straightenPath } from '@inkweld/canvas';
 import {
   type CanvasConfig,
   type CanvasImage,
@@ -739,8 +740,251 @@ describe('CanvasDrawingService', () => {
       );
       expect(path.pressures).toBeDefined();
       expect(path.pressures).toHaveLength(path.points.length / 2);
-      // Outlined ink carries its own shape, so spline tension is dropped.
-      expect(path.tension).toBe(0);
+    });
+
+    /** The line on the canvas while the stroke is being drawn. */
+    const preview = () =>
+      renderer.previewLayer?.add.mock.calls.at(-1)?.[0] as Konva.Line;
+
+    /** How far the canvas draws a stored path from a place, at the least. */
+    function gapTo(path: CanvasPath, [x, y]: [number, number]): number {
+      const line = straightenPath(path.points, path.tension);
+      let nearest = Infinity;
+      for (let i = 0; i < line.length - 2; i += 2) {
+        const [fromX, fromY, toX, toY] = line.slice(i, i + 4);
+        const [dx, dy] = [toX - fromX, toY - fromY];
+        const [awayX, awayY] = [x - path.x - fromX, y - path.y - fromY];
+        const along = (awayX * dx + awayY * dy) / (dx * dx + dy * dy || 1);
+        const share = Math.min(Math.max(along, 0), 1);
+        const gap = Math.hypot(awayX - dx * share, awayY - dy * share);
+        nearest = Math.min(nearest, gap);
+      }
+      return nearest;
+    }
+
+    /** Places that a hand passes on straight ways between corners. */
+    function handAlong(corners: [number, number][]): [number, number][] {
+      return corners.flatMap(([x, y], i) => {
+        const [nextX, nextY] = corners[i + 1] ?? [x, y];
+        const steps = Math.round(Math.hypot(nextX - x, nextY - y) / 5) || 1;
+        return Array.from({ length: steps }, (_, step): [number, number] => [
+          x + ((nextX - x) * step) / steps,
+          y + ((nextY - y) * step) / steps,
+        ]);
+      });
+    }
+
+    const HOUSE = handAlong([
+      [0, 100],
+      [0, 40],
+      [50, 0],
+      [100, 40],
+      [100, 100],
+      [0, 100],
+    ]);
+
+    describe.each([true, false])('smoothing, with pressure %s', pressure => {
+      const smoothing = (tension: number) => ({
+        ...baseSettings,
+        pressure,
+        tension,
+      });
+
+      it('curves the line up to the default, and no more after it', () => {
+        expect(drawThrough(HOUSE, smoothing(0)).tension).toBe(0);
+        expect(drawThrough(HOUSE, smoothing(0.2)).tension).toBe(0.2);
+        expect(drawThrough(HOUSE, smoothing(0.35)).tension).toBe(0.35);
+        expect(drawThrough(HOUSE, smoothing(1)).tension).toBe(0.35);
+      });
+
+      it('keeps the walls of a house straight', () => {
+        const path = drawThrough(HOUSE, smoothing(0.35));
+        const gaps = HOUSE.map(place => gapTo(path, place));
+        expect(Math.max(...gaps)).toBeLessThan(0.3);
+        // Without storing each of the places
+        expect(path.points.length / 2).toBeLessThan(HOUSE.length / 2);
+      });
+
+      it('evens out a shaky hand past the default', () => {
+        const shaky = Array.from({ length: 60 }, (_, i): [number, number] => [
+          i * 5,
+          i % 2 ? 2 : -2,
+        ]);
+        /** How far from its middle the line still goes. */
+        const wobble = (tension: number) => {
+          const { points } = drawThrough(shaky, smoothing(tension));
+          const heights = points
+            .filter((_, i) => i % 2 === 1)
+            .filter((_, i, all) => i > 3 && i < all.length - 4);
+          return Math.max(...heights) - Math.min(...heights);
+        };
+        expect(wobble(0.35)).toBe(4);
+        expect(wobble(0.7)).toBeLessThan(2);
+        expect(wobble(1)).toBeLessThan(0.7);
+
+        const { points } = drawThrough(shaky, smoothing(1));
+        expect(points.slice(0, 2)).toEqual([0, 0]);
+        expect(points.slice(-2)).toEqual([295, 4]);
+      });
+
+      it('evens out as much at every zoom', () => {
+        /** What is left of a corner after 40 px on the screen each way. */
+        const cornerAt = (zoom: number) => {
+          renderer.stage = { scaleX: () => zoom };
+          const corner = handAlong([
+            [0, 0],
+            [40, 0],
+            [40, 40],
+          ]).map(([x, y]): [number, number] => [x / zoom, y / zoom]);
+          const path = drawThrough(corner, smoothing(1));
+          return gapTo(path, [40 / zoom, 0]) * zoom;
+        };
+        expect(cornerAt(1)).toBeGreaterThan(3);
+        expect(cornerAt(5)).toBeCloseTo(cornerAt(1), 0);
+        expect(cornerAt(0.2)).toBeCloseTo(cornerAt(1), 0);
+      });
+
+      it('shows while drawing what is stored in the end', () => {
+        const settings = smoothing(0.8);
+        const path = drawThrough(HOUSE, settings);
+        const { points, tension } = preview().getAttrs();
+        const drawn = pressure
+          ? (points as number[])
+          : straightenPath(points as number[], tension ?? 0);
+        const stored = pressure
+          ? buildInkOutline(
+              path.points,
+              path.pressures ?? [],
+              path.strokeWidth,
+              path.tension
+            )
+          : straightenPath(path.points, path.tension);
+        // Both reach equally far to every side
+        const reach = (line: number[], axis: 0 | 1, most: 1 | -1) =>
+          Math.max(...line.filter((_, i) => i % 2 === axis).map(v => v * most));
+        for (const most of [1, -1] as const) {
+          expect(reach(drawn, 0, most)).toBeCloseTo(
+            reach(stored, 0, most) + path.x * most,
+            0
+          );
+          expect(reach(drawn, 1, most)).toBeCloseTo(
+            reach(stored, 1, most) + path.y * most,
+            0
+          );
+        }
+        expect(preview().tension()).toBe(pressure ? 0 : 0.35);
+      });
+    });
+
+    it('stays as close to the hand with a thick pen as with a thin one', () => {
+      const circle = Array.from({ length: 73 }, (_, i): [number, number] => [
+        60 * Math.cos((i * Math.PI) / 36),
+        60 * Math.sin((i * Math.PI) / 36),
+      ]);
+      for (const strokeWidth of [2, 48]) {
+        const settings = { ...baseSettings, strokeWidth, tension: 0.35 };
+        const path = drawThrough(circle, settings);
+        const gaps = circle.map(place => gapTo(path, place));
+        expect(Math.max(...gaps)).toBeLessThan(0.6);
+      }
+    });
+
+    it('keeps the edges of a thick pen where they were drawn', () => {
+      const swell = Array.from(
+        { length: 41 },
+        (_, i): [number, number, number] => [
+          i * 10,
+          0,
+          0.65 + 0.3 * Math.sin(i / 4),
+        ]
+      );
+      const settings = { ...baseSettings, pressure: true, strokeWidth: 60 };
+      const path = drawThrough(swell, settings);
+      const stored = buildInkOutline(path.points, path.pressures ?? [], 60);
+
+      /** How far the ink reaches down on a line across the stroke. */
+      const reachAt = (outline: number[], x: number) => {
+        const closed = [...outline, ...outline.slice(0, 2)];
+        let reach = 0;
+        for (let i = 0; i < closed.length - 2; i += 2) {
+          const [fromX, fromY, toX, toY] = closed.slice(i, i + 4);
+          if (fromX > x === toX > x) continue;
+          const share = (x - fromX) / (toX - fromX);
+          reach = Math.max(reach, fromY + (toY - fromY) * share);
+        }
+        return reach;
+      };
+      const gaps = swell.slice(1, -1).map(([x]) => {
+        const drawn = reachAt(preview().points(), x);
+        return Math.abs(drawn - reachAt(stored, x));
+      });
+      expect(Math.max(...gaps)).toBeLessThan(0.7);
+      expect(path.points.length / 2).toBeLessThan(swell.length);
+    });
+
+    describe('with places that the pointer passed between two events', () => {
+      /** Draw from one event to the next, `passed` in px on the screen. */
+      function jump(
+        to: [number, number],
+        passed: [number, number][],
+        settings: CanvasToolSettings = baseSettings
+      ): CanvasPath {
+        pointer.set({ x: 0, y: 0 });
+        const input = { pointerType: 'pen', pressure: 0.2 };
+        service.start('draw', settings, handlers, input);
+        pointer.set({ x: to[0], y: to[1] });
+        service.move('draw', settings, handlers, {
+          pointerType: 'pen',
+          pressure: 1,
+          passed: passed.map(([dx, dy]) => ({ dx, dy })),
+        });
+        service.end('draw', settings, handlers);
+        return canvasSvc.addObject.mock.calls.at(-1)?.[0] as CanvasPath;
+      }
+
+      it('draws a line through them', () => {
+        const passed: [number, number][] = [
+          [-40, 30],
+          [-20, 30],
+          [0, 0],
+        ];
+        expect(jump([60, 0], passed).points).toEqual([
+          0, 0, 20, 30, 40, 30, 60, 0,
+        ]);
+        expect(jump([60, 0], []).points).toEqual([0, 0, 60, 0]);
+      });
+
+      it('finds them at every zoom', () => {
+        renderer.stage = { scaleX: () => 4 };
+        const { points } = jump([15, 0], [[-40, 32]]);
+        expect(points).toEqual([0, 0, 5, 8, 15, 0]);
+      });
+
+      it('takes only what bends the line, and ends at the pointer', () => {
+        const straight = Array.from({ length: 50 }, (_, i) => i - 49);
+        jump(
+          [60, 0],
+          straight.map((dx): [number, number] => [dx, 0])
+        );
+        expect(preview().points()).toEqual([0, 0, 60, 0]);
+      });
+
+      it('changes the width evenly along the way', () => {
+        const settings = { ...baseSettings, pressure: true };
+        // A quarter, and three quarters of the way
+        const passed: [number, number][] = [
+          [-40, 30],
+          [-40, -30],
+        ];
+        const { points, pressures } = jump([40, 0], passed, settings);
+        expect(points).toEqual([0, 30, 0, 60, 0, 0, 40, 30]);
+        const [first, second, third, last] = pressures ?? [];
+        expect(first).toBe(0.2);
+        expect(last).toBe(0.56);
+        const way = 30 + 60 + 50;
+        expect(second).toBeCloseTo(0.2 + (0.36 * 30) / way, 1);
+        expect(third).toBeCloseTo(0.2 + (0.36 * 90) / way, 1);
+      });
     });
   });
 
@@ -756,7 +1000,7 @@ describe('CanvasDrawingService', () => {
       // Two points, because older versions don't export a path of one
       expect(dot()).toMatchObject({ x: 10, y: 20, points: [0, 0, 0, 0] });
       // A line without a length has no ink, an outline has
-      expect(dot()).toMatchObject({ pressures: [1, 1], tension: 0 });
+      expect(dot().pressures).toEqual([1, 1]);
       expect(service.isDrawing()).toBe(false);
     });
 
