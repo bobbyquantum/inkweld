@@ -264,6 +264,19 @@
                 <span class="object-name">{{
                   obj.name || getObjectLabel(obj)
                 }}</span>
+                @if (obj.locked) {
+                  <mat-icon
+                    role="img"
+                    aria-hidden="false"
+                    class="object-icon"
+                    data-testid="object-locked"
+                    [attr.aria-label]="
+                      'canvas.sidebar.objectLocked' | transloco
+                    "
+                    [matTooltip]="'canvas.sidebar.objectLocked' | transloco"
+                    >lock</mat-icon
+                  >
+                }
                 @if (obj.type === 'image') {
                   <button
                     mat-icon-button
@@ -353,6 +366,19 @@
                         'canvas.pinDialog.linkedTooltip' | transloco
                       "
                       >link</mat-icon
+                    >
+                  }
+                  @if (pin.locked) {
+                    <mat-icon
+                      role="img"
+                      aria-hidden="false"
+                      class="object-icon"
+                      data-testid="object-locked"
+                      [attr.aria-label]="
+                        'canvas.sidebar.objectLocked' | transloco
+                      "
+                      [matTooltip]="'canvas.sidebar.objectLocked' | transloco"
+                      >lock</mat-icon
                     >
                   }
                 </button>
@@ -962,6 +988,15 @@
     <mat-icon>delete</mat-icon>
     <span>{{ 'canvas.contextMenu.delete' | transloco }}</span>
   </button>
+  @if (lockedSelection().length > 0) {
+    <button
+      mat-menu-item
+      data-testid="context-unlock"
+      (click)="onUnlockObjects()">
+      <mat-icon>lock_open</mat-icon>
+      <span>{{ 'canvas.contextMenu.unlock' | transloco }}</span>
+    </button>
+  }
   @if (selectedObjectId()) {
     <mat-divider></mat-divider>
     <button

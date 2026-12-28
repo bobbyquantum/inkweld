@@ -208,6 +208,16 @@ describe('CanvasClipboardService', () => {
       expect(added.relationshipId).toBe('new-rel');
     });
 
+    it('pastes an unlocked copy of a locked object', () => {
+      cfg.objects[0].locked = true;
+      service.copy(['s1']);
+      service.paste('L1', { x: 0, y: 0 }, 'el');
+
+      const [copy] = mockCanvas.addObjects.mock.calls[0][0];
+      expect(copy).toMatchObject({ type: 'shape', locked: false });
+      expect(cfg.objects[0].locked).toBe(true);
+    });
+
     it('keeps the clipboard after pasting a copied object', () => {
       service.copy(['s1']);
       service.paste('L1', { x: 0, y: 0 }, 'el');

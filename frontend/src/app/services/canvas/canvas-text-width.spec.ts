@@ -3,6 +3,7 @@ import Konva from 'konva';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { makeCanvas2dStub } from '../../../testing/canvas-2d-stub';
+import { pullHandle } from '../../../testing/pull-handle';
 import {
   editedTextWidth,
   newTextWidth,
@@ -143,25 +144,8 @@ describe('canvas-text-width', () => {
       return node;
     }
 
-    /** Pull a handle with the mouse, in steps of 5 pixels. */
-    function pull(handle: string, x: number, y = 0, altKey = false): void {
-      const anchor = transformer.findOne<Konva.Rect>(`.${handle}`)!;
-      const from = anchor.getAbsolutePosition();
-      const mouse = (type: string, share: number) =>
-        new MouseEvent(type, {
-          clientX: from.x + x * share,
-          clientY: from.y + y * share,
-          altKey,
-        });
-      const down = mouse('mousedown', 0);
-      stage.setPointersPositions(down);
-      anchor.fire('mousedown', { evt: down });
-      const steps = Math.ceil(Math.hypot(x, y) / 5);
-      for (let i = 1; i <= steps; i++) {
-        globalThis.dispatchEvent(mouse('mousemove', i / steps));
-      }
-      globalThis.dispatchEvent(mouse('mouseup', 1));
-    }
+    const pull = (handle: string, x: number, y = 0, altKey = false) =>
+      pullHandle(transformer, handle, x, y, altKey);
 
     const lines = (node: Konva.Text) => node.textArr.map(line => line.text);
 

@@ -51,6 +51,7 @@ import {
 
 import { type Element, ElementType } from '../../../../../api-client';
 import { installCanvas2dStub } from '../../../../../testing/canvas-2d-stub';
+import { closedDialog } from '../../../../../testing/closed-dialog';
 import { createCoverSourceMock } from '../../../../../testing/cover-source.mock';
 import { translocoTestProvider } from '../../../../../testing/transloco-test-provider';
 import { CanvasTabComponent } from './canvas-tab.component';
@@ -316,6 +317,7 @@ describe('CanvasTabComponent', () => {
     r.buildKonvaObjects = vi.fn();
     r.setContentInteractive = vi.fn();
     r.setContentMovable = vi.fn();
+    r.attachHandles = vi.fn(nodes => r._transformer?.nodes(nodes));
     r.syncFrames = vi.fn();
     r.syncPage = vi.fn();
     r.setFrameEditing = vi.fn();
@@ -1375,6 +1377,222 @@ describe('CanvasTabComponent', () => {
       fixture.detectChanges();
       component['selectedObjectId'].set(null);
       expect(component['getSelectedObjectLayerId']()).toBe('');
+    });
+  });
+
+  describe('what is locked or hidden', () => {
+    const [layer] = defaultConfig.layers;
+    const base = {
+      layerId: layer.id,
+      x: 0,
+      y: 0,
+      rotation: 0,
+      scaleX: 1,
+      scaleY: 1,
+      visible: true,
+      locked: false,
+    };
+    const box = { ...base, width: 10, height: 10 };
+    const shape: CanvasShape = {
+      ...box,
+      id: 'shape-1',
+      type: 'shape',
+      shapeType: 'rect',
+      stroke: '#000',
+      strokeWidth: 1,
+    };
+    const linkedShape: CanvasShape = {
+      ...shape,
+      linkedElementId: 'test-canvas',
+      relationshipId: 'rel-1',
+    };
+    const image: CanvasImage = {
+      ...box,
+      id: 'image-1',
+      type: 'image',
+      src: 'media:abc',
+    };
+    const text: CanvasText = {
+      ...base,
+      id: 'text-1',
+      type: 'text',
+      text: 'The Long Road',
+      fontSize: 12,
+      fontFamily: 'Arial',
+      fontStyle: 'normal',
+      fill: '#000',
+      width: 0,
+      align: 'left',
+    };
+    const pin: CanvasPin = {
+      ...base,
+      id: 'pin-1',
+      type: 'pin',
+      label: 'Harbour',
+      icon: 'place',
+      color: '#f00',
+    };
+
+    beforeEach(() => {
+      mockDialog.open.mockReturnValue(closedDialog(undefined));
+    });
+
+    function show(objects: CanvasObject[], layerChange = {}): void {
+      mockCanvasService.activeConfig.set({
+        ...defaultConfig,
+        layers: [{ ...layer, ...layerChange }],
+        objects,
+      });
+      fixture.detectChanges();
+      component['setSelectedIds'](objects.map(o => o.id));
+    }
+
+    // An empty list of edits changes nothing.
+    const isEdit = ([first]: unknown[]) =>
+      !Array.isArray(first) || first.length > 0;
+
+    /** All edits, and the windows that were opened to make one. */
+    const edits = () =>
+      [
+        mockCanvasService.addObjects,
+        mockCanvasService.removeObject,
+        mockCanvasService.removeObjects,
+        mockCanvasService.reorderObject,
+        mockCanvasService.updateObject,
+        mockCanvasService.updateObjects,
+        mockRelationshipService.removeRelationship,
+        mockDialogGateway.openElementPickerDialog,
+        mockDialog.open,
+      ].flatMap(fn => (fn.mock.calls as unknown[][]).filter(isEdit));
+
+    const actions: [string, CanvasObject, () => unknown][] = [
+      ['Cut', shape, () => component['onCut']()],
+      ['Duplicate', shape, () => component['onDuplicateObject']()],
+      ['Delete', shape, () => component['onContextDelete']()],
+      [
+        'the bin in the list',
+        shape,
+        () => component['onDeleteObject']('shape-1', new Event('click')),
+      ],
+      ['Send to layer', shape, () => component['onSendToLayer']('other')],
+      ['Bring to front', shape, () => component['onReorderObject']('front')],
+      ['Edit colors', shape, () => component['onEditObjectColors']()],
+      ['Effects', shape, () => component['onEditObjectEffects']()],
+      ['Link to element', shape, () => component['onLinkShape']()],
+      ['Remove link', linkedShape, () => component['onUnlinkShape']()],
+      [
+        'Set as background',
+        image,
+        () => component['onToggleObjectBackground']('image-1'),
+      ],
+      [
+        'a double click on a text',
+        text,
+        () => component['nodeHandlers'].onDblClickText(text),
+      ],
+    ];
+
+    describe.each([
+      ['locked by itself', { locked: true }, {}],
+      ['on a locked layer', {}, { locked: true }],
+      ['on a hidden layer', {}, { visible: false }],
+    ])('%s', (_, objectChange, layerChange) => {
+      it.each(actions)('stays as it is with %s', (_name, object, act) => {
+        show([{ ...object, ...objectChange }], layerChange);
+        const snack = vi.spyOn(component['snackBar'], 'open');
+
+        act();
+
+        expect(edits()).toEqual([]);
+        expect(snack).toHaveBeenCalledTimes(1);
+        expect(snack.mock.calls[0][0]).toContain('Unlock or show it first');
+        expect(component['selectedIds']()).toEqual([object.id]);
+      });
+
+      it('keeps its colors while one is chosen for the pen', () => {
+        show([{ ...shape, ...objectChange }], layerChange);
+        const snack = vi.spyOn(component['snackBar'], 'open');
+
+        component['onStrokeColorChange']('#ff0000');
+        component['onFillColorChange']('#00ff00');
+
+        expect(edits()).toEqual([]);
+        expect(snack).not.toHaveBeenCalled();
+        expect(component['toolSettings']()).toMatchObject({
+          stroke: '#ff0000',
+          fill: '#00ff00',
+        });
+      });
+    });
+
+    it.each(actions)('is all that stops %s', (_, object, act) => {
+      show([object]);
+      const snack = vi.spyOn(component['snackBar'], 'open');
+
+      act();
+
+      expect(edits()).not.toEqual([]);
+      expect(snack).not.toHaveBeenCalled();
+    });
+
+    it('stays behind when the rest of the selection is sent away', () => {
+      show([
+        { ...shape, locked: true },
+        { ...shape, id: 'shape-2' },
+      ]);
+      const snack = vi.spyOn(component['snackBar'], 'open');
+
+      component['onSendToLayer']('other');
+
+      expect(mockCanvasService.updateObjects).toHaveBeenCalledWith([
+        { id: 'shape-2', updates: { layerId: 'other' } },
+      ]);
+      expect(snack).toHaveBeenCalledTimes(1);
+    });
+
+    it('is a pin only when it is locked by itself', () => {
+      show([pin], { locked: true });
+      component['onEditPin']();
+      expect(mockDialog.open).toHaveBeenCalledTimes(1);
+
+      show([{ ...pin, locked: true }]);
+      component['onEditPin']();
+      expect(mockDialog.open).toHaveBeenCalledTimes(1);
+    });
+
+    it('is marked in the list when it is locked by itself', () => {
+      show([{ ...shape, locked: true }, text, { ...pin, locked: true }]);
+      const rows = (fixture.nativeElement as HTMLElement).querySelectorAll(
+        '[data-testid="object-item"], [data-testid="pin-item"]'
+      );
+      expect(rows).toHaveLength(3);
+
+      const marked = [...rows].filter(row =>
+        row.querySelector('[data-testid="object-locked"]')
+      );
+      expect(marked.map(row => row.getAttribute('data-testid'))).toEqual([
+        'object-item',
+        'pin-item',
+      ]);
+    });
+
+    it('can be unlocked in the menu when it is locked by itself', () => {
+      const unlock = () => {
+        component['contextMenuTrigger']()!.openMenu();
+        fixture.detectChanges();
+        return document.querySelector<HTMLElement>(
+          '[data-testid="context-unlock"]'
+        );
+      };
+      show([shape, text], { locked: true });
+      expect(unlock()).toBeNull();
+      component['contextMenuTrigger']()!.closeMenu();
+
+      show([shape, { ...text, locked: true }]);
+      unlock()!.click();
+      expect(mockCanvasService.updateObjects).toHaveBeenCalledWith([
+        { id: 'text-1', updates: { locked: false } },
+      ]);
     });
   });
 

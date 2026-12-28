@@ -39,6 +39,7 @@ import {
   parseCssGradient,
 } from '../../pages/project/tabs/canvas/canvas-utils';
 import { buildInkOutline } from '../../pages/project/tabs/canvas/ink-stroke';
+import { fitHandles, isChangeable } from './canvas-handles';
 import { fadeLayer } from './canvas-layer-fade';
 import { textBeingWidened, widenTextsAtTheirSides } from './canvas-text-width';
 
@@ -240,17 +241,6 @@ export class CanvasRendererService {
     this._selectionLayer = new Konva.Layer();
     this._transformer = new Konva.Transformer({
       anchorSize: transformerAnchorSize(),
-      rotateEnabled: true,
-      enabledAnchors: [
-        'top-left',
-        'top-right',
-        'bottom-left',
-        'bottom-right',
-        'middle-left',
-        'middle-right',
-        'top-center',
-        'bottom-center',
-      ],
     });
     widenTextsAtTheirSides(this._transformer);
     this._selectionLayer.add(this._transformer);
@@ -850,6 +840,28 @@ export class CanvasRendererService {
     label?.getText().text(frame.name);
   }
 
+  /**
+   * Put the frame with the handles around these objects, or take it away. What
+   * may not be changed isn't moved along with the rest; without a rest it gets
+   * a frame that has no handles.
+   */
+  attachHandles(nodes: readonly Konva.Node[]): void {
+    const transformer = this._transformer;
+    if (!transformer) return;
+
+    const changeable = nodes.filter(isChangeable);
+    const framed = changeable.length > 0 ? changeable : [...nodes];
+    const attached = new Set(transformer.nodes());
+    if (
+      attached.size !== framed.length ||
+      framed.some(node => !attached.has(node))
+    ) {
+      transformer.nodes(framed);
+    }
+    fitHandles(transformer);
+    this._selectionLayer?.batchDraw();
+  }
+
   /** Keep the transformer bound to the selected object across replacements. */
   private reattachTransformer(
     selectedObjectId: string | null,
@@ -871,9 +883,8 @@ export class CanvasRendererService {
       return;
     }
 
-    if (!transformer.nodes().includes(node)) {
-      handlers.onSelectKonvaNode(node);
-    }
+    if (transformer.nodes().includes(node)) fitHandles(transformer);
+    else handlers.onSelectKonvaNode(node);
   }
 
   rebuildAllKonvaNodes(

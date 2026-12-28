@@ -890,6 +890,70 @@ test.describe('Canvas Tab', () => {
     });
   });
 
+  test('lock: a shape stays as it is, also when the list picks it', async ({
+    localPageWithProject: page,
+  }) => {
+    await createCanvasAndOpen(page);
+    const objects = page.getByTestId('object-item');
+    const lock = page.getByTestId('layer-item').getByTestId('layer-lock');
+    const message = page.getByText('What is locked or hidden stays as it is.');
+    const stage = (await page.getByTestId('canvas-stage').boundingBox())!;
+    const corner = { x: stage.x + 500, y: stage.y + 300 };
+    const drag = async (from: { x: number; y: number }) => {
+      await page.mouse.move(from.x, from.y);
+      await page.mouse.down();
+      await page.mouse.move(from.x + 200, from.y + 100, { steps: 5 });
+      await page.mouse.up();
+    };
+    const drawing = async () => {
+      const download = page.waitForEvent('download');
+      await page.getByTestId('export-menu-button').click();
+      await page.getByTestId('export-whole-svg').click();
+      return readFile(await (await download).path(), 'utf8');
+    };
+    let before = '';
+
+    await test.step('draw a shape and lock its layer', async () => {
+      await page.keyboard.press('s');
+      await drag({ x: corner.x - 200, y: corner.y - 100 });
+      await expect(objects).toHaveCount(1);
+      before = await drawing();
+      await page.keyboard.press('v');
+      await lock.click();
+    });
+
+    await test.step('it has no handles to pull at', async () => {
+      await objects.click();
+      await drag(corner);
+      expect(await drawing()).toBe(before);
+    });
+
+    await test.step('neither the key nor the bin removes it', async () => {
+      await page.keyboard.press('Delete');
+      await expect(message).toBeVisible();
+      await objects.getByTestId('object-delete-button').click();
+      await expect(objects).toHaveCount(1);
+    });
+
+    await test.step('unlocked, it has them again', async () => {
+      await lock.click();
+      const cursor = page
+        .getByTestId('canvas-stage')
+        .locator('.konvajs-content');
+      await expect(async () => {
+        await page.mouse.move(corner.x + 40, corner.y + 40);
+        await page.mouse.move(corner.x, corner.y);
+        await expect(cursor).toHaveCSS('cursor', 'nwse-resize', {
+          timeout: 200,
+        });
+      }).toPass();
+      await drag(corner);
+      expect(await drawing()).not.toBe(before);
+      await page.keyboard.press('Delete');
+      await expect(objects).toHaveCount(0);
+    });
+  });
+
   test('interactive maps: map preset, linked pins, and regions', async ({
     localPageWithProject: page,
   }) => {

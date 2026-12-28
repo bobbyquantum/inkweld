@@ -589,6 +589,13 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
     return obj?.type === 'shape' ? obj : null;
   });
 
+  /** The selected objects that are locked by themselves, not by their layer. */
+  protected readonly lockedSelection = computed<CanvasObject[]>(() => {
+    const ids = new Set(this.selectedIds());
+    const objects = this.canvasService.activeConfig()?.objects ?? [];
+    return objects.filter(o => o.locked && ids.has(o.id));
+  });
+
   /** Whether there is a valid active layer (used to disable creation tools) */
   protected readonly hasActiveLayer = computed<boolean>(() => {
     const config = this.canvasService.activeConfig();
@@ -679,8 +686,11 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
       this.canvasService.updateObject(objId, changes, {
         coalesceKey: this.gestureKey ?? undefined,
       }),
-    onDblClickText: (obj: CanvasText) =>
-      this.canvasPlacement.openTextEditDialog(obj.id),
+    onDblClickText: (obj: CanvasText) => {
+      if (this.mayChange(obj.id)) {
+        this.canvasPlacement.openTextEditDialog(obj.id);
+      }
+    },
     onOpenLinkedObject: (obj: CanvasPin | CanvasShape) =>
       this.openElementLink(obj.linkedElementId),
     getElementName: (elementId: string) =>
@@ -1343,7 +1353,8 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
   /** Context menu: edit the selected pin's label, color and link. */
   protected onEditPin(): void {
     const pin = this.selectedPin();
-    if (pin) this.canvasPlacement.openPinEditDialog(pin, this.elementId());
+    if (!pin || !this.mayChange(pin.id)) return;
+    this.canvasPlacement.openPinEditDialog(pin, this.elementId());
   }
 
   /**
@@ -1353,7 +1364,7 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
    */
   protected async onLinkShape(): Promise<void> {
     const shape = this.selectedShape();
-    if (!shape) return;
+    if (!shape || !this.mayChange(shape.id)) return;
 
     const result = await this.dialogGateway.openElementPickerDialog({
       title: this.transloco.translate('canvas.pinDialog.linkToElement'),
@@ -1385,7 +1396,7 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
   /** Context menu: remove the selected shape's element link. */
   protected onUnlinkShape(): void {
     const shape = this.selectedShape();
-    if (!shape?.linkedElementId) return;
+    if (!shape?.linkedElementId || !this.mayChange(shape.id)) return;
     removeLinkRelationship(this.relationshipService, shape);
     this.canvasService.updateObject(shape.id, {
       linkedElementId: undefined,
@@ -1440,7 +1451,10 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
 
   private recolorSelection(color: { stroke: string } | { fill: string }): void {
     const selected = this.selectedObjectId();
-    if (!selected) return;
+    // Without a message: the colour is for the pen as well.
+    if (!selected || !this.canvasSelection.editableIds([selected]).length) {
+      return;
+    }
     this.canvasColor.applyColor(
       selected,
       color,
@@ -1522,14 +1536,15 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
   /** Open a color dialog for the currently-selected object. */
   protected onEditObjectColors(): void {
     const objId = this.selectedObjectId();
-    if (!objId) return;
+    if (!objId || !this.mayChange(objId)) return;
     this.canvasColor.openEditColorsDialog(objId);
   }
 
   /** Open the effects dialog for the currently-selected object. */
   protected onEditObjectEffects(): void {
     const objId = this.selectedObjectId();
-    if (objId) this.canvasEffects.openEffectsDialog(objId);
+    if (!objId || !this.mayChange(objId)) return;
+    this.canvasEffects.openEffectsDialog(objId);
   }
 
   protected async onAddImage(): Promise<void> {
@@ -1553,7 +1568,7 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
     const obj = this.canvasService
       .activeConfig()
       ?.objects.find(o => o.id === objectId);
-    if (obj?.type !== 'image') return;
+    if (obj?.type !== 'image' || !this.mayChange(objectId)) return;
 
     const makeBackground = !obj.isBackground;
     this.canvasService.updateObject(objectId, {
@@ -1931,6 +1946,7 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
 
   protected onDeleteObject(objectId: string, event: Event): void {
     event.stopPropagation();
+    if (!this.mayChange(objectId)) return;
     this.canvasSelection.deleteObject(objectId);
     // The renderer detaches a deleted object from a group's handles itself.
     const remaining = this.selectedIds().filter(id => id !== objectId);
@@ -1939,25 +1955,34 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
   }
 
   /**
-   * The selected objects that may be removed. A layer can be locked or hidden
-   * after its objects were selected, here or by a collaborator; its objects
-   * stay, and a message says so.
+   * Those of the objects that may be changed. What is locked or hidden can be
+   * picked in the list, and it can become so while it is selected, here or by a
+   * collaborator. It stays as it is, and a message says so.
    */
-  private removableSelection(): string[] {
-    const ids = this.selectedIds();
-    const removable = this.canvasSelection.editableIds(ids);
-    if (removable.length < ids.length) {
+  private changeable(ids: readonly string[]): string[] {
+    const changeable = this.canvasSelection.editableIds(ids);
+    if (changeable.length < ids.length) {
       this.snackBar.open(
         this.transloco.translate('canvas.selectionProtected'),
         undefined,
         { duration: 4000 }
       );
     }
-    return removable;
+    return changeable;
+  }
+
+  private mayChange(objectId: string): boolean {
+    return this.changeable([objectId]).length > 0;
+  }
+
+  /** What the context menu changes: the part of the selection that it may. */
+  private callbacksForChange(): ContextMenuCallbacks {
+    const ids = this.changeable(this.selectedIds());
+    return { ...this.menuCallbacks, getSelectedIds: () => ids };
   }
 
   private deleteSelectedObjects(): void {
-    const ids = this.removableSelection();
+    const ids = this.changeable(this.selectedIds());
     if (ids.length === 0) return;
     this.canvasSelection.deleteObjects(ids);
     this.setSelectedIds([]);
@@ -2081,11 +2106,7 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
 
   /** Cut the selected objects (copy + remove) */
   protected onCut(): void {
-    const ids = this.removableSelection();
-    this.canvasContextMenu.cut({
-      ...this.menuCallbacks,
-      getSelectedIds: () => ids,
-    });
+    this.canvasContextMenu.cut(this.callbacksForChange());
   }
 
   /** Paste from clipboard at the context menu position (or viewport center) */
@@ -2096,7 +2117,7 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
 
   /** Duplicate the selected objects with a small offset */
   protected onDuplicateObject(): void {
-    this.canvasContextMenu.duplicate(this.menuCallbacks);
+    this.canvasContextMenu.duplicate(this.callbacksForChange());
   }
 
   /** Delete from context menu (no event arg needed) */
@@ -2111,7 +2132,10 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
 
   /** Move the selected objects to a different layer */
   protected onSendToLayer(targetLayerId: string): void {
-    this.canvasContextMenu.sendToLayer(targetLayerId, this.menuCallbacks);
+    this.canvasContextMenu.sendToLayer(
+      targetLayerId,
+      this.callbacksForChange()
+    );
   }
 
   /** Reorder the selected object within its layer's z-order */
@@ -2119,8 +2143,18 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
     direction: 'front' | 'back' | 'forward' | 'backward'
   ): void {
     const id = this.selectedObjectId();
-    if (!id) return;
+    if (!id || !this.mayChange(id)) return;
     this.canvasService.reorderObject(id, direction);
+  }
+
+  /** Let go of what is locked by itself, which only AI assistants do. */
+  protected onUnlockObjects(): void {
+    this.canvasService.updateObjects(
+      this.lockedSelection().map(({ id }) => ({
+        id,
+        updates: { locked: false },
+      }))
+    );
   }
 
   // ─────────────────────────────────────────────────────────────────────────

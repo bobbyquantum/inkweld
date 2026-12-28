@@ -78,8 +78,10 @@ This works with an Inkweld Server. With **Cloud Sync** a canvas is stored in one
 Each layer row has quick controls:
 
 - **Eye** (👁) — hide or show all objects on that layer
-- **Lock** (🔒) — prevent accidental edits to objects on that layer
+- **Lock** (🔒) — protect the objects on that layer. You can still pick one in the Objects list: a frame shows where it is, but nothing changes it
 - **Opacity** — a slider on the selected layer's row that fades the whole layer, useful for blending one map style over another
+
+An [AI assistant](../ai-mcp/mcp-clients) can also lock a single object. The Objects list then shows a lock beside it. To change it, right-click it on the canvas and choose **Unlock**.
 
 Objects on hidden layers are not exported. Pins are the exception: they live on their own overlay above every layer (see [Pins](#pins)), so hiding or deleting a layer never hides its pins.
 
@@ -276,6 +278,7 @@ Right-click anywhere on the canvas (or on a selected object) to open the context
 | **Cut** / **Copy** / **Paste**                     | Standard clipboard operations                                               |
 | **Duplicate**                                      | Make a copy of the selected object, slightly offset                         |
 | **Delete**                                         | Remove the selected object                                                  |
+| **Unlock**                                         | Release an object that is locked by itself, not by its layer                |
 | **Bring / Send** (front, back…)                    | Change the object's order within its layer                                  |
 | **Effects…**                                       | Shadow, blend mode and more (see [Effects](#effects))                       |
 | **Send to Layer**                                  | Move the selected object to a different layer (when there is more than one) |
@@ -284,7 +287,7 @@ Right-click anywhere on the canvas (or on a selected object) to open the context
 | **Edit pin…**                                      | Change a pin's label, colour, or linked element                             |
 | **Open linked element**                            | Open the element a pin or region points at                                  |
 
-Standard keyboard shortcuts also work: `Ctrl+C` / `Cmd+C` to copy, `Ctrl+X` / `Cmd+X` to cut, `Ctrl+V` / `Cmd+V` to paste, `Ctrl+D` / `Cmd+D` to duplicate, `Ctrl+A` / `Cmd+A` to select everything on the visible, unlocked layers, and `Delete` or `Backspace` to remove. With several objects selected, these commands, **Send to Layer** and dragging act on all of them, and one undo takes the whole action back. The other context menu actions need a single selected object.
+Standard keyboard shortcuts also work: `Ctrl+C` / `Cmd+C` to copy, `Ctrl+X` / `Cmd+X` to cut, `Ctrl+V` / `Cmd+V` to paste, `Ctrl+D` / `Cmd+D` to duplicate, `Ctrl+A` / `Cmd+A` to select everything on the visible, unlocked layers, and `Delete` or `Backspace` to remove. With several objects selected, these commands, **Send to Layer** and dragging act on all of them, and one undo takes the whole action back. The other context menu actions need a single selected object. When one of several objects is turned, they can only be resized together at the corners.
 
 What you cut or copy stays ready to paste, on the same canvas or on another one of the project, until you cut or copy something else or reload the page.
 

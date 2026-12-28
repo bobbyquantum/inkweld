@@ -27,6 +27,7 @@ import {
 } from 'vitest';
 
 import { makeCanvas2dStub } from '../../../testing/canvas-2d-stub';
+import { pullHandle } from '../../../testing/pull-handle';
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
 import { CanvasService } from './canvas.service';
 import type { CanvasNodeHandlers } from './canvas-renderer.service';
@@ -1946,6 +1947,136 @@ describe('CanvasRendererService', () => {
       mockProjectState.canWrite.set(false);
       service.syncKonvaFromConfig([makeLayer()], objects, null, handlers);
       expect(service.transformer!.nodes()).toEqual([]);
+    });
+
+    describe('handles', () => {
+      const CORNERS = ['bottom-left', 'bottom-right', 'top-left', 'top-right'];
+      const SIDES = ['bottom-center', 'middle-left', 'middle-right'];
+      const ALL = [...CORNERS, ...SIDES, 'rotater', 'top-center'].sort();
+      const TURNABLE = [...CORNERS, 'rotater'].sort();
+
+      const rect = (id: string, overrides: Partial<CanvasShape> = {}) => ({
+        ...makeShape('rect'),
+        id,
+        ...overrides,
+      });
+
+      /** Draw the canvas and select objects on it. */
+      function select(
+        objects: CanvasShape[],
+        { layers = [makeLayer()], ids = objects.map(o => o.id) } = {}
+      ): Konva.Node[] {
+        const handlers = makeHandlers();
+        service.initStage(container, layers, objects, null, handlers);
+        const nodes = ids.map(id => service.konvaNodes.get(id)!);
+        service.attachHandles(nodes);
+        return nodes;
+      }
+
+      const shown = () =>
+        service
+          .transformer!.find('._anchor')
+          .filter(handle => handle.visible())
+          .map(handle => handle.name().split(' ')[0])
+          .sort();
+
+      it('are all there for one object, also for a turned one', () => {
+        expect(select([rect('a')])).toEqual(service.transformer!.nodes());
+        expect(shown()).toEqual(ALL);
+        service.destroyStage();
+
+        select([rect('a', { rotation: 30 })]);
+        expect(shown()).toEqual(ALL);
+      });
+
+      it.each([
+        ['locked itself', { locked: true }, {}],
+        ['on a locked layer', {}, { locked: true }],
+        ['on a hidden layer', {}, { visible: false }],
+      ])('are missing around an object %s', (_, object, layer) => {
+        const nodes = select([rect('a', object)], {
+          layers: [makeLayer(layer)],
+        });
+        expect(service.transformer!.nodes()).toEqual(nodes);
+        expect(shown()).toEqual([]);
+      });
+
+      it('go when the layer is locked, and come back', () => {
+        const [node] = select([rect('a')]);
+        const sync = (locked: boolean) =>
+          service.syncKonvaFromConfig(
+            [makeLayer({ locked })],
+            [rect('a')],
+            'a',
+            makeHandlers()
+          );
+
+        sync(true);
+        expect(shown()).toEqual([]);
+        expect(service.transformer!.nodes()).toEqual([node]);
+
+        sync(false);
+        expect(shown()).toEqual(ALL);
+      });
+
+      it('move no locked object along with the rest', () => {
+        const [free, locked, onLockedLayer] = select(
+          [
+            rect('free'),
+            rect('locked', { locked: true }),
+            rect('beneath', { layerId: 'L2' }),
+          ],
+          { layers: [makeLayer(), makeLayer({ id: 'L2', locked: true })] }
+        );
+        expect(service.transformer!.nodes()).toEqual([free]);
+
+        free.startDrag();
+        free.position({ x: 110, y: 120 });
+        // Konva pulls the rest of the selection along.
+        free.fire('dragmove');
+        free.stopDrag();
+        for (const node of [locked, onLockedLayer]) {
+          expect(node.position()).toEqual({ x: 10, y: 20 });
+        }
+      });
+
+      it('stay as they are while the same objects are selected', () => {
+        const nodes = select([rect('a'), rect('b')]);
+        const attach = vi.spyOn(service.transformer!, 'nodes');
+        const layOut = vi.spyOn(service.transformer!, 'update');
+        service.attachHandles([...nodes].reverse());
+
+        expect(attach.mock.calls.filter(([list]) => list)).toEqual([]);
+        expect(layOut).not.toHaveBeenCalled();
+      });
+
+      it.each([
+        ['upright', 0, ALL],
+        ['on its side', 90, ALL],
+        ['on its side, but for a rounding', 90.0000001, ALL],
+        ['on its head', -180, ALL],
+        ['turned', 30, TURNABLE],
+        ['turned a little', 1, TURNABLE],
+      ])('of a group with one that is %s', (_, rotation, handles) => {
+        select([rect('a'), rect('b', { rotation })]);
+        expect(shown()).toEqual(handles);
+      });
+
+      it('change nothing that a canvas could not store', () => {
+        const nodes = select([
+          rect('a'),
+          rect('b', { x: 300, y: 200, rotation: 30 }),
+        ]);
+        pullHandle(service.transformer!, 'bottom-right', 200, 90);
+
+        for (const node of nodes) {
+          expect(node.scaleX()).toBeGreaterThan(1.2);
+          expect(node.scaleY()).toBeCloseTo(node.scaleX());
+          expect(node.skewX()).toBeCloseTo(0);
+          expect(node.skewY()).toBeCloseTo(0);
+        }
+        expect(nodes[1].rotation()).toBeCloseTo(30);
+      });
     });
 
     it('opens the linked element on double-click for pins and shapes', () => {
