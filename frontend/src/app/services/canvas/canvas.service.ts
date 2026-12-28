@@ -35,6 +35,7 @@ import {
   type CanvasViewport,
   createDefaultCanvasConfig,
   createDefaultLayer,
+  isBackgroundImage,
   isLinkableObject,
   normalizeToolSettings,
 } from '@models/canvas.model';
@@ -81,6 +82,15 @@ function demoteCanvasFrames(frames: CanvasFrame[]): CanvasFrame[] {
   return frames.map(f =>
     f.kind === 'canvas' ? { ...f, kind: 'crop' as const } : f
   );
+}
+
+/**
+ * What an object lies in one pile with: all pins, which are drawn above every
+ * layer, the backdrops of a layer, or the artwork above them.
+ */
+function pileOf(obj: CanvasObject): string {
+  if (obj.type === 'pin') return 'pins';
+  return `${isBackgroundImage(obj) ? 'backdrops' : 'artwork'} of ${obj.layerId}`;
 }
 
 /** The order of a layer that goes above all others. */
@@ -754,10 +764,9 @@ export class CanvasService {
   }
 
   /**
-   * Reorder an object within its layer's z-order. Object z-order is
-   * determined by position in the `objects` array — later entries render
-   * on top. This method reorders only relative to other objects on the
-   * same layer; objects on other layers retain their relative order.
+   * Reorder an object within its pile. Object z-order is determined by
+   * position in the `objects` array — later entries render on top. Objects of
+   * other piles are passed over: nobody would see a change of places with them.
    */
   reorderObject(
     objectId: string,
@@ -765,23 +774,22 @@ export class CanvasService {
   ): void {
     const config = this.activeConfigSignal();
     if (!config) return;
-    const target = config.objects.find(o => o.id === objectId);
-    if (!target) return;
-
-    // Indices within the global objects array of all objects on this layer
-    const layerIndices: number[] = [];
-    config.objects.forEach((o, i) => {
-      if (o.layerId === target.layerId) layerIndices.push(i);
-    });
     const myGlobal = config.objects.findIndex(o => o.id === objectId);
-    const myPos = layerIndices.indexOf(myGlobal);
-    if (myPos === -1) return;
+    if (myGlobal === -1) return;
+
+    // Indices within the global objects array of all objects in this pile
+    const pile = pileOf(config.objects[myGlobal]);
+    const pileIndices: number[] = [];
+    config.objects.forEach((o, i) => {
+      if (pileOf(o) === pile) pileIndices.push(i);
+    });
+    const myPos = pileIndices.indexOf(myGlobal);
 
     const next = this.computeReorderedObjects(
       config.objects,
       myGlobal,
       myPos,
-      layerIndices,
+      pileIndices,
       direction
     );
     if (next === null) return;
@@ -793,13 +801,13 @@ export class CanvasService {
     objects: CanvasObject[],
     myGlobal: number,
     myPos: number,
-    layerIndices: number[],
+    pileIndices: number[],
     direction: 'front' | 'back' | 'forward' | 'backward'
   ): CanvasObject[] | null {
     if (direction === 'forward' || direction === 'backward') {
       const swapPos = direction === 'forward' ? myPos + 1 : myPos - 1;
-      if (swapPos < 0 || swapPos >= layerIndices.length) return null;
-      const swapGlobal = layerIndices[swapPos];
+      if (swapPos < 0 || swapPos >= pileIndices.length) return null;
+      const swapGlobal = pileIndices[swapPos];
       const next = [...objects];
       [next[myGlobal], next[swapGlobal]] = [next[swapGlobal], next[myGlobal]];
       return next;
@@ -807,7 +815,7 @@ export class CanvasService {
 
     // front / back
     const targetGlobal =
-      direction === 'front' ? layerIndices.at(-1) : layerIndices[0];
+      direction === 'front' ? pileIndices.at(-1) : pileIndices[0];
     if (targetGlobal === undefined || targetGlobal === myGlobal) return null;
     const next = [...objects];
     const [moved] = next.splice(myGlobal, 1);

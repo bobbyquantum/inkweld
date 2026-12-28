@@ -132,6 +132,10 @@ export class CanvasRendererService {
   private _resizeObserver: ResizeObserver | null = null;
   private _contentInteractive = true;
   private _contentMovable = true;
+  /** The linked object under the pointer, whose element's name is shown. */
+  private _hoveredLink: Konva.Node | null = null;
+  /** Takes the name away that a tap has shown. */
+  private _tapLabelTimer?: ReturnType<typeof setTimeout>;
 
   get stage(): Konva.Stage | null {
     return this._stage;
@@ -409,6 +413,8 @@ export class CanvasRendererService {
     this.syncLayers(layers);
     this.syncObjects(objects, handlers);
     this.applyObjectZOrder(objects);
+    // Konva sends no mouseleave for an object that went under the pointer.
+    if (this._hoveredLink && !this._hoveredLink.getStage()) this.endLinkHover();
 
     this._pageLayer?.moveToBottom();
     this._annotationsLayer?.moveToTop();
@@ -1336,16 +1342,14 @@ export class CanvasRendererService {
       if (!isMiddleOrRightButton(e)) handlers.onOpenLinkedObject?.(obj);
     });
     node.on('mouseenter', () => {
+      this._hoveredLink = node;
       this.setStageCursor('pointer');
       const name = obj.linkedElementId
         ? handlers.getElementName?.(obj.linkedElementId)
         : null;
       if (name) this.showHoverLabel(name);
     });
-    node.on('mouseleave', () => {
-      this.setStageCursor('');
-      this.hideHoverLabel();
-    });
+    node.on('mouseleave', () => this.endLinkHover());
     // Touch has no hover: a tap shows the target's name briefly instead.
     node.on('tap', () => {
       const name = obj.linkedElementId
@@ -1353,8 +1357,18 @@ export class CanvasRendererService {
         : null;
       if (!name) return;
       this.showHoverLabel(name);
-      setTimeout(() => this.hideHoverLabel(), LINK_TAP_LABEL_MS);
+      this._tapLabelTimer = setTimeout(
+        () => this.hideHoverLabel(),
+        LINK_TAP_LABEL_MS
+      );
     });
+  }
+
+  /** The pointer is on no linked object any more. */
+  private endLinkHover(): void {
+    this._hoveredLink = null;
+    this.setStageCursor('');
+    this.hideHoverLabel();
   }
 
   /** Show the linked element's name near the pointer, on the preview layer. */
@@ -1388,6 +1402,7 @@ export class CanvasRendererService {
   }
 
   private hideHoverLabel(): void {
+    clearTimeout(this._tapLabelTimer);
     const layer = this._previewLayer;
     if (!layer) return;
     layer.find('.linkHoverLabel').forEach(n => n.destroy());
@@ -1729,6 +1744,7 @@ export class CanvasRendererService {
     this._annotationsLayer = null;
     this._contentInteractive = true;
     this._contentMovable = true;
+    this._hoveredLink = null;
     this._pendingImageLoads.clear();
     this._failedImages.clear();
   }

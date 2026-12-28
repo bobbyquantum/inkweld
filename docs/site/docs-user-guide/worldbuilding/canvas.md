@@ -69,6 +69,8 @@ Layers let you organize objects independently, similar to illustration software.
 | **Add a background image** | Click **⋮** → **Add background image…** (see [Interactive Maps](./interactive-maps#background-images))            |
 | **Delete a layer**         | Click **⋮** → **Delete** (requires at least 2 layers). After you confirm, the layer's objects are deleted with it |
 
+What you draw goes on the selected layer. A canvas opens with the backmost layer that is visible and not locked, so you can draw right away when the base map is locked. When the selected layer is deleted, the next one behind it is selected.
+
 When the layers of a canvas are changed on two devices at once, for example while one of them is offline, only one of the two layer lists is kept. The drawings are not lost: whatever is on a layer that is missing from that list appears on a **Recovered layer**, in front of the others, or behind them when a background image is on it. Rename it, move it or delete it like any other layer.
 
 This works with an Inkweld Server. With **Cloud Sync** a canvas is stored in one piece. When it is changed on two devices before they sync, only the canvas of one device is kept, and what was drawn on the other is lost. Let one device finish syncing before you draw on the other.
@@ -279,7 +281,7 @@ Right-click anywhere on the canvas (or on a selected object) to open the context
 | **Duplicate**                                      | Make a copy of the selected object, slightly offset                         |
 | **Delete**                                         | Remove the selected object                                                  |
 | **Unlock**                                         | Release an object that is locked by itself, not by its layer                |
-| **Bring / Send** (front, back…)                    | Change the object's order within its layer                                  |
+| **Bring / Send** (front, back…)                    | Change the object's order in its layer, or that of a pin among the pins     |
 | **Effects…**                                       | Shadow, blend mode and more (see [Effects](#effects))                       |
 | **Send to Layer**                                  | Move the selected object to a different layer (when there is more than one) |
 | **Set as background** / **Detach from background** | Toggle whether an image is a map backdrop (images only)                     |

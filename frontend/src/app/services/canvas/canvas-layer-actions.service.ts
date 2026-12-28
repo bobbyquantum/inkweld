@@ -8,11 +8,9 @@ import { CanvasLayerService } from '@services/canvas/canvas-layer.service';
 
 /** Callbacks the host component supplies for active-layer state. */
 export interface LayerActionsCallbacks {
-  /** Currently active layer id (signal-style getter). */
-  getActiveLayerId: () => string;
   /** Update the active layer id. */
   setActiveLayerId: (id: string) => void;
-  /** Get the current sorted layers (used for next-active selection on delete). */
+  /** Get the current sorted layers. */
   getSortedLayers: () => CanvasLayer[];
 }
 
@@ -90,21 +88,8 @@ export class CanvasLayerActionsService {
     this.canvasService.updateLayer(layerId, { opacity: clamped }, options);
   }
 
-  /**
-   * Delete a layer. If the deleted layer was active, switch to the first
-   * remaining layer (or the next sibling if the first one is the deleted layer).
-   */
-  async delete(
-    layerId: string,
-    callbacks: LayerActionsCallbacks
-  ): Promise<void> {
-    const deleted = await this.canvasLayer.deleteLayer(layerId);
-    if (!deleted) return;
-    const remaining = callbacks.getSortedLayers();
-    if (remaining.length > 0 && remaining[0].id !== layerId) {
-      callbacks.setActiveLayerId(remaining[0].id);
-    } else if (remaining.length > 1) {
-      callbacks.setActiveLayerId(remaining[1].id);
-    }
+  /** Delete a layer (asks first). */
+  async delete(layerId: string): Promise<void> {
+    await this.canvasLayer.deleteLayer(layerId);
   }
 }

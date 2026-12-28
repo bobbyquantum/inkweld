@@ -10,6 +10,7 @@ import {
   HostBinding,
   inject,
   input,
+  linkedSignal,
   type OnDestroy,
   type OnInit,
   signal,
@@ -66,6 +67,7 @@ import {
   CanvasContextMenuService,
   type ContextMenuCallbacks,
 } from '@services/canvas/canvas-context-menu.service';
+import { currentLayerId } from '@services/canvas/canvas-current-layer';
 import {
   CanvasDrawingService,
   type DrawingHandlers,
@@ -385,7 +387,10 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
   private dragHandled = false;
 
   /** Currently active layer ID */
-  protected readonly activeLayerId = signal<string>('');
+  protected readonly activeLayerId = linkedSignal<CanvasLayer[], string>({
+    source: () => this.sortedLayers(),
+    computation: currentLayerId,
+  });
 
   /** Currently selected object ID */
   protected readonly selectedObjectId = signal<string | null>(null);
@@ -615,27 +620,6 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
     }
   });
 
-  /**
-   * Return the active layer ID, auto-selecting the first layer if the
-   * current value is empty or no longer exists.  Returns '' only when
-   * the canvas has no layers at all.
-   */
-  private ensureActiveLayer(): string {
-    const id = this.activeLayerId();
-    if (id) {
-      // Make sure it still exists
-      const config = this.canvasService.activeConfig();
-      if (config?.layers.some(l => l.id === id)) return id;
-    }
-    // Fallback: select the first layer
-    const layers = this.sortedLayers();
-    if (layers.length > 0) {
-      this.activeLayerId.set(layers[0].id);
-      return layers[0].id;
-    }
-    return '';
-  }
-
   /** CSS class on host for cursor styling */
   @HostBinding('class')
   get toolClass(): string {
@@ -717,16 +701,6 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
       if (!id) return;
       const element = elements.find(e => e.id === id);
       if (element) this.elementName.set(element.name);
-    });
-
-    // The active layer can go stale: the canvas may load after the tab opened,
-    // or a collaborator may delete the layer we were working on.
-    effect(() => {
-      const config = this.canvasService.activeConfig();
-      if (!config || config.layers.length === 0) return;
-      const current = this.activeLayerId();
-      if (current && config.layers.some(l => l.id === current)) return;
-      untracked(() => this.activeLayerId.set(this.sortedLayers()[0]?.id ?? ''));
     });
 
     // Re-render Konva when config changes (local edits OR remote sync), or the
@@ -863,12 +837,7 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
 
     // Load canvas config — this binds the service to the canvas so remote
     // updates re-render it live.
-    const config = this.canvasService.loadConfig(canvasId);
-
-    // Set active layer to the first layer
-    if (config.layers.length > 0) {
-      this.activeLayerId.set(config.layers[0].id);
-    }
+    this.canvasService.loadConfig(canvasId);
 
     // Initialize Konva stage after a tick so the DOM is ready
     setTimeout(() => this.initStage(), 0);
@@ -1028,7 +997,7 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
 
   private get drawingHandlers(): DrawingHandlers {
     return {
-      ensureLayer: () => this.ensureActiveLayer(),
+      ensureLayer: () => this.activeLayerId(),
       pointer: () => this.canvasRenderer.getCanvasPointerPosition(),
       onRectSelect: rect => this.selectNodesInRect(rect),
       onClearSelection: () => this.clearCanvasSelection(),
@@ -1040,7 +1009,7 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
    * would take it silently, so say why nothing is drawn instead.
    */
   private checkActiveLayerEditable(): boolean {
-    const id = this.ensureActiveLayer();
+    const id = this.activeLayerId();
     const layer = this.canvasService
       .activeConfig()
       ?.layers.find(l => l.id === id);
@@ -1141,7 +1110,7 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
 
   private get placementHandlers(): PlacementHandlers {
     return {
-      ensureLayer: () => this.ensureActiveLayer(),
+      ensureLayer: () => this.activeLayerId(),
       pointer: () => this.canvasRenderer.getCanvasPointerPosition(),
       viewportCenter: () => this.canvasRenderer.getViewportCenter(),
       elementId: () => this.elementId(),
@@ -1623,7 +1592,6 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
 
   private get layerActionsCallbacks(): LayerActionsCallbacks {
     return {
-      getActiveLayerId: () => this.activeLayerId(),
       setActiveLayerId: id => this.activeLayerId.set(id),
       getSortedLayers: () => this.sortedLayers(),
     };
@@ -1654,7 +1622,7 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
   }
 
   protected onDeleteLayer(layerId: string): Promise<void> {
-    return this.canvasLayerActions.delete(layerId, this.layerActionsCallbacks);
+    return this.canvasLayerActions.delete(layerId);
   }
 
   protected onMoveLayerUp(layerId: string): void {
@@ -2011,7 +1979,7 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
     return {
       getSelectedIds: () => this.selectedIds(),
       setSelectedIds: ids => this.setSelectedIds(ids),
-      ensureActiveLayer: () => this.ensureActiveLayer(),
+      ensureActiveLayer: () => this.activeLayerId(),
       getViewportCenter: () => this.canvasRenderer.getViewportCenter(),
       getCanvasPointerPosition: () =>
         this.canvasRenderer.getCanvasPointerPosition(),

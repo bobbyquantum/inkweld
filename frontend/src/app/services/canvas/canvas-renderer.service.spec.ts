@@ -5,6 +5,7 @@ import type {
   CanvasFrame,
   CanvasImage,
   CanvasLayer,
+  CanvasObject,
   CanvasPath,
   CanvasPin,
   CanvasShape,
@@ -2188,6 +2189,69 @@ describe('CanvasRendererService', () => {
 
       service.konvaNodes.get('p1')!.fire('mouseleave');
       expect(service.previewLayer!.findOne('.linkHoverLabel')).toBeUndefined();
+    });
+
+    describe('the name of what the pointer is on', () => {
+      const layers = [makeLayer(), makeLayer({ id: 'L2', order: 1 })];
+      const linkedElementId = 'el-1';
+      const region = { ...makeShape('rect'), id: 'r1', layerId: 'L2' };
+      const pin = makePin({ id: 'p1', linkedElementId: 'el-2' });
+      const objects = [{ ...region, linkedElementId }, pin];
+      let handlers: CanvasNodeHandlers;
+
+      /** The name that is shown, and the pointer's shape. */
+      const shown = () => [
+        service
+          .previewLayer!.find<Konva.Label>('.linkHoverLabel')
+          .map(label => label.getText().text())
+          .join(),
+        container.style.cursor,
+      ];
+      const sync = (to: CanvasLayer[], what: CanvasObject[]) =>
+        service.syncKonvaFromConfig(to, what, null, handlers);
+
+      afterEach(() => {
+        vi.useRealTimers();
+      });
+
+      beforeEach(() => {
+        handlers = {
+          ...makeHandlers(),
+          getElementName: id => (id === 'el-1' ? 'Veyra' : 'Harbour'),
+        };
+        service.initStage(container, layers, objects, null, handlers);
+        service.stage!.setPointersPositions({ clientX: 10, clientY: 10 });
+      });
+
+      it('stays while the object is there', () => {
+        service.konvaNodes.get('r1')!.fire('mouseenter');
+        sync(layers, [{ ...objects[0], x: 90 }]);
+        expect(shown()).toEqual(['Veyra', 'pointer']);
+      });
+
+      it.each([
+        ['the object', layers, [pin]],
+        ['its layer', layers.slice(0, 1), objects],
+        ['its link', layers, [region, pin]],
+      ])('goes with %s', (_, nextLayers, nextObjects) => {
+        service.konvaNodes.get('r1')!.fire('mouseenter');
+        expect(shown()).toEqual(['Veyra', 'pointer']);
+
+        sync(nextLayers, nextObjects);
+        expect(shown()).toEqual(['', '']);
+      });
+
+      it('stays for a moment after a tap, also when the one before is over', () => {
+        vi.useFakeTimers();
+        service.konvaNodes.get('r1')!.fire('tap');
+        vi.advanceTimersByTime(1000);
+        service.konvaNodes.get('p1')!.fire('tap');
+        vi.advanceTimersByTime(1000);
+        expect(shown()[0]).toBe('Harbour');
+
+        vi.advanceTimersByTime(500);
+        expect(shown()[0]).toBe('');
+      });
     });
 
     it('applies solid, linear and radial shape fills', () => {

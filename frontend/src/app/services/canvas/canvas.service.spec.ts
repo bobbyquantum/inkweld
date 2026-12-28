@@ -16,6 +16,7 @@ import { createCoverSourceMock } from '../../../testing/cover-source.mock';
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
 import {
   type CanvasFrame,
+  type CanvasObject,
   type CanvasPin,
   type CanvasShape,
   type CanvasText,
@@ -1190,6 +1191,50 @@ describe('CanvasService', () => {
       service.reorderObject('a', 'front');
       const ids = service.activeConfig()!.objects.map(o => o.id);
       expect(ids).toEqual(['b', 'x', 'c', 'a']);
+    });
+
+    describe('on a map with a backdrop and pins', () => {
+      const ids = () => service.activeConfig()!.objects.map(o => o.id);
+
+      beforeEach(() => {
+        const { layer1: layerId, layer2 } = setupReorderFixture();
+        const backdrop = { ...makeTextObject(), type: 'image' };
+        service.saveConfig({
+          ...service.activeConfig()!,
+          objects: [
+            makeTextObject({ id: 'a', layerId }),
+            makePinObject({ id: 'pin-1', layerId }),
+            { ...backdrop, id: 'map', layerId, isBackground: true },
+            makeTextObject({ id: 'b', layerId }),
+            makePinObject({ id: 'pin-2', layerId: layer2 }),
+            makeTextObject({ id: 'c', layerId }),
+          ] as CanvasObject[],
+        });
+      });
+
+      it.each([
+        ['a', 'forward', 'b pin-1 map a pin-2 c'],
+        ['c', 'backward', 'a pin-1 map c pin-2 b'],
+        ['a', 'front', 'pin-1 map b pin-2 c a'],
+        ['c', 'back', 'c a pin-1 map b pin-2'],
+        // Pins lie in one pile, whatever layer they were placed on
+        ['pin-1', 'forward', 'a pin-2 map b pin-1 c'],
+        ['pin-2', 'back', 'a pin-2 pin-1 map b c'],
+      ] as const)('%s, %s: changes what is seen', (id, direction, order) => {
+        service.reorderObject(id, direction);
+        expect(ids().join(' ')).toBe(order);
+      });
+
+      it.each([
+        ['map', 'forward'],
+        ['map', 'back'],
+        ['a', 'backward'],
+        ['pin-2', 'front'],
+      ] as const)('%s, %s: is no step to undo', (id, direction) => {
+        mockProjectState.applyCanvasEdit.mockClear();
+        service.reorderObject(id, direction);
+        expect(mockProjectState.applyCanvasEdit).not.toHaveBeenCalled();
+      });
     });
 
     it('is a no-op at the front edge', () => {

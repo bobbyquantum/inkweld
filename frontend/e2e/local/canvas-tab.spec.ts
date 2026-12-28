@@ -954,6 +954,58 @@ test.describe('Canvas Tab', () => {
     });
   });
 
+  test('order: the current layer stays, and pins are passed over', async ({
+    localPageWithProject: page,
+  }) => {
+    await createCanvasAndOpen(page);
+    const layers = page.getByTestId('layer-item');
+    const objects = page.getByTestId('object-item');
+    const stage = page.getByTestId('canvas-stage');
+
+    await test.step('it stays when another layer is deleted', async () => {
+      await page.getByTestId('add-layer-button').click();
+      await page.getByTestId('add-layer-button').click();
+      await expect(layers.nth(2)).toHaveClass(/active/);
+
+      await layers.nth(1).getByTestId('layer-menu-button').click();
+      await page.getByTestId('layer-delete').click();
+      await page.getByTestId('confirm-delete-button').click();
+      await expect(layers).toHaveCount(2);
+      await expect(layers.nth(1)).toHaveClass(/active/);
+    });
+
+    await test.step('a canvas opens on a layer that can be drawn on', async () => {
+      await layers.first().getByTestId('layer-lock').click();
+      await page.getByTestId('element-README').click();
+      await expect(layers).toHaveCount(0);
+      await page.getByTestId('element-My Canvas').click();
+      await expect(layers.nth(1)).toHaveClass(/active/);
+    });
+
+    await test.step('one step forward is enough to see it', async () => {
+      const place = async (tool: string, x: number) => {
+        await page.getByTestId('canvas-toolbar').getByTestId(tool).click();
+        if (tool === 'shape-tool') await page.getByTestId('shape-rect').click();
+        await stage.click({ position: { x, y: 300 } });
+        if (tool === 'pin-tool') {
+          await page.getByTestId('canvas-pin-confirm').click();
+        }
+      };
+      await place('shape-tool', 300);
+      await place('pin-tool', 500);
+      await place('pin-tool', 600);
+      await place('shape-tool', 340);
+      await expect(objects).toHaveCount(2);
+      await expect(page.getByTestId('pin-item')).toHaveCount(2);
+
+      await page.getByTestId('select-tool').click();
+      await objects.first().click();
+      await stage.click({ button: 'right', position: { x: 800, y: 600 } });
+      await page.getByTestId('object-bring-forward').click();
+      await expect(objects.nth(1)).toHaveClass(/selected/);
+    });
+  });
+
   test('undo: the relationship of a linked pin goes and comes back with it', async ({
     localPageWithProject: page,
   }) => {
@@ -996,8 +1048,10 @@ test.describe('Canvas Tab', () => {
     await test.step('a deleted pin comes back with its relationship', async () => {
       await toolbar.getByTestId('select-tool').click();
       await stage.click({ position: { x: 400, y: 300 } });
+      await expect(stage).toHaveCSS('cursor', 'pointer');
       await page.keyboard.press('Delete');
       await expect(pins).toHaveCount(0);
+      await expect(stage).not.toHaveCSS('cursor', 'pointer');
       await page.keyboard.press('Control+z');
       await expect(pins).toHaveCount(1);
 

@@ -9,6 +9,7 @@ import {
   type CanvasConfig,
   type CanvasFrame,
   type CanvasImage,
+  type CanvasLayer,
   type CanvasObject,
   type CanvasPath,
   type CanvasPin,
@@ -1193,17 +1194,6 @@ describe('CanvasTabComponent', () => {
       expect(mockCanvasService.addObjects).toHaveBeenCalledTimes(2);
     });
 
-    it('should auto-select the first layer when pasting with no active layer', () => {
-      component['selectedObjectId'].set('shape-1');
-      component['onCopy']();
-      component['activeLayerId'].set('');
-
-      component['onPaste']();
-
-      expect(component['activeLayerId']()).toBe(defaultConfig.layers[0].id);
-      expect(mockCanvasService.addObjects).toHaveBeenCalled();
-    });
-
     describe('when a multi-selection changes under the user', () => {
       const other = { ...testObj, id: 'shape-2', x: 200 };
       const third = { ...testObj, id: 'shape-3', x: 400 };
@@ -1886,44 +1876,6 @@ describe('CanvasTabComponent', () => {
   });
 
   // ─────────────────────────────────────────────────────────────────────────
-  // ensureActiveLayer
-  // ─────────────────────────────────────────────────────────────────────────
-
-  describe('ensureActiveLayer', () => {
-    it('should return the current activeLayerId when it exists in the config', () => {
-      fixture.detectChanges();
-      const layerId = defaultConfig.layers[0].id;
-      component['activeLayerId'].set(layerId);
-      expect(component['ensureActiveLayer']()).toBe(layerId);
-    });
-
-    it('should fall back to the first layer when activeLayerId is stale', () => {
-      fixture.detectChanges();
-      component['activeLayerId'].set('nonexistent-layer');
-      const result = component['ensureActiveLayer']();
-      expect(result).toBe(defaultConfig.layers[0].id);
-      expect(component['activeLayerId']()).toBe(defaultConfig.layers[0].id);
-    });
-
-    it('should fall back to the first layer when activeLayerId is empty', () => {
-      fixture.detectChanges();
-      component['activeLayerId'].set('');
-      const result = component['ensureActiveLayer']();
-      expect(result).toBe(defaultConfig.layers[0].id);
-    });
-
-    it('should return empty string when config has no layers', () => {
-      mockCanvasService.activeConfig.set({
-        ...defaultConfig,
-        layers: [],
-      });
-      fixture.detectChanges();
-      component['activeLayerId'].set('');
-      expect(component['ensureActiveLayer']()).toBe('');
-    });
-  });
-
-  // ─────────────────────────────────────────────────────────────────────────
   // Pin-Aware Clipboard Operations
   // ─────────────────────────────────────────────────────────────────────────
 
@@ -2455,75 +2407,6 @@ describe('CanvasTabComponent', () => {
   // onDeleteLayer – post-delete layer selection
   // ─────────────────────────────────────────────────────────────────────────
 
-  describe('onDeleteLayer post-delete selection', () => {
-    it('should select first remaining layer after deletion', async () => {
-      const config: CanvasConfig = {
-        ...defaultConfig,
-        layers: [
-          {
-            id: 'layer-a',
-            name: 'A',
-            order: 0,
-            visible: true,
-            locked: false,
-            opacity: 1,
-          },
-          {
-            id: 'layer-b',
-            name: 'B',
-            order: 1,
-            visible: true,
-            locked: false,
-            opacity: 1,
-          },
-        ],
-      };
-      mockCanvasService.activeConfig.set(config);
-      mockDialog.open.mockReturnValue({
-        afterClosed: () => of(true),
-      } as MatDialogRef<unknown>);
-
-      // Delete layer-b; layer-a remains first and is not the deleted one
-      await component['onDeleteLayer']('layer-b');
-
-      expect(component['activeLayerId']()).toBe('layer-a');
-    });
-
-    it('should select second layer when first layer is the deleted one', async () => {
-      const config: CanvasConfig = {
-        ...defaultConfig,
-        layers: [
-          {
-            id: 'layer-a',
-            name: 'A',
-            order: 0,
-            visible: true,
-            locked: false,
-            opacity: 1,
-          },
-          {
-            id: 'layer-b',
-            name: 'B',
-            order: 1,
-            visible: true,
-            locked: false,
-            opacity: 1,
-          },
-        ],
-      };
-      mockCanvasService.activeConfig.set(config);
-      mockDialog.open.mockReturnValue({
-        afterClosed: () => of(true),
-      } as MatDialogRef<unknown>);
-
-      // Delete layer-a; it's still first in sortedLayers (not yet removed from signal),
-      // so fallback to second remaining layer
-      await component['onDeleteLayer']('layer-a');
-
-      expect(component['activeLayerId']()).toBe('layer-b');
-    });
-  });
-
   // ─────────────────────────────────────────────────────────────────────────
   // handleStageClick – tool dispatch branches
   // ─────────────────────────────────────────────────────────────────────────
@@ -2848,36 +2731,55 @@ describe('CanvasTabComponent', () => {
   });
 
   describe('active layer', () => {
-    it('adopts the first layer when the canvas loads after the tab', () => {
-      fixture.detectChanges();
-      component['activeLayerId'].set('layer-from-a-default-config');
+    const layer = (id: string, order: number, locked = false): CanvasLayer => ({
+      id,
+      name: id,
+      visible: true,
+      locked,
+      opacity: 1,
+      order,
+    });
+    const map = layer('map', 0, true);
+    const [coast, rivers, towns] = ['coast', 'rivers', 'towns'].map((id, i) =>
+      layer(id, i + 1)
+    );
+    const active = () => component['activeLayerId']();
 
-      const config = mockCanvasService.activeConfig();
-      mockCanvasService.activeConfig.set({
-        ...config!,
-        layers: [
-          {
-            id: 'real-layer',
-            name: 'Loaded',
-            visible: true,
-            locked: false,
-            opacity: 1,
-            order: 0,
-          },
-        ],
-      });
+    /** The canvas gets these layers: it is loaded, or somebody changes it. */
+    const show = (...layers: CanvasLayer[]) => {
+      mockCanvasService.activeConfig.update(config => ({ ...config!, layers }));
       fixture.detectChanges();
+    };
 
-      expect(component['activeLayerId']()).toBe('real-layer');
+    it('can be drawn on when the canvas loads after the tab', () => {
+      fixture.detectChanges();
+      show(towns, map, rivers);
+      expect(active()).toBe('rivers');
+      expect(component['checkActiveLayerEditable']()).toBe(true);
     });
 
-    it('leaves a still-valid active layer alone', () => {
-      fixture.detectChanges();
-      const layerId = mockCanvasService.activeConfig()!.layers[0].id;
-      component['activeLayerId'].set(layerId);
+    it('stays when another layer is deleted', async () => {
+      mockCanvasService.removeLayer.mockImplementationOnce((id: string) => {
+        show(...[coast, rivers, towns].filter(l => l.id !== id));
+      });
+      show(coast, rivers, towns);
+      component['onSelectLayer']('towns');
 
-      fixture.detectChanges();
-      expect(component['activeLayerId']()).toBe(layerId);
+      await component['onDeleteLayer']('rivers');
+      expect(active()).toBe('towns');
+    });
+
+    it('is followed by the one below it, not by the lowest', () => {
+      show(coast, rivers, towns);
+      component['onSelectLayer']('towns');
+
+      show(coast, rivers);
+      expect(active()).toBe('rivers');
+    });
+
+    it('is none on a canvas without layers', () => {
+      show();
+      expect(active()).toBe('');
     });
   });
 
