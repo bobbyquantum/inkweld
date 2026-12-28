@@ -128,7 +128,8 @@ export class CanvasRendererService {
   private readonly _frameNodes = new Map<string, Konva.Group>();
   private _frameTransformer: Konva.Transformer | null = null;
   private _editingFrameId: string | null = null;
-  private readonly _objectStructures = new Map<string, string>();
+  /** What each node was drawn from last. */
+  private readonly _drawnObjects = new Map<string, CanvasObject>();
   private _resizeObserver: ResizeObserver | null = null;
   private _contentInteractive = true;
   private _contentMovable = true;
@@ -379,10 +380,7 @@ export class CanvasRendererService {
       const node = this.createKonvaNode(obj, handlers);
       if (node) {
         this._konvaNodes.set(obj.id, node);
-        this._objectStructures.set(
-          obj.id,
-          CanvasRendererService.getObjectStructure(obj)
-        );
+        this._drawnObjects.set(obj.id, obj);
         kLayer.add(node);
       }
     }
@@ -443,7 +441,7 @@ export class CanvasRendererService {
         if (node.getLayer() === kLayer) {
           this.detachFromTransformer(node);
           this._konvaNodes.delete(objId);
-          this._objectStructures.delete(objId);
+          this._drawnObjects.delete(objId);
           this._failedImages.delete(objId);
         }
       }
@@ -485,7 +483,7 @@ export class CanvasRendererService {
       this.detachFromTransformer(node);
       node.destroy();
       this._konvaNodes.delete(id);
-      this._objectStructures.delete(id);
+      this._drawnObjects.delete(id);
       this._failedImages.delete(id);
     }
   }
@@ -500,10 +498,10 @@ export class CanvasRendererService {
     kLayer: Konva.Layer,
     handlers: CanvasNodeHandlers
   ): void {
-    const structure = CanvasRendererService.getObjectStructure(obj);
+    const drawn = this._drawnObjects.get(obj.id);
     let node = this._konvaNodes.get(obj.id) ?? null;
 
-    if (node && this._objectStructures.get(obj.id) !== structure) {
+    if (node && drawn && !CanvasRendererService.hasSameNode(drawn, obj)) {
       this.detachFromTransformer(node);
       node.destroy();
       this._konvaNodes.delete(obj.id);
@@ -515,7 +513,7 @@ export class CanvasRendererService {
       const created = this.createKonvaNode(obj, handlers);
       if (!created) return;
       this._konvaNodes.set(obj.id, created);
-      this._objectStructures.set(obj.id, structure);
+      this._drawnObjects.set(obj.id, obj);
       kLayer.add(created);
       return;
     }
@@ -528,7 +526,11 @@ export class CanvasRendererService {
       this.isInHand(node)
     );
     this.updateDraggable(node);
+    // An object never changes in place, so the same one looks the same. With a
+    // thousand strokes, working out the ink of all takes longer than the rest.
+    if (drawn === obj) return;
     CanvasRendererService.applyStyle(node, obj);
+    this._drawnObjects.set(obj.id, obj);
   }
 
   /** Show an object where it is stored, after a gesture that was cancelled. */
@@ -906,7 +908,7 @@ export class CanvasRendererService {
     this._annotationsLayer?.destroyChildren();
     this._konvaLayers.clear();
     this._konvaNodes.clear();
-    this._objectStructures.clear();
+    this._drawnObjects.clear();
     this._failedImages.clear();
 
     this.buildKonvaLayers(layers);
@@ -926,6 +928,15 @@ export class CanvasRendererService {
         this._selectionLayer?.batchDraw();
       }
     }
+  }
+
+  /** Whether an object can go on using the node it was drawn with before. */
+  private static hasSameNode(before: CanvasObject, now: CanvasObject): boolean {
+    return (
+      before === now ||
+      CanvasRendererService.getObjectStructure(before) ===
+        CanvasRendererService.getObjectStructure(now)
+    );
   }
 
   /**
@@ -1733,7 +1744,7 @@ export class CanvasRendererService {
     }
     this._konvaLayers.clear();
     this._konvaNodes.clear();
-    this._objectStructures.clear();
+    this._drawnObjects.clear();
     this._frameNodes.clear();
     this._frameTransformer = null;
     this._editingFrameId = null;

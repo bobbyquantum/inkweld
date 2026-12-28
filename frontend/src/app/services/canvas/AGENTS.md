@@ -57,6 +57,12 @@ delta instead of a rewrite of the whole element array.
   in place. So an object in the user's hand keeps its place, size and turn
   (`isInHand`), and a node's handlers must not trust the object they were made
   with: pass its id on and look it up.
+- **A detailed map has thousands of strokes**, and what is done for all of them
+  after each one holds up the pen. So a node is only styled again when its object
+  is another one than before: never change an object in place. The tab's template
+  doesn't listen for movements of the pointer, or Angular checks the whole tab a
+  hundred times a second: that is up to `canvas-stage-events.service.ts`. And the
+  list of the objects only draws the rows that are near.
 - **Whether a node can be dragged is up to the renderer** (`updateDraggable`),
   since the Pan tool holds everything in its place. Don't call `draggable()` on a
   node elsewhere: note in `inkMovable` whether the object may be moved at all.

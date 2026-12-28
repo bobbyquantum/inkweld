@@ -25,19 +25,28 @@ export interface StageEventCallbacks {
    * is held, so the host can position a brush cursor. `null` on pointer-out.
    */
   onPointerFrame?: (position: { x: number; y: number } | null) => void;
+  /** Called when one finger rests on the canvas, with its place on the page. */
+  onLongPress?: (clientX: number, clientY: number) => void;
 }
 
 /** Ignore touch input for this long after the stylus was last used. */
 const PEN_GRACE_MS = 1200;
+
+/** How long a finger rests before that is a long press. */
+const LONG_PRESS_MS = 500;
+
+/** How far a resting finger may still wander, in px. */
+const LONG_PRESS_SLOP_PX = 8;
 
 /** Wheel deltas are scaled down to a comfortable pan speed. */
 const WHEEL_PAN_FACTOR = 1;
 
 /**
  * Component-scoped service that wires Konva stage event listeners
- * (wheel zoom and pan, pinch, click-to-deselect, drawing pointer events)
- * to the supplied callbacks. Keeps stage event boilerplate out of the
- * canvas tab component.
+ * (wheel zoom and pan, pinch, long press, click-to-deselect, drawing pointer
+ * events) to the supplied callbacks. Keeps stage event boilerplate out of the
+ * canvas tab component. Its template must not listen to a movement of the
+ * pointer: Angular then checks all of the tab a hundred times a second.
  *
  * Pointer events are used rather than separate mouse and touch handlers, so a
  * stylus reports real pressure and tilt, and the drawing tools get one
@@ -72,6 +81,13 @@ export class CanvasStageEventsService {
    */
   private navigating = false;
 
+  /** The finger that may turn out to rest on the canvas. */
+  private resting: {
+    timer: ReturnType<typeof setTimeout>;
+    clientX: number;
+    clientY: number;
+  } | null = null;
+
   /** Two-finger gesture state. */
   private pinchDistance: number | null = null;
   private pinchCenter: { x: number; y: number } | null = null;
@@ -89,6 +105,7 @@ export class CanvasStageEventsService {
     this.endGesture();
     this.navigating = false;
     this.endPinch();
+    this.endRest();
   }
 
   /** Attach all stage listeners. Safe to call once per stage. */
@@ -146,9 +163,9 @@ export class CanvasStageEventsService {
   }
 
   /**
-   * Pinch to zoom and two-finger pan, with every tool. From the second finger
-   * until all are lifted nothing reaches Konva: it would drag what lies under
-   * the fingers, and report a tap for each one.
+   * A long press, and with every tool pinch to zoom and two-finger pan. From
+   * the second finger until all are lifted nothing reaches Konva: it would drag
+   * what lies under the fingers, and report a tap for each one.
    */
   private attachTouchListeners(
     stage: Konva.Stage,
@@ -157,6 +174,7 @@ export class CanvasStageEventsService {
     const container = stage.container();
 
     const onTouchStart = (evt: TouchEvent) => {
+      this.awaitLongPress(evt, callbacks);
       // A palm beside the pen isn't a second finger.
       this.navigating = evt.targetTouches.length > 1 && !this.isPenInUse();
       if (!this.navigating) return;
@@ -166,6 +184,7 @@ export class CanvasStageEventsService {
     };
 
     const onTouchMove = (evt: TouchEvent) => {
+      this.endRestWhenMoved(evt);
       if (!this.navigating) return;
       evt.stopPropagation();
       if (evt.targetTouches.length < 2) return;
@@ -173,19 +192,58 @@ export class CanvasStageEventsService {
       this.pinch(evt.targetTouches, stage, callbacks);
     };
 
-    const onTouchEnd = () => this.endPinch();
+    const onTouchEnd = () => {
+      this.endPinch();
+      this.endRest();
+    };
+
+    const onContextMenu = () => this.endRest();
 
     container.addEventListener('touchstart', onTouchStart, true);
     container.addEventListener('touchmove', onTouchMove, true);
     container.addEventListener('touchend', onTouchEnd, true);
     container.addEventListener('touchcancel', onTouchEnd, true);
+    // Android asks for the menu by itself then.
+    container.addEventListener('contextmenu', onContextMenu, true);
 
     this.detachTouchListeners = () => {
       container.removeEventListener('touchstart', onTouchStart, true);
       container.removeEventListener('touchmove', onTouchMove, true);
       container.removeEventListener('touchend', onTouchEnd, true);
       container.removeEventListener('touchcancel', onTouchEnd, true);
+      container.removeEventListener('contextmenu', onContextMenu, true);
     };
+  }
+
+  /** Touch has no right-click: a finger that rests on the canvas is one. */
+  private awaitLongPress(
+    evt: TouchEvent,
+    callbacks: StageEventCallbacks
+  ): void {
+    this.endRest();
+    if (evt.targetTouches.length !== 1 || this.isPenInUse()) return;
+    const { clientX, clientY } = evt.targetTouches[0];
+    const timer = setTimeout(() => {
+      this.resting = null;
+      callbacks.onLongPress?.(clientX, clientY);
+    }, LONG_PRESS_MS);
+    this.resting = { timer, clientX, clientY };
+  }
+
+  /** A finger that moves is dragging something, or pans. */
+  private endRestWhenMoved({ targetTouches }: TouchEvent): void {
+    if (!this.resting) return;
+    const { clientX, clientY } = targetTouches[0];
+    const moved = Math.hypot(
+      clientX - this.resting.clientX,
+      clientY - this.resting.clientY
+    );
+    if (moved > LONG_PRESS_SLOP_PX) this.endRest();
+  }
+
+  private endRest(): void {
+    clearTimeout(this.resting?.timer);
+    this.resting = null;
   }
 
   /**
@@ -228,6 +286,7 @@ export class CanvasStageEventsService {
     // Losing the window entirely abandons whatever was in flight.
     const onAbort = () => {
       this.endPinch();
+      this.endRest();
       this.abandonGesture(callbacks);
     };
 

@@ -593,6 +593,31 @@ describe('LocalElementSyncProvider', () => {
       ).toEqual(['b', 'c']);
     });
 
+    it('reads a canvas again only when it has changed since its last edit', async () => {
+      await provider.connect(config);
+      provider.updateElements([canvasElement]);
+      const parse = vi.spyOn(JSON, 'parse');
+      const draw = (id: string) =>
+        provider.applyCanvasEdit('canvas-1', { upserts: [makePath(id)] });
+      const ids = () =>
+        provider.getCanvasContents('canvas-1')?.objects.map(o => o.id);
+
+      draw('a');
+      draw('b');
+      draw('c');
+      expect(parse).not.toHaveBeenCalled();
+      expect(ids()).toEqual(['a', 'b', 'c']);
+
+      // The element as it was with one stroke, say from a snapshot
+      const [element] = provider.getElements();
+      const metadata = {
+        canvasConfig: JSON.stringify({ layers, objects: [makePath('a')] }),
+      };
+      provider.updateElements([{ ...element, metadata }]);
+      draw('d');
+      expect(ids()).toEqual(['a', 'd']);
+    });
+
     it('warns when the element does not exist', async () => {
       await provider.connect(config);
 

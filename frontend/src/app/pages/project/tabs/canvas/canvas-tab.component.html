@@ -55,7 +55,7 @@
 
     <!-- Expanded sidebar -->
     @if (sidebarOpen() && projectState.canWrite()) {
-      <aside class="canvas-sidebar" data-testid="canvas-sidebar">
+      <aside #sidebar class="canvas-sidebar" data-testid="canvas-sidebar">
         <!-- Header -->
         <div class="sidebar-header">
           <mat-icon class="header-icon">{{ canvasIcon() }}</mat-icon>
@@ -236,84 +236,14 @@
             }}</span>
             <span class="object-count">{{ activeLayerObjects().length }}</span>
           </div>
-          <div
-            class="objects-list"
+          <app-canvas-object-list
             [class.section-collapsed]="isSectionCollapsed('objects')"
-            [attr.role]="activeLayerObjects().length > 0 ? 'listbox' : null"
-            [attr.aria-label]="
-              activeLayerObjects().length > 0
-                ? ('canvas.sidebar.objectsAria' | transloco)
-                : null
-            ">
-            @for (obj of activeLayerObjects(); track obj.id) {
-              <div
-                role="option"
-                class="object-item"
-                data-testid="object-item"
-                [class.selected]="isObjectSelected(obj.id)"
-                tabindex="0"
-                [attr.aria-selected]="isObjectSelected(obj.id)"
-                [attr.aria-current]="
-                  isObjectSelected(obj.id) ? 'location' : null
-                "
-                (click)="onSelectObject(obj.id)"
-                (keydown.enter)="onSelectObject(obj.id)">
-                <mat-icon class="object-icon">{{
-                  getObjectIcon(obj)
-                }}</mat-icon>
-                <span class="object-name">{{
-                  obj.name || getObjectLabel(obj)
-                }}</span>
-                @if (obj.locked) {
-                  <mat-icon
-                    role="img"
-                    aria-hidden="false"
-                    class="object-icon"
-                    data-testid="object-locked"
-                    [attr.aria-label]="
-                      'canvas.sidebar.objectLocked' | transloco
-                    "
-                    [matTooltip]="'canvas.sidebar.objectLocked' | transloco"
-                    >lock</mat-icon
-                  >
-                }
-                @if (obj.type === 'image') {
-                  <button
-                    mat-icon-button
-                    appTooltipAriaLabel
-                    class="object-action"
-                    data-testid="object-background-toggle"
-                    [matTooltip]="
-                      (obj.isBackground
-                        ? 'canvas.sidebar.detachBackground'
-                        : 'canvas.sidebar.setAsBackground'
-                      ) | transloco
-                    "
-                    (click)="onToggleObjectBackground(obj.id, $event)">
-                    <mat-icon>{{
-                      obj.isBackground ? 'flip_to_front' : 'wallpaper'
-                    }}</mat-icon>
-                  </button>
-                }
-                <button
-                  mat-icon-button
-                  appTooltipAriaLabel
-                  class="object-action"
-                  data-testid="object-delete-button"
-                  [matTooltip]="'delete' | transloco"
-                  (click)="onDeleteObject(obj.id, $event)">
-                  <mat-icon>delete</mat-icon>
-                </button>
-              </div>
-            } @empty {
-              <div class="empty-state" data-testid="objects-empty">
-                <p>{{ 'canvas.sidebar.noObjects' | transloco }}</p>
-                <p class="hint">
-                  {{ 'canvas.sidebar.noObjectsHint' | transloco }}
-                </p>
-              </div>
-            }
-          </div>
+            [objects]="activeLayerObjects()"
+            [selectedIds]="selection()"
+            [scroller]="sidebar"
+            (picked)="onSelectObject($event)"
+            (deleted)="onDeleteObject($event)"
+            (backgroundToggled)="onToggleObjectBackground($event)" />
         </div>
 
         <!-- Pins section (annotations, independent of layers) -->
@@ -341,18 +271,18 @@
             <span class="object-count">{{ allPins().length }}</span>
           </div>
           <div
-            class="objects-list"
+            class="pins-list"
             [class.section-collapsed]="isSectionCollapsed('pins')"
             [attr.aria-label]="'canvas.sidebar.pinsAria' | transloco">
             @for (pin of allPins(); track pin.id) {
               <div
                 class="object-item"
                 data-testid="pin-item"
-                [class.selected]="isObjectSelected(pin.id)">
+                [class.selected]="selection().has(pin.id)">
                 <button
                   type="button"
                   class="row-select"
-                  [attr.aria-pressed]="isObjectSelected(pin.id)"
+                  [attr.aria-pressed]="selection().has(pin.id)"
                   (click)="onSelectObject(pin.id)">
                   <mat-icon class="object-icon">place</mat-icon>
                   <span class="object-name">{{
@@ -388,7 +318,7 @@
                   class="object-action"
                   data-testid="pin-delete-button"
                   [matTooltip]="'delete' | transloco"
-                  (click)="onDeleteObject(pin.id, $event)">
+                  (click)="onDeleteObject(pin.id)">
                   <mat-icon>delete</mat-icon>
                 </button>
               </div>
@@ -917,11 +847,6 @@
           [class.has-page-frame]="hasCanvasSize()"
           [style.background-color]="stageBackground()"
           (contextmenu)="onContextMenu($event)"
-          (pointerdown)="onStagePointerDown($event)"
-          (pointermove)="onStagePointerMove($event)"
-          (pointerup)="cancelLongPress()"
-          (pointercancel)="cancelLongPress()"
-          (pointerleave)="cancelLongPress()"
           (dragstart)="$event.preventDefault()"></div>
         <div
           class="brush-cursor"

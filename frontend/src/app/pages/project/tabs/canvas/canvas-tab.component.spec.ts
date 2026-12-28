@@ -596,8 +596,7 @@ describe('CanvasTabComponent', () => {
 
     it('should delegate delete object to service', () => {
       component['selectedObjectId'].set('obj-1');
-      const event = new Event('click');
-      component['onDeleteObject']('obj-1', event);
+      component['onDeleteObject']('obj-1');
 
       expect(mockCanvasService.removeObject).toHaveBeenCalledWith('obj-1');
       expect(component['selectedObjectId']()).toBeNull();
@@ -696,215 +695,6 @@ describe('CanvasTabComponent', () => {
         'canvasSidebarOpen',
         String(component['sidebarOpen']())
       );
-    });
-  });
-
-  // ─────────────────────────────────────────────────────────────────────────
-  // Object Icons & Labels
-  // ─────────────────────────────────────────────────────────────────────────
-
-  describe('getObjectIcon', () => {
-    it('should return correct icon for each type', () => {
-      const base = {
-        id: 'x',
-        layerId: 'l',
-        x: 0,
-        y: 0,
-        rotation: 0,
-        scaleX: 1,
-        scaleY: 1,
-        visible: true,
-        locked: false,
-      };
-      expect(
-        component['getObjectIcon']({
-          ...base,
-          type: 'image',
-          src: '',
-          width: 1,
-          height: 1,
-        })
-      ).toBe('image');
-      expect(
-        component['getObjectIcon']({
-          ...base,
-          type: 'text',
-          text: '',
-          fontSize: 16,
-          fontFamily: 'Arial',
-          fontStyle: 'normal',
-          fill: '#000',
-          width: 100,
-          align: 'left',
-        })
-      ).toBe('title');
-      expect(
-        component['getObjectIcon']({
-          ...base,
-          type: 'path',
-          points: [],
-          stroke: '#000',
-          strokeWidth: 2,
-          closed: false,
-          tension: 0,
-        })
-      ).toBe('draw');
-      expect(
-        component['getObjectIcon']({
-          ...base,
-          type: 'shape',
-          shapeType: 'rect',
-          width: 50,
-          height: 50,
-          fill: '#fff',
-          stroke: '#000',
-          strokeWidth: 1,
-        })
-      ).toBe('crop_square');
-      expect(
-        component['getObjectIcon']({
-          ...base,
-          type: 'pin',
-          label: 'Pin',
-          icon: 'place',
-          color: '#f00',
-        })
-      ).toBe('place');
-    });
-  });
-
-  describe('getObjectLabel', () => {
-    it('should return Image for image objects', () => {
-      const obj: CanvasImage = {
-        id: 'x',
-        layerId: 'l',
-        type: 'image',
-        x: 0,
-        y: 0,
-        rotation: 0,
-        scaleX: 1,
-        scaleY: 1,
-        visible: true,
-        locked: false,
-        src: 'image.png',
-        width: 100,
-        height: 100,
-      };
-
-      expect(component['getObjectLabel'](obj)).toBe('Image');
-    });
-
-    it('should return text content for text objects', () => {
-      const obj: CanvasText = {
-        id: 'x',
-        layerId: 'l',
-        type: 'text',
-        x: 0,
-        y: 0,
-        rotation: 0,
-        scaleX: 1,
-        scaleY: 1,
-        visible: true,
-        locked: false,
-        text: 'Hello World',
-        fontSize: 16,
-        fontFamily: 'Arial',
-        fontStyle: 'normal',
-        fill: '#000',
-        width: 200,
-        align: 'left',
-      };
-      const label = component['getObjectLabel'](obj);
-      expect(label).toBe('Hello World');
-    });
-
-    it('should fall back to Text when the text object is empty', () => {
-      const obj: CanvasText = {
-        id: 'x',
-        layerId: 'l',
-        type: 'text',
-        x: 0,
-        y: 0,
-        rotation: 0,
-        scaleX: 1,
-        scaleY: 1,
-        visible: true,
-        locked: false,
-        text: '',
-        fontSize: 16,
-        fontFamily: 'Arial',
-        fontStyle: 'normal',
-        fill: '#000',
-        width: 200,
-        align: 'left',
-      };
-
-      expect(component['getObjectLabel'](obj)).toBe('Text');
-    });
-
-    it('should return point count for path objects', () => {
-      const obj: CanvasPath = {
-        id: 'x',
-        layerId: 'l',
-        type: 'path',
-        x: 0,
-        y: 0,
-        rotation: 0,
-        scaleX: 1,
-        scaleY: 1,
-        visible: true,
-        locked: false,
-        points: [0, 0, 10, 10, 20, 20],
-        stroke: '#000',
-        strokeWidth: 2,
-        closed: false,
-        tension: 0,
-      };
-
-      expect(component['getObjectLabel'](obj)).toBe('Drawing');
-    });
-
-    it('should return pin label for pin objects', () => {
-      const obj: CanvasPin = {
-        id: 'x',
-        layerId: 'l',
-        type: 'pin',
-        x: 0,
-        y: 0,
-        rotation: 0,
-        scaleX: 1,
-        scaleY: 1,
-        visible: true,
-        locked: false,
-        label: 'My Location',
-        icon: 'place',
-        color: '#f00',
-      };
-      const label = component['getObjectLabel'](obj);
-      expect(label).toBe('My Location');
-    });
-
-    it('should return shape type for shape objects', () => {
-      const obj: CanvasShape = {
-        id: 'x',
-        layerId: 'l',
-        type: 'shape',
-        x: 0,
-        y: 0,
-        rotation: 0,
-        scaleX: 1,
-        scaleY: 1,
-        visible: true,
-        locked: false,
-        shapeType: 'ellipse',
-        width: 50,
-        height: 50,
-        fill: '#fff',
-        stroke: '#000',
-        strokeWidth: 1,
-      };
-      const label = component['getObjectLabel'](obj);
-      expect(label).toBe('Ellipse');
     });
   });
 
@@ -1249,7 +1039,7 @@ describe('CanvasTabComponent', () => {
       // Ready to drag the group, and to act on all of it
       expect(component['activeTool']()).toBe('select');
       expect(component['selectedIds']()).toEqual(['shape-1', 'shape-2']);
-      expect(component['isObjectSelected']('shape-2')).toBe(true);
+      expect([...component['selection']()]).toEqual(['shape-1', 'shape-2']);
 
       component['onCopy']();
       expect(component['clipboard']()?.map(o => o.id)).toEqual([
@@ -1460,7 +1250,7 @@ describe('CanvasTabComponent', () => {
       [
         'the bin in the list',
         shape,
-        () => component['onDeleteObject']('shape-1', new Event('click')),
+        () => component['onDeleteObject']('shape-1'),
       ],
       ['Send to layer', shape, () => component['onSendToLayer']('other')],
       ['Bring to front', shape, () => component['onReorderObject']('front')],
@@ -1949,8 +1739,7 @@ describe('CanvasTabComponent', () => {
     });
 
     it('should delete a linked pin via sidebar through removeObject', () => {
-      const event = new MouseEvent('click');
-      component['onDeleteObject']('pin-linked', event);
+      component['onDeleteObject']('pin-linked');
       expect(mockCanvasService.removeObject).toHaveBeenCalledWith('pin-linked');
     });
   });
@@ -3982,79 +3771,26 @@ describe('CanvasTabComponent', () => {
       expect(component['isMobile']()).toBe(false);
     });
 
-    it('a still touch on the stage opens the context menu', () => {
-      vi.useFakeTimers();
-      try {
-        const openAt = vi.spyOn(component['canvasContextMenu'], 'openAt');
-        component['onStagePointerDown']({
-          pointerType: 'touch',
-          clientX: 40,
-          clientY: 50,
-        } as PointerEvent);
-        expect(openAt).not.toHaveBeenCalled();
-        vi.advanceTimersByTime(500);
-        expect(openAt).toHaveBeenCalledWith(40, 50, null);
-      } finally {
-        vi.useRealTimers();
-      }
-    });
+    it('a long press opens the menu, unless it draws or nothing may change', () => {
+      const openAt = vi.spyOn(component['canvasContextMenu'], 'openAt');
+      const attach = vi.spyOn(component['canvasStageEvents'], 'attach');
+      mockCanvasRenderer.stage = createStageStub({
+        on: vi.fn(),
+        getPointerPosition: () => null,
+      }) as never;
+      component['initStage']();
+      const { onLongPress } = attach.mock.calls[0][1];
 
-    it('a moving finger, a mouse, or a drawing tool never long-presses', () => {
-      vi.useFakeTimers();
-      try {
-        const openAt = vi.spyOn(component['canvasContextMenu'], 'openAt');
+      component['activeTool'].set('draw');
+      onLongPress?.(40, 50);
+      component['activeTool'].set('select');
+      mockProjectState.canWrite.set(false);
+      onLongPress?.(40, 50);
+      mockProjectState.canWrite.set(true);
+      expect(openAt).not.toHaveBeenCalled();
 
-        // Drift beyond the slop cancels the press.
-        component['onStagePointerDown']({
-          pointerType: 'touch',
-          clientX: 40,
-          clientY: 50,
-        } as PointerEvent);
-        component['onStagePointerMove']({
-          clientX: 60,
-          clientY: 50,
-        } as PointerEvent);
-        vi.advanceTimersByTime(600);
-        expect(openAt).not.toHaveBeenCalled();
-
-        // Mouse pointers have a real right-click.
-        component['onStagePointerDown']({
-          pointerType: 'mouse',
-          clientX: 40,
-          clientY: 50,
-        } as PointerEvent);
-        vi.advanceTimersByTime(600);
-        expect(openAt).not.toHaveBeenCalled();
-
-        // With a creation tool active a press is the start of a stroke.
-        component['activeTool'].set('draw');
-        component['onStagePointerDown']({
-          pointerType: 'touch',
-          clientX: 40,
-          clientY: 50,
-        } as PointerEvent);
-        vi.advanceTimersByTime(600);
-        expect(openAt).not.toHaveBeenCalled();
-      } finally {
-        vi.useRealTimers();
-      }
-    });
-
-    it('lifting the finger before the delay cancels the press', () => {
-      vi.useFakeTimers();
-      try {
-        const openAt = vi.spyOn(component['canvasContextMenu'], 'openAt');
-        component['onStagePointerDown']({
-          pointerType: 'touch',
-          clientX: 1,
-          clientY: 2,
-        } as PointerEvent);
-        component['cancelLongPress']();
-        vi.advanceTimersByTime(600);
-        expect(openAt).not.toHaveBeenCalled();
-      } finally {
-        vi.useRealTimers();
-      }
+      onLongPress?.(40, 50);
+      expect(openAt).toHaveBeenCalledWith(40, 50, null);
     });
 
     it('keeps nothing of what the press that opens the menu has drawn', () => {
@@ -4064,24 +3800,6 @@ describe('CanvasTabComponent', () => {
       component['onContextMenu'](new MouseEvent('contextmenu'));
       expect(abandon).toHaveBeenCalled();
       expect(openAt).toHaveBeenCalled();
-    });
-
-    it('two resting fingers are no long press', () => {
-      vi.useFakeTimers();
-      try {
-        const openAt = vi.spyOn(component['canvasContextMenu'], 'openAt');
-        component['onStagePointerDown']({
-          pointerType: 'touch',
-          clientX: 1,
-          clientY: 2,
-        } as PointerEvent);
-        // What the second finger ends.
-        component['handleDrawCancel']();
-        vi.advanceTimersByTime(600);
-        expect(openAt).not.toHaveBeenCalled();
-      } finally {
-        vi.useRealTimers();
-      }
     });
   });
 
@@ -4122,24 +3840,6 @@ describe('CanvasTabComponent', () => {
       component['nodeHandlers'].onSelect('b');
       expect(component['selectedIds']()).toEqual(['b']);
     });
-  });
-
-  it('opens no menu on a long press for someone who can only look', () => {
-    vi.useFakeTimers();
-    try {
-      mockProjectState.canWrite.set(false);
-      const openAt = vi.spyOn(component['canvasContextMenu'], 'openAt');
-      component['onStagePointerDown']({
-        pointerType: 'touch',
-        clientX: 40,
-        clientY: 50,
-      } as PointerEvent);
-      vi.advanceTimersByTime(600);
-      expect(openAt).not.toHaveBeenCalled();
-    } finally {
-      mockProjectState.canWrite.set(true);
-      vi.useRealTimers();
-    }
   });
 
   describe('guided tour', () => {

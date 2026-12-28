@@ -122,7 +122,7 @@ import type {
   CanvasFrameDialogResult,
 } from '../../../../dialogs/canvas-frame-dialog/canvas-frame-dialog.component';
 import { createLinkRelationship } from './canvas-pin-helpers';
-import { getObjectIcon, getObjectLabel } from './canvas-utils';
+import { CanvasObjectListComponent } from './object-list/canvas-object-list.component';
 
 /**
  * Narrower than this (px), a canvas inside another page starts with its
@@ -158,12 +158,6 @@ const TOOLBAR_RESERVED_PX = 88;
 
 /** Matches the project shell's phone layout. */
 const MOBILE_BREAKPOINT = '(max-width: 759px)';
-
-/** A still touch this long opens the context menu (no right-click on touch). */
-const LONG_PRESS_MS = 500;
-
-/** Finger drift tolerated during a long-press before it becomes a drag. */
-const LONG_PRESS_SLOP_PX = 8;
 
 /** Shared empty array so a frameless config yields a stable reference. */
 const EMPTY_FRAMES: readonly CanvasFrame[] = [];
@@ -205,6 +199,7 @@ function sameFrames(a: CanvasFrame[], b: CanvasFrame[]): boolean {
     TabPresenceIndicatorComponent,
     DocumentBreadcrumbsComponent,
     ColorSwatchesComponent,
+    CanvasObjectListComponent,
   ],
   providers: [
     CanvasService,
@@ -407,13 +402,13 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
     return single ? [single] : this.groupSelection();
   });
 
+  /** The same, for the lists to look their rows up in. */
+  protected readonly selection = computed(() => new Set(this.selectedIds()));
+
   /** Whether the sidebar panel is open. Phones start with it tucked away. */
   protected readonly sidebarOpen = signal(
     !this.isMobile() && this.readLocalStorage('canvasSidebarOpen') !== 'false'
   );
-
-  private longPressTimer: ReturnType<typeof setTimeout> | null = null;
-  private longPressStart: { x: number; y: number } | null = null;
 
   /** Whether frame borders are drawn at all (local preference). */
   protected readonly framesVisible = signal(
@@ -593,9 +588,8 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
 
   /** The selected objects that are locked by themselves, not by their layer. */
   protected readonly lockedSelection = computed<CanvasObject[]>(() => {
-    const ids = new Set(this.selectedIds());
     const objects = this.canvasService.activeConfig()?.objects ?? [];
-    return objects.filter(o => o.locked && ids.has(o.id));
+    return objects.filter(o => o.locked && this.selection().has(o.id));
   });
 
   /** Whether there is a valid active layer (used to disable creation tools) */
@@ -844,7 +838,6 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
-    this.cancelLongPress();
     this.toolbarResizeObserver?.disconnect();
     this.toolbarResizeObserver = null;
     this.saveViewport();
@@ -892,6 +885,7 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
         if (!position) this.canvasDrawing.pointerLeft();
         this.moveBrushCursor(position);
       },
+      onLongPress: (clientX, clientY) => this.handleLongPress(clientX, clientY),
     });
 
     this.applyToolToStage(this.activeTool());
@@ -1070,7 +1064,6 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
 
   private handleDrawCancel(): void {
     this.dragHandled = false;
-    this.cancelLongPress();
     this.canvasDrawing.cancelStroke();
     this.applyToolToStage(this.activeTool());
   }
@@ -1525,8 +1518,7 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
   }
 
   /** Toggle an image between backdrop and regular object. */
-  protected onToggleObjectBackground(objectId: string, event?: Event): void {
-    event?.stopPropagation();
+  protected onToggleObjectBackground(objectId: string): void {
     const obj = this.canvasService
       .activeConfig()
       ?.objects.find(o => o.id === objectId);
@@ -1905,8 +1897,7 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
     }
   }
 
-  protected onDeleteObject(objectId: string, event: Event): void {
-    event.stopPropagation();
+  protected onDeleteObject(objectId: string): void {
     if (!this.mayChange(objectId)) return;
     this.canvasSelection.deleteObject(objectId);
     // The renderer detaches a deleted object from a group's handles itself.
@@ -1950,17 +1941,6 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
     this.canvasSelection.clearSelection();
   }
 
-  protected isObjectSelected(objectId: string): boolean {
-    return this.selectedIds().includes(objectId);
-  }
-
-  /** Get icon for an object type */
-  protected readonly getObjectIcon = getObjectIcon;
-
-  /** Get a display label for an unnamed object */
-  protected readonly getObjectLabel = (obj: CanvasObject): string =>
-    getObjectLabel(obj, key => this.transloco.translate(key));
-
   /** Shortcut hints as this platform writes them, for the tooltips */
   protected readonly shortcuts = {
     undo: formatShortcutText('Mod-z', isMacPlatform()),
@@ -1998,7 +1978,7 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
     // A finger held down on Android, or a click with Ctrl on a Mac, asks for
     // the menu while it draws. It leaves nothing on the canvas then.
     this.handleDrawCancel();
-    // The timer below may already have opened it for that finger.
+    // The finger may have rested long enough to open it already.
     if (this.isMenuOpen()) return;
     this.openContextMenuAt(event.clientX, event.clientY);
   }
@@ -2011,38 +1991,10 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
     return !!this.contextMenuTrigger()?.menuOpen;
   }
 
-  /**
-   * Touch has no right-click: a still press on the stage with the select tool
-   * opens the context menu instead (pointer events fire before Konva's).
-   */
-  protected onStagePointerDown(event: PointerEvent): void {
-    this.cancelLongPress();
-    if (!this.projectState.canWrite()) return;
-    if (event.pointerType !== 'touch') return;
-    if (this.activeTool() !== 'select') return;
-    const { clientX, clientY } = event;
-    this.longPressStart = { x: clientX, y: clientY };
-    this.longPressTimer = setTimeout(() => {
-      this.longPressTimer = null;
-      this.longPressStart = null;
-      this.openContextMenuAt(clientX, clientY);
-    }, LONG_PRESS_MS);
-  }
-
-  /** A moving finger is a drag or pan, not a long-press. */
-  protected onStagePointerMove(event: PointerEvent): void {
-    if (!this.longPressTimer || !this.longPressStart) return;
-    const drift = Math.hypot(
-      event.clientX - this.longPressStart.x,
-      event.clientY - this.longPressStart.y
-    );
-    if (drift > LONG_PRESS_SLOP_PX) this.cancelLongPress();
-  }
-
-  protected cancelLongPress(): void {
-    if (this.longPressTimer) clearTimeout(this.longPressTimer);
-    this.longPressTimer = null;
-    this.longPressStart = null;
+  /** With any other tool, a finger that rests is about to draw something. */
+  private handleLongPress(clientX: number, clientY: number): void {
+    if (!this.projectState.canWrite() || this.activeTool() !== 'select') return;
+    this.openContextMenuAt(clientX, clientY);
   }
 
   private openContextMenuAt(clientX: number, clientY: number): void {

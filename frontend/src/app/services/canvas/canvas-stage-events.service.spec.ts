@@ -95,6 +95,7 @@ describe('CanvasStageEventsService', () => {
       onDrawEnd: vi.fn(),
       onDrawCancel: vi.fn(),
       onPointerFrame: vi.fn(),
+      onLongPress: vi.fn(),
     };
 
     container = document.createElement('div');
@@ -483,6 +484,49 @@ describe('CanvasStageEventsService', () => {
   });
 
   // ── Brush cursor tracking ──────────────────────────────────────────────
+
+  describe('long press', () => {
+    const touch = (type: string, ...fingers: [number, number][]) =>
+      content.dispatchEvent(touchEvent(type, ...fingers));
+
+    beforeEach(() => vi.useFakeTimers());
+    afterEach(() => vi.useRealTimers());
+
+    it('is a finger that rests, and may tremble', () => {
+      touch('touchstart', [40, 50]);
+      touch('touchmove', [43, 54]);
+      vi.advanceTimersByTime(499);
+      expect(callbacks.onLongPress).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1);
+      expect(callbacks.onLongPress).toHaveBeenCalledExactlyOnceWith(40, 50);
+    });
+
+    it.each<[string, () => void]>([
+      ['moves', () => touch('touchmove', [60, 50])],
+      ['is lifted', () => touch('touchend')],
+      ['is taken away by the system', () => touch('touchcancel')],
+      ['gets company', () => touch('touchstart', [40, 50], [90, 50])],
+      ['has opened the menu in the browser', () => touch('contextmenu')],
+      [
+        'was on a window that is left',
+        () => window.dispatchEvent(new Event('blur')),
+      ],
+      ['was on a canvas that is closed', () => service.detach()],
+    ])('is over when the finger %s', (_what, happen) => {
+      touch('touchstart', [40, 50]);
+      vi.advanceTimersByTime(300);
+      happen();
+      vi.advanceTimersByTime(600);
+      expect(callbacks.onLongPress).not.toHaveBeenCalled();
+    });
+
+    it('is no palm that rests beside the pen', () => {
+      fire('pointerdown', pointerEvent({ pointerType: 'pen' }));
+      touch('touchstart', [40, 50]);
+      vi.advanceTimersByTime(600);
+      expect(callbacks.onLongPress).not.toHaveBeenCalled();
+    });
+  });
 
   describe('pointer frames', () => {
     it('reports container-relative pointer positions', () => {

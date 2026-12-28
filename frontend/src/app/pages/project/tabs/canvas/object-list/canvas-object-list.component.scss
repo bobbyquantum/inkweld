@@ -1,0 +1,15 @@
+@use '../object-row';
+
+:host {
+  display: block;
+}
+
+// The component counts with this height, see ROW_HEIGHT there.
+.object-item {
+  height: 36px;
+}
+
+// No hover on touch: row actions that normally appear on hover stay visible.
+:host-context(.canvas-container.mobile) .object-action {
+  opacity: 1;
+}

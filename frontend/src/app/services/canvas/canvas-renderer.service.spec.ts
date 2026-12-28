@@ -1337,6 +1337,26 @@ describe('CanvasRendererService', () => {
       expect(after.strokeWidth()).toBe(9);
     });
 
+    it('works out the ink of a stroke only when the stroke has changed', () => {
+      const layer = makeLayer();
+      const thin = makePath({ pressures: [0.5, 1, 0.5] });
+      const thick = { ...thin, strokeWidth: 9 };
+      const handlers = makeHandlers();
+      service.initStage(container, [layer], [thin], null, handlers);
+      const node = service.konvaNodes.get('o1') as Konva.Line;
+      const shown = (obj: CanvasObject) => {
+        service.syncKonvaFromConfig([layer], [obj], null, handlers);
+        return node.points();
+      };
+      const thinInk = node.points();
+
+      expect(shown(thin)).toBe(thinInk);
+      const thickInk = shown(thick);
+      expect(thickInk).not.toEqual(thinInk);
+      // As after an undo
+      expect(shown(thin)).toEqual(thinInk);
+    });
+
     it('keeps the image node across edits so it does not reload', () => {
       const layer = makeLayer();
       const obj = makeImage();
