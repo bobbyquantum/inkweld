@@ -3,7 +3,10 @@
  * OpenAI. Open WebUI answers with a bare list and with addresses on itself that
  * only its API key opens.
  */
-import { afterEach, describe, expect, it } from 'bun:test';
+import { afterEach, describe, expect, it, spyOn } from 'bun:test';
+import { getDatabase } from '../src/db/index';
+import { configService } from '../src/services/config.service';
+import { imageGenerationService } from '../src/services/image-generation.service';
 import { OpenAIImageProvider } from '../src/services/image-providers/openai-provider';
 import type { ResolvedImageRequest } from '../src/types/image-generation';
 import { TEST_API_KEYS } from './test-credentials';
@@ -123,5 +126,31 @@ describe('OpenAI-compatible image servers', () => {
     });
     await expect(providerFor(`${endpoint}/v1`).generate(request)).rejects.toThrow();
     expect(calls).toBe(1);
+  });
+
+  it('refuses to generate when the endpoint cannot be read, instead of using OpenAI', async () => {
+    const settings: Record<string, string> = {
+      AI_IMAGE_ENABLED: 'true',
+      AI_IMAGE_OPENAI_ENABLED: 'true',
+      AI_OPENAI_API_KEY: TEST_API_KEYS.OPENAI,
+    };
+    const read = spyOn(configService, 'get').mockImplementation((_db, key) =>
+      key === 'AI_OPENAI_ENDPOINT'
+        ? Promise.reject(new Error('database is locked'))
+        : Promise.resolve({
+            key,
+            value: settings[key] ?? '',
+            category: 'ai',
+            description: '',
+            encrypted: false,
+            source: 'database',
+          })
+    );
+    try {
+      await expect(imageGenerationService.configure(getDatabase())).rejects.toThrow('locked');
+      expect(imageGenerationService.getProvider('openai')?.isAvailable()).toBe(false);
+    } finally {
+      read.mockRestore();
+    }
   });
 });
