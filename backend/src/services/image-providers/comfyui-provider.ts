@@ -116,25 +116,20 @@ export class ComfyUIProvider extends BaseImageProvider {
       comfyLog.info(`Generating image: ${width}x${height}`, { runs });
 
       const deadline = Date.now() + this.timing.timeoutMs;
-      // Sequential: ComfyUI works through its queue in the order of arrival
-      const promptIds = await mapSequential(
-        Array.from({ length: runs }, (_, run) => run),
-        (run) =>
-          this.queue(
-            fillWorkflow(workflow, {
-              // The prompt as the author left it: a text encoder draws
-              // everything it is given, the raw data of an element too.
-              prompt: request.prompt,
-              negative_prompt: request.negativePrompt ?? '',
-              width,
-              height,
-              seed: seed + run,
-              model: request.model,
-              reference_image: reference,
-            })
-          )
+      const workflows = Array.from({ length: runs }, (_, run) =>
+        fillWorkflow(workflow, {
+          // The prompt as the author left it: a text encoder draws
+          // everything it is given, the raw data of an element too.
+          prompt: request.prompt,
+          negative_prompt: request.negativePrompt ?? '',
+          width,
+          height,
+          seed: seed + run,
+          model: request.model,
+          reference_image: reference,
+        })
       );
-      const finished = await this.waitForAll(promptIds, deadline);
+      const finished = await this.runAll(workflows, deadline);
       const failed = finished.find((entry) => entry.status?.status_str === 'error');
       if (failed) throw new Error(describeFailure(failed));
       const images = await mapSequential(finished.flatMap(outputImages), (image) =>
@@ -226,14 +221,21 @@ export class ComfyUIProvider extends BaseImageProvider {
     return prompt_id;
   }
 
-  private async waitForAll(promptIds: string[], deadline: number): Promise<HistoryEntry[]> {
+  private async runAll(workflows: ComfyWorkflow[], deadline: number): Promise<HistoryEntry[]> {
+    const promptIds: string[] = [];
     try {
+      // Sequential: ComfyUI works through its queue in the order of arrival
+      await mapSequential(workflows, async (workflow) => {
+        promptIds.push(await this.queue(workflow));
+      });
       return await mapSequential(promptIds, (id) => this.waitFor(id, deadline));
     } catch (error) {
       // Take back what hasn't started, or it would still be drawn for nobody.
       // A run in progress stays: older servers can only stop whatever is
       // running, which may be somebody else's.
-      await this.postJson('/queue', { delete: promptIds }).catch(() => undefined);
+      if (promptIds.length > 0) {
+        await this.postJson('/queue', { delete: promptIds }).catch(() => undefined);
+      }
       throw error;
     }
   }

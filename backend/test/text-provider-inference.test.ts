@@ -25,6 +25,7 @@ const CONFIG_KEYS: ConfigKey[] = [
   'AI_TEXT_DEFAULT_PROVIDER',
   'AI_TEXT_LINT_MODEL',
   'AI_OPENAI_API_KEY',
+  'AI_OPENROUTER_API_KEY',
   'AI_OPENAI_ENDPOINT',
 ];
 
@@ -61,6 +62,24 @@ describe('Text Provider Inference', () => {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ rawInput: 'a castle' }),
     });
+
+  /** Whether the app offers to improve prompts. */
+  const offered = async () => {
+    const { json } = await client.request('/api/v1/config/features');
+    return ((await json()) as { aiImagePrompt: boolean }).aiImagePrompt;
+  };
+
+  it("is offered with the key of the prompt model's provider, not the default one", async () => {
+    await configService.set(db, 'AI_TEXT_IMAGE_PROMPT_MODEL', 'qwen/qwen3-8b');
+    await configService.set(db, 'AI_TEXT_DEFAULT_PROVIDER', 'anthropic');
+    expect(await offered()).toBe(false);
+    await configService.set(db, 'AI_OPENROUTER_API_KEY', TEST_API_KEYS.OPENAI);
+    expect(await offered()).toBe(true);
+    await configService.set(db, 'AI_KILL_SWITCH', 'true');
+    expect(await offered()).toBe(false);
+    await configService.set(db, 'AI_KILL_SWITCH', 'false');
+    await configService.delete(db, 'AI_OPENROUTER_API_KEY');
+  });
 
   // No provider has a key here, so the route answers with the name of the
   // provider it chose and calls nothing.
@@ -148,6 +167,9 @@ describe('Text Provider Inference', () => {
 
       answer = '<think>Which castle';
       expect((await optimize()).response.status).toBe(503);
+
+      answer = '<think>Which castle?</think>\n<think>Or a tower';
+      expect((await optimize()).response.status).toBe(503);
     });
 
     it('uses the Auto-Review model, or asks for one to be chosen', async () => {
@@ -155,12 +177,14 @@ describe('Text Provider Inference', () => {
       await configService.set(db, 'AI_TEXT_LINT_MODEL', 'mistral');
       await optimize();
       expect(calls.map((call) => call.model)).toEqual(['mistral']);
+      expect(await offered()).toBe(true);
 
       await configService.delete(db, 'AI_TEXT_LINT_MODEL');
       const { response, json } = await optimize();
       expect(response.status).toBe(503);
       expect(((await json()) as { error: string }).error).toContain('No model is chosen');
       expect(calls).toHaveLength(1);
+      expect(await offered()).toBe(false);
     });
   });
 });

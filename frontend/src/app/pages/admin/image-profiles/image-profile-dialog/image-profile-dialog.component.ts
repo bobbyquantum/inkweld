@@ -92,19 +92,28 @@ function parseModelConfig(
 /** Stands in for a model ID when a ComfyUI workflow names its own models. */
 const WORKFLOW_MODEL_ID = 'custom-workflow';
 
+/** The field stays empty for the stand-in, which is no model to ask for. */
+function savedModelId(modelId: string | undefined): string {
+  return !modelId || modelId === WORKFLOW_MODEL_ID ? '' : modelId;
+}
+
 /** What is wrong with a pasted ComfyUI workflow, as a translation key. */
 function workflowProblem(json: string): string | null {
   if (!json.trim()) return null;
   const workflow = parseModelConfig(json);
   if (!workflow) return 'admin.imageProfile.workflowInvalid';
-  const nodes = Object.values(workflow) as ({ class_type?: unknown } | null)[];
+  const nodes = Object.values(workflow) as ({
+    class_type?: unknown;
+    inputs?: unknown;
+  } | null)[];
   if (
     nodes.length === 0 ||
     !nodes.every(node => typeof node?.class_type === 'string')
   ) {
     return 'admin.imageProfile.workflowNotApi';
   }
-  return json.includes('%prompt%')
+  // Only inputs are filled in, not the title of a node
+  return JSON.stringify(nodes.map(node => node?.inputs)).includes('%prompt%')
     ? null
     : 'admin.imageProfile.workflowNoPrompt';
 }
@@ -160,7 +169,7 @@ export class ImageProfileDialogComponent {
     name: this.data.profile?.name ?? '',
     description: this.data.profile?.description ?? '',
     provider: this.data.profile?.provider ?? '',
-    modelId: this.data.profile?.modelId ?? '',
+    modelId: savedModelId(this.data.profile?.modelId),
     enabled: this.data.profile?.enabled ?? true,
     supportsImageInput: this.data.profile?.supportsImageInput ?? false,
     supportsCustomResolutions:

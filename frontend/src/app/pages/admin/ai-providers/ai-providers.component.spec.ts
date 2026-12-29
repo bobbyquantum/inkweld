@@ -273,6 +273,7 @@ describe('AdminAiProvidersComponent', () => {
       apiKeyOptional: true,
     };
     expect(component.isConfigured(server)).toBe(false);
+    expect(component.isConfigured({ ...server, hasApiKey: true })).toBe(false);
     expect(component.isConfigured({ ...server, hasEndpoint: true })).toBe(true);
     // Others need their key, whatever else is set
     expect(

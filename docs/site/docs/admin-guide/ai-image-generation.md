@@ -134,7 +134,9 @@ The same endpoint serves Open WebUI's chat models, so Auto-Review and **Improve 
 
 ### Prompts without image generation
 
-Once a provider is enabled, authors can build a prompt from their characters and places and copy it into another tool, even without an image profile. If [AI text features](../configuration.md#ai-features) are on, they can also have it rewritten by the text model. That request goes to the default text provider, and with an endpoint of your own nowhere else. Choose the model on **Admin → AI Text**; without one, your own server uses the Auto-Review model.
+Once a provider is enabled, authors can build a prompt from their characters and places and copy it into another tool, even without an image profile. If [AI text features](../configuration.md#ai-features) are on, they can also have it rewritten by the text model. Choose the model on **Admin → AI Text**.
+
+To keep these prompts on your own server, set its endpoint on the **OpenAI Compatible** card and choose **OpenAI Compatible** as the default text provider. Every request then goes to that endpoint, whatever the model is called, and without a model chosen it uses the Auto-Review model. With any other default provider, or without an endpoint of your own, the model's name decides: names with a slash go to OpenRouter, `claude…` to Anthropic and `gpt…` or `o1…` to the **OpenAI Compatible** provider. All others go to the default provider.
 
 ## Environment Variables
 

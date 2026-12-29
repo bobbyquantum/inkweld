@@ -84,6 +84,28 @@ describe('OpenAI-compatible image servers', () => {
     expect(visits).toBe(0);
   });
 
+  it('stops reading an image that never ends', async () => {
+    const chunk = new Uint8Array(4 * 1024 * 1024);
+    let sent = 0;
+    const endpoint = serve((path) =>
+      path === '/v1/images/generations'
+        ? Response.json([{ url: '/image.png' }])
+        : new Response(
+            new ReadableStream({
+              pull(controller) {
+                sent += chunk.length;
+                // Ends in case nothing stops it, so that the test fails instead of hanging
+                if (sent > 200 * 1024 * 1024) controller.close();
+                else controller.enqueue(chunk);
+              },
+            }),
+            { headers: { 'Content-Type': 'image/png' } }
+          )
+    );
+    await expect(providerFor(`${endpoint}/v1`).generate(request)).rejects.toThrow('too large');
+    expect(sent).toBeLessThan(200 * 1024 * 1024);
+  });
+
   it('does not take a page for an image', async () => {
     const endpoint = serve((path) =>
       path === '/v1/images/generations'

@@ -23,6 +23,8 @@ class FakeComfyUI {
   readonly keys = new Set<string | null>();
   readonly uploads: string[] = [];
   refusal?: unknown;
+  /** Runs that are taken before the refusal */
+  accepts = 0;
   status: Record<string, unknown> = { status_str: 'success' };
   images = [{ filename: 'Inkweld_1.png', subfolder: 'a b', type: 'output' }];
   finishes = true;
@@ -45,7 +47,8 @@ class FakeComfyUI {
     const { pathname, searchParams } = new URL(request.url);
     this.keys.add(request.headers.get('authorization'));
     if (pathname === '/api/prompt') {
-      if (this.refusal) return Response.json(this.refusal, { status: 400 });
+      if (this.refusal && this.queued.length >= this.accepts)
+        return Response.json(this.refusal, { status: 400 });
       this.queued.push(((await request.json()) as { prompt: ComfyWorkflow }).prompt);
       return Response.json({ prompt_id: `run-${this.queued.length}` });
     }
@@ -213,6 +216,14 @@ describe('ComfyUIProvider', () => {
     server.finishes = false;
     await expect(generate({ n: 2 })).rejects.toThrow('took too long');
     expect(server.deleted).toEqual([['run-1', 'run-2']]);
+  });
+
+  it('takes back the runs it queued before one was refused', async () => {
+    const { server, generate } = setUp();
+    server.refusal = { error: 'full' };
+    server.accepts = 1;
+    await expect(generate({ n: 2 })).rejects.toThrow('full');
+    expect(server.deleted).toEqual([['run-1']]);
   });
 
   it('explains an unreachable server and a workflow without a picture', async () => {

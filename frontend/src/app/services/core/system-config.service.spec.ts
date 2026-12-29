@@ -28,6 +28,7 @@ describe('SystemConfigService', () => {
     aiKillSwitch: false,
     aiKillSwitchLockedByEnv: false,
     aiAutoReview: true,
+    aiImagePrompt: true,
     aiImageGeneration: true,
     appMode: SystemFeaturesAppMode.Both,
     userApprovalRequired: false,
@@ -610,11 +611,13 @@ describe('SystemConfigService', () => {
     it('turns AI off for a user who has not allowed it', async () => {
       await new Promise(resolve => setTimeout(resolve, 10));
       expect(service.isAiOffForUser()).toBe(false);
+      expect(service.isAiImagePromptEnabled()).toBe(true);
       expect(service.isAiAutoReviewEnabled()).toBe(true);
       expect(service.isAiImageGenerationEnabled()).toBe(true);
 
       aiAllowed.set(false);
       expect(service.isAiOffForUser()).toBe(true);
+      expect(service.isAiImagePromptEnabled()).toBe(false);
       expect(service.isAiAutoReviewEnabled()).toBe(false);
       expect(service.isAiImageGenerationEnabled()).toBe(false);
       // The server's own switch is unchanged.

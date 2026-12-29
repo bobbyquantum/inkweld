@@ -228,7 +228,7 @@ export class ImageGenerationDialogComponent implements OnInit, OnDestroy {
   private composedPrompt: { base: string; text: string } | null = null;
 
   /** Whether the server has a text model that can rewrite the prompt. */
-  readonly canImprovePrompt = this.systemConfig.isAiAutoReviewEnabled;
+  readonly canImprovePrompt = this.systemConfig.isAiImagePromptEnabled;
   readonly isImprovingPrompt = signal(false);
   /** Text AI is switched on, but the server can't use it as it is set up. */
   private readonly improveUnavailable = signal(false);
@@ -815,13 +815,17 @@ export class ImageGenerationDialogComponent implements OnInit, OnDestroy {
       return;
     }
 
+    const elements = this.selectedWorldbuildingElements();
     this.isImprovingPrompt.set(true);
     try {
       const { optimizedPrompt: to } = await firstValueFrom(
         this.aiTextService.optimizeImagePrompt({ rawInput: from })
       );
-      // The selection may have changed the prompt while the model was busy
-      if (this.prompt() === from) {
+      // An answer for a prompt or a selection that has changed since is dropped
+      if (
+        this.prompt() === from &&
+        this.selectedWorldbuildingElements() === elements
+      ) {
         this.improvement.set({ from, to });
         this.prompt.set(to);
       }

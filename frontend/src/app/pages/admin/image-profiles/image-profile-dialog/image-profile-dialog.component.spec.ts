@@ -757,6 +757,10 @@ describe('ImageProfileDialogComponent', () => {
       ['not json', 'not valid JSON'],
       ['{"nodes": [], "links": []}', 'API format'],
       ['{"6": {"class_type": "SaveImage", "inputs": {}}}', '%prompt%'],
+      [
+        '{"6": {"class_type": "A", "inputs": {}, "_meta": {"title": "%prompt%"}}}',
+        '%prompt%',
+      ],
     ])('refuses the workflow %s and says why', async (json, reason) => {
       await createComponent({ mode: 'create', providers: mockProviders });
       choose('comfyui');
@@ -785,6 +789,11 @@ describe('ImageProfileDialogComponent', () => {
       expect(JSON.parse(component.model().workflowJson)).toEqual(WORKFLOW);
       expect(component.model().modelConfigJson).toBe('');
       expect(component.showModelConfig()).toBe(false);
+
+      // The stand-in for a model isn't a checkpoint to draw with
+      expect(component.model().modelId).toBe('');
+      component.form.workflowJson().value.set('');
+      expect(component.form.modelId().valid()).toBe(false);
     });
   });
 });

@@ -161,6 +161,12 @@ export class SystemConfigService {
       this.settings.aiAllowed() &&
       (this.systemFeaturesSignal().aiAutoReview ?? false)
   );
+  /** Whether the server has a text model that can improve image prompts. */
+  public readonly isAiImagePromptEnabled = computed(
+    () =>
+      this.settings.aiAllowed() &&
+      (this.systemFeaturesSignal().aiImagePrompt ?? false)
+  );
   public readonly isAiImageGenerationEnabled = computed(
     () =>
       this.settings.aiAllowed() &&

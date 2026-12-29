@@ -158,15 +158,12 @@ class ImageGenerationService {
   /**
    * Get a config value. A missing one is an empty string, not undefined:
    * providers keep the key or address they had for undefined, and would go on
-   * using one that an administrator has removed.
+   * using one that an administrator has removed. A failed read is an error: an
+   * empty endpoint would send the key and the prompt to OpenAI instead.
    */
   private async getConfigValue(db: DatabaseInstance, key: ConfigKey): Promise<string> {
-    try {
-      const configValue = await configService.get(db, key);
-      return configValue.value || '';
-    } catch {
-      return '';
-    }
+    const configValue = await configService.get(db, key);
+    return configValue.value || '';
   }
 
   /**

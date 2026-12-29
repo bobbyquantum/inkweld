@@ -23,11 +23,19 @@ export async function fetchImageAsBase64(
   if (!mimeType.startsWith('image/')) {
     throw new Error('The image server answered with something that is not an image');
   }
-  const tooLarge = 'The generated image is too large';
-  if (Number(response.headers.get('content-length') ?? 0) > MAX_IMAGE_BYTES) {
-    throw new Error(tooLarge);
-  }
-  const bytes = Buffer.from(await response.arrayBuffer());
-  if (bytes.length > MAX_IMAGE_BYTES) throw new Error(tooLarge);
+  const bytes = await readLimited(response);
   return { b64Json: bytes.toString('base64'), mimeType };
+}
+
+/** The body, given up on as soon as it is larger than any picture. */
+async function readLimited(response: Response): Promise<Buffer> {
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  // Leaving the loop early cancels the rest of the download
+  for await (const chunk of response.body ?? []) {
+    size += chunk.byteLength;
+    if (size > MAX_IMAGE_BYTES) throw new Error('The generated image is too large');
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks);
 }

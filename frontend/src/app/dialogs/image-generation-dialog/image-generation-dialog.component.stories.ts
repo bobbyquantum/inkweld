@@ -91,7 +91,7 @@ const GENERATED: ImageGenerateResponse = {
 const NO_TEXT_AI: StoryAppOptions = {
   mode: 'server',
   aiAllowed: true,
-  features: { aiAutoReview: false },
+  features: { aiImagePrompt: false },
   // Story projects need a local profile.
   project: undefined,
 };

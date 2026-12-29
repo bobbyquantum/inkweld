@@ -316,10 +316,9 @@ export class AdminAiProvidersComponent implements OnInit {
 
   /** Whether a provider has what it needs: a key, or its own server's address. */
   isConfigured(provider: ProviderStatus): boolean {
-    return (
-      provider.hasApiKey ||
-      (!!provider.apiKeyOptional && !!provider.hasEndpoint)
-    );
+    return provider.apiKeyOptional
+      ? !!provider.hasEndpoint
+      : provider.hasApiKey;
   }
 
   getProviderIcon(providerId: string): string {

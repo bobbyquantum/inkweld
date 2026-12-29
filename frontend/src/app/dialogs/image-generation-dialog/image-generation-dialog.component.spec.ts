@@ -186,7 +186,7 @@ describe('ImageGenerationDialogComponent', () => {
         {
           provide: SystemConfigService,
           useValue: {
-            isAiAutoReviewEnabled: canImprove,
+            isAiImagePromptEnabled: canImprove,
             refreshSystemFeatures,
           },
         },
@@ -710,6 +710,23 @@ describe('ImageGenerationDialogComponent', () => {
       expect(component.prompt()).toBe('Mira');
     });
 
+    it('drops an improvement when other elements were chosen meanwhile', async () => {
+      await open();
+      const answer = new Subject<{ optimizedPrompt: string }>();
+      optimizeImagePrompt.mockReturnValue(answer);
+      select('Elara');
+      component.goToPromptStage();
+      const improving = component.improvePrompt();
+      component.goToSelectStage();
+      select('Mira');
+      answer.next({ optimizedPrompt: 'Elara at dusk' });
+      answer.complete();
+      await improving;
+      component.goToPromptStage();
+      expect(component.prompt()).toContain('Mira');
+      expect(component.prompt()).not.toContain('Elara');
+    });
+
     it('sends what to avoid to ComfyUI', async () => {
       const profile: PublicImageModelProfile = {
         ...mockProfiles[0],
@@ -753,7 +770,7 @@ describe('ImageGenerationDialogComponent', () => {
           {
             provide: SystemConfigService,
             useValue: {
-              isAiAutoReviewEnabled: canImprove,
+              isAiImagePromptEnabled: canImprove,
               refreshSystemFeatures,
             },
           },
@@ -1378,7 +1395,7 @@ describe('ImageGenerationDialogComponent', () => {
           {
             provide: SystemConfigService,
             useValue: {
-              isAiAutoReviewEnabled: canImprove,
+              isAiImagePromptEnabled: canImprove,
               refreshSystemFeatures,
             },
           },

@@ -35,6 +35,7 @@ export async function handleSystemFeatures(route: Route): Promise<void> {
       aiKillSwitch: false,
       aiKillSwitchLockedByEnv: false,
       aiAutoReview: true,
+      aiImagePrompt: true,
       aiImageGeneration: true,
       captcha: { enabled: false },
       appMode: 'BOTH',
