@@ -8,7 +8,6 @@ import {
   epubTimestamp,
   escapeXml,
   firstHref,
-  isRtlLanguage,
   navTreeDepth,
   normalizeIsbn,
   normalizeLanguage,
@@ -29,7 +28,7 @@ describe('epub-utils', () => {
     });
   });
 
-  describe('normalizeLanguage / isRtlLanguage', () => {
+  describe('normalizeLanguage', () => {
     it('accepts BCP 47 tags and normalises underscores', () => {
       expect(normalizeLanguage('en')).toBe('en');
       expect(normalizeLanguage('pt_BR')).toBe('pt-BR');
@@ -41,13 +40,6 @@ describe('epub-utils', () => {
       expect(normalizeLanguage(undefined)).toBe('en');
       expect(normalizeLanguage('English')).toBe('en');
       expect(normalizeLanguage('en"><x')).toBe('en');
-    });
-
-    it('detects right-to-left scripts by primary subtag', () => {
-      expect(isRtlLanguage('ar')).toBe(true);
-      expect(isRtlLanguage('he-IL')).toBe(true);
-      expect(isRtlLanguage('FA')).toBe(true);
-      expect(isRtlLanguage('en-US')).toBe(false);
     });
   });
 
@@ -127,10 +119,21 @@ describe('epub-utils', () => {
   });
 
   it('turns plain text into escaped paragraphs', () => {
-    expect(textToParagraphs('One & two\nline\n\n\n<Three>', 'x')).toBe(
-      '<p class="x">One &amp; two<br />line</p>\n<p class="x">&lt;Three&gt;</p>'
+    expect(textToParagraphs('One & two\nline\n\n\n<Three>', 'ltr')).toBe(
+      '<p>One &amp; two<br />line</p>\n<p>&lt;Three&gt;</p>'
     );
-    expect(textToParagraphs('   ')).toBe('');
+    expect(textToParagraphs('   ', 'ltr')).toBe('');
+  });
+
+  it('turns a paragraph that is written against the book', () => {
+    const text = 'For Anna,\nand Tom.\n\nלאנה!';
+
+    expect(textToParagraphs(text, 'ltr')).toBe(
+      '<p>For Anna,<br />and Tom.</p>\n<p dir="rtl">לאנה!</p>'
+    );
+    expect(textToParagraphs(text, 'rtl')).toBe(
+      '<p dir="ltr">For Anna,<br />and Tom.</p>\n<p>לאנה!</p>'
+    );
   });
 
   describe('buildNavTree', () => {

@@ -67,6 +67,12 @@ Each export includes:
 - **Document content** — The documents you added to the plan. JPEG, PNG and WebP photos in them don't say where they were taken. For other formats, see [Notes in photos](../media/library#notes-in-photos)
 - **Metadata** — Title, author, language, description
 
+### Languages written from right to left
+
+A book in Arabic, Hebrew, Persian, Urdu or another language that is written from right to left is laid out that way as an EPUB, a PDF, a web page and a website: lines begin on the right, lists and quotations move in from there, the columns of tables and the contents run the other way, and an e-reader turns the pages from right to left. Inkweld goes by the **Language** of the plan. If the plan names a language that is written from left to right, such as English in a new plan, most of the words in the book decide.
+
+A chapter, a paragraph, a list or a quotation in a language that runs the other way is turned on its own, such as an English quotation in a Hebrew book.
+
 ### Chapters without any text
 
 A chapter in which nothing is written yet shows its title or, if the plan prints no titles, its name. A scene or another document without any text is left out, except from an EPUB or a website, whose navigation names every document.

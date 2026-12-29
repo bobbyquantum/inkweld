@@ -1,4 +1,5 @@
 import { ELEMENT_REF_NODE_NAME } from '@inkweld/prosemirror/schema';
+import { type TextDirection } from '@utils/text-direction';
 
 /** ProseMirror JSON, as `DocumentService.getDocumentContent` returns it. */
 export interface DocumentNode {
@@ -7,6 +8,10 @@ export interface DocumentNode {
   content?: DocumentNode[];
   text?: string;
   marks?: DocumentMark[];
+  /** Its direction, if `withDirections` found that what is around it differs. */
+  dir?: TextDirection;
+  /** The direction of its words, if they run against the block. */
+  textDir?: TextDirection;
 }
 
 export interface DocumentMark {

@@ -8,6 +8,7 @@ import {
   type PublishStyles,
   type TextStyle,
 } from '@models/publish-style';
+import { type TextDirection } from '@utils/text-direction';
 
 import {
   PublishStyleResolverService,
@@ -71,8 +72,13 @@ const COMMON_FUNCTIONS = [
   set par(justify: false, first-line-indent: 0pt)
   body
 })`,
+  // Text that is written the other way than what is around it.
+  `#let turned(dir, body) = {
+  set text(dir: dir)
+  body
+}`,
   // A line that the writer set to one side with the toolbar.
-  `#let doc-aligned(side, body) = align(side, par(justify: false, ..if side != left { (first-line-indent: 0pt) }, body))`,
+  `#let doc-aligned(side, begins: left, body) = align(side, par(justify: false, ..if side != begins { (first-line-indent: 0pt) }, body))`,
   // Empty lines that the writer left between two paragraphs.
   `#let empty-lines(count) = context v(count * (1em + par.leading) + par.spacing, weak: true)`,
 ];
@@ -94,9 +100,13 @@ export class PublishTypstEmitterService {
 
   /**
    * What the file says about the book. Typst divides words at the end of a line
-   * by the rules of its language.
+   * by the rules of its language. By its direction it puts everything that has
+   * a side on the right one: lines, lists, tables, the contents, the spine.
    */
-  emitDocumentInfo(metadata: PublishMetadata): string {
+  emitDocumentInfo(
+    metadata: PublishMetadata,
+    direction: TextDirection
+  ): string {
     const { title, author, description, keywords, language } = metadata;
     const properties = [
       ...Object.entries({ title, author, description })
@@ -107,11 +117,15 @@ export class PublishTypstEmitterService {
     return [
       `#set document(${properties.join(', ')})`,
       ...languageRules(language),
+      `#set text(dir: ${direction})`,
       '',
     ].join('\n');
   }
 
-  emitPreamble(styles: PublishStyles | undefined | null): string {
+  emitPreamble(
+    styles: PublishStyles | undefined | null,
+    direction: TextDirection
+  ): string {
     const page = this.resolver.resolvePage(styles);
     const body = this.resolver.resolveNode(styles, 'paragraph');
     const chapter = this.resolver.resolveChapterTitle(styles);
@@ -135,7 +149,7 @@ export class PublishTypstEmitterService {
       ...HEADING_LEVELS.map(level =>
         headingFunction(level, node(`heading${level}`), space)
       ),
-      quoteFunction(node('blockquote'), body, space),
+      quoteFunction(node('blockquote'), body, space, direction),
       codeBlockFunction(node('codeBlock'), space),
       pictureFunction(node('image').box, space),
       `#let doc-rule() = block(width: 100%, ${space.around(node('horizontalRule').box)}, line(length: 100%, stroke: 0.5pt + gray))`,
@@ -301,7 +315,8 @@ function headingFunction(
 function quoteFunction(
   { text, box }: ResolvedNodeStyle,
   body: ResolvedNodeStyle,
-  space: Space
+  space: Space,
+  direction: TextDirection
 ): string {
   const rules = typstTextRules(text, {
     gap: Math.max(
@@ -312,7 +327,9 @@ function quoteFunction(
       numberOr(text.firstLineIndent, 0) ||
       numberOr(body.text.firstLineIndent, 0),
   });
-  const inset = `(left: ${numberOr(box?.marginLeft, 0)}pt, right: ${numberOr(box?.marginRight, 0)}pt)`;
+  const [start, end] =
+    direction === 'rtl' ? ['right', 'left'] : ['left', 'right'];
+  const inset = `(${start}: ${numberOr(box?.marginLeft, 0)}pt, ${end}: ${numberOr(box?.marginRight, 0)}pt)`;
   return `#let doc-blockquote(body) = block(width: 100%, inset: ${inset}, ${space.around(box)}, { ${rules.join('; ')}; body })`;
 }
 

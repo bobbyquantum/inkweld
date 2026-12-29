@@ -77,10 +77,14 @@ export function typstTextArgs(style: TextStyle): string {
     .join(', ');
 }
 
-/** The side on which all lines of a style begin or end, if they have one. */
-export function sideOf(style: TextStyle): 'left' | 'center' | 'right' | null {
+/**
+ * The side on which all lines of a style begin or end, if they have one. What
+ * a style calls the left one is where a line begins, in every direction.
+ */
+export function sideOf(style: TextStyle): 'start' | 'center' | 'right' | null {
   switch (style.align) {
     case 'left':
+      return 'start';
     case 'center':
     case 'right':
       return style.align;

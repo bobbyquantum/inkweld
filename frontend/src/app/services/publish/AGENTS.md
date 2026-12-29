@@ -54,6 +54,28 @@ written, or which can't be read, it returns an empty text and warns the writer.
 Never print a note about it in the book. `headingOver` gives a chapter without a
 text at least its name.
 
+## Texts from right to left
+
+`utils/text-direction.ts` counts words, `DocumentTextService.directionOf` gives a
+book its direction (its language, else most of its words), and every generator
+reads documents with it: `withDirections` then marks the blocks that differ from
+what is around them with `dir`, and the words of a heading, a list item or a
+table cell, which stays in its row, with `textDir`. Which block does what stands
+in `utils/block-direction.ts`.
+
+- What a generator prints besides documents gets its direction where it is
+  written. A text beside others, such as a title or a name, goes through
+  `textHtml` (web page, website, EPUB) or `lineTypst` (PDF). A paragraph of plain
+  text gets `dirAttribute(ownDirection(text, book))` or `paragraphTypst`.
+- The styles of a plan say left and mean where a line begins. A web page has
+  words for that (`start`, `margin-inline-start`), older e-readers don't, so the
+  EPUB stylesheet is written for the direction of the book. It must not set
+  `direction` or `unicode-bidi`: EPUBCheck refuses both, use `dir`.
+- Typst turns lists, tables, contents and pages by `#set text(dir: …)`, but
+  `align(left)`, `pad(left: …)` and `inset: (left: …)` stay where they are.
+- `book-direction.spec.ts` follows every text of a book through all formats. Add
+  a new kind of text to its `PARTS`.
+
 ## PDF output
 
 `typst-document.ts` turns a document into Typst markup, one writer for each kind

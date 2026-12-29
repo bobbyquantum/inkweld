@@ -4,7 +4,15 @@ import { type Element, ElementType, type Project } from '@inkweld/index';
 import { createDefaultPublishStyles } from '@models/publish-style';
 import JSZip from '@progress/jszip-esm';
 import { CoverSourceService } from '@services/project/cover-source.service';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from 'vitest';
 
 import { createCoverSourceMock } from '../../../testing/cover-source.mock';
 import { photoBytes, photoFile } from '../../../testing/photo';
@@ -27,6 +35,7 @@ import { LocalStorageService } from '../local/local-storage.service';
 import { MediaSyncService } from '../local/media-sync.service';
 import { DocumentService } from '../project/document.service';
 import { ProjectStateService } from '../project/project-state.service';
+import { DocumentTextService } from './document-text.service';
 import { HtmlGeneratorService } from './html-generator.service';
 import {
   HtmlSiteGeneratorService,
@@ -202,6 +211,31 @@ describe('HtmlSiteGeneratorService', () => {
         const file = zip.file(name);
         if (!file) throw new Error(`missing ${name}`);
         return file.async('string');
+      },
+    };
+  };
+
+  /** The search box of a generated site, with the site's own scripts at work. */
+  const siteSearch = async (file: Blob) => {
+    const { read } = await unzip(file);
+    const page = new DOMParser().parseFromString(
+      await read('index.html'),
+      'text/html'
+    );
+    const search = document.adoptNode(page.querySelector('.ink-search')!);
+    document.body.append(search);
+    onTestFinished(() => search.remove());
+    for (const name of ['search-index', 'site']) {
+      const script = document.createElement('script');
+      script.textContent = await read(`assets/${name}.js`);
+      search.append(script);
+    }
+    const input = search.querySelector('input')!;
+    return {
+      search,
+      type: (text: string) => {
+        input.value = text;
+        input.dispatchEvent(new Event('input'));
       },
     };
   };
@@ -606,6 +640,10 @@ describe('HtmlSiteGeneratorService', () => {
     });
 
     it('should stop at the next page boundary when cancelled and release the renderer', async () => {
+      vi.spyOn(
+        TestBed.inject(DocumentTextService),
+        'directionOf'
+      ).mockResolvedValue('ltr');
       // Cancel from inside the first page render.
       documentServiceMock.getDocumentContent.mockImplementation(
         (fullId: string): Promise<unknown> => {
@@ -946,6 +984,20 @@ describe('HtmlSiteGeneratorService', () => {
       );
       expect(page).toContain('<script src="assets/site.js" defer></script>');
       expect(page).toContain('<input class="ink-search-input" type="search"');
+    });
+
+    it('lets each title and text in its results run its own way', async () => {
+      const result = await service.generateSite(
+        buildPlan([elementItem('folder-1', { includeChildren: true })])
+      );
+      const { type, search } = await siteSearch(result.file!);
+
+      type('first');
+      expect(
+        [...search.querySelectorAll('bdi')].map(
+          ({ textContent }) => textContent
+        )
+      ).toEqual(['Getting Started', 'First guide.']);
     });
   });
 

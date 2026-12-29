@@ -175,6 +175,88 @@ describe('typstDocument', () => {
     });
   });
 
+  describe('texts that run the other way', () => {
+    const rtl = (block: DocumentNode, attrs = {}): DocumentNode => ({
+      ...block,
+      attrs,
+      dir: 'rtl',
+    });
+    const ltr = (block: DocumentNode, attrs = {}): DocumentNode => ({
+      ...block,
+      attrs,
+      dir: 'ltr',
+    });
+    /** The markup of a document in a book that runs from right to left. */
+    const inRtlBook = (...content: DocumentNode[]) =>
+      typstDocument(content, src => PICTURES.get(src), 1, 'rtl');
+
+    it('are turned together where they are neighbours', () => {
+      expect(typst(p('a'), rtl(p('ב')), rtl(p('ג')), p('d'), rtl(p('ה')))).toBe(
+        'a\n\n#turned(rtl)[ב\n\nג]\n\nd\n\n#turned(rtl)[ה]'
+      );
+      expect(inRtlBook(p('א'), ltr(p('b')))).toBe('א\n\n#turned(ltr)[b]');
+    });
+
+    it('leave the empty lines between them to the book', () => {
+      expect(typst(rtl(p('א')), p(br), rtl(p('ב')))).toBe(
+        '#turned(rtl)[א]\n\n#empty-lines(1)\n\n#turned(rtl)[ב]'
+      );
+    });
+
+    it('are indented on the side where their lines begin', () => {
+      const indent = { indent: 1 };
+
+      expect(typst(rtl(p('א'), indent))).toBe(
+        '#turned(rtl)[#pad(right: 2em)[א]]'
+      );
+      expect(inRtlBook(node('paragraph', ['א'], indent))).toBe(
+        '#pad(right: 2em)[א]'
+      );
+      expect(inRtlBook(ltr(p('b'), indent))).toBe(
+        '#turned(ltr)[#pad(left: 2em)[b]]'
+      );
+    });
+
+    it('say where their lines begin when they are aligned', () => {
+      const align = { align: 'left' };
+
+      expect(typst(rtl(p('א'), align))).toBe(
+        '#turned(rtl)[#doc-aligned(left, begins: right)[א]]'
+      );
+      expect(inRtlBook(ltr(p('b'), align))).toBe(
+        '#turned(ltr)[#doc-aligned(left)[b]]'
+      );
+    });
+
+    it('bring what they hold along', () => {
+      const quotation = node('blockquote', [
+        p('א'),
+        node('paragraph', ['ב'], { indent: 1 }),
+        ltr(p('c')),
+      ]);
+
+      expect(typst(rtl(quotation))).toBe(
+        '#turned(rtl)[#doc-blockquote[א\n\n#pad(right: 2em)[ב]\n\n' +
+          '#turned(ltr)[c]]]'
+      );
+    });
+
+    it('stay in their place in a heading or a list, line by line', () => {
+      const content = ['א!', br, br, styled('ב', 'em'), ' (1)'];
+      const lines = String.raw`${'\u2067'}א!${'\u2069'} \  \ ${'\u2067'}#emph[ב]; (1)${'\u2069'}`;
+      const line = (type: string): DocumentNode => ({
+        ...node(type, content),
+        textDir: 'rtl',
+      });
+
+      expect(typst(line('heading'))).toBe(`#doc-heading-1[${lines}]`);
+      expect(
+        typst(node('bullet_list', [node('list_item', [line('paragraph')])]))
+      ).toBe(`#list([${lines}])`);
+      expect(typst({ ...p('b.'), textDir: 'ltr' })).toBe('\u2066b.\u2069');
+    });
+  });
+
   describe('headings', () => {
     it.each([
       [1, 1, '#doc-heading-1[A]'],

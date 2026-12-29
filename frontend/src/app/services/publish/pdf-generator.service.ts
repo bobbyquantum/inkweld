@@ -4,6 +4,7 @@ import { type Element, ElementType } from '@inkweld/index';
 import { TranslocoService } from '@jsverse/transloco';
 import { isPublishableByDefault } from '@models/scene-metadata';
 import { trimHyphens } from '@utils/string-utils';
+import { type TextDirection } from '@utils/text-direction';
 import { isWorldbuildingType } from '@utils/worldbuilding.utils';
 import { BehaviorSubject, type Observable, Subject } from 'rxjs';
 
@@ -27,6 +28,7 @@ import { LocalStorageService } from '../local/local-storage.service';
 import { ProjectStateService } from '../project/project-state.service';
 import { BookCoverService } from './book-cover.service';
 import { chapterHeadingFor, headingOver } from './chapter-heading';
+import { isolatedTypst, ownDirection } from './direction-markup';
 import { type DocumentNode, plainTextOf } from './document-node';
 import { DocumentTextService } from './document-text.service';
 import { keepEmptyLines } from './empty-lines';
@@ -114,8 +116,6 @@ const COVER_PATH = '/cover';
 
 /** A book in the making. A preview can be drawn while a file is generated. */
 interface PdfContext {
-  /** The rules of the book, which come before its text. */
-  rules: string;
   markup: string;
   options: PublishOptions;
   /** Says when nobody waits for the book any more. */
@@ -124,6 +124,8 @@ interface PdfContext {
   report: (progress: Partial<PdfProgress>) => void;
   /** Language to typeset quotes/dashes for, or null to leave text as typed. */
   typography: string | null;
+  /** The direction in which the book is written. */
+  direction: TextDirection;
   wordCount: number;
   chapterCount: number;
   /** The page style asks for two text columns. */
@@ -271,12 +273,15 @@ export class PdfGeneratorService {
   }
 
   private bookOf(plan: PublishPlan, ctx: PdfContext): TypstBook {
+    const rules =
+      this.typstEmitter.emitDocumentInfo(plan.metadata, ctx.direction) +
+      this.typstEmitter.emitPreamble(plan.styles, ctx.direction);
     this.logger.debug(
       'PdfGenerator',
-      'Compiling Typst markup:\n' + ctx.rules + ctx.markup
+      'Compiling Typst markup:\n' + rules + ctx.markup
     );
     return {
-      rules: ctx.rules,
+      rules,
       text: ctx.markup,
       language: plan.metadata.language,
       pictures: ctx.pictures,
@@ -324,14 +329,12 @@ export class PdfGeneratorService {
   ): PdfContext {
     const pictures = new Map<string, Uint8Array>();
     return {
-      rules:
-        this.typstEmitter.emitDocumentInfo(plan.metadata) +
-        this.typstEmitter.emitPreamble(plan.styles),
       markup: '',
       options: plan.options,
       signal,
       report,
       typography: typographyLanguageFor(plan),
+      direction: 'ltr',
       wordCount: 0,
       chapterCount: 0,
       twoColumns: this.styleResolver.resolvePage(plan.styles).columns === 2,
@@ -363,6 +366,7 @@ export class PdfGeneratorService {
     plan: PublishPlan,
     ctx: PdfContext
   ): Promise<void> {
+    ctx.direction = await this.documentText.directionOf(plan);
     if (plan.options.includeCover) await this.loadCoverImage(ctx);
 
     const elements = typesetElements(
@@ -493,7 +497,7 @@ export class PdfGeneratorService {
     );
     if (item.title) {
       ctx.markup += `#pagebreak(weak: true)\n`;
-      ctx.markup += `#wb-section-title(float: true)[${escapeTypst(item.title)}]\n\n`;
+      ctx.markup += `#wb-section-title(float: true)[${this.lineTypst(item.title, ctx)}]\n\n`;
     }
     // Sequential: entries are appended in order.
     await forEachSequential(entries, async entry => {
@@ -506,7 +510,7 @@ export class PdfGeneratorService {
     ctx: PdfContext
   ): Promise<string> {
     const parts: string[] = [];
-    const titleArg = `[${escapeTypst(entry.title)}]`;
+    const titleArg = `[${this.lineTypst(entry.title, ctx)}]`;
     const body: string[] = [];
     // The identity image was registered in processWorldbuilding; one that
     // failed to load is simply left out.
@@ -514,7 +518,11 @@ export class PdfGeneratorService {
       ? ctx.resolvedImages.get(entry.imageRef)
       : undefined;
     const description = entry.description
-      ? `#emph[${escapeTypst(entry.description)}]`
+      ? this.paragraphTypst(
+          entry.description,
+          `#emph[${escapeTypst(entry.description)}]`,
+          ctx
+        )
       : '';
     if (image) {
       body.push(this.worldbuildingImageTypst(image, description), '#v(4pt)');
@@ -524,7 +532,8 @@ export class PdfGeneratorService {
     // Sequential: tabs are appended in order.
     await forEachSequential(entry.tabs, async tab => {
       const tabBody = await this.renderWorldbuildingTabTypst(entry, tab, ctx);
-      body.push(`#wb-tab([${escapeTypst(tab.label)}], [\n${tabBody}\n])`);
+      const label = this.lineTypst(tab.label, ctx);
+      body.push(`#wb-tab([${label}], [\n${tabBody}\n])`);
     });
     const fillArg = this.entryBackgroundArgs(entry, ctx);
     parts.push(
@@ -546,6 +555,7 @@ export class PdfGeneratorService {
           name: `${entry.title}: ${tab.label}`,
           typography: ctx.typography,
           headingLevel: TAB_HEADING_LEVEL + 1,
+          direction: ctx.direction,
           warnings: ctx.warnings,
         },
         content => this.documentMarkup(content, ctx, TAB_OUTLINE_SHIFT)
@@ -564,8 +574,10 @@ export class PdfGeneratorService {
     for (const [index, start] of packFieldRows(spans).entries()) {
       const f = tab.fields[index];
       if (start > 0) cells.push(`grid.cell(colspan: ${start})[]`);
+      const label = this.lineTypst(f.label, ctx);
+      const value = this.fieldValueTypst(f, ctx);
       cells.push(
-        `grid.cell(colspan: ${spans[index]})[#wb-cell([${escapeTypst(f.label)}], [${this.fieldValueTypst(f)}])]`
+        `grid.cell(colspan: ${spans[index]})[#wb-cell([${label}], [${value}])]`
       );
     }
     return `#wb-fields(${cells.join(', ')})`;
@@ -601,17 +613,37 @@ export class PdfGeneratorService {
    * (Recharge 5-6).") gets that name in bold italic, the way traits and
    * actions are set in a stat block.
    */
-  private fieldValueTypst(f: RenderedWorldbuildingField): string {
+  private fieldValueTypst(
+    f: RenderedWorldbuildingField,
+    ctx: PdfContext
+  ): string {
     const lines = f.type === 'textarea' ? splitLongText(f.displayValue) : null;
-    if (!lines) return escapeTypst(f.displayValue);
+    if (!lines) return this.lineTypst(f.displayValue, ctx);
     return lines
       .map(line => {
-        if (line.kind === 'bullet') return `- ${escapeTypst(line.text)}`;
-        return line.lead
-          ? `#strong[#emph[${escapeTypst(line.lead)}]] ${escapeTypst(line.text)}`
-          : escapeTypst(line.text);
+        if (line.kind === 'bullet')
+          return `- ${this.lineTypst(line.text, ctx)}`;
+        const { lead = '', text } = line;
+        const start = lead ? `#strong[#emph[${escapeTypst(lead)}]] ` : '';
+        const markup = start + escapeTypst(text);
+        return this.paragraphTypst(`${lead} ${text}`, markup, ctx);
       })
       .join('\n\n');
+  }
+
+  /** A text that stands on its own beside others, such as a title or a name. */
+  private lineTypst(text: string, { direction }: PdfContext): string {
+    return isolatedTypst(escapeTypst(text), ownDirection(text, direction));
+  }
+
+  /** @param markup The same text, as it is printed. */
+  private paragraphTypst(
+    text: string,
+    markup: string,
+    { direction }: PdfContext
+  ): string {
+    const own = ownDirection(text, direction);
+    return own ? `#turned(${own})[${markup}]` : markup;
   }
 
   /**
@@ -670,7 +702,8 @@ export class PdfGeneratorService {
         children.length > 0 &&
         children.every(child => isWorldbuildingType(child.type))
       ) {
-        ctx.markup += `#wb-section-title[${escapeTypst(item.titleOverride || element.name)}]\n\n`;
+        const title = item.titleOverride || element.name;
+        ctx.markup += `#wb-section-title[${this.lineTypst(title, ctx)}]\n\n`;
       }
 
       // Sequential: markup is appended in reading order.
@@ -707,8 +740,9 @@ export class PdfGeneratorService {
         break;
 
       case SeparatorStyle.SceneBreak: {
-        const text = escapeTypst(
-          item.customText || ctx.options.sceneBreakText || '* * *'
+        const text = this.lineTypst(
+          item.customText || ctx.options.sceneBreakText || '* * *',
+          ctx
         );
         ctx.markup += `#scene-break([${text}])\n\n`;
         break;
@@ -746,14 +780,14 @@ export class PdfGeneratorService {
       ctx.warnings.push(emptyMatterWarning(item, this.transloco));
       return;
     }
-    const text = this.plainTextTypst(content.text);
+    const text = this.plainTextTypst(content.text, ctx);
 
     if (
       item.contentType === FrontmatterType.Dedication ||
       item.contentType === FrontmatterType.Epigraph
     ) {
       const heading = content.heading
-        ? `#frontmatter-title([${escapeTypst(content.heading)}], listed: false)\n`
+        ? `#frontmatter-title([${this.lineTypst(content.heading, ctx)}], listed: false)\n`
         : '';
       this.addFrontPage(
         `${heading}#v(8em)\n#align(center)[#emph[${text}]]`,
@@ -762,23 +796,20 @@ export class PdfGeneratorService {
       return;
     }
     const heading = content.heading
-      ? `#${item.type}-title[${escapeTypst(content.heading)}]\n\n`
+      ? `#${item.type}-title[${this.lineTypst(content.heading, ctx)}]\n\n`
       : '';
     ctx.markup += `#pagebreak(weak: true)\n${heading}${text}\n\n`;
   }
 
   /** Typed text as Typst paragraphs; single line breaks are kept. */
-  private plainTextTypst(text: string): string {
+  private plainTextTypst(text: string, ctx: PdfContext): string {
     return text
       .replaceAll('\r\n', '\n')
       .split(/\n\s*\n/)
-      .map(paragraph =>
-        paragraph
-          .trim()
-          .split('\n')
-          .map(line => escapeTypst(line))
-          .join(' \\\n')
-      )
+      .map(paragraph => {
+        const lines = paragraph.trim().split('\n').map(escapeTypst);
+        return this.paragraphTypst(paragraph, lines.join(' \\\n'), ctx);
+      })
       .join('\n\n');
   }
 
@@ -805,15 +836,15 @@ export class PdfGeneratorService {
       ...(showsCover
         ? [`#image(${typstString(COVER_PATH)}, width: 60%)`, '#v(2em)']
         : ['#v(4em)']),
-      `#text(size: 28pt, weight: "bold")[${escapeTypst(metadata.title)}]`,
+      `#text(size: 28pt, weight: "bold")[${this.lineTypst(metadata.title, ctx)}]`,
       ...(metadata.subtitle
         ? [
             '#v(1em)',
-            `#text(size: 18pt, style: "italic")[${escapeTypst(metadata.subtitle)}]`,
+            `#text(size: 18pt, style: "italic")[${this.lineTypst(metadata.subtitle, ctx)}]`,
           ]
         : []),
       '#v(3em)',
-      `#text(size: 16pt)[${escapeTypst(metadata.author)}]`,
+      `#text(size: 16pt)[${this.lineTypst(metadata.author, ctx)}]`,
     ];
     const text = `#align(center + horizon)[\n${lines.join('\n')}\n]`;
     this.addFrontPage(`#set par(leading: 0.2em)\n${text}`, ctx);
@@ -825,12 +856,14 @@ export class PdfGeneratorService {
     ctx: PdfContext
   ): void {
     const title = [
-      `#strong[${escapeTypst(metadata.title)}]`,
+      `#strong[${this.lineTypst(metadata.title, ctx)}]`,
       ...(metadata.subtitle
-        ? [`#emph[${escapeTypst(metadata.subtitle)}]`]
+        ? [`#emph[${this.lineTypst(metadata.subtitle, ctx)}]`]
         : []),
     ];
-    const lines = copyrightLines(metadata).map(line => escapeTypst(line));
+    const lines = copyrightLines(metadata).map(line =>
+      this.lineTypst(line, ctx)
+    );
     const text = [title, lines]
       .map(group => group.join(' \\\n'))
       .join('\n\n#v(1em)\n\n');
@@ -862,7 +895,12 @@ export class PdfGeneratorService {
     let ownTitle = '';
     const text = await this.documentText.print(
       elementId,
-      { name, typography: ctx.typography, warnings: ctx.warnings },
+      {
+        name,
+        typography: ctx.typography,
+        direction: ctx.direction,
+        warnings: ctx.warnings,
+      },
       content => {
         const opening = content.find(node => plainTextOf(node) !== '');
         if (opening?.type !== 'heading') {
@@ -875,12 +913,12 @@ export class PdfGeneratorService {
     );
     const heading = isChapter ? headingOver(text, title, name) : title;
     if (ownTitle) {
-      ctx.markup += `#chapter-start[${escapeTypst(ownTitle)}]\n\n`;
+      ctx.markup += `#chapter-start[${this.lineTypst(ownTitle, ctx)}]\n\n`;
     } else if (heading) {
-      ctx.markup += `#chapter-title[${escapeTypst(heading)}]\n\n`;
+      ctx.markup += `#chapter-title[${this.lineTypst(heading, ctx)}]\n\n`;
     } else if (text) {
       const begin = isChapter ? 'chapter-start' : 'entry';
-      ctx.markup += `#${begin}[${escapeTypst(name)}]\n\n`;
+      ctx.markup += `#${begin}[${this.lineTypst(name, ctx)}]\n\n`;
     }
     ctx.markup += `${text}\n\n`;
   }
@@ -894,7 +932,8 @@ export class PdfGeneratorService {
     return typstDocument(
       keepEmptyLines(content),
       src => ctx.resolvedImages.get(src),
-      outlineShift
+      outlineShift,
+      ctx.direction
     );
   }
 

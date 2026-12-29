@@ -87,6 +87,22 @@ export function coveredElementIds(
   return covered;
 }
 
+/**
+ * The elements that a plan prints, in the order of the project. A folder leaves
+ * out its notes: a note is printed only where the plan lists it.
+ */
+export function printedElements(
+  plan: PublishPlan,
+  elements: readonly Element[]
+): Element[] {
+  const covered = coveredElementIds(plan, elements);
+  const listed = new Set(elementItems(plan).map(item => item.elementId));
+  return elements.filter(
+    ({ id, metadata }) =>
+      listed.has(id) || (covered.has(id) && isPublishableByDefault(metadata))
+  );
+}
+
 /** True when a lone element would publish something. */
 function publishesOnItsOwn(element: Element): boolean {
   if (element.type === ElementType.Item) {

@@ -109,7 +109,8 @@ describe('the styles of a plan in Typst', () => {
   });
 
   it.each([
-    ['left', 'left'],
+    // Where a line begins, also in a book from right to left.
+    ['left', 'start'],
     ['center', 'center'],
     ['right', 'right'],
     ['justify', null],

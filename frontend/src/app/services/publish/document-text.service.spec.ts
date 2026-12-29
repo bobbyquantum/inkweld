@@ -1,6 +1,7 @@
 import { provideZonelessChangeDetection, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { type Element, ElementType, type Project } from '@inkweld/index';
+import { createDefaultPublishPlan } from '@models/publish-plan';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
@@ -12,6 +13,7 @@ import {
   type DocumentTextOptions,
   DocumentTextService,
 } from './document-text.service';
+import { elementPlanItem } from './plan-contents';
 
 const text = (value: string): DocumentNode => ({ type: 'text', text: value });
 const paragraph = (...content: DocumentNode[]): DocumentNode => ({
@@ -94,6 +96,16 @@ describe('DocumentTextService', () => {
     ]);
   });
 
+  it('marks the blocks that run against the book, where a format shows it', async () => {
+    const mixed = [paragraph(text('Rain.')), paragraph(text('גשם.'))];
+
+    expect(await contentOf(mixed)).toEqual(mixed);
+    expect(await contentOf(mixed, { direction: 'ltr' })).toEqual([
+      paragraph(text('Rain.')),
+      { ...paragraph(text('גשם.')), dir: 'rtl' },
+    ]);
+  });
+
   it('puts its headings below the one of the document', async () => {
     const levels = async (headingLevel?: number) =>
       (await contentOf([heading(1), heading(2)], { headingLevel }))?.map(
@@ -172,4 +184,133 @@ describe('DocumentTextService', () => {
       );
     }
   );
+
+  describe('directionOf', () => {
+    const HEBREW = 'הגשם ירד כל הלילה על הנמל';
+    const ENGLISH = 'The rain fell all night on the harbour';
+    const { Folder, Item, Worldbuilding } = ElementType;
+
+    interface Entry {
+      name?: string;
+      type?: ElementType;
+      content?: string | string[];
+      isNote?: boolean;
+      isListed?: boolean;
+    }
+
+    /** The direction of a book that lists some of the elements of a project. */
+    function directionOf(
+      entries: Entry[],
+      { title = '', language = 'en' } = {}
+    ): Promise<string> {
+      const written = new Map(
+        entries.map(({ content }, index) => [`ann:inn:${index}`, content])
+      );
+      getDocumentContent.mockImplementation(id => {
+        const content = written.get(id);
+        return content === undefined
+          ? Promise.reject(new Error('storage'))
+          : Promise.resolve(
+              [content].flat().map(line => paragraph(text(line)))
+            );
+      });
+      elements.set(
+        entries.map(({ name = '', type = Item, isNote }, index): Element => ({
+          id: `${index}`,
+          name,
+          type,
+          level: type === Folder ? 0 : 1,
+          parentId: null,
+          order: index,
+          expandable: type === Folder,
+          version: 1,
+          metadata: isNote ? { role: 'note' } : {},
+        }))
+      );
+      const plan = createDefaultPublishPlan(title, 'Ann');
+      return service.directionOf({
+        ...plan,
+        metadata: { ...plan.metadata, language },
+        items: entries.flatMap(({ type = Item, isListed = true }, index) =>
+          isListed ? [elementPlanItem(`${index}`, type)] : []
+        ),
+      });
+    }
+
+    it.each(['he', 'ar-EG', 'fa'])(
+      'takes the word of a plan in %s',
+      async language => {
+        const book = { title: ENGLISH, language };
+
+        expect(await directionOf([{ content: ENGLISH }], book)).toBe('rtl');
+        expect(getDocumentContent).not.toHaveBeenCalled();
+      }
+    );
+
+    it('goes by the words of a book that is said to be in English', async () => {
+      expect(await directionOf([])).toBe('ltr');
+      expect(await directionOf([], { title: HEBREW })).toBe('rtl');
+      expect(await directionOf([{ content: HEBREW }])).toBe('rtl');
+      expect(await directionOf([{ content: ENGLISH }])).toBe('ltr');
+      expect(await directionOf([{ content: HEBREW }], { title: 'Rain' })).toBe(
+        'rtl'
+      );
+      expect(await directionOf([{ content: ENGLISH }], { title: 'גשם' })).toBe(
+        'ltr'
+      );
+    });
+
+    it('counts the words of each paragraph on their own', async () => {
+      const content = ['Rain', 'גשם', 'ים'];
+
+      expect(await directionOf([{ content }])).toBe('rtl');
+    });
+
+    it('counts the names of characters and places, which have no text', async () => {
+      const places = ['נמל', 'מגדלור'].map(name => ({
+        name,
+        type: Worldbuilding,
+      }));
+
+      expect(await directionOf(places)).toBe('rtl');
+      expect(getDocumentContent).not.toHaveBeenCalled();
+    });
+
+    it('goes by the chapters that it can read', async () => {
+      const chapters = [{ name: 'One' }, { content: HEBREW }];
+
+      expect(await directionOf(chapters)).toBe('rtl');
+      expect(logger.warn).not.toHaveBeenCalled();
+    });
+
+    it('leaves out what the book leaves out', async () => {
+      const folder = { name: 'גשם', type: Folder };
+      const chapter = { content: HEBREW, isListed: false };
+      const note = {
+        content: ENGLISH.repeat(3),
+        isNote: true,
+        isListed: false,
+      };
+      const other = { type: Folder, isListed: false };
+
+      expect(
+        await directionOf([
+          folder,
+          chapter,
+          note,
+          other,
+          { ...note, isNote: false },
+        ])
+      ).toBe('rtl');
+      expect(getDocumentContent).toHaveBeenCalledExactlyOnceWith('ann:inn:1');
+    });
+
+    it('stops reading when it has seen enough words', async () => {
+      const chapter = { content: `${HEBREW} `.repeat(30) };
+      const others = Array.from({ length: 5 }, () => ({ content: ENGLISH }));
+
+      expect(await directionOf([chapter, chapter, ...others])).toBe('rtl');
+      expect(getDocumentContent).toHaveBeenCalledTimes(2);
+    });
+  });
 });

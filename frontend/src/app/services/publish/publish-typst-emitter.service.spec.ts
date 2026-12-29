@@ -7,6 +7,7 @@ import {
   type PageStyle,
   type PublishStyles,
 } from '@models/publish-style';
+import { type TextDirection } from '@utils/text-direction';
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
@@ -31,17 +32,21 @@ describe('PublishTypstEmitterService', () => {
   });
 
   /** All rules for the styles of a new plan with `change`. */
-  function emit(change?: Change): string {
+  function emit(change?: Change, direction: TextDirection = 'ltr'): string {
     const styles = createDefaultPublishStyles();
     // The space between two lines is 0.5em in all tests.
     styles.baseText.lineHeight = 1.5;
     change?.(styles);
-    return service.emitPreamble(styles);
+    return service.emitPreamble(styles, direction);
   }
 
   /** The rule, or the function, that begins with `start`. */
-  function rule(start: string, change?: Change): string {
-    const rules = emit(change).split(/\n\n(?=#)/);
+  function rule(
+    start: string,
+    change?: Change,
+    direction?: TextDirection
+  ): string {
+    const rules = emit(change, direction).split(/\n\n(?=#)/);
     const found = rules.filter(text => text.startsWith(start));
     expect(found, `rules that begin with “${start}”`).toHaveLength(1);
     return found[0];
@@ -58,7 +63,7 @@ describe('PublishTypstEmitterService', () => {
     };
 
   it.each([null, undefined])('has rules for a plan with styles %s', styles => {
-    const rules = service.emitPreamble(styles);
+    const rules = service.emitPreamble(styles, 'ltr');
 
     expect(rules).toContain('#set page(');
     expect(rules).toContain('#set text(');
@@ -71,10 +76,13 @@ describe('PublishTypstEmitterService', () => {
       author: 'Ann Author',
       language: 'en',
     };
+    const infoOf = (
+      changes: Partial<PublishMetadata>,
+      direction: TextDirection = 'ltr'
+    ) => service.emitDocumentInfo({ ...metadata, ...changes }, direction);
 
     it('names its title, its author and what it is about', () => {
-      const info = service.emitDocumentInfo({
-        ...metadata,
+      const info = infoOf({
         title: 'The "Inn" #1',
         description: 'A tale.',
         keywords: ['sea', 'inn'],
@@ -86,8 +94,7 @@ describe('PublishTypstEmitterService', () => {
     });
 
     it('leaves out what the plan does not say', () => {
-      const info = service.emitDocumentInfo({
-        ...metadata,
+      const info = infoOf({
         author: ' ',
         description: undefined,
         keywords: ['', 'sea'],
@@ -109,13 +116,21 @@ describe('PublishTypstEmitterService', () => {
       ['', []],
       [undefined, []],
     ])('sets a text in the language %s with %s', (language, expected) => {
-      const info = service.emitDocumentInfo({
-        ...metadata,
-        language: language as string,
-      });
+      const info = infoOf({ language: language });
 
-      expect(info.match(/#set text\(.*\)/g) ?? []).toEqual(expected);
+      expect(info.match(/#set text\((?:lang|region).*\)/g) ?? []).toEqual(
+        expected
+      );
     });
+
+    it.each(['ltr', 'rtl'] as const)(
+      'says that a book is written %s, whatever its language is',
+      direction => {
+        expect(infoOf({ language: 'en' }, direction)).toContain(
+          `\n#set text(dir: ${direction})\n`
+        );
+      }
+    );
   });
 
   describe('the pages', () => {
@@ -261,8 +276,9 @@ describe('PublishTypstEmitterService', () => {
 
       expect(paragraph).toContain(indent);
       expect(paragraph).toContain(justify);
-      expect(emit(change).includes(`\n#set align(${align})\n`)).toBe(
-        align !== 'justify'
+      expect(emit(change).match(/\n#set align\((\w+)\)\n/)?.[1]).toBe(
+        // What a plan calls left is where the lines of a book begin.
+        { left: 'start', center: 'center', right: 'right' }[align as 'left']
       );
     });
 
@@ -284,6 +300,7 @@ describe('PublishTypstEmitterService', () => {
   describe('the parts of a chapter', () => {
     it.each([
       ...[1, 2, 3, 4, 5, 6].map(level => `doc-heading-${level}`),
+      'turned',
       'doc-aligned',
       'doc-blockquote',
       'doc-code-block',
@@ -300,6 +317,19 @@ describe('PublishTypstEmitterService', () => {
       'contents',
     ])('have the function %s, which the generators call', name => {
       expect(rule(`#let ${name}(`)).toBeDefined();
+    });
+
+    it('turn what is written the other way, with everything in it', () => {
+      expect(rule('#let turned(')).toBe(
+        '#let turned(dir, body) = {\n  set text(dir: dir)\n  body\n}'
+      );
+    });
+
+    it('indent a first line only on the side where lines begin', () => {
+      expect(rule('#let doc-aligned(')).toBe(
+        '#let doc-aligned(side, begins: left, body) = align(side, ' +
+          'par(justify: false, ..if side != begins { (first-line-indent: 0pt) }, body))'
+      );
     });
 
     it('sets a heading in its style, with its margins', () => {
@@ -326,7 +356,7 @@ describe('PublishTypstEmitterService', () => {
     });
 
     it('sets the paragraphs of a quotation apart as those of the text', () => {
-      const quote = rule('#let doc-blockquote(', styles => {
+      const change: Change = styles => {
         styles.baseText.firstLineIndent = 1.5;
         styles.nodes.paragraph = { box: { marginBottom: 8 } };
         styles.nodes.blockquote = {
@@ -338,13 +368,18 @@ describe('PublishTypstEmitterService', () => {
             marginRight: 18,
           },
         };
-      });
+      };
+      const quote = rule('#let doc-blockquote(', change);
 
       expect(quote).toContain('inset: (left: 24pt, right: 18pt)');
       expect(quote).toContain('above: 10pt + 0.5em, below: 12pt + 0.5em');
       expect(quote).toContain('style: "italic"');
       expect(quote).toContain('spacing: 0.5em + 8pt');
       expect(quote).toContain('amount: 1.5em');
+      // Where the lines of a book begin on the right, its margins change sides.
+      expect(rule('#let doc-blockquote(', change, 'rtl')).toContain(
+        'inset: (right: 24pt, left: 18pt)'
+      );
     });
 
     it('sets a block of code in its own box and letters', () => {

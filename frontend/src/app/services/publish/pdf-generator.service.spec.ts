@@ -2,7 +2,7 @@ import { provideZonelessChangeDetection, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { type Element, ElementType, type Project } from '@inkweld/index';
 import { createDefaultPublishStyles } from '@models/publish-style';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 
 import { createCoverSourceMock } from '../../../testing/cover-source.mock';
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
@@ -55,7 +55,7 @@ describe('PdfGeneratorService', () => {
     error: ReturnType<typeof vi.fn>;
   };
   let documentServiceMock: {
-    getDocumentContent: ReturnType<typeof vi.fn>;
+    getDocumentContent: Mock<DocumentService['getDocumentContent']>;
   };
   let projectStateMock: {
     project: ReturnType<typeof signal<Project | null>>;
@@ -252,7 +252,7 @@ describe('PdfGeneratorService', () => {
       expect(result.success).toBe(false);
       expect(result.error).toBe('Generation cancelled');
       expect(result.file).toBeUndefined();
-      expect(documentServiceMock.getDocumentContent).not.toHaveBeenCalled();
+      expect(typst.typeset).not.toHaveBeenCalled();
     });
 
     it('should load cover image when includeCover is true', async () => {
@@ -701,15 +701,17 @@ ISBN: 978\-3`
     });
 
     it('tells the writer which chapter has no text, and which could not be read', async () => {
-      documentServiceMock.getDocumentContent
-        .mockResolvedValueOnce(null)
-        .mockRejectedValueOnce(new Error('Content error'));
+      documentServiceMock.getDocumentContent.mockImplementation((id: string) =>
+        id.endsWith('doc-1')
+          ? Promise.resolve(null)
+          : Promise.reject(new Error('Content error'))
+      );
 
       const result = await service.generatePdf({
         ...mockPlan,
         items: [
           chapter({ titleOverride: 'Part One' }),
-          chapter({ titleOverride: 'Part Two' }),
+          chapter({ titleOverride: 'Part Two', elementId: 'doc-2' }),
         ],
       });
 

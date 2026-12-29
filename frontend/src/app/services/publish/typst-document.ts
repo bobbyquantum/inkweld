@@ -1,6 +1,8 @@
 import { ELEMENT_REF_NODE_NAME } from '@inkweld/prosemirror/schema';
+import { type TextDirection } from '@utils/text-direction';
 import { distantTarget } from '@utils/web-addresses';
 
+import { isolatedTypst } from './direction-markup';
 import {
   blocksOf,
   type DocumentMark,
@@ -26,6 +28,8 @@ interface Surroundings {
   inTable: boolean;
   /** What to add to the level of a heading for its place in the book. */
   outlineShift: number;
+  /** The direction of the block. */
+  direction: TextDirection;
 }
 
 type Alignment = PictureSide | 'justify';
@@ -90,43 +94,65 @@ const WRITERS = new Map<string | undefined, BlockWriter>([
  * @param outlineShift Takes the level of a heading, by which it looks, to its
  *   level in the book, by which a screen reader finds it: below the title of
  *   the chapter, unless the heading is that title.
+ * @param direction That of the book. A block that differs from what is around
+ *   it says so itself.
  */
 export function typstDocument(
   content: unknown,
   pictures: PictureLookup,
-  outlineShift = 1
+  outlineShift = 1,
+  direction: TextDirection = 'ltr'
 ): string {
-  return blocks(blocksOf(content), { pictures, inTable: false, outlineShift });
+  const around = { pictures, inTable: false, outlineShift, direction };
+  return blocks(blocksOf(content), around);
+}
+
+/** Neighbours that are set off from what is around them in the same way. */
+interface Run {
+  indent: number;
+  direction: TextDirection;
+  markup: string;
 }
 
 /**
  * Blocks below each other. Empty lines between them become one gap, which
- * vanishes where a page ends. Neighbours with the same indent are set off
- * together, so that paragraphs in a row keep their first-line indent.
+ * vanishes where a page ends. Neighbours with the same indent and direction are
+ * set off together, so that paragraphs in a row keep their first-line indent.
  */
 function blocks(nodes: readonly DocumentNode[], around: Surroundings): string {
-  const parts: { indent: number; markup: string }[] = [];
+  const runs: Run[] = [];
   let emptyLines = 0;
   for (const node of nodes) {
     emptyLines += countEmptyLines(node);
-    const markup = block(node, around);
+    const direction = node.dir ?? around.direction;
+    const markup = block(node, { ...around, direction });
     if (!markup) continue;
     if (emptyLines > 0) {
-      parts.push({ indent: 0, markup: `#empty-lines(${emptyLines})` });
+      const gap = `#empty-lines(${emptyLines})`;
+      runs.push({ indent: 0, direction: around.direction, markup: gap });
       emptyLines = 0;
     }
     const indent = indentOf(node);
-    const last = parts.at(-1);
-    if (last?.indent === indent) last.markup += `\n\n${markup}`;
-    else parts.push({ indent, markup });
+    const last = runs.at(-1);
+    if (last?.indent === indent && last.direction === direction) {
+      last.markup += `\n\n${markup}`;
+    } else {
+      runs.push({ indent, direction, markup });
+    }
   }
-  return parts
-    .map(({ indent, markup }) =>
-      indent > 0
-        ? `#pad(left: ${indent * INDENT_STEP_EM}em)[${markup}]`
-        : markup
-    )
-    .join('\n\n');
+  return runs.map(run => setOff(run, around.direction)).join('\n\n');
+}
+
+function setOff(
+  { indent, direction, markup }: Run,
+  around: TextDirection
+): string {
+  const side = direction === 'rtl' ? 'right' : 'left';
+  const text =
+    indent > 0
+      ? `#pad(${side}: ${indent * INDENT_STEP_EM}em)[${markup}]`
+      : markup;
+  return direction === around ? text : `#turned(${direction})[${text}]`;
 }
 
 function block(node: DocumentNode, around: Surroundings): string {
@@ -163,17 +189,21 @@ function paragraph(node: DocumentNode, around: Surroundings): string {
   return piecesOf(inline, around)
     .map(piece =>
       Array.isArray(piece)
-        ? alignedText(lineOf(piece, around), alignment)
+        ? alignedText(linesOf(piece, node, around), alignment, around)
         : pictureOf(piece, around, alignment)
     )
     .join('\n\n');
 }
 
-function alignedText(markup: string, alignment: Alignment | undefined): string {
+function alignedText(
+  markup: string,
+  alignment: Alignment | undefined,
+  { direction }: Surroundings
+): string {
   if (!alignment) return markup;
-  return alignment === 'justify'
-    ? `#par(justify: true)[${markup}]`
-    : `#doc-aligned(${alignment})[${markup}]`;
+  if (alignment === 'justify') return `#par(justify: true)[${markup}]`;
+  const begins = direction === 'rtl' ? ', begins: right' : '';
+  return `#doc-aligned(${alignment}${begins})[${markup}]`;
 }
 
 function pictureOf(
@@ -204,7 +234,7 @@ function heading(node: DocumentNode, around: Surroundings): string {
   const lines: string[] = [];
   const pictures: string[] = [];
   for (const piece of piecesOf(inlineOf(node, around), around)) {
-    if (Array.isArray(piece)) lines.push(lineOf(piece, around));
+    if (Array.isArray(piece)) lines.push(linesOf(piece, node, around));
     else pictures.push(pictureOf(piece, around, alignment));
   }
   const text = lines.join(LINE_BREAK);
@@ -323,14 +353,26 @@ function piecesOf(
   return pieces;
 }
 
-function lineOf(nodes: readonly DocumentNode[], around: Surroundings): string {
-  return nodes
-    .map(node => {
-      if (node.type === 'hard_break') return LINE_BREAK;
-      const asset = assetOf(node, around);
-      return asset ? typstLinePicture(asset, node.attrs) : textOf(node);
-    })
-    .join('');
+/** What stands in the lines of a block. */
+function linesOf(
+  nodes: readonly DocumentNode[],
+  { textDir }: DocumentNode,
+  around: Surroundings
+): string {
+  const lines = [''];
+  for (const node of nodes) {
+    if (node.type === 'hard_break') {
+      lines.push('');
+      continue;
+    }
+    const asset = assetOf(node, around);
+    const markup = asset ? typstLinePicture(asset, node.attrs) : textOf(node);
+    lines[lines.length - 1] += markup;
+  }
+  // The end of a line ends its direction too
+  return lines
+    .map(line => (line ? isolatedTypst(line, textDir) : line))
+    .join(LINE_BREAK);
 }
 
 function textOf({ text = '', marks = [] }: DocumentNode): string {
