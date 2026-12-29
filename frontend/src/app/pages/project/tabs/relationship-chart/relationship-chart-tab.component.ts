@@ -7,6 +7,7 @@ import {
   effect,
   type ElementRef,
   inject,
+  InjectionToken,
   type OnDestroy,
   type OnInit,
   signal,
@@ -60,6 +61,15 @@ import { ProjectStateService } from '../../../../services/project/project-state.
 import { RelationshipService } from '../../../../services/relationship/relationship.service';
 import { RelationshipChartService } from '../../../../services/relationship-chart/relationship-chart.service';
 import { WorldbuildingService } from '../../../../services/worldbuilding/worldbuilding.service';
+
+/**
+ * Makes a chart, which needs a real canvas. Unit tests put something else in
+ * its place here: mocking the module fails as soon as another spec has loaded
+ * this file.
+ */
+export const CREATE_CHART = new InjectionToken<
+  (options: cytoscape.CytoscapeOptions) => cytoscape.Core
+>('CREATE_CHART', { factory: () => cytoscape });
 
 /** Color palette for node categories */
 const CATEGORY_COLORS: Record<string, string> = {
@@ -211,6 +221,7 @@ export class RelationshipChartTabComponent implements OnInit, OnDestroy {
   private readonly logger = inject(LoggerService);
   private readonly worldbuildingService = inject(WorldbuildingService);
   private readonly themeService = inject(ThemeService);
+  private readonly createChart = inject(CREATE_CHART);
 
   /** Reference to the chart container <div> */
   private readonly chartContainer =
@@ -876,7 +887,7 @@ export class RelationshipChartTabComponent implements OnInit, OnDestroy {
     this.destroyCytoscape();
 
     try {
-      this.cy = cytoscape({
+      this.cy = this.createChart({
         container,
         elements: [...cyNodes, ...cyEdges],
         style: chartStyle(this.labelOptions, this.themeColors(container)),
