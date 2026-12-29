@@ -244,13 +244,13 @@ function joinJpeg([start, ...rest]: Bytes[], orientation: number): Bytes[] {
 /** The shortest notes of a camera there can be: only how to turn the photo. */
 function orientationNotes(orientation: number): number[] {
   return [
-    ...new TextEncoder().encode('MM\0*\0\0\0\b'),
+    [...new TextEncoder().encode('MM\0*\0\0\0\b')],
     // A list of one: the tag, a number of two bytes, once, and the number
-    ...[0, 1],
-    ...[ORIENTATION_TAG >> 8, ORIENTATION_TAG & 0xff, 0, 3, 0, 0, 0, 1],
-    ...[0, orientation, 0, 0],
-    ...[0, 0, 0, 0],
-  ];
+    [0, 1],
+    [ORIENTATION_TAG >> 8, ORIENTATION_TAG & 0xff, 0, 3, 0, 0, 0, 1],
+    [0, orientation, 0, 0],
+    [0, 0, 0, 0],
+  ].flat();
 }
 
 /** A chunk is how long it is, its name, the content, and a checksum. */
@@ -333,10 +333,10 @@ function joinWebp(kept: Bytes[], orientation: number): Bytes[] {
   const file = new DataView(kept[0].buffer);
   const notes = orientationNotes(orientation);
   const chunk = [
-    ...new TextEncoder().encode('EXIF'),
-    ...[notes.length, 0, 0, 0],
-    ...notes,
-  ];
+    [...new TextEncoder().encode('EXIF')],
+    [notes.length, 0, 0, 0],
+    notes,
+  ].flat();
   const parts = isTurned ? [...kept, Uint8Array.from(chunk)] : kept;
   const size = parts.reduce((sum, part) => sum + part.length, 0);
   file.setUint32(4, size - 8, true);
