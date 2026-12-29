@@ -201,6 +201,16 @@ export function toCompleteResult(result: Record<string, unknown>): Record<string
   };
 }
 
+/**
+ * {@link toCompleteResult} for the lists and `resources/read`, which must say
+ * how long and for whom a client may keep them; the official clients refuse
+ * the whole answer without `ttlMs` and `cacheScope`. Not at all here: what an
+ * app may see depends on its user and changes with the access they give it.
+ */
+export function toCacheableResult(result: Record<string, unknown>): Record<string, unknown> {
+  return toCompleteResult({ ...result, ttlMs: 0, cacheScope: 'private' });
+}
+
 // ============================================
 // Resource Types
 // ============================================
