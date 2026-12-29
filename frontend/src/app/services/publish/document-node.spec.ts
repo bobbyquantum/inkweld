@@ -3,8 +3,11 @@ import { describe, expect, it } from 'vitest';
 import {
   blocksOf,
   type DocumentNode,
+  isBlank,
+  isInline,
   isPrinted,
   mergeTextRuns,
+  pictureSourcesOf,
   plainTextOf,
 } from './document-node';
 
@@ -53,6 +56,32 @@ describe('isPrinted', () => {
     ['a node without a type', {}],
   ])('sees nothing of %s', (_what, node) => {
     expect(isPrinted(node)).toBe(false);
+  });
+});
+
+describe('isInline', () => {
+  it.each([
+    ['text', true],
+    ['hard_break', true],
+    ['image', true],
+    ['elementRef', true],
+    ['paragraph', false],
+    ['table', false],
+    [undefined, false],
+  ])('says of %s: %s', (type, expected) => {
+    expect(isInline({ type })).toBe(expected);
+  });
+});
+
+describe('isBlank', () => {
+  it.each<[string, DocumentNode, boolean]>([
+    ['blanks', text(' \t\n'), true],
+    ['nothing', { type: 'text' }, true],
+    ['a word', text(' a '), false],
+    ['a no-break space, which keeps its line', text('\u00a0'), false],
+    ['a line break', { type: 'hard_break' }, false],
+  ])('looks at %s', (_what, node, expected) => {
+    expect(isBlank(node)).toBe(expected);
   });
 });
 
@@ -106,5 +135,23 @@ describe('mergeTextRuns', () => {
       text('c'),
     ]);
     expect(nodes).toEqual(given);
+  });
+});
+
+describe('pictureSourcesOf', () => {
+  const picture = (src: unknown): DocumentNode => ({
+    type: 'image',
+    attrs: { src },
+  });
+
+  it('finds the pictures of a document, each once and in its order', () => {
+    const blocks: DocumentNode[] = [
+      { type: 'paragraph', content: [text('Before'), picture('media:one')] },
+      { type: 'blockquote', content: [{ content: [picture('media:two')] }] },
+      picture('media:one'),
+      picture(' '),
+      picture(7),
+    ];
+    expect([...pictureSourcesOf(blocks)]).toEqual(['media:one', 'media:two']);
   });
 });

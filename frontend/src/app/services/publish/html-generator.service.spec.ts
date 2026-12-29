@@ -6,6 +6,7 @@ import { CoverSourceService } from '@services/project/cover-source.service';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createCoverSourceMock } from '../../../testing/cover-source.mock';
+import { image, type Inline, node } from '../../../testing/document-nodes';
 import { photoDataUrl, photoFile } from '../../../testing/photo';
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
 import {
@@ -29,7 +30,6 @@ import {
   escapeStyleElementText,
   HtmlGeneratorService,
   safeWorldbuildingLayout,
-  sanitizeCssColor,
 } from './html-generator.service';
 import { WorldbuildingPublishRendererService } from './worldbuilding-publish-renderer.service';
 
@@ -675,6 +675,33 @@ describe('HtmlGeneratorService', () => {
       expect(text).toContain('class="cover-image-full"');
     });
 
+    it('does not show such a cover again on the title page', async () => {
+      localStorageMock.getMedia.mockResolvedValue(
+        new Blob(['fake image'], { type: 'image/png' })
+      );
+
+      const result = await service.generateHtml({
+        ...mockPlan,
+        options: {
+          ...mockPlan.options,
+          includeCover: true,
+          coverFullBleed: true,
+        },
+        items: [
+          {
+            id: 'fm-1',
+            type: PublishPlanItemType.Frontmatter,
+            contentType: FrontmatterType.TitlePage,
+          },
+        ],
+      });
+
+      const text = await result.file!.text();
+      expect(text).toContain('class="cover-image-full"');
+      expect(text).toContain('<section class="title-page">');
+      expect(text).not.toContain('class="cover-image"');
+    });
+
     it('should include subtitle when available', async () => {
       const planWithSubtitle: PublishPlan = {
         ...mockPlan,
@@ -807,281 +834,6 @@ describe('HtmlGeneratorService', () => {
       );
       const text = await result.file!.text();
       expect(text).not.toContain('\u201C');
-    });
-  });
-
-  describe('ProseMirror conversion', () => {
-    it('should convert tables, including header cells and column alignment', async () => {
-      documentServiceMock.getDocumentContent.mockResolvedValue([
-        {
-          type: 'table',
-          content: [
-            {
-              type: 'table_row',
-              content: [
-                {
-                  type: 'table_header',
-                  attrs: { colspan: 1 },
-                  content: [
-                    {
-                      type: 'paragraph',
-                      content: [{ type: 'text', text: 'Name' }],
-                    },
-                  ],
-                },
-                {
-                  type: 'table_header',
-                  attrs: { colspan: 1, align: 'right' },
-                  content: [
-                    {
-                      type: 'paragraph',
-                      content: [{ type: 'text', text: 'Age' }],
-                    },
-                  ],
-                },
-              ],
-            },
-            {
-              type: 'table_row',
-              content: [
-                {
-                  type: 'table_cell',
-                  attrs: { colspan: 1 },
-                  content: [
-                    {
-                      type: 'paragraph',
-                      content: [{ type: 'text', text: 'Alice' }],
-                    },
-                  ],
-                },
-                {
-                  type: 'table_cell',
-                  attrs: { colspan: 1, align: 'center' },
-                  content: [
-                    {
-                      type: 'paragraph',
-                      content: [{ type: 'text', text: '30' }],
-                    },
-                  ],
-                },
-              ],
-            },
-          ],
-        },
-      ]);
-
-      const planWithElement: PublishPlan = {
-        ...mockPlan,
-        items: [
-          {
-            id: 'item-1',
-            type: PublishPlanItemType.Element,
-            elementId: 'doc-1',
-            includeChildren: false,
-            isChapter: true,
-          },
-        ],
-      };
-
-      const result = await service.generateHtml(planWithElement);
-
-      expect(result.success).toBe(true);
-      const text = await result.file!.text();
-      expect(text).toContain('<table class="ink-doc-table">');
-      expect(text).toContain('<tr class="ink-doc-table-row">');
-      expect(text).toContain('<th class="ink-doc-table-header">');
-      expect(text).toContain('ink-doc-table-header ink-doc-align-right');
-      expect(text).toContain('ink-doc-table-cell ink-doc-align-center');
-      expect(text).toContain('Alice');
-    });
-
-    it('should not emit an alignment class for an unrecognised align value', async () => {
-      documentServiceMock.getDocumentContent.mockResolvedValue([
-        {
-          type: 'table',
-          content: [
-            {
-              type: 'table_row',
-              content: [
-                {
-                  type: 'table_cell',
-                  // Only left/center/right map to a class; anything else is
-                  // ignored so document JSON cannot inject arbitrary CSS.
-                  attrs: { colspan: 1, align: 'justify; color: red' },
-                  content: [
-                    {
-                      type: 'paragraph',
-                      content: [{ type: 'text', text: 'x' }],
-                    },
-                  ],
-                },
-              ],
-            },
-          ],
-        },
-      ]);
-
-      const planWithElement: PublishPlan = {
-        ...mockPlan,
-        items: [
-          {
-            id: 'item-1',
-            type: PublishPlanItemType.Element,
-            elementId: 'doc-1',
-            includeChildren: false,
-            isChapter: true,
-          },
-        ],
-      };
-
-      const result = await service.generateHtml(planWithElement);
-
-      expect(result.success).toBe(true);
-      const text = await result.file!.text();
-      expect(text).toContain('<td class="ink-doc-table-cell">');
-      expect(text).not.toContain('color: red');
-    });
-
-    it('should convert bullet_list nodes', async () => {
-      documentServiceMock.getDocumentContent.mockResolvedValue([
-        {
-          type: 'bullet_list',
-          content: [{ type: 'list_item', content: [{ text: 'Item' }] }],
-        },
-      ]);
-
-      const planWithElement: PublishPlan = {
-        ...mockPlan,
-        items: [
-          {
-            id: 'item-1',
-            type: PublishPlanItemType.Element,
-            elementId: 'doc-1',
-            includeChildren: false,
-            isChapter: true,
-          },
-        ],
-      };
-
-      const result = await service.generateHtml(planWithElement);
-
-      expect(result.success).toBe(true);
-      const text = await result.file!.text();
-      expect(text).toContain('<ul class="ink-doc-bullet-list">');
-      expect(text).toContain('<li class="ink-doc-list-item">');
-    });
-
-    it('should convert hard_break nodes', async () => {
-      documentServiceMock.getDocumentContent.mockResolvedValue([
-        {
-          type: 'paragraph',
-          content: [
-            { type: 'text', text: 'One' },
-            { type: 'hard_break' },
-            { type: 'text', text: 'Two' },
-          ],
-        },
-      ]);
-
-      const planWithElement: PublishPlan = {
-        ...mockPlan,
-        items: [
-          {
-            id: 'item-1',
-            type: PublishPlanItemType.Element,
-            elementId: 'doc-1',
-            includeChildren: false,
-            isChapter: true,
-          },
-        ],
-      };
-
-      const result = await service.generateHtml(planWithElement);
-
-      expect(result.success).toBe(true);
-      const text = await result.file!.text();
-      expect(text).toContain('One<br />Two');
-    });
-
-    it('should convert horizontal_rule nodes', async () => {
-      documentServiceMock.getDocumentContent.mockResolvedValue([
-        { type: 'horizontal_rule' },
-      ]);
-
-      const planWithElement: PublishPlan = {
-        ...mockPlan,
-        items: [
-          {
-            id: 'item-1',
-            type: PublishPlanItemType.Element,
-            elementId: 'doc-1',
-            includeChildren: false,
-            isChapter: true,
-          },
-        ],
-      };
-
-      const result = await service.generateHtml(planWithElement);
-
-      expect(result.success).toBe(true);
-      const text = await result.file!.text();
-      expect(text).toContain('<hr />');
-    });
-
-    it('should handle object as top-level data', async () => {
-      documentServiceMock.getDocumentContent.mockResolvedValue({
-        type: 'doc',
-        content: [{ type: 'paragraph', content: [{ text: 'Single object' }] }],
-      });
-
-      const planWithElement: PublishPlan = {
-        ...mockPlan,
-        items: [
-          {
-            id: 'item-1',
-            type: PublishPlanItemType.Element,
-            elementId: 'doc-1',
-            includeChildren: false,
-            isChapter: true,
-          },
-        ],
-      };
-
-      const result = await service.generateHtml(planWithElement);
-
-      expect(result.success).toBe(true);
-      expect(await result.file!.text()).toContain(
-        '<p class="ink-doc-paragraph">Single object</p>'
-      );
-    });
-
-    it('should escape HTML special characters', async () => {
-      documentServiceMock.getDocumentContent.mockResolvedValue([
-        {
-          type: 'paragraph',
-          content: [{ text: '<script>alert("xss")</script>' }],
-        },
-      ]);
-
-      const planWithElement: PublishPlan = {
-        ...mockPlan,
-        items: [
-          {
-            id: 'item-1',
-            type: PublishPlanItemType.Element,
-            elementId: 'doc-1',
-            includeChildren: false,
-            isChapter: true,
-          },
-        ],
-      };
-
-      const result = await service.generateHtml(planWithElement);
-
-      expect(result.success).toBe(true);
-      const text = await result.file!.text();
-      expect(text).toContain('&lt;script&gt;');
-      expect(text).not.toContain('<script>');
     });
   });
 
@@ -1275,133 +1027,6 @@ describe('HtmlGeneratorService', () => {
     });
   });
 
-  describe('text formatting marks', () => {
-    it.each<{ label: string; text: string; mark: string; expected: string }>([
-      {
-        label: 'bold',
-        text: 'Bold text',
-        mark: 'strong',
-        expected: '<strong class="ink-mark-bold">Bold text</strong>',
-      },
-      {
-        label: 'italic',
-        text: 'Italic text',
-        mark: 'em',
-        expected: '<em class="ink-mark-italic">Italic text</em>',
-      },
-      {
-        label: 'code',
-        text: 'const x = 1',
-        mark: 'code',
-        expected: '<code class="ink-mark-code">const x = 1</code>',
-      },
-      {
-        label: 'strikethrough',
-        text: 'Deleted',
-        mark: 's',
-        expected: '<s class="ink-mark-strike">Deleted</s>',
-      },
-      {
-        label: 'underlined',
-        text: 'Note',
-        mark: 'u',
-        expected: '<u class="ink-mark-underline">Note</u>',
-      },
-    ])('should render $label text', async ({ text, mark, expected }) => {
-      documentServiceMock.getDocumentContent.mockResolvedValue([
-        {
-          type: 'paragraph',
-          content: [{ text, marks: [{ type: mark }] }],
-        },
-      ]);
-
-      const planWithElement: PublishPlan = {
-        ...mockPlan,
-        items: [
-          {
-            id: 'item-1',
-            type: PublishPlanItemType.Element,
-            elementId: 'doc-1',
-            includeChildren: false,
-            isChapter: true,
-          },
-        ],
-      };
-
-      const result = await service.generateHtml(planWithElement);
-
-      expect(result.success).toBe(true);
-      const html = await result.file!.text();
-      expect(html).toContain(expected);
-    });
-
-    it('should render combined marks (bold + italic)', async () => {
-      documentServiceMock.getDocumentContent.mockResolvedValue([
-        {
-          type: 'paragraph',
-          content: [
-            {
-              text: 'Bold and italic',
-              marks: [{ type: 'bold' }, { type: 'italic' }],
-            },
-          ],
-        },
-      ]);
-
-      const planWithElement: PublishPlan = {
-        ...mockPlan,
-        items: [
-          {
-            id: 'item-1',
-            type: PublishPlanItemType.Element,
-            elementId: 'doc-1',
-            includeChildren: false,
-            isChapter: true,
-          },
-        ],
-      };
-
-      const result = await service.generateHtml(planWithElement);
-
-      expect(result.success).toBe(true);
-      const text = await result.file!.text();
-      // Note: marks are applied in order: bold wraps first, then italic wraps the result
-      expect(text).toContain(
-        '<em class="ink-mark-italic"><strong class="ink-mark-bold">Bold and italic</strong></em>'
-      );
-    });
-
-    it('should handle text with string marks', async () => {
-      documentServiceMock.getDocumentContent.mockResolvedValue([
-        {
-          type: 'paragraph',
-          content: [{ text: 'String mark', marks: ['bold'] }],
-        },
-      ]);
-
-      const planWithElement: PublishPlan = {
-        ...mockPlan,
-        items: [
-          {
-            id: 'item-1',
-            type: PublishPlanItemType.Element,
-            elementId: 'doc-1',
-            includeChildren: false,
-            isChapter: true,
-          },
-        ],
-      };
-
-      const result = await service.generateHtml(planWithElement);
-
-      expect(result.success).toBe(true);
-      const text = await result.file!.text();
-      expect(text).toContain(
-        '<strong class="ink-mark-bold">String mark</strong>'
-      );
-    });
-  });
-
   describe('edge cases', () => {
     it.each([
       [
@@ -1443,37 +1068,6 @@ describe('HtmlGeneratorService', () => {
         (await empty.file!.text()).trim()
       );
     });
-
-    it.each([
-      [{ displayText: 'Chapter One', elementId: 'el-1' }, 'Chapter One'],
-      [{ elementId: 'el-1' }, ''],
-      [undefined, ''],
-    ])(
-      'should render an elementRef with attrs %o as "%s"',
-      async (attrs, text) => {
-        documentServiceMock.getDocumentContent.mockResolvedValue([
-          { type: 'paragraph', content: [{ type: 'elementRef', attrs }] },
-        ]);
-
-        const result = await service.generateHtml({
-          ...mockPlan,
-          items: [
-            {
-              id: 'item-1',
-              type: PublishPlanItemType.Element,
-              elementId: 'doc-1',
-              includeChildren: false,
-              isChapter: true,
-            },
-          ],
-        });
-
-        expect(result.success).toBe(true);
-        expect(await result.file!.text()).toContain(
-          `<p class="ink-doc-paragraph">${text}</p>`
-        );
-      }
-    );
   });
 
   describe('rich content rendering', () => {
@@ -1495,44 +1089,6 @@ describe('HtmlGeneratorService', () => {
       expect(result.success).toBe(true);
       return result.file!.text();
     };
-
-    it('keeps the empty line between two scenes', async () => {
-      const text = await render([
-        { type: 'paragraph', content: [{ type: 'text', text: 'She slept.' }] },
-        { type: 'paragraph' },
-        { type: 'paragraph', content: [{ type: 'text', text: 'Morning.' }] },
-      ]);
-
-      expect(text).toContain(
-        '<p class="ink-doc-paragraph">She slept.</p>' +
-          '<p class="ink-doc-paragraph"><br /></p>' +
-          '<p class="ink-doc-paragraph">Morning.</p>'
-      );
-    });
-
-    it('links only what leads somewhere', async () => {
-      const linked = (text: string, href: string) => ({
-        type: 'text',
-        text,
-        marks: [{ type: 'link', attrs: { href } }],
-      });
-      const text = await render([
-        {
-          type: 'paragraph',
-          content: [
-            linked('a', 'www.a.org'),
-            linked('p.m.', 'p.m.'),
-            linked('above', '#top'),
-            linked('run', 'javascript:alert(1)'),
-          ],
-        },
-      ]);
-
-      expect(text).toContain(
-        '<a class="ink-mark-link" href="https://www.a.org" rel="noopener noreferrer" target="_blank">a</a>' +
-          'p.m.<a class="ink-mark-link" href="#top">above</a>run</p>'
-      );
-    });
 
     it('should embed media images as data URLs in single-page output', async () => {
       localStorageMock.getMedia.mockImplementation((_key: string, id: string) =>
@@ -1675,7 +1231,7 @@ describe('HtmlGeneratorService', () => {
       const text = await result.file!.text();
 
       expect(text).toContain(
-        '<span class="ink-doc-image-missing" role="img" aria-label="Image unavailable: Lost">[Image unavailable: Lost]</span>'
+        '<span class="ink-doc-image-missing">[Image unavailable: Lost]</span>'
       );
       expect(text).not.toContain('<img');
       expect(result.warnings).toContain('Image gone could not be loaded');
@@ -1702,139 +1258,53 @@ describe('HtmlGeneratorService', () => {
       expect(text).toContain('[Image unavailable: x]');
     });
 
-    it('should apply text colour and highlight marks with validated colours only', async () => {
+    it('gives each heading an anchor of its own', async () => {
+      const heading = (level: number, ...content: Inline[]) =>
+        node('heading', content, { level });
       const text = await render([
-        {
-          type: 'paragraph',
-          content: [
-            {
-              text: 'red',
-              marks: [{ type: 'text_color', attrs: { color: '#ff0000' } }],
-            },
-            {
-              text: 'lit',
-              marks: [
-                {
-                  type: 'text_background_color',
-                  attrs: { backgroundColor: 'rgb(255, 255, 0)' },
-                },
-              ],
-            },
-            {
-              text: 'bad',
-              marks: [
-                {
-                  type: 'text_color',
-                  attrs: { color: 'red; background: url(x)' },
-                },
-              ],
-            },
-          ],
-        },
-      ]);
-
-      expect(text).toContain(
-        '<span class="ink-mark-color" style="color: #ff0000;">red</span>'
-      );
-      expect(text).toContain(
-        '<span class="ink-mark-highlight" style="background-color: rgb(255, 255, 0);">lit</span>'
-      );
-      expect(text).toContain('>bad<');
-      expect(text).not.toContain('url(x)');
-    });
-
-    it('should emit alignment and capped indent classes on blocks', async () => {
-      const text = await render([
-        {
-          type: 'paragraph',
-          attrs: { align: 'center', indent: 2 },
-          content: [{ text: 'centered' }],
-        },
-        {
-          type: 'heading',
-          attrs: { level: 2, align: 'right', indent: 40 },
-          content: [{ text: 'Far' }],
-        },
-        {
-          type: 'blockquote',
-          attrs: { indent: 1 },
-          content: [{ type: 'paragraph', content: [{ text: 'q' }] }],
-        },
-      ]);
-
-      expect(text).toContain(
-        '<p class="ink-doc-paragraph ink-doc-align-center ink-doc-indent-2">'
-      );
-      expect(text).toContain(
-        '<h2 class="ink-doc-heading-2 ink-doc-align-right ink-doc-indent-8" id="far">'
-      );
-      expect(text).toContain(
-        '<blockquote class="ink-doc-blockquote ink-doc-indent-1">'
-      );
-    });
-
-    it('should honour ordered list start numbers and wrap code blocks in <code>', async () => {
-      const text = await render([
-        {
-          type: 'ordered_list',
-          attrs: { order: 4 },
-          content: [
-            {
-              type: 'list_item',
-              content: [{ type: 'paragraph', content: [{ text: 'four' }] }],
-            },
-          ],
-        },
-        {
-          type: 'ordered_list',
-          attrs: { order: 1 },
-          content: [
-            {
-              type: 'list_item',
-              content: [{ type: 'paragraph', content: [{ text: 'one' }] }],
-            },
-          ],
-        },
-        { type: 'code_block', content: [{ text: 'const a = 1 < 2;' }] },
-      ]);
-
-      expect(text).toContain('<ol class="ink-doc-ordered-list" start="4">');
-      expect(text).toContain('<ol class="ink-doc-ordered-list"><li');
-      expect(text).toContain(
-        '<pre class="ink-doc-code-block"><code>const a = 1 &lt; 2;</code></pre>'
-      );
-    });
-
-    it('should give headings unique slug ids', async () => {
-      const text = await render([
-        { type: 'heading', attrs: { level: 2 }, content: [{ text: 'Setup' }] },
-        { type: 'heading', attrs: { level: 3 }, content: [{ text: 'Setup' }] },
-        { type: 'heading', attrs: { level: 2 }, content: [] },
-        {
-          type: 'heading',
-          attrs: { level: 2 },
-          content: [{ text: 'Café & Crème!' }],
-        },
+        heading(2, 'Setup'),
+        heading(3, 'Setup'),
+        heading(2),
+        heading(2, 'Café & Crème!'),
+        heading(2, image('https://a.org/a.png')),
       ]);
 
       expect(text).toContain('id="setup">Setup</h2>');
       expect(text).toContain('id="setup-2">Setup</h3>');
-      expect(text).toContain('id="section"></h2>');
       expect(text).toContain('id="cafe-creme">');
-    });
-
-    it('should expose rendered headings and reset them per scope', async () => {
-      await render([
-        { type: 'heading', attrs: { level: 2 }, content: [{ text: 'One' }] },
-        { type: 'heading', attrs: { level: 3 }, content: [{ text: 'Two' }] },
-      ]);
-
+      expect(text).toContain('id="section"><img');
+      expect(text.split('<h2')).toHaveLength(4);
+      // One without words has no place in the outline of a page.
       expect(service.takeRenderedHeadings()).toEqual([
-        { level: 2, id: 'one', text: 'One' },
-        { level: 3, id: 'two', text: 'Two' },
+        { level: 2, id: 'setup', text: 'Setup' },
+        { level: 3, id: 'setup-2', text: 'Setup' },
+        { level: 2, id: 'cafe-creme', text: 'Café & Crème!' },
       ]);
       expect(service.takeRenderedHeadings()).toEqual([]);
     });
+  });
+
+  it('never gives a heading the anchor of a chapter', async () => {
+    // Both would be `doc-1` without the word that goes before the id.
+    documentServiceMock.getDocumentContent.mockResolvedValue([
+      node('heading', ['Doc 1'], { level: 2 }),
+    ]);
+    const result = await service.generateHtml({
+      ...mockPlan,
+      items: [
+        {
+          id: 'item-1',
+          type: PublishPlanItemType.Element,
+          elementId: 'doc-1',
+          includeChildren: false,
+          isChapter: true,
+        },
+      ],
+    });
+    const page = await result.file!.text();
+    const anchors = Array.from(page.matchAll(/ id="([^"]*)"/g), ([, id]) => id);
+    expect(anchors).toContain('doc-1');
+    expect(new Set(anchors).size).toBe(anchors.length);
   });
 
   describe('back matter', () => {
@@ -1865,7 +1335,7 @@ describe('HtmlGeneratorService', () => {
       expect(text).toContain(
         '<h2 class="ink-backmatter-title">About the Author</h2>'
       );
-      expect(text).toContain('<p>Test Author</p>');
+      expect(text).toContain('<p class="ink-doc-paragraph">Test Author</p>');
     });
 
     it('should render custom back matter with escaped content', async () => {
@@ -1880,7 +1350,9 @@ describe('HtmlGeneratorService', () => {
       expect(text).toContain(
         '<h2 class="ink-backmatter-title">Notes &lt;1&gt;</h2>'
       );
-      expect(text).toContain('<p>Thanks &amp; praise</p>');
+      expect(text).toContain(
+        '<p class="ink-doc-paragraph">Thanks &amp; praise</p>'
+      );
     });
 
     it('should skip an empty glossary with a warning', async () => {
@@ -1893,24 +1365,6 @@ describe('HtmlGeneratorService', () => {
       expect(result.warnings).toContain(
         '“Glossary” has no text, so it was left out'
       );
-    });
-  });
-
-  describe('sanitizeCssColor', () => {
-    it('should accept hex, functional, and named colours', () => {
-      expect(sanitizeCssColor('#abc')).toBe('#abc');
-      expect(sanitizeCssColor('#AABBCCDD')).toBe('#AABBCCDD');
-      expect(sanitizeCssColor('rgba(1, 2, 3, 0.5)')).toBe('rgba(1, 2, 3, 0.5)');
-      expect(sanitizeCssColor('hsl(120 50% 50%)')).toBe('hsl(120 50% 50%)');
-      expect(sanitizeCssColor(' Tomato ')).toBe('tomato');
-    });
-
-    it('should reject anything that could carry extra CSS', () => {
-      expect(sanitizeCssColor('red; color: blue')).toBeNull();
-      expect(sanitizeCssColor('url(evil)')).toBeNull();
-      expect(sanitizeCssColor('expression(1)')).toBeNull();
-      expect(sanitizeCssColor(42)).toBeNull();
-      expect(sanitizeCssColor(null)).toBeNull();
     });
   });
 });

@@ -81,6 +81,15 @@ For print-style output (PDF), the **Page setup** section controls the physical p
 
 An EPUB is reflowable: it re-wraps to each reader's screen, so the Page setup section is hidden for EPUB and page size, margins and page numbers are left to the reading device.
 
+### Styles in an EPUB
+
+An e-reader has settings of its own for the text, and the style of an EPUB leaves room for them:
+
+- **Sizes are proportions.** A body text of up to 12 points has the size that the reader has chosen, and a larger one begins that much larger. Titles, indents and spaces go by the body text: a title of 24 points above a text of 12 is always twice as large.
+- **Black and dark grey are left to the reading app**, so that the text can be read on a dark page at night. Any other color that you choose is kept.
+- **Links** have the color of the text and a line under them.
+- **The fields of a character or place** stand below each other, not side by side as on a web page.
+
 ### Text sections
 
 Below Page setup is a stack of collapsible sections. Each section controls one part of your book:
@@ -110,7 +119,7 @@ Every text section gives you the same controls. Leave a control on **Inherit**, 
 | **Color**                  | Any hex color (e.g. `#111111`)                                  |
 | **First-line indent (em)** | Indent at the start of each paragraph; great for novels         |
 
-One em is as wide as the type is large, so an indent of 3 em is half an inch at 12 points. In a PDF only a paragraph that follows another one is indented. The first one after a title, a scene break or a picture starts at the margin.
+One em is as wide as the type is large, so an indent of 3 em is half an inch at 12 points. In a PDF only a paragraph that follows another one is indented. The first one after a title, a scene break or a picture starts at the margin. On a web page, a website and in an EPUB the first one is indented as well. Centered paragraphs never are.
 
 #### Chapter title & scene break
 
@@ -130,7 +139,7 @@ The **Scene break** section only has the text controls above (font, size, color,
   alt="The Worldbuilding section, controlling how worldbuilding elements are rendered in the export"
 />
 
-When you add a worldbuilding element (character, location, etc.) to a publish plan, Inkweld renders it as a structured entry — a title heading followed by each defined field as a labeled bullet. The **Worldbuilding** section has a **Default layout** (Card, Compact, Detail or Appendix) and an **Entry title** style for the heading. The field labels and values inherit from Body text.
+When you add a worldbuilding element (character, location, etc.) to a publish plan, Inkweld renders it as a structured entry — a title heading followed by the label and the value of each field that is filled in. The **Worldbuilding** section has a **Default layout** (Card, Compact, Detail or Appendix) and an **Entry title** style for the heading. The field labels and values inherit from Body text.
 
 A prose tab is published as formatted text under the tab's name, and a canvas tab as a picture of the canvas. Tabs with nothing in them are left out.
 

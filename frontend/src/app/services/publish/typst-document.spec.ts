@@ -1,40 +1,22 @@
 import { describe, expect, it } from 'vitest';
 
+import {
+  br,
+  cell,
+  header,
+  image,
+  type Inline,
+  item,
+  linked,
+  mention,
+  node,
+  p,
+  styled,
+  table as tableOf,
+} from '../../../testing/document-nodes';
 import { type DocumentNode } from './document-node';
 import { type PdfImageAsset } from './pdf-image-assets';
 import { typstDocument } from './typst-document';
-
-type Inline = DocumentNode | string;
-
-const node = (
-  type: string,
-  content: Inline[] = [],
-  attrs?: Record<string, unknown>
-): DocumentNode => ({
-  type,
-  attrs,
-  content: content.map(child =>
-    typeof child === 'string' ? { type: 'text', text: child } : child
-  ),
-});
-const p = (...content: Inline[]) => node('paragraph', content);
-const styled = (text: string, ...types: string[]): DocumentNode => ({
-  type: 'text',
-  text,
-  marks: types.map(type => ({ type })),
-});
-const linked = (text: string, href: string, ...types: string[]) => ({
-  type: 'text',
-  text,
-  marks: [{ type: 'link', attrs: { href } }, ...types.map(type => ({ type }))],
-});
-const image = (src: string, attrs = {}) => node('image', [], { src, ...attrs });
-const mention = (displayText?: unknown, ...types: string[]) => ({
-  type: 'elementRef',
-  attrs: { elementId: 'e1', displayText },
-  marks: types.map(type => ({ type })),
-});
-const br = node('hard_break');
 
 const PICTURES = new Map<string, PdfImageAsset>([
   ['media:wood', { path: '/i/wood.jpg', width: 800, height: 800 }],
@@ -369,8 +351,6 @@ describe('typstDocument', () => {
   });
 
   describe('other blocks', () => {
-    const item = (...content: DocumentNode[]) => node('list_item', content);
-
     it.each<[string, DocumentNode, string]>([
       [
         'a quotation with paragraphs',
@@ -419,24 +399,7 @@ describe('typstDocument', () => {
   });
 
   describe('tables', () => {
-    const cell = (
-      content: Inline | DocumentNode[],
-      attrs?: Record<string, unknown>
-    ) =>
-      node(
-        'table_cell',
-        Array.isArray(content) ? content : [p(content)],
-        attrs
-      );
-    const header = (text: string, attrs?: Record<string, unknown>) =>
-      node('table_header', [p(text)], attrs);
-    const table = (...rows: DocumentNode[][]) =>
-      typst(
-        node(
-          'table',
-          rows.map(cells => node('table_row', cells))
-        )
-      );
+    const table = (...rows: DocumentNode[][]) => typst(tableOf(...rows));
     /** The cells of a table, one below the other, and before them its width. */
     const grid = (columns: number, ...cells: string[]) =>
       `#doc-table(\n  ${[columns, ...cells].join(',\n  ')},\n)`;

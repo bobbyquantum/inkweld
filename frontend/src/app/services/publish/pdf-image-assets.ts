@@ -28,25 +28,6 @@ const TYPST_IMAGE_TYPES: Record<string, PreparedImage['ext']> = {
   'image/svg+xml': 'svg',
 };
 
-/** Every image `src` in a ProseMirror document, in document order. */
-export function collectImageSources(
-  node: unknown,
-  out: string[] = []
-): string[] {
-  if (!node || typeof node !== 'object') return out;
-  if (Array.isArray(node)) {
-    for (const child of node) collectImageSources(child, out);
-    return out;
-  }
-  const record = node as Record<string, unknown>;
-  if (record['type'] === 'image') {
-    const attrs = record['attrs'] as Record<string, unknown> | undefined;
-    const src = attrs?.['src'];
-    if (typeof src === 'string' && src) out.push(src);
-  }
-  return collectImageSources(record['content'], out);
-}
-
 /** Turn an image blob into bytes Typst can decode, or null when it can't. */
 export async function prepareImageForTypst(
   blob: Blob

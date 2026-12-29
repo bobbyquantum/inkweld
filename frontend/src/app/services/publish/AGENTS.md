@@ -16,12 +16,12 @@ readers. Pure helpers live in `epub-utils.ts`. Rules that are easy to break:
   ids, `data:` URLs, and http(s) when CORS allows) are copied into
   `OEBPS/images/` with a sniffed media type; only EPUB core image types are
   packaged, anything else becomes a visible placeholder plus a warning.
-- **Markup is whitelisted.** Unknown node types render their children with no
-  wrapper, and only specific attributes (`start`, `colspan`, `rowspan`,
-  align/indent classes) are emitted. Plan text fields (dedication, custom
-  front/back matter) are plain text → escaped paragraphs, never raw HTML.
-  `escapeXml` also strips XML-invalid control characters, which otherwise make
-  a chapter unreadable.
+- Plan text fields (dedication, custom front/back matter) are plain text →
+  escaped paragraphs, never raw HTML. `escapeXml` also strips XML-invalid
+  control characters, which otherwise make a chapter unreadable.
+- **One wrong address makes the whole book invalid.** In an e-book a link goes
+  through `strictTarget`, which writes signs that aren't allowed as `%…`, or
+  leaves the link out.
 - `dcterms:modified` must have no milliseconds (`epubTimestamp`). The
   identifier is the ISBN, or a UUID derived from project + plan id so
   re-exports update the same book in readers; the NCX `dtb:uid` must match it.
@@ -44,6 +44,31 @@ readers. Pure helpers live in `epub-utils.ts`. Rules that are easy to break:
   (`reflowablePresets`). The EPUB generator ignores `styles.page`.
 - Element references are written with an `inkweld-element:` sentinel href and
   rewritten to the target chapter file (or unlinked) in `resolveElementRefs`.
+
+## HTML for e-books, web pages and websites
+
+`html-document.ts` writes a document for all three, `html-entry.ts` the fields of
+a worldbuilding entry and `html-matter.ts` the pages before and after the book.
+Their style sheet comes from `PublishCssEmitterService`, put together from
+`css-document.ts`, `css-pages.ts` and `css-entries.ts` for a `CssTarget`, which
+is a `webPage` or an `ebook`.
+
+- **Only what stands in `html-document.ts` can come out.** Everybody who works on
+  a project can write what a document holds, so its sizes, colours and addresses
+  are checked there. Of a block that isn't known, it prints what the block holds.
+- **A rule names a class**, never a bare element such as `p` or `table`: on a
+  website, the menu and the search have those too.
+- **A rule says only what differs from the text of the book**
+  (`textDeclarations`). Everything else comes from the page, where a reading app
+  puts the size, the font and the colour that its reader wants. A title also says
+  what a browser would decide for a heading (`titleDeclarations`).
+- **In an e-book, lengths are parts of the type**: `cssLength` writes `em`, not
+  points. `textColor` leaves black and dark grey to the app, which writes light
+  on dark at night. Nothing stands side by side, because an e-reader that doesn't
+  know `grid` or `flex` prints the texts over each other.
+- In a spec, `src/testing/document-nodes.ts` builds a document, and
+  `styleRules(css)(selector)` (`src/testing/style-rules.ts`) returns what a style
+  sheet says about a selector.
 
 ## Documents
 
@@ -69,8 +94,10 @@ in `utils/block-direction.ts`.
   text gets `dirAttribute(ownDirection(text, book))` or `paragraphTypst`.
 - The styles of a plan say left and mean where a line begins. A web page has
   words for that (`start`, `margin-inline-start`), older e-readers don't, so the
-  EPUB stylesheet is written for the direction of the book. It must not set
-  `direction` or `unicode-bidi`: EPUBCheck refuses both, use `dir`.
+  EPUB stylesheet is written for the direction of the book. What runs the other
+  way gets rules of its own there (`blockRules`, `turnedStart`, `onEitherSide`).
+  It must not set `direction` or `unicode-bidi`: EPUBCheck refuses both, use
+  `dir`.
 - Typst turns lists, tables, contents and pages by `#set text(dir: …)`, but
   `align(left)`, `pad(left: …)` and `inset: (left: …)` stay where they are.
 - `book-direction.spec.ts` follows every text of a book through all formats. Add

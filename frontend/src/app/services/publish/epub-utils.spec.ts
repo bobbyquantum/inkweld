@@ -12,7 +12,6 @@ import {
   normalizeIsbn,
   normalizeLanguage,
   stableUuid,
-  textToParagraphs,
 } from './epub-utils';
 
 describe('epub-utils', () => {
@@ -116,24 +115,6 @@ describe('epub-utils', () => {
       expect(dataUrlToBlob('data:text/html;base64,AAAA')).toBeNull();
       expect(dataUrlToBlob('data:image/png;base64,***')).toBeNull();
     });
-  });
-
-  it('turns plain text into escaped paragraphs', () => {
-    expect(textToParagraphs('One & two\nline\n\n\n<Three>', 'ltr')).toBe(
-      '<p>One &amp; two<br />line</p>\n<p>&lt;Three&gt;</p>'
-    );
-    expect(textToParagraphs('   ', 'ltr')).toBe('');
-  });
-
-  it('turns a paragraph that is written against the book', () => {
-    const text = 'For Anna,\nand Tom.\n\nלאנה!';
-
-    expect(textToParagraphs(text, 'ltr')).toBe(
-      '<p>For Anna,<br />and Tom.</p>\n<p dir="rtl">לאנה!</p>'
-    );
-    expect(textToParagraphs(text, 'rtl')).toBe(
-      '<p dir="ltr">For Anna,<br />and Tom.</p>\n<p>לאנה!</p>'
-    );
   });
 
   describe('buildNavTree', () => {

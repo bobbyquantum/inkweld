@@ -8,8 +8,10 @@ import JSZip from 'jszip';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createCoverSourceMock } from '../../../testing/cover-source.mock';
+import { linked, node, p } from '../../../testing/document-nodes';
 import { photoBytes, photoFile } from '../../../testing/photo';
 import { skipTimerWaits } from '../../../testing/skip-timer-waits';
+import { styleRules } from '../../../testing/style-rules';
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
 import {
   BackmatterType,
@@ -18,6 +20,7 @@ import {
   type FrontmatterItem,
   FrontmatterType,
   PublishFormat,
+  type PublishMetadata,
   type PublishPlan,
   PublishPlanItemType,
   SeparatorStyle,
@@ -429,7 +432,10 @@ describe('EpubGeneratorService', () => {
           contentType: FrontmatterType.Dedication,
           customContent: 'To my readers',
         },
-        ['ink-frontmatter-dedication', '<p>To my readers</p>'],
+        [
+          'ink-frontmatter-dedication',
+          '<p class="ink-doc-paragraph">To my readers</p>',
+        ],
       ],
       [
         'custom page',
@@ -438,7 +444,10 @@ describe('EpubGeneratorService', () => {
           customTitle: 'Acknowledgements',
           customContent: 'Thank you all',
         },
-        ['Acknowledgements</h2>', '<p>Thank you all</p>'],
+        [
+          'Acknowledgements</h2>',
+          '<p class="ink-doc-paragraph">Thank you all</p>',
+        ],
       ],
     ])('should render the %s', async (_label, item, expected) => {
       const { zip } = await build({
@@ -459,6 +468,31 @@ describe('EpubGeneratorService', () => {
         p => p.includes(expected[0]) && p.includes(expected[1])
       );
       expect(page).toBeDefined();
+    });
+
+    it.each<[string, Partial<PublishMetadata>, string[]]>([
+      ['and its place in it', { seriesNumber: 2 }, ['The Saga, Book 2']],
+      ['before the first book', { seriesNumber: 0 }, ['The Saga, Book 0']],
+      ['alone', {}, ['The Saga']],
+      ['only if there is one', { series: undefined, seriesNumber: 2 }, []],
+    ])('names the series %s', async (_label, details, expected) => {
+      const { zip } = await build({
+        ...mockPlan,
+        metadata: { ...mockPlan.metadata, series: 'The Saga', ...details },
+        items: [
+          {
+            id: 'fm-1',
+            type: PublishPlanItemType.Frontmatter,
+            contentType: FrontmatterType.TitlePage,
+          },
+        ],
+      });
+
+      const pages = await Promise.all(
+        zip.file(/\.xhtml$/).map(f => f.async('string'))
+      );
+      const lines = pages.join('').matchAll(/<p class="series">([^<]*)</g);
+      expect([...lines].map(line => line[1])).toEqual(expected);
     });
   });
 
@@ -503,266 +537,20 @@ describe('EpubGeneratorService', () => {
     });
   });
 
-  describe('ProseMirror conversion', () => {
-    const marked = (types: string[]) => ({
-      type: 'paragraph',
-      content: [{ text: 'Styled', marks: types.map(type => ({ type })) }],
-    });
-
-    const linkTo = (href: string) => ({ type: 'link', attrs: { href } });
-
-    it.each<[string, unknown, string]>([
-      [
-        'heading',
-        [
-          {
-            type: 'heading',
-            attrs: { level: 2 },
-            content: [{ text: 'My Heading' }],
-          },
-        ],
-        '<h2 class="ink-doc-heading-2" id="ink-h-1">My Heading</h2>',
-      ],
-      [
-        'blockquote',
-        [
-          {
-            type: 'blockquote',
-            content: [{ type: 'paragraph', content: [{ text: 'A quote' }] }],
-          },
-        ],
-        '<blockquote class="ink-doc-blockquote"><p class="ink-doc-paragraph">A quote</p></blockquote>',
-      ],
-      [
-        'bullet_list',
-        [
-          {
-            type: 'bullet_list',
-            content: [{ type: 'list_item', content: [{ text: 'Item' }] }],
-          },
-        ],
-        '<ul class="ink-doc-bullet-list"><li class="ink-doc-list-item">Item</li></ul>',
-      ],
-      [
-        'ordered_list',
-        [
-          {
-            type: 'ordered_list',
-            content: [{ type: 'list_item', content: [{ text: 'First' }] }],
-          },
-        ],
-        '<ol class="ink-doc-ordered-list"><li class="ink-doc-list-item">First</li></ol>',
-      ],
-      [
-        'code_block',
-        [{ type: 'code_block', content: [{ text: 'const x = 1;' }] }],
-        '<pre class="ink-doc-code-block"><code>const x = 1;</code></pre>',
-      ],
-      [
-        'hard_break',
-        [
-          {
-            type: 'paragraph',
-            content: [
-              { type: 'text', text: 'One' },
-              { type: 'hard_break' },
-              { type: 'text', text: 'Two' },
-            ],
-          },
-        ],
-        'One<br />Two',
-      ],
-      [
-        'horizontal_rule',
-        [{ type: 'horizontal_rule' }],
-        '<hr class="ink-doc-horizontal-rule" />',
-      ],
-      [
-        'a top-level object',
-        {
-          type: 'doc',
-          content: [
-            { type: 'paragraph', content: [{ text: 'Single object' }] },
-          ],
-        },
-        '<p class="ink-doc-paragraph">Single object</p>',
-      ],
-      [
-        'bold',
-        [marked(['strong'])],
-        '<p class="ink-doc-paragraph"><strong class="ink-mark-bold">Styled</strong></p>',
-      ],
-      [
-        'italic',
-        [marked(['em'])],
-        '<p class="ink-doc-paragraph"><em class="ink-mark-italic">Styled</em></p>',
-      ],
-      [
-        'code',
-        [marked(['code'])],
-        '<p class="ink-doc-paragraph"><code class="ink-mark-code">Styled</code></p>',
-      ],
-      [
-        'strike',
-        [marked(['s'])],
-        '<p class="ink-doc-paragraph"><s class="ink-mark-strike">Styled</s></p>',
-      ],
-      [
-        'underline',
-        [marked(['u'])],
-        '<p class="ink-doc-paragraph"><u class="ink-mark-underline">Styled</u></p>',
-      ],
-      [
-        'several marks',
-        [marked(['strong', 'em', 'code'])],
-        '<p class="ink-doc-paragraph"><code class="ink-mark-code"><em class="ink-mark-italic"><strong class="ink-mark-bold">Styled</strong></em></code></p>',
-      ],
-      [
-        'an unknown mark',
-        [marked(['unknown-mark'])],
-        '<p class="ink-doc-paragraph">Styled</p>',
-      ],
-      [
-        'an elementRef with display text',
-        [
-          {
-            type: 'paragraph',
-            content: [
-              { type: 'elementRef', attrs: { displayText: 'A Character' } },
-            ],
-          },
-        ],
-        '<p class="ink-doc-paragraph">A Character</p>',
-      ],
-      [
-        'an elementRef without display text',
-        [
-          {
-            type: 'paragraph',
-            content: [{ type: 'elementRef', attrs: { elementId: 'ref-2' } }],
-          },
-        ],
-        '<p class="ink-doc-paragraph"></p>',
-      ],
-      [
-        'links, of which a book keeps those that lead elsewhere',
-        [
-          {
-            type: 'paragraph',
-            content: [
-              { text: 'a', marks: [linkTo('www.a.org')] },
-              { text: ' at 9 ' },
-              { text: 'p.m.', marks: [linkTo('p.m.')] },
-              { text: ' ' },
-              { text: 'call', marks: [linkTo('tel:+4940123')] },
-              { text: ' ' },
-              { text: 'above', marks: [linkTo('#top')] },
-            ],
-          },
-        ],
-        '<p class="ink-doc-paragraph"><a class="ink-mark-link" href="https://www.a.org">a</a> at 9 p.m. <a class="ink-mark-link" href="tel:+4940123">call</a> above</p>',
-      ],
-      [
-        'an empty line between two scenes',
-        [
-          { type: 'paragraph', content: [{ text: 'She slept.' }] },
-          { type: 'paragraph' },
-          { type: 'paragraph', content: [{ text: 'Morning came.' }] },
-          { type: 'paragraph' },
-        ],
-        '<p class="ink-doc-paragraph">She slept.</p>' +
-          '<p class="ink-doc-paragraph"><br /></p>' +
-          '<p class="ink-doc-paragraph">Morning came.</p>' +
-          '<p class="ink-doc-paragraph"></p>',
-      ],
-    ])('should convert %s', async (_label, content, expected) => {
-      documentServiceMock.getDocumentContent.mockResolvedValue(content);
-
-      const { read } = await build(mockPlan);
-      expect(await read('OEBPS/chapter_001.xhtml')).toContain(expected);
-    });
-
-    it('should convert tables, including header cells and column alignment', async () => {
+  describe('documents', () => {
+    it('are written for a book that stands on its own', async () => {
       documentServiceMock.getDocumentContent.mockResolvedValue([
-        {
-          type: 'table',
-          content: [
-            {
-              type: 'table_row',
-              content: [
-                {
-                  type: 'table_header',
-                  attrs: { colspan: 1 },
-                  content: [
-                    {
-                      type: 'paragraph',
-                      content: [{ type: 'text', text: 'Name' }],
-                    },
-                  ],
-                },
-                {
-                  type: 'table_header',
-                  attrs: { colspan: 1, align: 'right' },
-                  content: [
-                    {
-                      type: 'paragraph',
-                      content: [{ type: 'text', text: 'Age' }],
-                    },
-                  ],
-                },
-              ],
-            },
-            {
-              type: 'table_row',
-              content: [
-                {
-                  type: 'table_cell',
-                  attrs: { colspan: 1 },
-                  content: [
-                    {
-                      type: 'paragraph',
-                      content: [{ type: 'text', text: 'Alice' }],
-                    },
-                  ],
-                },
-                {
-                  type: 'table_cell',
-                  attrs: { colspan: 1, align: 'center' },
-                  content: [
-                    {
-                      type: 'paragraph',
-                      content: [{ type: 'text', text: '30' }],
-                    },
-                  ],
-                },
-              ],
-            },
-          ],
-        },
+        node('heading', ['Night'], { level: 2 }),
+        p(linked('a', 'www.a.org'), ' and ', linked('b', '#top')),
+        node('heading', ['Day'], { level: 2 }),
       ]);
 
-      const result = await service.generateEpub(mockPlan);
-      expect(result.success).toBe(true);
-
-      // Find the chapter document by content rather than by index — an EPUB
-      // also contains nav/cover XHTML whose order is not guaranteed.
-      const zip = await new JSZip().loadAsync(result.file!);
-      const candidates = zip.file(/\.xhtml$/);
-      const bodies = await Promise.all(candidates.map(f => f.async('string')));
-      const xhtml = bodies.find(b => b.includes('<table'));
-      expect(xhtml).toBeDefined();
-
-      expect(xhtml).toContain('<table class="ink-doc-table">');
-      expect(xhtml).toContain('<tr class="ink-doc-table-row">');
-      expect(xhtml).toContain('<th class="ink-doc-table-header"');
-      expect(xhtml).toContain(
-        'class="ink-doc-table-header ink-doc-align-right"'
+      const { read } = await build(mockPlan);
+      expect(await read('OEBPS/chapter_001.xhtml')).toContain(
+        '<h2 class="ink-doc-heading-2" id="ink-h-1">Night</h2>' +
+          '<p class="ink-doc-paragraph"><a class="ink-mark-link" href="https://www.a.org">a</a> and b</p>' +
+          '<h2 class="ink-doc-heading-2" id="ink-h-2">Day</h2>'
       );
-      expect(xhtml).toContain(
-        'class="ink-doc-table-cell ink-doc-align-center"'
-      );
-      expect(xhtml).toContain('Name');
-      expect(xhtml).toContain('Alice');
     });
 
     it('should include table styling in the EPUB stylesheet', async () => {
@@ -1078,7 +866,7 @@ describe('EpubGeneratorService', () => {
             ],
           },
           { type: 'script>', content: [para('inside unknown')] },
-          { type: 'heading', attrs: { level: 2, indent: 3 }, content: [] },
+          node('heading', ['Deep'], { level: 2, indent: 3 }),
           {
             type: 'table',
             content: [
@@ -1534,11 +1322,11 @@ describe('EpubGeneratorService', () => {
       const nav = await read('OEBPS/nav.xhtml');
       expect(nav).toContain('<span>Part One</span>');
       expect(nav).toMatch(
-        /<span>Part One<\/span>\s*<ol>\s*<li[^>]*><a href="chapter_001.xhtml">Arrival<\/a>/
+        /<span>Part One<\/span>\s*<ol class="ink-toc-list">\s*<li[^>]*><a href="chapter_001.xhtml">Arrival<\/a>/
       );
       // Depth 2: the heading level below chapters is hidden on the page.
       expect(nav).toMatch(
-        /<ol hidden="">\s*<li[^>]*><a href="chapter_001.xhtml#ink-h-2">At the Gate/
+        /<ol class="ink-toc-list" hidden="">\s*<li[^>]*><a href="chapter_001.xhtml#ink-h-2">At the Gate/
       );
       expect(nav).not.toContain('>Arrival</a>\n        <ol'); // duplicate title heading skipped
       expect(nav).toContain('<h1 class="ink-toc-title">Contents</h1>');
@@ -1702,7 +1490,7 @@ describe('EpubGeneratorService', () => {
             content: [
               {
                 type: 'elementRef',
-                attrs: { elementId: 'doc-2', displayText: 'see two' },
+                attrs: { elementId: 'doc-2', displayText: 'see\ntwo' },
               },
               {
                 type: 'elementRef',
@@ -1717,47 +1505,11 @@ describe('EpubGeneratorService', () => {
         planWith([chapterItem('i1', 'doc-1'), chapterItem('i2', 'doc-2')])
       );
       const first = await read('OEBPS/chapter_001.xhtml');
-      expect(first).toContain('href="chapter_002.xhtml">see two</a>');
+      expect(first).toMatch(
+        /href="chapter_002\.xhtml">see\s*(?:<br \/>)?two<\/a>/
+      );
       expect(first).toContain('not here');
       expect(first).not.toContain('inkweld-element:');
-    });
-
-    it('keeps safe links and inline colours', async () => {
-      contentByDoc({
-        'doc-1': [
-          {
-            type: 'paragraph',
-            content: [
-              {
-                type: 'text',
-                text: 'site',
-                marks: [
-                  {
-                    type: 'link',
-                    attrs: { href: 'https://example.com/?a=1&b=2' },
-                  },
-                ],
-              },
-              {
-                type: 'text',
-                text: 'red',
-                marks: [
-                  {
-                    type: 'text_color',
-                    attrs: { color: 'red;background:url(x)' },
-                  },
-                  'strong',
-                ],
-              },
-            ],
-          },
-        ],
-      });
-      const { read } = await build(planWith([chapterItem('i1', 'doc-1')]));
-      const chapter = await read('OEBPS/chapter_001.xhtml');
-      expect(chapter).toContain('href="https://example.com/?a=1&amp;b=2"');
-      expect(chapter).not.toContain('url(x)');
-      expect(chapter).toContain('<strong class="ink-mark-bold">red</strong>');
     });
 
     it('marks right-to-left books', async () => {
@@ -1772,6 +1524,9 @@ describe('EpubGeneratorService', () => {
       expect(await read('OEBPS/chapter_001.xhtml')).toContain(
         'xml:lang="ar" lang="ar" dir="rtl"'
       );
+      expect(
+        styleRules(await read('OEBPS/styles.css'))('.ink-wb-long ul')
+      ).toContain('padding-right: ');
     });
 
     it('adds EPUB 2 cover hints alongside the EPUB 3 cover', async () => {

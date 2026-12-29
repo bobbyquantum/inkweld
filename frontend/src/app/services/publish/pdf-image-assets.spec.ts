@@ -2,7 +2,6 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { photoBytes, photoFile } from '../../../testing/photo';
 import {
-  collectImageSources,
   PdfImageAssets,
   type PreparedImage,
   prepareImageForTypst,
@@ -13,26 +12,6 @@ const png = (): PreparedImage => ({
   ext: 'png',
   width: 800,
   height: 600,
-});
-
-describe('collectImageSources', () => {
-  it('finds image sources in nested content, in order', () => {
-    const doc = [
-      {
-        type: 'paragraph',
-        content: [
-          { type: 'text', text: 'Before' },
-          { type: 'image', attrs: { src: 'media:one' } },
-        ],
-      },
-      {
-        type: 'blockquote',
-        content: [{ type: 'image', attrs: { src: 'media:two' } }],
-      },
-      { type: 'image', attrs: { src: '' } },
-    ];
-    expect(collectImageSources(doc)).toEqual(['media:one', 'media:two']);
-  });
 });
 
 describe('prepareImageForTypst', () => {

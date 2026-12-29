@@ -34,6 +34,7 @@ import {
   headingOver,
   LEADING_MARKDOWN_HEADING_RE,
 } from './chapter-heading';
+import { type DocumentNode, pictureSourcesOf } from './document-node';
 import { DocumentTextService } from './document-text.service';
 import { mediaIdFromSrc } from './html-generator.service';
 import {
@@ -573,27 +574,11 @@ export class MarkdownGeneratorService {
    * Load every image a document uses ahead of the synchronous conversion, so
    * `renderImageXml` can inline them.
    */
-  private async resolveDocumentImages(content: unknown): Promise<void> {
-    const sources = new Set<string>();
-    this.collectImageSources(content as ProseMirrorNode, sources);
+  private async resolveDocumentImages(content: DocumentNode[]): Promise<void> {
     // Sequential: images are loaded one at a time into the per-run cache.
-    await forEachSequential(sources, src => this.resolveImage(src));
-  }
-
-  private collectImageSources(node: ProseMirrorNode, out: Set<string>): void {
-    if (!node || typeof node !== 'object') return;
-    if (Array.isArray(node)) {
-      for (const child of node) this.collectImageSources(child, out);
-      return;
-    }
-    if (this.getNodeName(node) === 'image') {
-      const attrs = node['attrs'] as Record<string, unknown> | undefined;
-      const src = this.safeStringAttr(attrs, 'src');
-      if (src) out.add(src);
-    }
-    for (const child of this.getChildren(node)) {
-      this.collectImageSources(child, out);
-    }
+    await forEachSequential(pictureSourcesOf(content), src =>
+      this.resolveImage(src)
+    );
   }
 
   private async renderWorldbuildingEntryMarkdown(

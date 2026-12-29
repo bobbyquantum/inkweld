@@ -496,7 +496,9 @@ describe.each<[string, Book]>([
         .get('OEBPS/content.opf')!
         .includes('page-progression-direction="rtl"')
     ).toBe(isRtl);
-    expect(styles).toContain(`nav#toc ol ol { padding-${start}: 1.5em; }`);
+    expect(styles).toContain(
+      `.ink-toc-list .ink-toc-list { padding-${start}: 1.5em;`
+    );
     expect(styles).toContain(`.ink-doc-indent-1 { margin-${start}: 2em; }`);
   });
 

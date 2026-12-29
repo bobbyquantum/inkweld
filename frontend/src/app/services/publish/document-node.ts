@@ -46,6 +46,21 @@ export function isPrinted(node: DocumentNode): boolean {
   );
 }
 
+/** Whether a node stands in a line of text, not on a line of its own. */
+export function isInline(node: DocumentNode): boolean {
+  return (
+    node.type === 'text' ||
+    node.type === 'hard_break' ||
+    node.type === 'image' ||
+    node.type === ELEMENT_REF_NODE_NAME
+  );
+}
+
+/** A no-break space is no blank: a line that holds one keeps its height. */
+export function isBlank(node: DocumentNode): boolean {
+  return node.type === 'text' && /^[ \t\r\n]*$/.test(node.text ?? '');
+}
+
 /** The text of a node in one line, without its styles. */
 export function plainTextOf(node: DocumentNode): string {
   return linesOf(node).replaceAll(/\s+/g, ' ').trim();
@@ -57,6 +72,18 @@ function linesOf(node: DocumentNode): string {
   const name = node.attrs?.['displayText'];
   if (typeof name === 'string') return name;
   return (node.content ?? []).map(linesOf).join('');
+}
+
+/** Where the pictures of a document are, each once and in its order. */
+export function pictureSourcesOf(blocks: readonly DocumentNode[]): Set<string> {
+  const sources = new Set<string>();
+  const collect = ({ type, attrs, content = [] }: DocumentNode) => {
+    const src = type === 'image' ? attrs?.['src'] : undefined;
+    if (typeof src === 'string' && src.trim()) sources.add(src);
+    for (const child of content) collect(child);
+  };
+  for (const block of blocks) collect(block);
+  return sources;
 }
 
 /** Marks as a comparable key, whatever order they are in. */

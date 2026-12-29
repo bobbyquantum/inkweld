@@ -2,14 +2,10 @@ import { inject, Injectable } from '@angular/core';
 import { forEachSequential, mapSequential } from '@inkweld/async';
 import { type Element, ElementType } from '@inkweld/index';
 import { TranslocoService } from '@jsverse/transloco';
-import {
-  createDefaultPublishStyles,
-  type PublishStyles,
-} from '@models/publish-style';
+import { createDefaultPublishStyles } from '@models/publish-style';
 import { isPublishableByDefault } from '@models/scene-metadata';
 import JSZip from '@progress/jszip-esm';
 import { type TextDirection } from '@utils/text-direction';
-import { distantTarget } from '@utils/web-addresses';
 import { isWorldbuildingType } from '@utils/worldbuilding.utils';
 import { BehaviorSubject, type Observable, Subject } from 'rxjs';
 
@@ -41,9 +37,9 @@ import {
   headingOver,
   withChapterHeading,
 } from './chapter-heading';
-import { dirAttribute, isolatedHtml, ownDirection } from './direction-markup';
+import { dirAttribute, ownDirection } from './direction-markup';
+import { type DocumentNode, pictureSourcesOf } from './document-node';
 import { DocumentTextService } from './document-text.service';
-import { keepEmptyLines } from './empty-lines';
 import {
   buildNavTree,
   coreImageExtension,
@@ -58,20 +54,20 @@ import {
   normalizeIsbn,
   normalizeLanguage,
   stableUuid,
-  textToParagraphs,
 } from './epub-utils';
-import { mediaIdFromSrc, sanitizeCssColor } from './html-generator.service';
+import { type HtmlBook, htmlDocument } from './html-document';
+import { cssSafe, fieldsHtml } from './html-entry';
+import { mediaIdFromSrc } from './html-generator.service';
+import { copyrightHtml, matterHtml, titlePageHtml } from './html-matter';
+import { textHtml } from './html-text';
 import {
-  copyrightLines,
   emptyMatterWarning,
   isGeneratedMatter,
-  type MatterContent,
   matterContent,
 } from './matter-content';
 import { TAB_HEADING_LEVEL } from './nested-headings';
 import { PublishCssEmitterService } from './publish-css-emitter.service';
 import { imageForReaders } from './publish-image';
-import { styledHtml } from './publish-marks-helper';
 import { countHtmlWords } from './publish-word-count';
 import {
   typesetElements,
@@ -84,11 +80,6 @@ import {
   type RenderedWorldbuildingTab,
   WorldbuildingPublishRendererService,
 } from './worldbuilding-publish-renderer.service';
-
-function clampLevel(n: number): 1 | 2 | 3 | 4 | 5 | 6 {
-  if (!Number.isFinite(n)) return 1;
-  return Math.max(1, Math.min(6, Math.round(n))) as 1 | 2 | 3 | 4 | 5 | 6;
-}
 
 /**
  * Progress information for EPUB generation
@@ -195,20 +186,6 @@ interface EpubImage {
   blob: Blob;
 }
 
-/** Cell node names that can carry GFM column alignment. */
-const TABLE_CELL_NAMES = new Set([
-  'table_cell',
-  'tablecell',
-  'table_header',
-  'tableheader',
-]);
-
-/** Block nodes that honour ngx-editor's `align` / `indent` attributes. */
-const ALIGNABLE_TAGS = new Set(['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6']);
-
-/** Maximum indent level honoured from paragraph/heading `indent` attrs. */
-const MAX_INDENT = 8;
-
 /** Heading levels that become sub-entries in the book navigation. */
 const MAX_NAV_HEADING_LEVEL = 3;
 
@@ -217,58 +194,6 @@ const REMOTE_IMAGE_TIMEOUT_MS = 10_000;
 
 /** Sentinel scheme for element references, resolved once filenames exist. */
 const ELEMENT_REF_SCHEME = 'inkweld-element:';
-
-/** Map an `align` attribute to a CSS class (whitelisted values only). */
-function alignClass(node: ProseMirrorNode): string | null {
-  if (typeof node !== 'object' || !node || !('attrs' in node)) return null;
-  const attrs = node['attrs'] as Record<string, unknown> | null;
-  const align = attrs?.['align'];
-  if (
-    align === 'left' ||
-    align === 'center' ||
-    align === 'right' ||
-    align === 'justify'
-  ) {
-    return `ink-doc-align-${align}`;
-  }
-  return null;
-}
-
-/** ProseMirror node name → EPUB tag and class. */
-const EPUB_NODE_TAG_MAP: Record<string, { tag: string; cls: string }> = {
-  paragraph: { tag: 'p', cls: 'ink-doc-paragraph' },
-  blockquote: { tag: 'blockquote', cls: 'ink-doc-blockquote' },
-  bullet_list: { tag: 'ul', cls: 'ink-doc-bullet-list' },
-  bulletlist: { tag: 'ul', cls: 'ink-doc-bullet-list' },
-  ordered_list: { tag: 'ol', cls: 'ink-doc-ordered-list' },
-  orderedlist: { tag: 'ol', cls: 'ink-doc-ordered-list' },
-  list_item: { tag: 'li', cls: 'ink-doc-list-item' },
-  listitem: { tag: 'li', cls: 'ink-doc-list-item' },
-  hard_break: { tag: 'br', cls: '' },
-  horizontal_rule: { tag: 'hr', cls: 'ink-doc-horizontal-rule' },
-  code_block: { tag: 'pre', cls: 'ink-doc-code-block' },
-  codeblock: { tag: 'pre', cls: 'ink-doc-code-block' },
-  figure: { tag: 'figure', cls: 'ink-doc-figure' },
-  caption: { tag: 'figcaption', cls: 'ink-doc-caption' },
-  table: { tag: 'table', cls: 'ink-doc-table' },
-  table_row: { tag: 'tr', cls: 'ink-doc-table-row' },
-  tablerow: { tag: 'tr', cls: 'ink-doc-table-row' },
-  table_cell: { tag: 'td', cls: 'ink-doc-table-cell' },
-  tablecell: { tag: 'td', cls: 'ink-doc-table-cell' },
-  table_header: { tag: 'th', cls: 'ink-doc-table-header' },
-  tableheader: { tag: 'th', cls: 'ink-doc-table-header' },
-};
-
-/** The node's type name, lower-cased. */
-function epubNodeName(node: object): string {
-  return 'type' in node ? String(node.type).toLowerCase() : '';
-}
-
-/** A positive integer attribute value above one (colspan/rowspan/start). */
-function intAbove1(value: unknown): number | null {
-  const n = Number(value);
-  return Number.isInteger(n) && n > 1 && n < 10000 ? n : null;
-}
 
 /**
  * Service for generating EPUB 3 files client-side.
@@ -308,6 +233,15 @@ export class EpubGeneratorService {
   private warnings: string[] = [];
   private headingCounter = 0;
   private currentHeadings: ChapterHeading[] = [];
+
+  /** What a document asks while it is written. */
+  private readonly book: HtmlBook = {
+    kind: 'ebook',
+    picture: src => this.resolvedImages.get(src),
+    // The file is not known yet, see {@link resolveElementRefs}.
+    element: id => ELEMENT_REF_SCHEME + id,
+    anchor: (level, text) => this.addHeading(level, text),
+  };
 
   // Progress state
   private readonly progressSubject = new BehaviorSubject<EpubProgress>({
@@ -888,7 +822,7 @@ export class EpubGeneratorService {
       async content => {
         // Images are packaged before the synchronous render pass.
         await this.resolveDocumentImages(content);
-        return this.prosemirrorToHtml(content);
+        return htmlDocument(content, this.book);
       }
     );
   }
@@ -898,26 +832,11 @@ export class EpubGeneratorService {
   // ─────────────────────────────────────────────────────────────────────────────
 
   /** Load every image a document references ahead of rendering. */
-  private async resolveDocumentImages(content: ProseMirrorNode): Promise<void> {
-    const sources = new Set<string>();
-    this.collectImageSources(content, sources);
+  private async resolveDocumentImages(content: DocumentNode[]): Promise<void> {
     // Sequential: images are packaged (and named) one at a time in document order.
-    await forEachSequential(sources, src => this.resolveImage(src));
-  }
-
-  private collectImageSources(node: ProseMirrorNode, out: Set<string>): void {
-    if (!node || typeof node !== 'object') return;
-    if (Array.isArray(node)) {
-      for (const n of node) this.collectImageSources(n, out);
-      return;
-    }
-    if (epubNodeName(node) === 'image') {
-      const src = node.attrs?.['src'];
-      if (typeof src === 'string' && src.trim()) out.add(src);
-    }
-    for (const child of this.getChildren(node)) {
-      this.collectImageSources(child, out);
-    }
+    await forEachSequential(pictureSourcesOf(content), src =>
+      this.resolveImage(src)
+    );
   }
 
   /**
@@ -986,301 +905,11 @@ export class EpubGeneratorService {
     return src.length > 80 ? `${src.slice(0, 77)}...` : src;
   }
 
-  // ─────────────────────────────────────────────────────────────────────────────
-  // Private Methods - Document Rendering
-  // ─────────────────────────────────────────────────────────────────────────────
-
-  /**
-   * Convert ProseMirror document export to XHTML
-   */
-  private prosemirrorToHtml(document: unknown): string {
-    const data = keepEmptyLines(document);
-    if (!data) return '';
-
-    // Handle array format from Yjs XmlFragment
-    if (Array.isArray(data)) {
-      return data
-        .map(node => this.nodeToHtml(node as ProseMirrorNode))
-        .join('');
-    }
-
-    // Handle object format
-    if (typeof data === 'object') {
-      return this.nodeToHtml(data);
-    }
-
-    // Plain strings are text, never markup.
-    if (typeof data === 'string') {
-      return escapeXml(data);
-    }
-
-    return '';
-  }
-
-  /**
-   * Convert a ProseMirror node to XHTML. Only known node types produce
-   * elements, and only whitelisted attributes are emitted, so document JSON
-   * can never inject arbitrary markup or break the XHTML content model.
-   */
-  private nodeToHtml(node: ProseMirrorNode): string {
-    if (!node) return '';
-
-    if (Array.isArray(node)) return node.map(n => this.nodeToHtml(n)).join('');
-
-    const elementRefHtml = this.renderElementRefNode(node);
-    if (elementRefHtml !== null) return elementRefHtml;
-
-    const textHtml = this.renderMarkedTextNode(node);
-    if (textHtml !== null) return textHtml;
-
-    const lower = epubNodeName(node);
-    if (lower === 'image') return this.renderImage(node);
-
-    const children = this.getChildren(node);
-    const childHtml = children.map(c => this.nodeToHtml(c)).join('');
-
-    const mapped = this.getTagAndClass(node, lower);
-    // Unknown node types (doc wrappers, future extensions) contribute their
-    // content without a wrapper element of their own.
-    if (!mapped) return childHtml;
-
-    const { tagName, classNames } = mapped;
-    const classAttr = classNames.length
-      ? ` class="${classNames.join(' ')}"`
-      : '';
-
-    if (tagName === 'br') return '<br />';
-    if (tagName === 'hr') return `<hr${classAttr} />`;
-
-    const attrs = this.extraAttributes(tagName, node);
-    let inner = childHtml;
-    if (tagName === 'pre') inner = `<code>${childHtml}</code>`;
-    if (tagName.length === 2 && tagName.startsWith('h')) {
-      const id = this.recordHeading(Number(tagName[1]), node);
-      attrs.unshift(` id="${id}"`);
-    }
-    attrs.push(dirAttribute(node.dir));
-    inner = isolatedHtml(inner, node.textDir);
-    return `<${tagName}${classAttr}${attrs.join('')}>${inner}</${tagName}>`;
-  }
-
   /** Give a heading a stable anchor and remember it for the navigation. */
-  private recordHeading(level: number, node: ProseMirrorNode): string {
+  private addHeading(level: number, text: string): string {
     const id = `ink-h-${++this.headingCounter}`;
-    const text = this.plainText(node).trim();
     if (text) this.currentHeadings.push({ level, id, text });
     return id;
-  }
-
-  private plainText(node: ProseMirrorNode): string {
-    if (!node) return '';
-    if (Array.isArray(node)) return node.map(n => this.plainText(n)).join('');
-    if ('text' in node && typeof node['text'] === 'string') return node['text'];
-    if (epubNodeName(node) === 'hard_break') return ' ';
-    if (epubNodeName(node) === 'elementref') {
-      const displayText = node.attrs?.['displayText'];
-      return typeof displayText === 'string' ? displayText : '';
-    }
-    return this.getChildren(node)
-      .map(c => this.plainText(c))
-      .join('');
-  }
-
-  /**
-   * Element references render as a link when the referenced element is part
-   * of this book. The target file is not known yet, so a sentinel href is
-   * written and rewritten in {@link resolveElementRefs}.
-   */
-  private renderElementRefNode(node: ProseMirrorNode): string | null {
-    if (
-      typeof node !== 'object' ||
-      Array.isArray(node) ||
-      epubNodeName(node) !== 'elementref'
-    ) {
-      return null;
-    }
-
-    const displayText = node.attrs?.['displayText'];
-    if (typeof displayText !== 'string' || !displayText) return '';
-    const text = escapeXml(displayText);
-    const elementId = node.attrs?.['elementId'];
-    if (typeof elementId !== 'string' || !elementId) return text;
-    return `<a class="ink-mark-link ink-element-ref" href="${ELEMENT_REF_SCHEME}${escapeXml(elementId)}">${text}</a>`;
-  }
-
-  private renderMarkedTextNode(node: ProseMirrorNode): string | null {
-    if (
-      typeof node !== 'object' ||
-      Array.isArray(node) ||
-      typeof node.text !== 'string'
-    ) {
-      return null;
-    }
-    const name = epubNodeName(node);
-    if (name !== 'text' && name !== '') return null;
-
-    let result = escapeXml(String(node.text));
-    for (const mark of this.getMarks(node)) {
-      result = this.applyMark(result, mark);
-    }
-    return result;
-  }
-
-  private applyMark(
-    text: string,
-    mark: { type: string; attrs?: Record<string, unknown> }
-  ): string {
-    const name = mark.type;
-    if (name === 'link') {
-      // A place beside the page isn't part of the book: only the text stays.
-      const href = distantTarget(mark.attrs?.['href']);
-      return href
-        ? `<a class="ink-mark-link" href="${escapeXml(href)}">${text}</a>`
-        : text;
-    }
-    if (name === 'text_color') {
-      const color = sanitizeCssColor(mark.attrs?.['color']);
-      return color
-        ? `<span class="ink-mark-color" style="color: ${color};">${text}</span>`
-        : text;
-    }
-    if (name === 'text_background_color') {
-      const color = sanitizeCssColor(mark.attrs?.['backgroundColor']);
-      return color
-        ? `<span class="ink-mark-highlight" style="background-color: ${color};">${text}</span>`
-        : text;
-    }
-    // Comments and unknown marks are not printed.
-    return styledHtml(text, name);
-  }
-
-  /**
-   * Render an inline image from the per-run image cache. A missing image
-   * renders as a visible placeholder so the gap is obvious in the output.
-   */
-  private renderImage(node: ProseMirrorNode): string {
-    const attrs =
-      typeof node === 'object' && node && !Array.isArray(node)
-        ? (node.attrs ?? {})
-        : {};
-    const rawSrc = attrs['src'];
-    const alt = typeof attrs['alt'] === 'string' ? attrs['alt'] : '';
-    const title = typeof attrs['title'] === 'string' ? attrs['title'] : '';
-    const href =
-      typeof rawSrc === 'string'
-        ? (this.resolvedImages.get(rawSrc) ?? null)
-        : null;
-
-    if (!href) {
-      const label = alt ? `Image unavailable: ${alt}` : 'Image unavailable';
-      return `<span class="ink-doc-image-missing">[${escapeXml(label)}]</span>`;
-    }
-
-    const titleAttr = title ? ` title="${escapeXml(title)}"` : '';
-    return `<img class="ink-doc-image" src="${href}" alt="${escapeXml(alt)}"${titleAttr} />`;
-  }
-
-  private getTagAndClass(
-    node: ProseMirrorNode,
-    lower: string
-  ): { tagName: string; classNames: string[] } | null {
-    if (lower === 'heading') {
-      const attrs =
-        typeof node === 'object' && node && !Array.isArray(node)
-          ? node.attrs
-          : undefined;
-      const level = clampLevel(Number(attrs?.['level'] ?? 1));
-      return {
-        tagName: `h${level}`,
-        classNames: [
-          `ink-doc-heading-${level}`,
-          ...this.blockLayoutClasses(node),
-        ],
-      };
-    }
-
-    const mapped = EPUB_NODE_TAG_MAP[lower];
-    if (!mapped) return null;
-
-    const classNames = mapped.cls ? [mapped.cls] : [];
-    if (TABLE_CELL_NAMES.has(lower)) {
-      const align = alignClass(node);
-      if (align) classNames.push(align);
-    } else if (ALIGNABLE_TAGS.has(mapped.tag)) {
-      classNames.push(...this.blockLayoutClasses(node));
-    }
-    return { tagName: mapped.tag, classNames };
-  }
-
-  /** Alignment and indent classes from ngx-editor's block attributes. */
-  private blockLayoutClasses(node: ProseMirrorNode): string[] {
-    const out: string[] = [];
-    const align = alignClass(node);
-    if (align) out.push(align);
-    const attrs =
-      typeof node === 'object' && node && !Array.isArray(node)
-        ? node.attrs
-        : undefined;
-    const indent = Number(attrs?.['indent']);
-    if (Number.isInteger(indent) && indent > 0) {
-      out.push(`ink-doc-indent-${Math.min(indent, MAX_INDENT)}`);
-    }
-    return out;
-  }
-
-  /** The few attributes each tag may carry; everything else is dropped. */
-  private extraAttributes(tagName: string, node: ProseMirrorNode): string[] {
-    const attrs =
-      typeof node === 'object' && node && !Array.isArray(node)
-        ? (node.attrs ?? {})
-        : {};
-    const out: string[] = [];
-    if (tagName === 'ol') {
-      const start = intAbove1(attrs['order'] ?? attrs['start']);
-      if (start) out.push(` start="${start}"`);
-    }
-    if (tagName === 'td' || tagName === 'th') {
-      const colspan = intAbove1(attrs['colspan']);
-      const rowspan = intAbove1(attrs['rowspan']);
-      if (colspan) out.push(` colspan="${colspan}"`);
-      if (rowspan) out.push(` rowspan="${rowspan}"`);
-    }
-    return out;
-  }
-
-  private getChildren(node: ProseMirrorNode): ProseMirrorNode[] {
-    if (typeof node !== 'object' || !node || Array.isArray(node)) return [];
-
-    if ('content' in node && Array.isArray(node.content)) {
-      return node.content;
-    }
-
-    return [];
-  }
-
-  private getMarks(
-    node: ProseMirrorNode
-  ): { type: string; attrs?: Record<string, unknown> }[] {
-    if (typeof node !== 'object' || !node) return [];
-    const marks = (node as Record<string, unknown>)['marks'];
-    if (!Array.isArray(marks)) return [];
-    return marks
-      .map(m => {
-        if (typeof m === 'string') return { type: m };
-        if (typeof m === 'object' && m && 'type' in m) {
-          const rec = m as Record<string, unknown>;
-          const attrs = rec['attrs'];
-          return {
-            type: String(rec['type']),
-            attrs:
-              attrs && typeof attrs === 'object'
-                ? (attrs as Record<string, unknown>)
-                : undefined,
-          };
-        }
-        return { type: '' };
-      })
-      .filter(m => m.type);
   }
 
   // ─────────────────────────────────────────────────────────────────────────────
@@ -1301,11 +930,13 @@ export class EpubGeneratorService {
     if (item.contentType === FrontmatterType.TitlePage) {
       title = 'Title Page';
       epubType = 'titlepage';
-      body = this.generateTitlePage(metadata);
+      body = titlePageHtml(metadata, this.direction, {
+        series: this.seriesLine(metadata),
+      });
     } else if (item.contentType === FrontmatterType.Copyright) {
       title = 'Copyright';
       epubType = 'copyright-page';
-      body = this.generateCopyrightPage(metadata);
+      body = copyrightHtml(metadata, this.direction);
     } else {
       const content = matterContent(item, metadata);
       if (!content) return null;
@@ -1314,11 +945,7 @@ export class EpubGeneratorService {
         item.contentType === FrontmatterType.Custom
           ? 'preface'
           : this.matterEpubType(item.contentType);
-      const variant =
-        item.contentType === FrontmatterType.Custom
-          ? ''
-          : ` ink-frontmatter-${item.contentType}`;
-      body = this.matterBody('frontmatter', content, variant);
+      body = matterHtml(item, content, this.direction);
     }
 
     return {
@@ -1384,7 +1011,7 @@ export class EpubGeneratorService {
       title: content.title,
       kind: 'backmatter',
       filename: '',
-      body: this.matterBody('backmatter', content),
+      body: matterHtml(item, content, this.direction),
       level: 0,
       part: 'backmatter',
       epubType: this.matterEpubType(item.contentType),
@@ -1409,19 +1036,6 @@ export class EpubGeneratorService {
       default:
         return 'appendix';
     }
-  }
-
-  /** An optional heading plus paragraphs of plain text. */
-  private matterBody(
-    part: 'frontmatter' | 'backmatter',
-    content: MatterContent,
-    variant = ''
-  ): string {
-    const heading = content.heading
-      ? `<h2 class="ink-${part}-title">${this.textHtml(content.heading)}</h2>\n`
-      : '';
-    const paragraphs = textToParagraphs(content.text, this.direction);
-    return `<div class="ink-${part}${variant}">\n${heading}${paragraphs}\n</div>`;
   }
 
   /**
@@ -1508,9 +1122,9 @@ export class EpubGeneratorService {
   private async renderWorldbuildingEntry(
     entry: RenderedWorldbuildingEntry
   ): Promise<string> {
-    const layoutClass = `ink-wb-layout-${this.cssSafe(entry.layout)}`;
+    const layoutClass = `ink-wb-layout-${cssSafe(entry.layout)}`;
     const schemaClass = entry.schemaId
-      ? ` ink-wb-schema-${this.cssSafe(entry.schemaId)}`
+      ? ` ink-wb-schema-${cssSafe(entry.schemaId)}`
       : '';
     const parts: string[] = [];
     parts.push(
@@ -1534,7 +1148,7 @@ export class EpubGeneratorService {
     // Sequential: images are packaged (and named) in reading order.
     await forEachSequential(entry.tabs, async tab => {
       parts.push(
-        `<section class="ink-wb-tab" data-tab="${this.cssSafe(tab.key)}">`,
+        `<section class="ink-wb-tab" data-tab="${cssSafe(tab.key)}">`,
         `<h4 class="ink-wb-tab-heading">${this.textHtml(tab.label)}</h4>`,
         await this.renderWorldbuildingTabBody(entry, tab),
         '</section>'
@@ -1564,19 +1178,10 @@ export class EpubGeneratorService {
         ? `<img class="ink-wb-canvas" src="${href}" alt="${alt}" />`
         : '';
     }
-    const parts = ['<dl class="ink-wb-fields">'];
-    for (const f of tab.fields) {
-      parts.push(
-        `<dt class="ink-wb-field-label">${this.textHtml(f.label)}</dt>`,
-        `<dd class="ink-wb-field-value">${this.textHtml(f.displayValue)}</dd>`
-      );
-    }
-    parts.push('</dl>');
-    return parts.join('\n');
-  }
-
-  private cssSafe(s: string): string {
-    return s.replaceAll(/[^a-zA-Z0-9_-]/g, '-');
+    return fieldsHtml(tab.fields, {
+      direction: this.direction,
+      element: this.book.element,
+    });
   }
 
   // ─────────────────────────────────────────────────────────────────────────────
@@ -1604,8 +1209,8 @@ export class EpubGeneratorService {
       if (!fileById.has(chapter.id)) fileById.set(chapter.id, chapter.filename);
     }
     const pattern = new RegExp(
-      `<a class="ink-mark-link ink-element-ref" href="${ELEMENT_REF_SCHEME}([^"]*)">([^<]*)</a>`,
-      'g'
+      `<a class="ink-mark-link ink-element-ref" href="${ELEMENT_REF_SCHEME}([^"]*)">(.*?)</a>`,
+      'gs'
     );
     for (const chapter of chapters) {
       chapter.body = chapter.body.replaceAll(
@@ -1680,7 +1285,10 @@ export class EpubGeneratorService {
     // Add stylesheet
     zip.file(
       'OEBPS/styles.css',
-      this.generateStylesheet(plan.styles ?? createDefaultPublishStyles())
+      this.cssEmitter.emitEpubStylesheet(
+        plan.styles ?? createDefaultPublishStyles(),
+        this.direction
+      )
     );
 
     const identifier = this.bookIdentifier(plan);
@@ -2095,9 +1703,9 @@ ${indent}</navPoint>`;
             node.depth + 1 >= visibleDepth && tocItem ? ' hidden=""' : '';
           const childItems = render(node.children, indent + '    ');
           const children = node.children.length
-            ? `\n${indent}  <ol${hidden}>\n${childItems}\n${indent}  </ol>\n${indent}`
+            ? `\n${indent}  <ol class="ink-toc-list"${hidden}>\n${childItems}\n${indent}  </ol>\n${indent}`
             : '';
-          return `${indent}<li class="ink-toc-entry" data-level="${node.depth + 1}">${label}${children}</li>`;
+          return `${indent}<li class="ink-toc-entry">${label}${children}</li>`;
         })
         .join('\n');
 
@@ -2131,7 +1739,7 @@ ${indent}</navPoint>`;
 <body epub:type="frontmatter">
   <nav epub:type="toc" id="toc" role="doc-toc">
     <h1 class="ink-toc-title">${this.textHtml(title)}</h1>
-    <ol>
+    <ol class="ink-toc-list">
 ${render(toc, '      ')}
     </ol>
   </nav>
@@ -2145,33 +1753,13 @@ ${landmarks.join('\n')}
 </html>`;
   }
 
-  /**
-   * Generate stylesheet
-   */
-  private generateStylesheet(styles: PublishStyles): string {
-    const start = this.direction === 'rtl' ? 'right' : 'left';
-    return [
-      this.cssEmitter.emitEpubStylesheet(styles, this.direction),
-      // Structural rules the EPUB markup relies on regardless of styling.
-      '.ink-doc-align-justify { text-align: justify; }',
-      '.ink-doc-image { max-width: 100%; height: auto; }',
-      'figure.ink-doc-figure { margin: 1em 0; text-align: center; page-break-inside: avoid; }',
-      'h1, h2, h3, h4, h5, h6 { page-break-after: avoid; page-break-inside: avoid; }',
-      'table, tr, img { page-break-inside: avoid; }',
-      '.ink-scene-break { text-align: center; text-indent: 0; }',
-      'nav#toc ol { list-style-type: none; padding: 0; }',
-      `nav#toc ol ol { padding-${start}: 1.5em; }`,
-      'nav#toc a { text-decoration: none; }',
-    ].join('\n');
-  }
-
   // ─────────────────────────────────────────────────────────────────────────────
   // Private Methods - Utilities
   // ─────────────────────────────────────────────────────────────────────────────
 
   /** A text that stands on its own beside others, such as a title or a name. */
   private textHtml(text: string): string {
-    return isolatedHtml(escapeXml(text), ownDirection(text, this.direction));
+    return textHtml(text, this.direction);
   }
 
   private langAttrs(language: string): string {
@@ -2272,35 +1860,10 @@ ${chapter.body}
     return prefix + title;
   }
 
-  /**
-   * Generate title page HTML
-   */
-  private generateTitlePage(metadata: PublishMetadata): string {
-    let seriesText = metadata.series ?? '';
-    if (seriesText && metadata.seriesNumber !== undefined) {
-      seriesText += `, Book ${metadata.seriesNumber}`;
-    }
-    const series = seriesText
-      ? `\n  <p class="ink-frontmatter-series">${this.textHtml(seriesText)}</p>`
-      : '';
-    return `<div class="ink-frontmatter ink-frontmatter-title">
-  <h1 class="ink-frontmatter-title-text">${this.textHtml(metadata.title)}</h1>
-  ${metadata.subtitle ? `<p class="ink-frontmatter-subtitle">${this.textHtml(metadata.subtitle)}</p>` : ''}
-  <p class="ink-frontmatter-author">${this.textHtml(metadata.author)}</p>${series}
-</div>`;
-  }
-
-  /**
-   * Generate copyright page HTML
-   */
-  private generateCopyrightPage(metadata: PublishMetadata): string {
-    return [
-      '<div class="ink-frontmatter ink-frontmatter-copyright">',
-      ...copyrightLines(metadata).map(
-        line => `  <p>${this.textHtml(line)}</p>`
-      ),
-      '</div>',
-    ].join('\n');
+  /** The series of a book, for its title page. */
+  private seriesLine({ series, seriesNumber }: PublishMetadata): string {
+    if (!series || seriesNumber === undefined) return series ?? '';
+    return `${series}, Book ${seriesNumber}`;
   }
 
   /**
@@ -2407,17 +1970,3 @@ ${chapter.body}
     return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
   }
 }
-
-/**
- * Type for ProseMirror node structure (exported from Yjs XmlFragment)
- */
-type ProseMirrorNode =
-  | ProseMirrorNode[]
-  | {
-      type?: string;
-      text?: string;
-      attrs?: Record<string, unknown>;
-      content?: ProseMirrorNode[];
-      dir?: TextDirection;
-      textDir?: TextDirection;
-    };

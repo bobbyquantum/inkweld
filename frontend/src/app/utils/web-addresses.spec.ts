@@ -5,6 +5,7 @@ import {
   linkTarget,
   mayHoldAddress,
   piecesOf,
+  strictTarget,
   typedHref,
 } from './web-addresses';
 
@@ -148,5 +149,45 @@ describe('where a stored link leads', () => {
   ])('follows %o nowhere', href => {
     expect(linkTarget(href)).toBeNull();
     expect(distantTarget(href)).toBeNull();
+  });
+});
+
+describe('the address of a link in an e-book', () => {
+  it.each([
+    ['https://a.org/x?y=1&z=(2)#p', 'https://a.org/x?y=1&z=(2)#p'],
+    ['www.a.org', 'https://www.a.org'],
+    ['https://a.org/ä/a%20b', 'https://a.org/ä/a%20b'],
+    ['http://[::1]:80/', 'http://[::1]:80/'],
+    ['mailto:anna@a.org', 'mailto:anna@a.org'],
+    ['tel:+4940123', 'tel:+4940123'],
+  ])('stays "%s"', (href, target) => {
+    expect(strictTarget(href)).toBe(target);
+  });
+
+  it.each([
+    ['https://a.org/100%', 'https://a.org/100%25'],
+    ['https://a.org/%zz', 'https://a.org/%25zz'],
+    ['https://a.org/a[1]?b[2]="c"', 'https://a.org/a%5B1%5D?b%5B2%5D=%22c%22'],
+    ['https://a.org/a b|<c>{d}', 'https://a.org/a%20b%7C%3Cc%3E%7Bd%7D'],
+    [String.raw`https://a.org/a\b^`, 'https://a.org/a%5Cb%5E'],
+    ['https://a.org/#one#two', 'https://a.org/#one%23two'],
+    ['mailto:anna@a.org?subject=a b', 'mailto:anna@a.org?subject=a%20b'],
+    ['TEL:+49 40  123', 'TEL:+49-40-123'],
+  ])('writes what is not allowed in "%s" as its code', (href, target) => {
+    expect(strictTarget(href)).toBe(target);
+  });
+
+  it.each([
+    'https://',
+    'https://a b.org/',
+    'http://a.org:99999/',
+    'https://[::1',
+    'mailto:',
+    'tel:',
+    '#night',
+    'p.m.',
+    null,
+  ])('is none for %o', href => {
+    expect(strictTarget(href)).toBeNull();
   });
 });
