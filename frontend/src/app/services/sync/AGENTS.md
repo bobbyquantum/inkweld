@@ -163,8 +163,15 @@ server side (revision tokens on Bun and Workers) is in `backend/AGENTS.md` and
   tells the two apart by whether the tree is in the list.
 
 The planner is deliberately conservative: a bug can only cause extra syncs,
-never a missed edit. Keep it that way. The priority document is always
-force-synced.
+never a missed edit. Keep it that way.
+
+## Opening a document that isn't on this device
+
+`DocumentSyncService` fetches that one document and shows it; the rest of the
+project follows in the background. Never make the page wait for
+`SyncQueueService.syncAllProjects()`: it opens a socket for every worldbuilding
+entry, so the wait grows with the project, and it does nothing at all while
+another project sync is running.
 
 ## Before a book or an archive is made
 

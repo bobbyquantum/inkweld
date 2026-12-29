@@ -5,6 +5,7 @@ import {
   waitForElementsDocPersisted,
 } from '../common/test-helpers';
 import {
+  type AuthenticatedPage,
   controlServer,
   createProject,
   expect,
@@ -71,7 +72,7 @@ async function exportChapters(page: Page): Promise<Record<string, string>> {
 }
 
 interface TwoDevices {
-  first: Page;
+  first: AuthenticatedPage;
   /** Has the project with its chapter "Arrival", and the project open. */
   second: Page;
   /** Makes a chapter on the first device; only its name reaches the second. */
@@ -165,6 +166,29 @@ test.describe('Chapters from another device', () => {
       await second.getByTestId('element-The storm').click();
       await expect(second.getByTestId('document-editor')).toContainText(STORM);
     });
+  });
+
+  test('open without waiting for the rest of the project', async ({
+    devices,
+  }) => {
+    const { first, second } = devices;
+    await devices.writeElsewhere('The storm', STORM);
+    // Syncing a project begins with this request, which now gets no answer.
+    const { username } = first.testCredentials;
+    let projectSyncs = 0;
+    await second.route(
+      url => url.pathname.includes(`/projects/${username}/`),
+      () => void projectSyncs++
+    );
+
+    await second.getByTestId('element-The storm').click();
+    await expect(second.getByTestId('document-editor')).toContainText(STORM);
+    await expect.poll(() => projectSyncs).toBeGreaterThan(0);
+
+    // The next one opens too while that sync is still running.
+    await devices.writeElsewhere('The letter', LETTER);
+    await second.getByTestId('element-The letter').click();
+    await expect(second.getByTestId('document-editor')).toContainText(LETTER);
   });
 
   test('are fetched for a backup, or named if they can not be', async ({
