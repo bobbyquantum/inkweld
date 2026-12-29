@@ -1,6 +1,6 @@
 @if (download(); as update) {
   <div class="update-progress" data-testid="update-progress">
-    <div class="update-progress-text" role="status">
+    <output class="update-progress-text">
       <span class="update-progress-title">
         {{
           (update.version
@@ -12,7 +12,7 @@
       <span class="update-progress-hint">
         {{ 'app.updateProgress.hint' | transloco }}
       </span>
-    </div>
+    </output>
     <button
       mat-icon-button
       type="button"
