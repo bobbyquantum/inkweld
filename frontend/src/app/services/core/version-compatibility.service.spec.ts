@@ -159,15 +159,18 @@ describe('VersionCompatibilityService', () => {
 
   describe('checkServerCompatibility', () => {
     it('should return compatible for a healthy server with matching versions', async () => {
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: true,
-        json: () =>
-          Promise.resolve({
-            version: '0.1.0',
-            protocolVersion: CLIENT_PROTOCOL_VERSION,
-            minClientVersion: '0.1.0',
-          }),
-      });
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue({
+          ok: true,
+          json: () =>
+            Promise.resolve({
+              version: '0.1.0',
+              protocolVersion: CLIENT_PROTOCOL_VERSION,
+              minClientVersion: '0.1.0',
+            }),
+        })
+      );
 
       const result = await service.checkServerCompatibility(
         'http://localhost:8333'
@@ -180,15 +183,18 @@ describe('VersionCompatibilityService', () => {
     });
 
     it('should return incompatible for protocol mismatch', async () => {
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: true,
-        json: () =>
-          Promise.resolve({
-            version: '0.1.0',
-            protocolVersion: 999,
-            minClientVersion: '0.1.0',
-          }),
-      });
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue({
+          ok: true,
+          json: () =>
+            Promise.resolve({
+              version: '0.1.0',
+              protocolVersion: 999,
+              minClientVersion: '0.1.0',
+            }),
+        })
+      );
 
       const result = await service.checkServerCompatibility(
         'http://localhost:8333'
@@ -200,15 +206,18 @@ describe('VersionCompatibilityService', () => {
     });
 
     it('should return incompatible for client version too old', async () => {
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: true,
-        json: () =>
-          Promise.resolve({
-            version: '0.1.0',
-            protocolVersion: CLIENT_PROTOCOL_VERSION,
-            minClientVersion: '99.0.0',
-          }),
-      });
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue({
+          ok: true,
+          json: () =>
+            Promise.resolve({
+              version: '0.1.0',
+              protocolVersion: CLIENT_PROTOCOL_VERSION,
+              minClientVersion: '99.0.0',
+            }),
+        })
+      );
 
       const result = await service.checkServerCompatibility(
         'http://localhost:8333'
@@ -220,7 +229,10 @@ describe('VersionCompatibilityService', () => {
     });
 
     it('should return incompatible when server is unreachable', async () => {
-      globalThis.fetch = vi.fn().mockRejectedValue(new Error('Network error'));
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockRejectedValue(new Error('Network error'))
+      );
 
       const result = await service.checkServerCompatibility(
         'http://localhost:8333'
@@ -235,10 +247,13 @@ describe('VersionCompatibilityService', () => {
     });
 
     it('should return incompatible when server returns error status', async () => {
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: false,
-        status: 500,
-      });
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue({
+          ok: false,
+          status: 500,
+        })
+      );
 
       const result = await service.checkServerCompatibility(
         'http://localhost:8333'
@@ -256,15 +271,18 @@ describe('VersionCompatibilityService', () => {
     ])(
       'should read protocolVersion "%s" as %i',
       async (protocolVersion, expected) => {
-        globalThis.fetch = vi.fn().mockResolvedValue({
-          ok: true,
-          json: () =>
-            Promise.resolve({
-              version: '0.1.0',
-              protocolVersion,
-              minClientVersion: '0.1.0',
-            }),
-        });
+        vi.stubGlobal(
+          'fetch',
+          vi.fn().mockResolvedValue({
+            ok: true,
+            json: () =>
+              Promise.resolve({
+                version: '0.1.0',
+                protocolVersion,
+                minClientVersion: '0.1.0',
+              }),
+          })
+        );
 
         const result = await service.checkServerCompatibility(
           'http://localhost:8333'
@@ -322,7 +340,7 @@ describe('VersionCompatibilityService', () => {
         .fn()
         .mockRejectedValueOnce(new TypeError('Failed to fetch'))
         .mockResolvedValue(healthy);
-      globalThis.fetch = fetchMock;
+      vi.stubGlobal('fetch', fetchMock);
 
       await service.initialize();
       expect(service.syncBlocked()).toBe(false);
@@ -353,7 +371,7 @@ describe('VersionCompatibilityService', () => {
             minClientVersion: '0.0.0',
           }),
       });
-      globalThis.fetch = fetchMock;
+      vi.stubGlobal('fetch', fetchMock);
 
       reportSyncVersionMismatch();
       await vi.advanceTimersByTimeAsync(0);
@@ -385,7 +403,7 @@ describe('VersionCompatibilityService', () => {
               minClientVersion: '0.0.0',
             }),
         });
-      globalThis.fetch = fetchMock;
+      vi.stubGlobal('fetch', fetchMock);
 
       const initialized = service.initialize();
       // Three sockets refused while the first answer is on its way.
@@ -423,7 +441,7 @@ describe('VersionCompatibilityService', () => {
               minClientVersion: '0.0.0',
             }),
         });
-      globalThis.fetch = fetchMock;
+      vi.stubGlobal('fetch', fetchMock);
 
       reportSyncVersionMismatch();
       await vi.advanceTimersByTimeAsync(0);
@@ -439,10 +457,13 @@ describe('VersionCompatibilityService', () => {
 
     it('ignores an answer for a profile that is no longer active', async () => {
       let answer: (value: unknown) => void = () => {};
-      globalThis.fetch = vi.fn().mockReturnValue(
-        new Promise(resolve => {
-          answer = resolve;
-        })
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockReturnValue(
+          new Promise(resolve => {
+            answer = resolve;
+          })
+        )
       );
       const check = service.checkAndUpdateProfileCompatibility({
         id: 'server-1',
@@ -472,7 +493,7 @@ describe('VersionCompatibilityService', () => {
 
     it('stops listening for refused sockets once destroyed', async () => {
       const fetchMock = vi.fn().mockResolvedValue(healthy);
-      globalThis.fetch = fetchMock;
+      vi.stubGlobal('fetch', fetchMock);
       TestBed.resetTestingModule();
 
       reportSyncVersionMismatch();
@@ -491,7 +512,7 @@ describe('VersionCompatibilityService', () => {
           })
         )
         .mockResolvedValue(healthy);
-      globalThis.fetch = fetchMock;
+      vi.stubGlobal('fetch', fetchMock);
 
       const initialized = service.initialize();
       TestBed.resetTestingModule();
@@ -506,7 +527,7 @@ describe('VersionCompatibilityService', () => {
 
     it('does not check a Browser profile at all', async () => {
       const fetchMock = vi.fn();
-      globalThis.fetch = fetchMock;
+      vi.stubGlobal('fetch', fetchMock);
       (storageContextMock as { activeConfig: () => unknown }).activeConfig =
         () => ({ id: 'local', type: 'local' });
 
@@ -580,15 +601,18 @@ describe('VersionCompatibilityService', () => {
     });
 
     it('should check server compatibility and update version info', async () => {
-      globalThis.fetch = vi.fn().mockResolvedValue({
-        ok: true,
-        json: () =>
-          Promise.resolve({
-            version: '0.1.0',
-            protocolVersion: CLIENT_PROTOCOL_VERSION,
-            minClientVersion: '0.1.0',
-          }),
-      });
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue({
+          ok: true,
+          json: () =>
+            Promise.resolve({
+              version: '0.1.0',
+              protocolVersion: CLIENT_PROTOCOL_VERSION,
+              minClientVersion: '0.1.0',
+            }),
+        })
+      );
 
       const serverProfile = {
         id: 'server-1',
