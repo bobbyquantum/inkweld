@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'bun:test';
+import { afterEach, describe, expect, it, spyOn } from 'bun:test';
 import { ComfyUIProvider } from '../src/services/image-providers/comfyui-provider';
 import {
   fillWorkflow,
@@ -277,6 +277,25 @@ describe('ComfyUIProvider', () => {
     expect(server.deleted).toEqual([['run-1', 'run-2']]);
   });
 
+  it('still empties the queue when the request to cancel gets lost', async () => {
+    const { server, generate } = setUp(undefined, 20);
+    server.finishes = false;
+    const realFetch = globalThis.fetch;
+    const fetchSpy = spyOn(globalThis, 'fetch').mockImplementation(((
+      url: string,
+      init?: RequestInit
+    ) =>
+      url.endsWith('/jobs/cancel')
+        ? Promise.reject(new Error('reset'))
+        : realFetch(url, init)) as never);
+    try {
+      await expect(generate()).rejects.toThrow('took too long');
+    } finally {
+      fetchSpy.mockRestore();
+    }
+    expect(server.deleted).toEqual([['run-1']]);
+  });
+
   it('takes back the runs it queued before one was refused', async () => {
     const { server, generate } = setUp();
     server.refusal = { error: 'full' };
@@ -331,6 +350,8 @@ describe('ComfyUI workflows', () => {
   it('refuses what is not in API format or has no prompt', () => {
     expect(() => resolveWorkflow({ workflow: { nodes: [], links: [] } })).toThrow('API format');
     expect(() => resolveWorkflow({ workflow: {} })).toThrow('API format');
+    const odd = { '1': { class_type: 'X', inputs: 'bad' } };
+    expect(() => resolveWorkflow({ workflow: odd })).toThrow('API format');
     expect(() => resolveWorkflow({ workflow: { '5': WORKFLOW['5'] } })).toThrow(
       "prompt isn't connected"
     );
@@ -358,6 +379,25 @@ describe('ComfyUI workflows', () => {
     expect(workflow['6'].inputs?.text).toBe('ink drawing of %prompt%');
     expect(workflow['3'].inputs?.steps).toBe('%seed%');
     expect(WORKFLOW['3'].inputs?.steps).toBe(4);
+  });
+
+  it('refuses a value that is disconnected while its placeholder is still there', () => {
+    const nodes = { prompt: [['6', 'text']], seed: [] };
+    expect(() => resolveWorkflow({ workflow: WORKFLOW, nodes })).toThrow('has %seed% in it');
+    expect(resolveWorkflow({ workflow: EXPORTED, nodes })['3'].inputs?.seed).toBe(1);
+  });
+
+  it('fills in the model inside a path', () => {
+    const workflow = { '4': { class_type: 'Loader', inputs: { ckpt_name: 'SDXL/%model%' } } };
+    const filled = fillWorkflow(workflow, {
+      prompt: '',
+      negative_prompt: '',
+      width: 1,
+      height: 1,
+      seed: 1,
+      model: 'base.safetensors',
+    });
+    expect(filled['4'].inputs?.ckpt_name).toBe('SDXL/base.safetensors');
   });
 
   it("leaves ComfyUI's own placeholders in a file name to ComfyUI", () => {

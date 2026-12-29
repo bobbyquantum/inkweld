@@ -31,10 +31,10 @@ import { TooltipAriaLabelDirective } from '@directives/tooltip-aria-label.direct
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import {
   type ComfyWorkflow,
-  detectMapping,
   isComfyWorkflow,
   mainModel,
   type NodeMapping,
+  placeholderMapping,
   withModel,
 } from '@utils/comfy-workflow';
 import {
@@ -135,7 +135,7 @@ function savedWorkflow(profile: AdminImageModelProfile | undefined): {
   const nodes = profile.modelConfig?.['nodes'] as NodeMapping | undefined;
   return {
     workflow: withModel(saved, profile.modelId),
-    nodes: nodes ?? detectMapping(saved),
+    nodes: nodes ?? placeholderMapping(saved),
   };
 }
 
@@ -223,6 +223,8 @@ export class ImageProfileDialogComponent {
     });
     applyEach(schemaPath.supportedSizes, item => {
       required(item, {
+        // Out of sight, an empty size would block saving without a reason
+        when: () => this.listsSizes(),
         message: () => this.message('admin.imageProfile.sizeRequired'),
       });
     });

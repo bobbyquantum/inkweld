@@ -800,6 +800,20 @@ describe('ImageProfileDialogComponent', () => {
       );
     });
 
+    it('is not blocked by an empty size once the sizes are hidden', async () => {
+      await createComponent({ mode: 'create', providers: mockProviders });
+      choose('comfyui');
+      component.workflow.set(WORKFLOW);
+      component.nodes.set({
+        prompt: [['6', 'text']],
+        width: [['5', 'width']],
+      });
+      component.addSize();
+      expect(component.canSubmit()).toBe(false);
+      component.nodes.set({ prompt: [['6', 'text']] });
+      expect(component.canSubmit()).toBe(true);
+    });
+
     it('drops the workflow when the provider changes', async () => {
       await createComponent({ mode: 'create', providers: mockProviders });
       choose('comfyui');

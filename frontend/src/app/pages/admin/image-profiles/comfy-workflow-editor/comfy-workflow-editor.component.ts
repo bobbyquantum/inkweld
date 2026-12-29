@@ -71,6 +71,7 @@ export class ComfyWorkflowEditorComponent implements OnInit {
   readonly serverUnavailable = signal(false);
   private readonly inspection = signal<ComfyUiWorkflowInspection | null>(null);
   private inspectionRequest = 0;
+  private upload = 0;
 
   readonly sameInput = sameInput;
 
@@ -143,7 +144,10 @@ export class ComfyWorkflowEditorComponent implements OnInit {
     // The same file can be picked again after a new export
     input.value = '';
     if (!file) return;
+    const upload = ++this.upload;
     const workflow = parseWorkflow(await file.text());
+    // Another file may have been picked meanwhile
+    if (upload !== this.upload) return;
     if (typeof workflow === 'string') {
       this.problem.set(workflow);
       return;

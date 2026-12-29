@@ -9,6 +9,7 @@ import {
   mainModel,
   modelFileInputs,
   parseWorkflow,
+  placeholderMapping,
   unusedInputs,
   withInputValue,
   withModel,
@@ -49,6 +50,7 @@ describe('parseWorkflow', () => {
     ['{}', 'notApi'],
     ['[]', 'notApi'],
     ['null', 'notApi'],
+    ['{"1": {"class_type": "X", "inputs": "bad"}}', 'notApi'],
   ])('says what is wrong with %s', (text, problem) => {
     expect(parseWorkflow(text)).toBe(problem);
   });
@@ -177,6 +179,14 @@ describe('detectMapping', () => {
       '4': { class_type: 'Note' },
     };
     expect(detectMapping(odd)).toEqual({});
+  });
+});
+
+describe('placeholderMapping', () => {
+  it('has only what is marked, and guesses nothing', () => {
+    expect(placeholderMapping(CLASSIC)).toEqual({});
+    const marked = withInputValue(CLASSIC, ['6', 'text'], 'ink, %prompt%');
+    expect(placeholderMapping(marked)).toEqual({ prompt: [['6', 'text']] });
   });
 });
 

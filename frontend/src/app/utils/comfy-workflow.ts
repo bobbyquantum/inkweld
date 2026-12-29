@@ -49,14 +49,20 @@ const OTHER_SIZES = /scale|resize|crop|pad|mask|tile/i;
 
 const MAIN_MODEL_INPUTS = new Set(['unet_name', 'ckpt_name']);
 
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
 export function isComfyWorkflow(value: unknown): value is ComfyWorkflow {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-    return false;
-  }
+  if (!isObject(value)) return false;
   const nodes = Object.values(value) as (Partial<ComfyNode> | null)[];
   return (
     nodes.length > 0 &&
-    nodes.every(node => typeof node?.class_type === 'string')
+    nodes.every(
+      node =>
+        typeof node?.class_type === 'string' &&
+        (node.inputs === undefined || isObject(node.inputs))
+    )
   );
 }
 
@@ -123,9 +129,12 @@ export function withModel(
   workflow: ComfyWorkflow,
   model: string
 ): ComfyWorkflow {
-  return allInputs(workflow)
-    .filter(ref => inputValue(workflow, ref) === MODEL_PLACEHOLDER)
-    .reduce((result, ref) => withInputValue(result, ref, model), workflow);
+  return allInputs(workflow).reduce((result, ref) => {
+    const value = inputValue(workflow, ref);
+    return typeof value === 'string' && value.includes(MODEL_PLACEHOLDER)
+      ? withInputValue(result, ref, value.split(MODEL_PLACEHOLDER).join(model))
+      : result;
+  }, workflow);
 }
 
 /**
@@ -137,6 +146,24 @@ function isMarked(value: unknown, role: ComfyRole): boolean {
   return role === 'prompt' || role === 'negative_prompt'
     ? value.includes(`%${role}%`)
     : value === `%${role}%`;
+}
+
+function markedInputs(workflow: ComfyWorkflow, role: ComfyRole): InputRef[] {
+  return allInputs(workflow).filter(ref =>
+    isMarked(inputValue(workflow, ref), role)
+  );
+}
+
+/**
+ * The mapping a workflow has in its placeholders, for profiles saved without
+ * one. Nothing is guessed: they already work the way they are.
+ */
+export function placeholderMapping(workflow: ComfyWorkflow): NodeMapping {
+  return Object.fromEntries(
+    COMFY_ROLES.map(
+      role => [role, markedInputs(workflow, role)] as const
+    ).filter(([, refs]) => refs.length > 0)
+  );
 }
 
 /** The inputs an administrator can pick for a role, the likely ones first. */
@@ -196,9 +223,7 @@ export function detectMapping(workflow: ComfyWorkflow): NodeMapping {
   const mapping: NodeMapping = {};
   const taken: InputRef[] = [];
   for (const role of COMFY_ROLES) {
-    const marked = allInputs(workflow).filter(ref =>
-      isMarked(inputValue(workflow, ref), role)
-    );
+    const marked = markedInputs(workflow, role);
     const refs = unique(marked.length ? marked : found[role]).filter(
       ref => !taken.some(other => sameInput(ref, other))
     );

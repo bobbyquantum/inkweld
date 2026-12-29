@@ -90,6 +90,21 @@ describe('ComfyWorkflowEditorComponent', () => {
     expect(component.workflow()).toEqual(TEXT_TO_IMAGE_WORKFLOW);
   });
 
+  it('takes the file picked last when an earlier one is slower', async () => {
+    setUp();
+    let finish = (_: string) => {};
+    const slow = {
+      text: () => new Promise<string>(resolve => (finish = resolve)),
+    };
+    const first = component.onFileSelected({
+      target: { files: [slow], value: '' },
+    } as unknown as Event);
+    await upload(JSON.stringify(TEXT_TO_IMAGE_WORKFLOW));
+    finish('{"1": {"class_type": "Slow"}}');
+    await first;
+    expect(component.workflow()).toEqual(TEXT_TO_IMAGE_WORKFLOW);
+  });
+
   it('does nothing when no file is picked', async () => {
     setUp();
     await component.onFileSelected({

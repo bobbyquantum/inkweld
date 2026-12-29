@@ -13,7 +13,7 @@ export type ComfyWorkflow = Record<string, ComfyNode>;
 
 /**
  * What a workflow may ask for, written as `%name%` in place of an input's value.
- * The two prompts can also stand inside a longer text.
+ * The prompts and the model can also stand inside a longer text.
  */
 export interface WorkflowValues {
   prompt: string;
@@ -32,7 +32,7 @@ const PLACEHOLDER = /^%(prompt|negative_prompt|width|height|seed|model|reference
  * Placeholders inside a longer text. Only these: ComfyUI has its own `%width%`
  * and `%height%` for file names, as in "castle_%width%x%height%".
  */
-const PLACEHOLDER_IN_TEXT = /%(prompt|negative_prompt)%/g;
+const PLACEHOLDER_IN_TEXT = /%(prompt|negative_prompt|model)%/g;
 
 const ROLES = new Set<string>([
   'prompt',
@@ -44,14 +44,21 @@ const ROLES = new Set<string>([
   'reference_image',
 ] satisfies (keyof WorkflowValues)[]);
 
+function isNode(value: unknown): value is ComfyNode {
+  const { class_type, inputs = {} } = (value ?? {}) as Partial<ComfyNode>;
+  return (
+    typeof class_type === 'string' &&
+    typeof inputs === 'object' &&
+    inputs !== null &&
+    !Array.isArray(inputs)
+  );
+}
+
 /** Whether a value has the shape of ComfyUI's API format. */
 export function isWorkflow(value: unknown): value is ComfyWorkflow {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
   const nodes = Object.values(value);
-  return (
-    nodes.length > 0 &&
-    nodes.every((node) => typeof (node as ComfyNode | null)?.class_type === 'string')
-  );
+  return nodes.length > 0 && nodes.every((node) => isNode(node));
 }
 
 /**
@@ -86,6 +93,12 @@ export function resolveWorkflow(
 function connectInputs(workflow: ComfyWorkflow, nodes: unknown, unset: string[]): ComfyWorkflow {
   const connected = structuredClone(workflow);
   const taken = new Set<string>();
+  const cleared = unconnected(nodes).find((role) => workflowUses(workflow, role));
+  if (cleared) {
+    throw new Error(
+      `"${cleared}" is connected to nothing, but the workflow has %${cleared}% in it. Connect it, or upload the workflow without that.`
+    );
+  }
   for (const [role, target] of readMapping(nodes)) {
     const { id, input, inputs } = findInput(connected, role, target);
     const key = JSON.stringify([id, input]);
@@ -109,6 +122,13 @@ function readMapping(nodes: unknown): [role: string, target: unknown][] {
     }
     return (targets as unknown[]).map((target): [string, unknown] => [role, target]);
   });
+}
+
+/** The values that a mapping leaves out on purpose, with an empty list. */
+function unconnected(nodes: unknown): (keyof WorkflowValues)[] {
+  return Object.entries(nodes ?? {})
+    .filter(([, targets]) => Array.isArray(targets) && targets.length === 0)
+    .map(([role]) => role as keyof WorkflowValues);
 }
 
 function findInput(
@@ -159,7 +179,7 @@ export function fillWorkflow(workflow: ComfyWorkflow, values: WorkflowValues): C
       if (whole) return values[whole[1] as keyof WorkflowValues] ?? '';
       return value.replace(
         PLACEHOLDER_IN_TEXT,
-        (_, name: 'prompt' | 'negative_prompt') => values[name]
+        (_, name: 'prompt' | 'negative_prompt' | 'model') => values[name]
       );
     }
     if (Array.isArray(value)) return value.map(fill);

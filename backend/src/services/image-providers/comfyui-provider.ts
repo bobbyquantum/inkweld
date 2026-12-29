@@ -279,8 +279,11 @@ export class ComfyUIProvider extends BaseImageProvider {
    */
   private async takeBack(promptIds: string[]): Promise<void> {
     try {
-      const response = await this.postJson('/jobs/cancel', { job_ids: promptIds });
-      if (!response.ok) await this.postJson('/queue', { delete: promptIds });
+      const cancelled = await this.postJson('/jobs/cancel', { job_ids: promptIds }).then(
+        ({ ok }) => ok,
+        () => false
+      );
+      if (!cancelled) await this.postJson('/queue', { delete: promptIds });
     } catch (error) {
       comfyLog.warn('Could not cancel the runs', { error });
     }
