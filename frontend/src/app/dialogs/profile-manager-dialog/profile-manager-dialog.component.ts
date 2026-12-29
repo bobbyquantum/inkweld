@@ -62,6 +62,7 @@ import { ProjectSyncService } from '@services/local/project-sync.service';
 import { LocalCopyCheckService } from '@services/sync/local-copy-check.service';
 import { UserService } from '@services/user/user.service';
 import { appUrl } from '@utils/app-base';
+import { takeReturnUrlForNewProfile } from '@utils/return-url';
 import { normalizeServerUrl, stripTrailingSlashes } from '@utils/string-utils';
 import { firstValueFrom } from 'rxjs';
 
@@ -448,8 +449,10 @@ export class ProfileManagerDialogComponent {
     }
 
     this.storageContext.switchToConfig(profile.id);
-    // Navigate to home - the current project URL won't exist in the new profile context
-    globalThis.location.href = appUrl('/');
+    // Not to the current project: its URL won't exist in the new profile
+    globalThis.location.href = appUrl(
+      profile.type === 'server' ? takeReturnUrlForNewProfile() : '/'
+    );
   }
 
   /**
@@ -990,7 +993,15 @@ export class ProfileManagerDialogComponent {
       this.storageContext.updateConfigDisplayName(targetId, displayName);
     }
     this.storageContext.switchToConfig(targetId);
-    globalThis.location.href = appUrl('/');
+    this.loadServerProfile();
+  }
+
+  /**
+   * Load the app as the author who has just signed in. An application that
+   * asked for access before is still waiting for the answer.
+   */
+  private loadServerProfile(): void {
+    globalThis.location.href = appUrl(takeReturnUrlForNewProfile());
   }
 
   /**
@@ -1509,7 +1520,7 @@ export class ProfileManagerDialogComponent {
 
       if (this.syncSuccess()) {
         setTimeout(() => {
-          globalThis.location.href = appUrl('/');
+          this.loadServerProfile();
         }, 1500);
       }
     } catch (error) {

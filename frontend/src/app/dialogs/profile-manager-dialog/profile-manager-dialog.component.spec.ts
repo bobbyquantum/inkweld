@@ -49,6 +49,7 @@ import {
 import { ProjectSyncService } from '@services/local/project-sync.service';
 import { LocalCopyCheckService } from '@services/sync/local-copy-check.service';
 import { UserService } from '@services/user/user.service';
+import { saveReturnUrl } from '@utils/return-url';
 import { of, throwError } from 'rxjs';
 import {
   afterEach,
@@ -361,6 +362,18 @@ describe('ProfileManagerDialogComponent', () => {
         'server-123'
       );
       expect(window.location.href).toBe('/');
+    });
+
+    it('should go back to the page where an app asks for access', async () => {
+      Object.defineProperty(window, 'location', {
+        value: { href: '' },
+        writable: true,
+      });
+      saveReturnUrl('/oauth/authorize?client_id=app');
+
+      await component.switchToProfile(mockServerConfig);
+
+      expect(window.location.href).toBe('/oauth/authorize?client_id=app');
     });
   });
 
@@ -1664,6 +1677,25 @@ describe('ProfileManagerDialogComponent', () => {
         'new-server-id'
       );
       expect(window.location.href).toBe('/');
+    });
+
+    it('goes back to the page where an app asks for access', () => {
+      saveReturnUrl('/oauth/authorize?client_id=app');
+      (component as unknown as { pendingServerUrl: string }).pendingServerUrl =
+        'https://new-server.example.com';
+      storageContextMock.getConfigurations.mockReturnValue([
+        {
+          id: 'new-server-id',
+          type: 'server',
+          serverUrl: 'https://new-server.example.com',
+          addedAt: new Date().toISOString(),
+          lastUsedAt: new Date().toISOString(),
+        },
+      ]);
+
+      component.completeServerSwitch();
+
+      expect(window.location.href).toBe('/oauth/authorize?client_id=app');
     });
 
     it('should use custom display name when provided', () => {

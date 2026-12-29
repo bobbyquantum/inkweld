@@ -1,4 +1,8 @@
-import { expect, test } from './fixtures';
+import { type Browser, type Page } from '@playwright/test';
+
+import { canStartIsolatedBackend } from '../common/isolated-backend';
+import { TEST_PASSWORDS } from '../common/test-credentials';
+import { authenticateUser, expect, test } from './fixtures';
 
 const API_BASE = process.env['API_BASE_URL'] ?? 'http://localhost:9333';
 
@@ -470,5 +474,87 @@ test.describe('Full OAuth Token Exchange', () => {
     expect(refreshedTokens.refresh_token).toBeDefined();
     expect(refreshedTokens.access_token).not.toBe(tokens.access_token);
     expect(refreshedTokens.refresh_token).not.toBe(tokens.refresh_token);
+  });
+});
+
+/**
+ * An app opens the approval page in a browser that has never used Inkweld.
+ * The request has to survive adding the server and signing in.
+ */
+test.describe('Approving an app on a first visit', () => {
+  // Elsewhere the app comes with its server already set up
+  test.skip(!canStartIsolatedBackend(), 'Needs an app without a server');
+
+  // Several full page loads each
+  test.slow();
+
+  const APP = 'First Visit App';
+
+  async function openRequestAndAddServer(browser: Browser): Promise<Page> {
+    const page = await (await browser.newContext()).newPage();
+    const response = await page.request.post(`${API_BASE}/oauth/register`, {
+      data: {
+        client_name: APP,
+        redirect_uris: ['http://localhost:3000/callback'],
+        token_endpoint_auth_method: 'none',
+      },
+    });
+    const client = (await response.json()) as { client_id: string };
+    const request = new URLSearchParams({
+      response_type: 'code',
+      client_id: client.client_id,
+      redirect_uri: 'http://localhost:3000/callback',
+      code_challenge: 'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM',
+      code_challenge_method: 'S256',
+      state: 'first-visit',
+    });
+    await page.goto(`/oauth/authorize?${request.toString()}`);
+
+    await expect(page).toHaveURL(/\/setup/);
+    await page.getByTestId('server-mode-button').click();
+    await page.getByTestId('server-url-input').fill(API_BASE);
+    await page.getByTestId('connect-server-button').click();
+    await expect(page.getByTestId('welcome-login-button')).toBeVisible();
+    return page;
+  }
+
+  async function expectApprovalPage(page: Page): Promise<void> {
+    await expect(page).toHaveURL(/\/oauth\/authorize\?.*state=first-visit/);
+    await expect(page.getByText(APP).first()).toBeVisible();
+  }
+
+  test('comes back after a login', async ({ browser }) => {
+    const page = await openRequestAndAddServer(browser);
+    const username = `visitor${Date.now()}`;
+    await authenticateUser(page, username, TEST_PASSWORDS.VALID);
+    // Forget the session cookie the API call left, so that nobody is signed in
+    await page.context().clearCookies();
+
+    await page.getByTestId('welcome-login-button').click();
+    await page.getByTestId('username-input').fill(username);
+    await page.getByTestId('password-input').fill(TEST_PASSWORDS.VALID);
+    await page.getByTestId('login-button').click();
+
+    await expectApprovalPage(page);
+    await page.context().close();
+  });
+
+  test('comes back after creating an account', async ({ browser }) => {
+    const page = await openRequestAndAddServer(browser);
+
+    await page.getByTestId('welcome-register-button').click();
+    await page.getByTestId('username-input').fill(`newcomer${Date.now()}`);
+    await page.getByTestId('username-input').blur();
+    await expect(page.getByTestId('username-available-icon')).toBeVisible();
+    await page.getByTestId('password-input').fill(TEST_PASSWORDS.VALID);
+    await page.getByTestId('confirm-password-input').fill(TEST_PASSWORDS.VALID);
+    await page.getByTestId('confirm-password-input').blur();
+    await page
+      .getByTestId('register-dialog')
+      .getByTestId('register-button')
+      .click();
+
+    await expectApprovalPage(page);
+    await page.context().close();
   });
 });

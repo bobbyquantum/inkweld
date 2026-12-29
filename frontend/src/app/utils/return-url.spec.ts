@@ -1,6 +1,10 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import { saveReturnUrl, takeReturnUrl } from './return-url';
+import {
+  saveReturnUrl,
+  takeReturnUrl,
+  takeReturnUrlForNewProfile,
+} from './return-url';
 
 describe('return URL', () => {
   beforeEach(() => takeReturnUrl('ana'));
@@ -72,5 +76,19 @@ describe('return URL', () => {
     saveReturnUrl('/oauth/authorize?client_id=app');
 
     expect(takeReturnUrl('ana')).toBe('/oauth/authorize?client_id=app');
+  });
+
+  it('loads another profile on the page where an app asks for access', () => {
+    saveReturnUrl('/oauth/authorize?client_id=app', 'ana');
+
+    expect(takeReturnUrlForNewProfile()).toBe('/oauth/authorize?client_id=app');
+    expect(takeReturnUrlForNewProfile()).toBe('/');
+  });
+
+  it('loads another profile at home after a project', () => {
+    saveReturnUrl('/ana/novel');
+
+    expect(takeReturnUrlForNewProfile()).toBe('/');
+    expect(takeReturnUrl('ana')).toBeNull();
   });
 });

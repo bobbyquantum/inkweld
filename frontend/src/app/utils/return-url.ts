@@ -46,3 +46,15 @@ export function takeReturnUrl(username: string): string | null {
   sessionStorage.removeItem(RETURN_USER_KEY);
   return owner === null || owner === normalize(username) ? url : null;
 }
+
+/**
+ * Where to load the app when it moves to another server profile: the page to
+ * come back to if everybody has it, such as an application's request for
+ * access, or home. A project's address can be another project there.
+ */
+export function takeReturnUrlForNewProfile(): string {
+  const url = sessionStorage.getItem(RETURN_URL_KEY);
+  sessionStorage.removeItem(RETURN_URL_KEY);
+  sessionStorage.removeItem(RETURN_USER_KEY);
+  return url !== null && SHARED_PAGE.test(url) ? url : '/';
+}

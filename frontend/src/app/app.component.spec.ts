@@ -1,3 +1,4 @@
+import { Location } from '@angular/common';
 import {
   HttpTestingController,
   provideHttpClientTesting,
@@ -27,6 +28,7 @@ import { ProjectStateService } from '@services/project/project-state.service';
 import { AiPreferenceSyncService } from '@services/user/ai-preference-sync.service';
 import { UnifiedUserService } from '@services/user/unified-user.service';
 import { WebMcpService } from '@services/webmcp/webmcp.service';
+import { takeReturnUrl } from '@utils/return-url';
 import { Subject } from 'rxjs';
 import { type Mock, type MockedObject, vi } from 'vitest';
 
@@ -403,6 +405,27 @@ describe('AppComponent', () => {
       await fixture.whenStable();
 
       expect(router.navigate).toHaveBeenCalledWith(['/setup']);
+    });
+
+    it('remembers the page where an app asks for access until somebody has signed in', async () => {
+      setupService.checkConfiguration.mockReturnValue(false);
+      const page = '/oauth/authorize?client_id=app';
+      vi.spyOn(TestBed.inject(Location), 'path').mockReturnValue(page);
+      const originalLocation = window.location;
+      Object.defineProperty(window, 'location', {
+        value: { ...originalLocation, pathname: '/oauth/authorize' },
+        writable: true,
+      });
+
+      component.ngOnInit();
+      await fixture.whenStable();
+
+      Object.defineProperty(window, 'location', {
+        value: originalLocation,
+        writable: true,
+      });
+      expect(TestBed.inject(Router).navigate).toHaveBeenCalledWith(['/setup']);
+      expect(takeReturnUrl('ada')).toBe(page);
     });
 
     it('should redirect to setup on initialization error', async () => {
