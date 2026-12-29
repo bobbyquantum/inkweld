@@ -2,7 +2,7 @@
  * AI Image Generation Routes
  *
  * Unified routes for multi-provider image generation (text-to-image).
- * Supports OpenAI GPT Image, OpenRouter, Stable Diffusion, and Fal.ai.
+ * Supports OpenAI GPT Image, OpenRouter, Stable Diffusion, ComfyUI and Fal.ai.
  */
 import { OpenAPIHono, createRoute, z } from '@hono/zod-openapi';
 import { requireAuth, requireAdmin } from '../middleware/auth';
@@ -59,7 +59,7 @@ aiImageRoutes.use('/generate-stream', imageGenerationLimit.middleware);
 // ============================================================================
 
 const ProviderTypeSchema = z
-  .enum(['openai', 'openrouter', 'stable-diffusion', 'falai', 'workersai'])
+  .enum(['openai', 'openrouter', 'stable-diffusion', 'comfyui', 'falai', 'workersai'])
   .openapi('ImageProviderType');
 
 /**
@@ -133,7 +133,7 @@ const GenerateRequestSchema = z
       description: 'Image style (overrides profile config)',
     }),
     negativePrompt: z.string().optional().openapi({
-      description: 'Negative prompt (for Stable Diffusion models)',
+      description: 'Negative prompt (for Stable Diffusion and ComfyUI)',
     }),
     worldbuildingContext: z.array(WorldbuildingContextSchema).optional().openapi({
       description:
@@ -635,8 +635,12 @@ aiImageRoutes.openapi(updateCustomSizesRoute, async (c) => {
  *   data: { ... }
  *
  * Only OpenAI provider currently supports true streaming partial images.
- * Other providers fall back to a single completed event.
+ * Other providers fall back to a single completed event. A comment line goes
+ * out every few seconds in between: Bun closes a response after 10 seconds
+ * without traffic, and proxies have limits of their own.
  */
+const STREAM_KEEP_ALIVE_MS = 5000;
+
 aiImageRoutes.post('/generate-stream', async (c) => {
   const db = c.get('db');
   const storage = getStorageService(c.get('storage'));
@@ -685,16 +689,21 @@ aiImageRoutes.post('/generate-stream', async (c) => {
     };
 
     // Return SSE stream
+    let closed = false;
+    let keepAlive: ReturnType<typeof setInterval> | undefined;
     return new Response(
       new ReadableStream({
         async start(controller) {
           const encoder = new TextEncoder();
 
-          const send = (event: string, data: unknown) => {
-            controller.enqueue(
-              encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`)
-            );
+          // Once the client has gone, the generation still runs to its end
+          // and into the audit log; there is just nobody to send it to.
+          const write = (text: string) => {
+            if (!closed) controller.enqueue(encoder.encode(text));
           };
+          const send = (event: string, data: unknown) =>
+            write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+          keepAlive = setInterval(() => write(': keep-alive\n\n'), STREAM_KEEP_ALIVE_MS);
 
           try {
             for await (const event of imageGenerationService.generateStream(db, resolvedRequest)) {
@@ -716,8 +725,14 @@ aiImageRoutes.post('/generate-stream', async (c) => {
             aiImageLog.error('Stream error:', error);
             send('error', { type: 'error', error: error.message || 'Stream failed' });
           } finally {
-            controller.close();
+            clearInterval(keepAlive);
+            if (!closed) controller.close();
+            closed = true;
           }
+        },
+        cancel() {
+          closed = true;
+          clearInterval(keepAlive);
         },
       }),
       {

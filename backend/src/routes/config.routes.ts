@@ -1,6 +1,7 @@
 import { OpenAPIHono, createRoute, z } from '@hono/zod-openapi';
 import { config } from '../config/env';
 import { PROTOCOL_VERSION, MIN_CLIENT_VERSION } from '../config/protocol';
+import { resolveImagePromptModel } from '../services/image-prompt-model';
 import { imageGenerationService } from '../services/image-generation.service';
 import { configService } from '../services/config.service';
 import { getPasswordPolicy } from '../services/password-validation.service';
@@ -49,6 +50,10 @@ const SystemFeaturesSchema = z
     aiAutoReview: z
       .boolean()
       .openapi({ example: true, description: 'Whether AI-powered auto-review is available' }),
+    aiImagePrompt: z.boolean().optional().openapi({
+      example: true,
+      description: 'Whether a text model can improve image prompts',
+    }),
     aiImageGeneration: z
       .boolean()
       .openapi({ example: true, description: 'Whether AI-powered image generation is available' }),
@@ -247,6 +252,7 @@ configRoutes.openapi(getFeaturesRoute, async (c) => {
 
   // If kill switch is ON (enabled = true), all AI features are disabled
   let hasOpenAI = false;
+  let hasImagePrompt = false;
   let hasImageGeneration = false;
 
   if (!aiKillSwitch) {
@@ -263,6 +269,7 @@ configRoutes.openapi(getFeaturesRoute, async (c) => {
         providerKey = cfg.AI_OPENAI_API_KEY.value || process.env.OPENAI_API_KEY || '';
       }
       hasOpenAI = providerKey.trim().length > 0;
+      hasImagePrompt = !('error' in (await resolveImagePromptModel(db)));
     }
 
     // Check if ANY image generation provider is available
@@ -283,6 +290,7 @@ configRoutes.openapi(getFeaturesRoute, async (c) => {
     aiKillSwitch,
     aiKillSwitchLockedByEnv: lockedByEnv,
     aiAutoReview: hasOpenAI,
+    aiImagePrompt: hasImagePrompt,
     aiImageGeneration: hasImageGeneration,
     appMode,
     defaultServerName,

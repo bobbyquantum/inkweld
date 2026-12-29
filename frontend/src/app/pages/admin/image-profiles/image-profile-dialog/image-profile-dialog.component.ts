@@ -70,6 +70,8 @@ interface ImageProfileFormValue {
   defaultSize: string;
   sortOrder: number;
   modelConfigJson: string;
+  /** ComfyUI only: the workflow, kept apart from the other options. */
+  workflowJson: string;
 }
 
 /** The options as an object, undefined when blank, null when not valid. */
@@ -85,6 +87,51 @@ function parseModelConfig(
   } catch {
     return null;
   }
+}
+
+/** Stands in for a model ID when a ComfyUI workflow names its own models. */
+const WORKFLOW_MODEL_ID = 'custom-workflow';
+
+/** The field stays empty for the stand-in, which is no model to ask for. */
+function savedModelId(modelId: string | undefined): string {
+  return !modelId || modelId === WORKFLOW_MODEL_ID ? '' : modelId;
+}
+
+/** What is wrong with a pasted ComfyUI workflow, as a translation key. */
+function workflowProblem(json: string): string | null {
+  if (!json.trim()) return null;
+  const workflow = parseModelConfig(json);
+  if (!workflow) return 'admin.imageProfile.workflowInvalid';
+  const nodes = Object.values(workflow) as ({
+    class_type?: unknown;
+    inputs?: unknown;
+  } | null)[];
+  if (
+    nodes.length === 0 ||
+    !nodes.every(node => typeof node?.class_type === 'string')
+  ) {
+    return 'admin.imageProfile.workflowNotApi';
+  }
+  // Only inputs are filled in, not the title of a node
+  return JSON.stringify(nodes.map(node => node?.inputs)).includes('%prompt%')
+    ? null
+    : 'admin.imageProfile.workflowNoPrompt';
+}
+
+/** The profile's options without the workflow, which has its own field. */
+function splitModelConfig(
+  config: Record<string, unknown> | null | undefined,
+  provider: string | undefined
+): { modelConfigJson: string; workflowJson: string } {
+  const { workflow, ...rest } = config ?? {};
+  const ownField = provider === 'comfyui' && !!workflow;
+  const options = ownField ? rest : (config ?? {});
+  return {
+    modelConfigJson: Object.keys(options).length
+      ? JSON.stringify(options, null, 2)
+      : '',
+    workflowJson: ownField ? JSON.stringify(workflow, null, 2) : '',
+  };
 }
 
 @Component({
@@ -122,7 +169,7 @@ export class ImageProfileDialogComponent {
     name: this.data.profile?.name ?? '',
     description: this.data.profile?.description ?? '',
     provider: this.data.profile?.provider ?? '',
-    modelId: this.data.profile?.modelId ?? '',
+    modelId: savedModelId(this.data.profile?.modelId),
     enabled: this.data.profile?.enabled ?? true,
     supportsImageInput: this.data.profile?.supportsImageInput ?? false,
     supportsCustomResolutions:
@@ -135,9 +182,10 @@ export class ImageProfileDialogComponent {
       : [],
     defaultSize: this.data.profile?.defaultSize ?? '',
     sortOrder: this.data.profile?.sortOrder ?? 0,
-    modelConfigJson: this.data.profile?.modelConfig
-      ? JSON.stringify(this.data.profile.modelConfig, null, 2)
-      : '',
+    ...splitModelConfig(
+      this.data.profile?.modelConfig,
+      this.data.profile?.provider
+    ),
   });
 
   readonly form = form(this.model, schemaPath => {
@@ -148,6 +196,11 @@ export class ImageProfileDialogComponent {
       message: () => this.message('admin.imageProfile.providerRequired'),
     });
     required(schemaPath.modelId, {
+      // A workflow of their own names its models itself, unless it asks for one
+      when: ({ valueOf }) => {
+        const workflow = valueOf(schemaPath.workflowJson);
+        return !workflow.trim() || workflow.includes('%model%');
+      },
       message: () => this.message('admin.imageProfile.modelIdRequired'),
     });
     applyEach(schemaPath.supportedSizes, item => {
@@ -163,6 +216,12 @@ export class ImageProfileDialogComponent {
           }
         : undefined
     );
+    validate(schemaPath.workflowJson, ({ value }) => {
+      const problem = workflowProblem(value());
+      return problem
+        ? { kind: 'workflow', message: this.message(problem) }
+        : undefined;
+    });
   });
 
   readonly showModelConfig = signal(false);
@@ -177,7 +236,8 @@ export class ImageProfileDialogComponent {
   // Providers that support model browsing (require API fetch)
   readonly browsableProviders = ['openrouter', 'falai', 'workersai'];
 
-  // OpenAI hardcoded models - no API fetch needed
+  // OpenAI's own models, offered as suggestions. A compatible server (Open
+  // WebUI, LocalAI) has others, so any model ID can be typed.
   readonly openaiModels: ExtendedImageModelInfo[] = [
     {
       id: 'gpt-image-1',
@@ -266,7 +326,7 @@ export class ImageProfileDialogComponent {
     );
   });
 
-  /** Check if current provider is OpenAI (uses hardcoded dropdown) */
+  /** Check if current provider is OpenAI or a server compatible with it */
   isOpenAiProvider(): boolean {
     return this.model().provider === 'openai';
   }
@@ -295,14 +355,16 @@ export class ImageProfileDialogComponent {
   /** Check if provider requires manual model ID entry */
   isManualModelEntry(): boolean {
     const provider = this.model().provider;
-    return provider === 'stable-diffusion';
+    return provider === 'stable-diffusion' || this.isComfyUiProvider();
+  }
+
+  /** Check if current provider is ComfyUI (checkpoint or own workflow) */
+  isComfyUiProvider(): boolean {
+    return this.model().provider === 'comfyui';
   }
 
   constructor() {
-    if (
-      this.data.profile?.modelConfig &&
-      Object.keys(this.data.profile.modelConfig).length > 0
-    ) {
+    if (this.model().modelConfigJson) {
       this.showModelConfig.set(true);
     }
   }
@@ -359,6 +421,10 @@ export class ImageProfileDialogComponent {
   /** Load available models for the selected provider from dynamic API */
   async loadModelsForProvider(): Promise<void> {
     const provider = this.model().provider;
+    if (this.isOpenAiProvider()) {
+      this.availableModels.set(this.openaiModels);
+      return;
+    }
     if (!provider || !this.browsableProviders.includes(provider)) {
       this.availableModels.set([]);
       return;
@@ -468,6 +534,7 @@ export class ImageProfileDialogComponent {
       supportsImageInput: false,
       supportsCustomResolutions: false,
       usesAspectRatioOnly: false,
+      workflowJson: '',
     }));
 
     // For OpenAI, set available models immediately (hardcoded)
@@ -630,6 +697,9 @@ export class ImageProfileDialogComponent {
     }
 
     const values = this.model();
+    const workflow = parseModelConfig(values.workflowJson);
+    const options = parseModelConfig(values.modelConfigJson);
+    const modelConfig = workflow ? { ...options, workflow } : options;
     // Leaving a field out of an update keeps its old value; null clears it
     const blank = this.isEditMode ? null : undefined;
 
@@ -637,7 +707,7 @@ export class ImageProfileDialogComponent {
       name: values.name.trim(),
       description: values.description?.trim() || blank,
       provider: values.provider as UpdateImageModelProfileRequestProvider,
-      modelId: values.modelId.trim(),
+      modelId: values.modelId.trim() || WORKFLOW_MODEL_ID,
       enabled: values.enabled,
       supportsImageInput: values.supportsImageInput,
       supportsCustomResolutions: values.supportsCustomResolutions,
@@ -646,7 +716,7 @@ export class ImageProfileDialogComponent {
         values.supportedSizes.length > 0 ? values.supportedSizes : blank,
       defaultSize: values.defaultSize || blank,
       sortOrder: values.sortOrder,
-      modelConfig: parseModelConfig(values.modelConfigJson) ?? blank,
+      modelConfig: modelConfig ?? blank,
     } satisfies UpdateImageModelProfileRequest;
 
     this.dialogRef.close(result);

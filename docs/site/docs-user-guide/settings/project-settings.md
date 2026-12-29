@@ -55,7 +55,7 @@ Choosing **Upload Image** or **Select from Library** while a live cover is linke
 
 ### Generate with AI
 
-If AI image generation is enabled on your server and you have chosen [Allow AI](../ai-mcp/ai-preference.md), **Generate with AI** appears (greyed out, with a cloud-off icon, if the service is currently unreachable):
+If AI is turned on for your server and you have chosen [Allow AI](../ai-mcp/ai-preference.md), **Generate with AI** appears (greyed out, with a cloud-off icon, if the service is currently unreachable):
 
 1. Click **Generate with AI**
 2. Follow the prompts to create a cover

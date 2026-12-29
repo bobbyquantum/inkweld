@@ -113,9 +113,11 @@ export class ImageGenerationService {
   readonly activeJobs = signal<GenerationJob[]>([]);
 
   /**
-   * Providers that support streaming partial images.
+   * Providers whose jobs run over a stream: OpenAI for its partial images,
+   * ComfyUI because a slow graphics card can take longer than one plain
+   * request may last.
    */
-  private static readonly STREAMING_PROVIDERS = new Set(['openai']);
+  private static readonly STREAMING_PROVIDERS = new Set(['openai', 'comfyui']);
 
   /**
    * Start a new image generation job.

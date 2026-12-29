@@ -79,29 +79,8 @@
 
     <!-- Model Selection Row -->
     <div class="row">
-      @if (isOpenAiProvider()) {
-        <!-- OpenAI: Simple dropdown of hardcoded models -->
-        <mat-form-field appearance="outline" class="full-width">
-          <mat-label>{{
-            'admin.imageProfile.modelLabel' | transloco
-          }}</mat-label>
-          <mat-select
-            (selectionChange)="selectModel($event.value)"
-            [value]="null">
-            @for (model of openaiModels; track model.id) {
-              <mat-option [value]="model">
-                <span class="model-name">{{ model.name }}</span>
-                <span class="model-desc"> - {{ model.description }}</span>
-              </mat-option>
-            }
-          </mat-select>
-          @if (form.modelId().touched() && form.modelId().invalid()) {
-            <mat-error>{{ form.modelId().errors()[0]?.message }}</mat-error>
-          }
-          <mat-hint>{{ 'admin.imageProfile.modelHint' | transloco }}</mat-hint>
-        </mat-form-field>
-      } @else if (canBrowseModels()) {
-        <!-- Autocomplete for browsable providers (OpenRouter, Fal.ai) -->
+      @if (isOpenAiProvider() || canBrowseModels()) {
+        <!-- Suggestions to choose from; any model ID can be typed -->
         <mat-form-field appearance="outline" class="model-field full-width">
           <mat-label>{{
             'admin.imageProfile.modelLabel' | transloco
@@ -110,6 +89,7 @@
             matInput
             [formField]="form.modelId"
             id="image-profile-model-input"
+            data-testid="profile-model-input"
             [matAutocomplete]="modelAuto"
             (input)="onModelSearchInput($event)"
             (focus)="ensureModelsLoaded()"
@@ -140,7 +120,7 @@
                   </div>
                 </mat-option>
               }
-              @if (filteredModels().length === 0 && !isLoadingModels()) {
+              @if (filteredModels().length === 0 && !isOpenAiProvider()) {
                 <mat-option disabled>
                   @if (isFalaiProvider()) {
                     {{ 'admin.imageProfile.selectTypeFirst' | transloco }}
@@ -151,36 +131,53 @@
               }
             }
           </mat-autocomplete>
-          <button
-            mat-icon-button
-            appTooltipAriaLabel
-            matSuffix
-            type="button"
-            (click)="loadModelsForProvider()"
-            [matTooltip]="'admin.imageProfile.refreshModels' | transloco">
-            <mat-icon>refresh</mat-icon>
-          </button>
+          @if (canBrowseModels()) {
+            <button
+              mat-icon-button
+              appTooltipAriaLabel
+              matSuffix
+              type="button"
+              (click)="loadModelsForProvider()"
+              [matTooltip]="'admin.imageProfile.refreshModels' | transloco">
+              <mat-icon>refresh</mat-icon>
+            </button>
+          }
           @if (form.modelId().touched() && form.modelId().invalid()) {
             <mat-error>{{ form.modelId().errors()[0]?.message }}</mat-error>
           }
           <mat-hint>{{
-            'admin.imageProfile.modelSearchHint' | transloco
+            (isOpenAiProvider()
+              ? 'admin.imageProfile.modelHint'
+              : 'admin.imageProfile.modelSearchHint'
+            ) | transloco
           }}</mat-hint>
         </mat-form-field>
       } @else if (isManualModelEntry()) {
-        <!-- Manual entry for Stable Diffusion -->
+        <!-- Manual entry for Stable Diffusion and ComfyUI -->
         <mat-form-field appearance="outline" class="full-width">
           <mat-label>{{
-            'admin.imageProfile.modelIdLabel' | transloco
+            (isComfyUiProvider()
+              ? 'admin.imageProfile.checkpointLabel'
+              : 'admin.imageProfile.modelIdLabel'
+            ) | transloco
           }}</mat-label>
           <input
             matInput
             [formField]="form.modelId"
             id="image-profile-model-id-input"
-            [placeholder]="'admin.imageProfile.modelIdPlaceholder' | transloco"
+            data-testid="profile-model-id-input"
+            [placeholder]="
+              (isComfyUiProvider()
+                ? 'admin.imageProfile.checkpointPlaceholder'
+                : 'admin.imageProfile.modelIdPlaceholder'
+              ) | transloco
+            "
             [attr.aria-label]="'admin.imageProfile.modelIdAria' | transloco" />
           <mat-hint>{{
-            'admin.imageProfile.modelIdHint' | transloco
+            (isComfyUiProvider()
+              ? 'admin.imageProfile.checkpointHint'
+              : 'admin.imageProfile.modelIdHint'
+            ) | transloco
           }}</mat-hint>
           @if (form.modelId().touched() && form.modelId().invalid()) {
             <mat-error>{{ form.modelId().errors()[0]?.message }}</mat-error>
@@ -189,6 +186,31 @@
       }
     </div>
 
+    @if (isComfyUiProvider()) {
+      <mat-form-field appearance="outline" class="full-width">
+        <mat-label>{{
+          'admin.imageProfile.workflowLabel' | transloco
+        }}</mat-label>
+        <textarea
+          matInput
+          [formField]="form.workflowJson"
+          rows="6"
+          id="image-profile-workflow-input"
+          data-testid="profile-workflow-input"
+          [attr.aria-label]="
+            'admin.imageProfile.workflowAria' | transloco
+          "></textarea>
+        @if (form.workflowJson().touched() && form.workflowJson().invalid()) {
+          <mat-error data-testid="workflow-error">{{
+            form.workflowJson().errors()[0]?.message
+          }}</mat-error>
+        }
+      </mat-form-field>
+      <p class="workflow-hint">
+        {{ 'admin.imageProfile.workflowHint' | transloco }}
+      </p>
+    }
+
     <div class="toggles-row">
       <mat-slide-toggle
         [formField]="form.enabled"
@@ -196,8 +218,8 @@
         {{ 'admin.imageProfile.enabledToggle' | transloco }}
       </mat-slide-toggle>
 
-      <!-- Hide for OpenRouter (auto-detected from API) and OpenAI (all models support it) -->
-      @if (!isOpenRouterProvider() && !isOpenAiProvider()) {
+      <!-- Hide for OpenRouter (auto-detected from API) -->
+      @if (!isOpenRouterProvider()) {
         <mat-slide-toggle
           [formField]="form.supportsImageInput"
           data-testid="profile-image-input-toggle">

@@ -267,6 +267,24 @@ describe('AdminAiProvidersComponent', () => {
     });
   });
 
+  it('lets a self-hosted provider be enabled with an endpoint alone', () => {
+    const server: ProviderStatus = {
+      ...createMockProviders().providers[3],
+      apiKeyOptional: true,
+    };
+    expect(component.isConfigured(server)).toBe(false);
+    expect(component.isConfigured({ ...server, hasApiKey: true })).toBe(false);
+    expect(component.isConfigured({ ...server, hasEndpoint: true })).toBe(true);
+    // Others need their key, whatever else is set
+    expect(
+      component.isConfigured({
+        ...server,
+        apiKeyOptional: undefined,
+        hasEndpoint: true,
+      })
+    ).toBe(false);
+  });
+
   describe('helper methods', () => {
     it('should return correct provider icons', () => {
       expect(component.getProviderIcon('openai')).toBe('auto_awesome');

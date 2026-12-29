@@ -23,6 +23,10 @@ export interface SystemFeatures {
    */
   aiAutoReview: boolean;
   /**
+   * Whether a text model can improve image prompts
+   */
+  aiImagePrompt?: boolean;
+  /**
    * Whether AI-powered image generation is available
    */
   aiImageGeneration: boolean;

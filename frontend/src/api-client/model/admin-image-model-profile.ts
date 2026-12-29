@@ -37,5 +37,6 @@ export enum AdminImageModelProfileProvider {
   Openrouter = 'openrouter',
   Falai = 'falai',
   StableDiffusion = 'stable-diffusion',
+  Comfyui = 'comfyui',
   Workersai = 'workersai',
 }
