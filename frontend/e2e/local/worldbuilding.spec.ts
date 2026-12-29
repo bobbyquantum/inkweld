@@ -113,6 +113,41 @@ test.describe('Worldbuilding Templates', () => {
     }
   });
 
+  test('an element in two windows keeps what is written in each', async ({
+    localPageWithProject: page,
+  }) => {
+    const notes = (window: Page) =>
+      window.getByTestId('field-notes').locator('textarea');
+    const openFields = async (window: Page) => {
+      await expect(window.getByTestId('worldbuilding-editor')).toBeVisible();
+      await window.getByTestId('nav-basic').click();
+      await expect(notes(window)).toBeVisible();
+    };
+    await openProjectAndInitTemplates(page, 'Mira');
+    await page.getByTestId('element-Mira').click();
+    await openFields(page);
+    const other = await page.context().newPage();
+    await other.goto(page.url());
+    await openFields(other);
+
+    await notes(page).fill('Born in teh harbour.');
+    await expect(notes(other)).toHaveValue('Born in teh harbour.');
+    await notes(other).fill('Born in the harbour.');
+    await expect(notes(page)).toHaveValue('Born in the harbour.');
+    await notes(page).fill('Born in the harbour. Hates the sea.');
+    await expect(notes(other)).toHaveValue(
+      'Born in the harbour. Hates the sea.'
+    );
+
+    for (const window of [page, other]) {
+      await window.reload();
+      await openFields(window);
+      await expect(notes(window)).toHaveValue(
+        'Born in the harbour. Hates the sea.'
+      );
+    }
+  });
+
   test('custom templates: create, clone, edit fields, use, delete', async ({
     localPageWithProject: page,
   }) => {

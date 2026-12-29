@@ -302,7 +302,7 @@ main[tabindex='-1']:focus {
     --visual-viewport-height-130: calc(100dvh - 130px);
   }
 
-  &:has(app-root > .version-warning-bar, app-root > .auth-error-bar) {
+  &:has(app-root > .app-bar) {
     --app-bar-height: 48px;
     --app-height: calc(var(--app-window-height) - var(--app-bar-height));
     --app-height-offset-48: calc(var(--app-height) - 48px);
@@ -315,8 +315,12 @@ main[tabindex='-1']:focus {
     ) !important;
   }
 
-  &:has(app-root > .version-warning-bar):has(app-root > .auth-error-bar) {
+  &:has(app-root > .app-bar ~ .app-bar) {
     --app-bar-height: 96px;
+  }
+
+  &:has(app-root > .app-bar ~ .app-bar ~ .app-bar) {
+    --app-bar-height: 144px;
   }
 
   /* Scrollbar styles for light theme */
@@ -525,8 +529,7 @@ mat-toolbar.mat-toolbar {
 }
 
 /* The app's warning bars must not pass for part of the page. */
-mat-toolbar.mat-toolbar.version-warning-bar,
-mat-toolbar.mat-toolbar.auth-error-bar {
+mat-toolbar.mat-toolbar.app-bar {
   background: var(--sys-error-container) !important;
 }
 

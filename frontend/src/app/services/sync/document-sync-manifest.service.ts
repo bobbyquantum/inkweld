@@ -26,6 +26,11 @@ export interface DocumentRevisionEntry {
 }
 
 export interface DocumentSyncManifest {
+  /**
+   * The tree, the chapters and the entries, those in the Trash too, each by its
+   * {@link serverDocumentId}. Older servers list only the chapters outside the
+   * Trash.
+   */
   documents: DocumentRevisionEntry[];
   /**
    * Documents of which the latest changes are only in the server's memory,
@@ -33,6 +38,14 @@ export interface DocumentSyncManifest {
    * large. The tree and entries can be among them. Missing on older servers.
    */
   unsaved?: string[];
+}
+
+/**
+ * What the server calls a document. An entry has its kind in front only on
+ * this device, in the name of its database.
+ */
+export function serverDocumentId(documentId: string): string {
+  return documentId.replace(/^worldbuilding:/, '');
 }
 
 /**

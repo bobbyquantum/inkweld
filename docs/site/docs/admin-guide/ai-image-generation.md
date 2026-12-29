@@ -126,6 +126,7 @@ On **Admin → AI Providers**, press **Add Key** on a provider's card and enter 
 - **Use for images** and **Use for text** say what a provider may be used for. Turn one off and nothing of that kind is sent there any more. With **Use for text** off, AI review is not offered while this is the default provider of **Admin → AI Text**, nor **Improve with AI** while the model for image prompts runs there.
 - The card says which settings are there, and shows the address of a server of your own. A key is never shown.
 - **Delete Key** removes a saved key for every AI feature at once. To remove an endpoint or an account ID, press **Update Endpoint** or **Update Account ID**, empty the field and save. Without an endpoint, the **OpenAI Compatible** provider uses OpenAI's own address.
+- After you save a setting, Inkweld asks the provider for something small, such as its list of models, and the card says whether that worked or what is wrong. Nothing is generated, and your setting stays saved either way: a server at home may just be switched off. **Test Connection** asks again.
 - What comes from the server's environment is marked as such. It can't be removed on this page, but a value saved here is used instead, and once that is removed the environment counts again.
 
 | Provider         | API Key Source                                                                                                                  |
@@ -137,7 +138,7 @@ On **Admin → AI Providers**, press **Add Key** on a provider's card and enter 
 | Stable Diffusion | Self-hosted — enter the address of [your WebUI](#stable-diffusion)                                                              |
 | Workers AI       | [dash.cloudflare.com](https://dash.cloudflare.com) — Account ID + [API Token](https://dash.cloudflare.com/profile/api-tokens)   |
 
-The Inkweld server makes the requests, so a self-hosted address has to be reachable from there. From inside a Docker container `localhost` is the container itself: use the host's address or the other container's name.
+The Inkweld server makes the requests, so a self-hosted address has to be reachable from there. From inside a Docker container `localhost` is the container itself: use the host's address or the other container's name. An Inkweld [on Cloudflare](../installation/cloudflare.md) can't call an IP address, `localhost` or a name on your home network at all ([Cloudflare's rules](https://developers.cloudflare.com/workers/runtime-apis/fetch/)): give the server a public address with a name, and let something in front of it ask for a key when it has no login of its own, as with ComfyUI.
 
 ### Stable Diffusion
 
@@ -181,6 +182,46 @@ Open WebUI passes images on to the engine it is set up with (ComfyUI, AUTOMATIC1
 3. On **Admin → AI Images**, create a profile with the provider **OpenAI Compatible** and choose the model from the list. Open WebUI lists its image models with the connection each one comes from. When the list is empty, image generation is off there, or the account of the API key may not use it.
 
 Choosing a model also sets **Supports Image Input**, which is on for a model that Open WebUI can edit images with. [Reference images](#reference-images) then go to Open WebUI's own address for editing (`/images/edit`), as long as image editing is on in its admin settings.
+
+#### ComfyUI workflows in Open WebUI
+
+Use Open WebUI 0.13.4 or later. Older versions have only one ComfyUI workflow for generating images and ignore the model chosen in Inkweld.
+
+In Open WebUI's admin settings, under **Images**, add one connection for each workflow:
+
+1. Choose **ComfyUI** as the type and name the connection after what the workflow does, for example "Qwen Turbo". Inkweld shows this name in its list of models.
+2. Export the workflow in ComfyUI with **File → Export (API)** and upload it as **Generation Workflow**.
+3. Below the workflow, fill in where each value goes: the ID of the node, and the key, which is the name of the input on that node.
+4. Leave **Model IDs** empty. The workflow then draws with the model set in it, so a model can't end up in a workflow that it doesn't fit.
+5. If the API key belongs to an account that isn't an admin, give that account access to the connection.
+
+Then load the list of models again in the Inkweld profile and choose the connection by its name.
+
+The keys that Open WebUI starts with suit workflows built on a single checkpoint. Look up the right ones in the exported file. For a Qwen Image 2.1 Turbo workflow, for example:
+
+| Value      | Key at first | Key for Qwen Image 2.1 Turbo                    |
+| ---------- | ------------ | ----------------------------------------------- |
+| **Prompt** | `text`       | `prompt`, on the **TextEncodeQwenImage21** node |
+| **Seed**   | `seed`       | `noise_seed`, on the **RandomNoise** node       |
+
+A wrong key or an empty node ID gives no error, and the workflow keeps the value it was saved with. When every image shows the same thing whatever the prompt, correct the **Prompt** row.
+
+**To switch between models within one workflow**, add their file names under **Model IDs**. Press **+** after each one, or it isn't saved. Inkweld then lists these models instead of the connection. Fill in the **Model** row too: its key starts as `ckpt_name`, and a workflow with a **UNETLoader** node needs `unet_name`. If the row is wrong, choosing another model changes nothing. Only the file name is replaced, so add models of the family the workflow was made for. With one of another family, the text encoder and VAE don't fit, and the workflow fails.
+
+Reference images need a second workflow, the connection's **Edit Workflow**, with its own list of values.
+
+#### When Open WebUI refuses
+
+"403 You do not have permission to access this resource" comes from Open WebUI. Check there:
+
+- **A reference image was sent along**: turn on **Image Edit** in its image settings. If you don't want to use reference images, switch **Supports Image Input** off in the Inkweld profile.
+- **Image Generation** is off in its image settings.
+- The API key belongs to an account that isn't an admin and lacks the **Image Generation** permission.
+- **API Key Endpoint Restrictions** are on in its authentication settings, and **Allowed Endpoints** leaves out `/api/v1/images`. Add `/api/v1/files` as well: Inkweld fetches the finished image from there, and otherwise reports "The image server answered 403 for the finished image". Text models need `/api/v1/models` and `/api/v1/chat/completions`.
+
+"400 Image model "…" was not found" means that Open WebUI no longer offers the profile's model under that name, for example after an update or a change to its **Model IDs**, or that the account may not use the connection. Load the list of models again in the profile and choose one from it.
+
+#### Text models
 
 The same endpoint serves Open WebUI's chat models, so Auto-Review and **Improve with AI** in the image dialog use it too. There is one endpoint and one key for this provider: it is either OpenAI or your own server.
 

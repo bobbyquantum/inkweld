@@ -534,6 +534,39 @@ describe('WorldbuildingTabComponent', () => {
       }
     );
 
+    it('says when this browser cannot read it, until it can', async () => {
+      const isUnreadable = signal(true);
+      const notice = () => query('[data-testid="unreadable-entry"]');
+      vi.spyOn(
+        TestBed.inject(WorldbuildingService),
+        'isUnreadable'
+      ).mockImplementation(() => isUnreadable());
+      mockProjectState.isDocumentUnavailable.mockResolvedValue(true);
+      await vi.waitFor(() => expect(notice()).not.toBeNull());
+      expect(warning()).toBeNull();
+      expect(editor()).toBeNull();
+
+      mockProjectState.isDocumentUnavailable.mockResolvedValue(false);
+      isUnreadable.set(false);
+
+      await vi.waitFor(() => expect(editor()).not.toBeNull());
+      expect(notice()).toBeNull();
+    });
+
+    it('waits for the server before it says that', async () => {
+      vi.spyOn(
+        TestBed.inject(WorldbuildingService),
+        'isUnreadable'
+      ).mockReturnValue(true);
+      mockProjectState.isDocumentUnavailable.mockReturnValue(
+        new Promise(() => {})
+      );
+      fixture.detectChanges();
+      await fixture.whenStable();
+
+      expect(query('[data-testid="unreadable-entry"]')).toBeNull();
+    });
+
     it('leaves an open form alone', async () => {
       await vi.waitFor(() => expect(editor()).not.toBeNull());
       const open = editor();

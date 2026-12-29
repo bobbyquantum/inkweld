@@ -18,7 +18,10 @@ import { LoggerService } from '../core/logger.service';
 import { SetupService } from '../core/setup.service';
 import { DocumentService } from '../project/document.service';
 import { ProjectStateService } from '../project/project-state.service';
-import { DocumentSyncPlannerService } from '../sync/document-sync-planner.service';
+import {
+  type DocumentSyncPlan,
+  DocumentSyncPlannerService,
+} from '../sync/document-sync-planner.service';
 import {
   ProjectSyncService,
   SyncPhase,
@@ -347,12 +350,13 @@ describe('ProjectSyncService', () => {
     });
 
     it('skips documents the planner proves unchanged and checkpoints the rest', async () => {
-      const before = new Map();
-      plannerMock.plan.mockResolvedValue({
+      const plan: DocumentSyncPlan = {
         toSync: [docId('doc-3')],
         skipped: [docId('doc-1')],
-        before,
-      });
+        before: new Map(),
+        plannedAt: '2026-09-07T00:00:00.000Z',
+      };
+      plannerMock.plan.mockResolvedValue(plan);
       documentServiceMock.syncDocumentToServer.mockResolvedValue('d3');
 
       const result = await service.syncDocuments(['doc-1', 'doc-3']);
@@ -367,7 +371,7 @@ describe('ProjectSyncService', () => {
       expect(plannerMock.record).toHaveBeenCalledWith(
         'alice',
         'novel',
-        before,
+        plan,
         new Map([[docId('doc-3'), 'd3']])
       );
     });
@@ -398,7 +402,7 @@ describe('ProjectSyncService', () => {
       expect(plannerMock.record).toHaveBeenCalledWith(
         'alice',
         'novel',
-        new Map(),
+        expect.objectContaining({ before: new Map() }),
         new Map()
       );
     });

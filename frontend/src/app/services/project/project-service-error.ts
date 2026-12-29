@@ -1,3 +1,5 @@
+import { HttpErrorResponse } from '@angular/common/http';
+
 /** Why a project could not be read, saved, created or deleted. */
 export class ProjectServiceError extends Error {
   constructor(
@@ -23,4 +25,12 @@ export function slugTakenError(): ProjectServiceError {
     'SLUG_TAKEN',
     'A project with this slug already exists'
   );
+}
+
+/** Whether a new project was refused because its address is taken. */
+export function isSlugTaken(error: unknown): boolean {
+  if (error instanceof ProjectServiceError) return error.code === 'SLUG_TAKEN';
+  if (!(error instanceof HttpErrorResponse)) return false;
+  const body = error.error as { code?: unknown } | null | undefined;
+  return error.status === 400 && body?.code === 'SLUG_TAKEN';
 }

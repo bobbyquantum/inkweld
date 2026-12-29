@@ -197,6 +197,17 @@ describe('ProjectService', () => {
     expect(service.error()).toBeUndefined();
   });
 
+  it('uses the cache again after it could not be opened', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    store.initializeDatabase.mockRejectedValueOnce(new Error('no answer'));
+    cacheHolds([]);
+
+    await service.loadAllProjects();
+
+    expect(service.projects()).toEqual(BASE);
+    expect(cachedList()).toEqual(BASE);
+  });
+
   describe('projects that wait to be created on the server', () => {
     const projectKey = 'alice/night-train';
 

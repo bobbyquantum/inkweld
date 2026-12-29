@@ -208,6 +208,7 @@ model/project-rename-redirect.ts
 model/project-storage-size.ts
 model/project-tombstone.ts
 model/project.ts
+model/provider-connection-test.ts
 model/provider-error.ts
 model/provider-setting-source.ts
 model/provider-status.ts

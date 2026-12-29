@@ -4,7 +4,7 @@
 
 <!-- Version Compatibility Warning Bar -->
 @if (versionCompatibility.syncBlocked()) {
-  <mat-toolbar class="version-warning-bar" color="warn">
+  <mat-toolbar class="app-bar version-warning-bar" color="warn">
     <span>{{ versionCompatibility.syncBlockedMessage() }}</span>
     <div class="version-warning-actions">
       @if (updateService.updateAvailable()) {
@@ -25,7 +25,7 @@
 
 <!-- Authentication Error Bar -->
 @if (shouldShowErrorBar()) {
-  <mat-toolbar class="auth-error-bar" color="warn">
+  <mat-toolbar class="app-bar auth-error-bar" color="warn">
     <span>{{ 'app.sessionExpiredMessage' | transloco }}</span>
     <div class="auth-error-actions">
       <button mat-button (click)="handleReAuthenticate()">
@@ -37,6 +37,8 @@
     </div>
   </mat-toolbar>
 }
+
+<app-not-saved-bar />
 
 <router-outlet />
 

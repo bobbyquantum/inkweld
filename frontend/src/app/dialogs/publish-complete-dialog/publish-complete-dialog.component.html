@@ -1,6 +1,9 @@
 <h2 mat-dialog-title data-testid="publish-complete-dialog-title">
   @if (existing) {
     {{ 'publish.complete.existingTitle' | transloco }}
+  } @else if (!isKept()) {
+    <mat-icon class="warning-icon">warning</mat-icon>
+    {{ 'publish.complete.notKeptTitle' | transloco }}
   } @else if (deviceOnly() && isOwner()) {
     <mat-icon class="warning-icon">warning</mat-icon>
     {{ 'publish.complete.savedLocallyTitle' | transloco }}
@@ -39,7 +42,30 @@
     </div>
   }
 
-  @if (deviceOnly() && !isOwner()) {
+  @if (!isKept()) {
+    <div class="upload-failed" data-testid="publish-not-kept">
+      <p>
+        <mat-icon>warning</mat-icon>
+        @if (uploadError(); as reason) {
+          {{
+            'publish.complete.notKeptAnywhere' | transloco: { reason: reason }
+          }}
+        } @else {
+          {{ 'publish.complete.notKept' | transloco }}
+        }
+      </p>
+      @if (uploadError()) {
+        <button
+          mat-stroked-button
+          type="button"
+          data-testid="publish-retry-upload"
+          [disabled]="retrying()"
+          (click)="retryUpload()">
+          {{ 'publish.complete.retryUpload' | transloco }}
+        </button>
+      }
+    </div>
+  } @else if (deviceOnly() && !isOwner()) {
     <div class="local-notice" data-testid="publish-owner-only">
       <mat-icon>devices</mat-icon>
       <span>{{ 'publish.complete.ownerOnly' | transloco }}</span>
@@ -125,15 +151,26 @@
 </mat-dialog-content>
 
 <mat-dialog-actions align="end">
-  @if (canShare) {
+  @if (canShare || !isKept()) {
     <button mat-button (click)="close()" data-testid="close-button">
       {{ 'close' | transloco }}
     </button>
   }
-  <button mat-button (click)="download()" data-testid="download-button">
-    <mat-icon>download</mat-icon>
-    {{ 'publish.complete.download' | transloco }}
-  </button>
+  @if (isKept()) {
+    <button mat-button (click)="download()" data-testid="download-button">
+      <mat-icon>download</mat-icon>
+      {{ 'publish.complete.download' | transloco }}
+    </button>
+  } @else {
+    <button
+      mat-flat-button
+      color="primary"
+      (click)="download()"
+      data-testid="download-button">
+      <mat-icon>download</mat-icon>
+      {{ 'publish.complete.download' | transloco }}
+    </button>
+  }
   @if (canShare) {
     <button
       mat-flat-button
@@ -143,7 +180,7 @@
       <mat-icon>share</mat-icon>
       {{ 'publish.complete.copyLinkButton' | transloco }}
     </button>
-  } @else {
+  } @else if (isKept()) {
     <button
       mat-flat-button
       color="primary"

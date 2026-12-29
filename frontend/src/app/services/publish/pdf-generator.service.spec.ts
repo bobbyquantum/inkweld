@@ -179,48 +179,6 @@ describe('PdfGeneratorService', () => {
       )
     );
 
-    // Mock IndexedDB for y-indexeddb
-    const mockIndexedDB = {
-      open: vi.fn().mockImplementation(() => {
-        const request = {
-          onsuccess: null as ((event: Event) => void) | null,
-          onerror: null as ((event: Event) => void) | null,
-          onupgradeneeded: null as ((event: Event) => void) | null,
-          result: {
-            objectStoreNames: { length: 0, contains: () => false },
-            close: vi.fn(),
-            createObjectStore: vi.fn(),
-            transaction: vi.fn().mockReturnValue({
-              objectStore: vi.fn().mockReturnValue({
-                get: vi.fn().mockImplementation(() => {
-                  const getRequest = {
-                    onsuccess: null as ((event: Event) => void) | null,
-                    onerror: null as ((event: Event) => void) | null,
-                    result: null,
-                  };
-                  setTimeout(() => {
-                    if (getRequest.onsuccess) {
-                      getRequest.onsuccess({
-                        target: { result: null },
-                      } as unknown as Event);
-                    }
-                  }, 0);
-                  return getRequest;
-                }),
-              }),
-            }),
-          },
-        };
-        setTimeout(() => {
-          if (request.onsuccess) {
-            request.onsuccess({} as Event);
-          }
-        }, 0);
-        return request;
-      }),
-    };
-    vi.stubGlobal('indexedDB', mockIndexedDB);
-
     TestBed.configureTestingModule({
       imports: [translocoTestProvider()],
       providers: [

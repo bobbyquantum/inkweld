@@ -1,4 +1,4 @@
-import { HttpClient, withXhr } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse, withXhr } from '@angular/common/http';
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
 import {
@@ -10,7 +10,7 @@ import { TestBed } from '@angular/core/testing';
 import { ElementType, type Project, ProjectsService } from '@inkweld/index';
 import { createDefaultPublishStyles } from '@models/publish-style';
 import JSZip from '@progress/jszip-esm';
-import { type Observable, of } from 'rxjs';
+import { type Observable, of, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   type DeepMockProxy,
@@ -42,6 +42,7 @@ import { UnifiedUserService } from '../user/unified-user.service';
 import { DocumentImportService } from './document-import.service';
 import { ProjectService } from './project.service';
 import { ProjectImportService } from './project-import.service';
+import { slugTakenError } from './project-service-error';
 
 /** Bytes that start like a real file of each type, for media sniffing. */
 const PNG_BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 1, 2]);
@@ -110,6 +111,7 @@ describe('ProjectImportService', () => {
   let documentImport: DeepMockProxy<DocumentImportService>;
   let projectService: DeepMockProxy<ProjectService>;
   let serverProjects: WritableSignal<Project[]>;
+  let projectsLoaded: WritableSignal<boolean>;
   const projectUpload = { send: vi.fn(), describe: vi.fn() };
   const projectActivation = { activate: vi.fn() };
 
@@ -190,8 +192,10 @@ describe('ProjectImportService', () => {
     projectsService = mockDeep<ProjectsService>();
     documentImport = mockDeep<DocumentImportService>();
     serverProjects = signal<Project[]>([]);
+    projectsLoaded = signal(false);
     projectService = mockDeep<ProjectService>({
       projects: serverProjects,
+      initialized: projectsLoaded,
     });
 
     // Setup default mocks
@@ -328,7 +332,7 @@ describe('ProjectImportService', () => {
       syncFactory.isLocalMode.mockReturnValue(true);
       localProject.getProject.mockReturnValue(mockCreatedProject);
 
-      const result = service.validateSlug('existing-project', 'testuser');
+      const result = service.validateSlug('existing-project');
 
       expect(result.valid).toBe(true);
       expect(result.available).toBe(false);
@@ -339,10 +343,11 @@ describe('ProjectImportService', () => {
       syncFactory.isLocalMode.mockReturnValue(false);
       serverProjects.set([
         { ...mockCreatedProject, username: 'testuser', slug: 'taken' },
+        { ...mockCreatedProject, username: 'someone', slug: 'theirs' },
       ]);
 
-      expect(service.validateSlug('taken', 'testuser').available).toBe(false);
-      expect(service.validateSlug('taken', 'someone').available).toBe(true);
+      expect(service.validateSlug('taken').available).toBe(false);
+      expect(service.validateSlug('theirs').available).toBe(true);
     });
 
     it('should return available in server mode', () => {
@@ -355,6 +360,64 @@ describe('ProjectImportService', () => {
     });
   });
 
+  describe('loadTakenSlugs', () => {
+    beforeEach(() => {
+      syncFactory.isLocalMode.mockReturnValue(false);
+      projectService.loadAllProjects.mockReset();
+    });
+
+    it('knows a project that was created since the last visit to the bookshelf', async () => {
+      projectsLoaded.set(true);
+      serverProjects.set([mockCreatedProject]);
+      projectService.loadAllProjects.mockImplementation(() => {
+        serverProjects.set([{ ...mockCreatedProject, slug: 'salt-roads' }]);
+        return Promise.resolve();
+      });
+
+      await service.loadTakenSlugs();
+
+      expect(service.suggestSlug('salt-roads')).toBe('salt-roads-2');
+    });
+
+    it('leaves an empty bookshelf as it is', async () => {
+      projectsLoaded.set(true);
+
+      await service.loadTakenSlugs();
+
+      expect(projectService.loadAllProjects).not.toHaveBeenCalled();
+    });
+
+    it('knows the projects of a profile without a server', async () => {
+      syncFactory.isLocalMode.mockReturnValue(true);
+
+      await service.loadTakenSlugs();
+
+      expect(projectService.loadAllProjects).not.toHaveBeenCalled();
+    });
+
+    it('goes on when the server refuses the list', async () => {
+      projectService.loadAllProjects.mockRejectedValue(new Error('no answer'));
+
+      await expect(service.loadTakenSlugs()).resolves.toBeUndefined();
+    });
+
+    it('waits five seconds for a server that is silent', async () => {
+      vi.useFakeTimers();
+      try {
+        projectService.loadAllProjects.mockReturnValue(new Promise(() => {}));
+        const done = vi.fn();
+        void service.loadTakenSlugs().then(done);
+
+        await vi.advanceTimersByTimeAsync(4900);
+        expect(done).not.toHaveBeenCalled();
+        await vi.advanceTimersByTimeAsync(200);
+        expect(done).toHaveBeenCalled();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+  });
+
   describe('suggestSlug', () => {
     it('numbers the suggestion when the slug is taken', () => {
       syncFactory.isLocalMode.mockReturnValue(true);
@@ -363,9 +426,7 @@ describe('ProjectImportService', () => {
           ? mockCreatedProject
           : null
       );
-      expect(service.suggestSlug('salt-roads', 'testuser')).toBe(
-        'salt-roads-3'
-      );
+      expect(service.suggestSlug('salt-roads')).toBe('salt-roads-3');
     });
 
     it('should convert title to slug format', () => {
@@ -1244,6 +1305,33 @@ describe('ProjectImportService', () => {
       expect(service.error()).toBeDefined();
     });
 
+    it.each([true, false])(
+      'says that the address is taken by now (without a server: %s)',
+      async isLocal => {
+        syncFactory.isLocalMode.mockReturnValue(isLocal);
+        localProject.createProject.mockRejectedValue(slugTakenError());
+        projectsService.createProject.mockReturnValue(
+          throwError(
+            () =>
+              new HttpErrorResponse({
+                status: 400,
+                error: { error: 'Taken', code: 'SLUG_TAKEN' },
+              })
+          )
+        );
+        const file = await createTestArchive(mockArchive);
+
+        await expect(
+          service.importProject(file, { slug: 'imported-project' })
+        ).rejects.toMatchObject({ type: ProjectArchiveErrorType.SlugTaken });
+
+        // What is there belongs to the other project
+        expect(localProjectData.clearForNewProject).not.toHaveBeenCalled();
+        expect(localProjectData.removeDeleted).not.toHaveBeenCalled();
+        expect(localElements.saveElements).not.toHaveBeenCalled();
+      }
+    );
+
     it('clears what a deleted project left at the address before it stores anything', async () => {
       const file = await createTestArchive(mockArchive);
 
@@ -1273,6 +1361,20 @@ describe('ProjectImportService', () => {
       expect(localProject.deleteProject).toHaveBeenCalledBefore(
         localProjectData.removeDeleted
       );
+    });
+
+    it('fails when the browser refuses to store the project tree', async () => {
+      localElements.flush.mockRejectedValue(new Error('full'));
+      const file = await createTestArchive(mockArchive);
+
+      await expect(
+        service.importProject(file, { slug: 'imported-project' })
+      ).rejects.toMatchObject({ type: ProjectArchiveErrorType.StorageError });
+
+      expect(localElements.flush).toHaveBeenCalledAfter(
+        localElements.saveElements
+      );
+      expect(localProjectData.removeDeleted).toHaveBeenCalledOnce();
     });
 
     it('leaves what was at the address before an import that failed', async () => {

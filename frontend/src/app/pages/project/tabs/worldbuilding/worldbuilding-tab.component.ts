@@ -25,6 +25,7 @@ import { WorldbuildingService } from '@services/worldbuilding/worldbuilding.serv
 import { type Subscription } from 'rxjs';
 
 import { type Element, type ElementType } from '../../../../../api-client';
+import { UnreadableNoticeComponent } from '../../../../components/unreadable-notice/unreadable-notice.component';
 import { WorldbuildingEditorComponent } from '../../../../components/worldbuilding/worldbuilding-editor.component';
 import { ProjectStateService } from '../../../../services/project/project-state.service';
 
@@ -39,6 +40,7 @@ import { ProjectStateService } from '../../../../services/project/project-state.
     MatIconModule,
     MatProgressSpinnerModule,
     TranslocoModule,
+    UnreadableNoticeComponent,
   ],
   changeDetection: ChangeDetectionStrategy.Eager,
   providers: [DocumentSyncService],
@@ -73,6 +75,13 @@ export class WorldbuildingTabComponent implements OnInit, OnDestroy {
   protected readonly isChecked = computed(
     () => this.documentSync.checkedFor() === this.elementId()
   );
+
+  /** This browser can't read its copy. It opens by itself once it can. */
+  protected readonly isUnreadable = computed(() => {
+    const [username, slug] = [this.username(), this.slug()];
+    if (!username || !slug) return false;
+    return this.worldbuilding.isUnreadable(this.elementId(), username, slug);
+  });
 
   /** Whether the breadcrumb bar is visible — mirrors DocumentBreadcrumbsComponent logic. */
   protected readonly breadcrumbVisible = computed(() => {
@@ -126,6 +135,7 @@ export class WorldbuildingTabComponent implements OnInit, OnDestroy {
       const currentId = this.elementId();
       const project = this.projectState.project();
       this.worldbuilding.contentArrivals();
+      this.isUnreadable();
       this.cloudSync.lastSyncAt();
       if (!currentId || !project) return;
       untracked(() => {

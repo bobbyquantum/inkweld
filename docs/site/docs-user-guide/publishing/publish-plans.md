@@ -109,7 +109,7 @@ See [Customizing Output](./customization) for all of them.
 4. The completion dialog shows file info, plus sharing options when the file was uploaded to your server
 5. Click **Download** to save the file
 
-The generated file is also saved to your Media Library under "Published."
+The generated file is also saved to your Media Library under "Published." If the browser can't save it, for example because the disk is full, the dialog says **Download this file now**: get the file there before you close the dialog.
 
 ### Previous versions
 

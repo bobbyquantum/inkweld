@@ -4,6 +4,7 @@ import { appUrl } from '@utils/app-base';
 import { djb2Hex } from '@utils/schema-hash';
 import { serverAddress } from '@utils/server-address';
 import { stripTrailingSlashes } from '@utils/string-utils';
+import { Subject } from 'rxjs';
 
 import { environment } from '../../../environments/environment';
 
@@ -316,7 +317,7 @@ function createStores(db: IDBDatabase, shapes: StoreShape[]): void {
  * their original keys.
  *
  * If the target already exists it is merged into, never overwritten:
- * records of out-of-line autoIncrement stores (y-indexeddb's `updates` log)
+ * records of out-of-line autoIncrement stores (the `updates` of a document)
  * are appended under fresh keys, which is lossless for Yjs updates, and in
  * every other store a record is only added when its key is not taken.
  *
@@ -751,6 +752,26 @@ function deleteDatabase(name: string): Promise<void> {
   });
 }
 
+/** What the names of a project's document databases begin with */
+function documentPrefixes(
+  prefix: string,
+  username: string,
+  slug: string
+): string[] {
+  return [
+    `${prefix}${username}:${slug}:`,
+    `${prefix}worldbuilding:${username}:${slug}:`,
+  ];
+}
+
+/** Databases that go, or move to other names */
+export interface DatabaseRemoval {
+  /** What the names of all of them begin with */
+  prefix: string;
+  /** What takes its place, when they move */
+  newPrefix?: string;
+}
+
 /** Databases with files and snapshots of all of a profile's projects */
 const PROJECT_CONTENT_DATABASES = ['inkweld-media', 'inkweld-snapshots'];
 
@@ -912,6 +933,9 @@ export class StorageContextService implements OnDestroy {
    * written here after the copy was made doesn't reach the new profile.
    */
   readonly movedMeanwhile = signal<MigrationRecord | null>(null);
+
+  /** Emits before this window deletes or renames databases with documents. */
+  readonly databaseRemoval$ = new Subject<DatabaseRemoval>();
 
   private readonly onStorage = (event: StorageEvent): void => {
     if (event.key === APP_CONFIG_STORAGE_KEY) this.followOtherWindow();
@@ -2007,12 +2031,14 @@ export class StorageContextService implements OnDestroy {
 
     // 1. Yjs document databases: <prefix><user>:<slug>:... and the
     //    worldbuilding variant <prefix>worldbuilding:<user>:<slug>:...
-    const docMarkers = (slug: string): string[] => [
-      `${prefix}${username}:${slug}:`,
-      `${prefix}worldbuilding:${username}:${slug}:`,
-    ];
-    const oldMarkers = docMarkers(oldSlug);
-    const newMarkers = docMarkers(newSlug);
+    const oldMarkers = documentPrefixes(prefix, username, oldSlug);
+    const newMarkers = documentPrefixes(prefix, username, newSlug);
+    oldMarkers.forEach((marker, index) =>
+      this.databaseRemoval$.next({
+        prefix: marker,
+        newPrefix: newMarkers[index],
+      })
+    );
     // Sequential: each database is copied and then removed before the next,
     // so a failure leaves at most one database half moved.
     await forEachSequential(await this.listAllDatabaseNames(), async name => {
@@ -2107,6 +2133,10 @@ export class StorageContextService implements OnDestroy {
     slug: string
   ): Promise<void> {
     const names = await this.listProjectDatabases(configId, username, slug);
+    const storagePrefix = this.getPrefixForConfig(configId);
+    for (const prefix of documentPrefixes(storagePrefix, username, slug)) {
+      this.databaseRemoval$.next({ prefix });
+    }
     await Promise.all(names.map(name => deleteDatabase(name)));
   }
 
@@ -2160,10 +2190,7 @@ export class StorageContextService implements OnDestroy {
     slug: string
   ): Promise<string[]> {
     const prefix = this.getPrefixForConfig(configId);
-    const markers = [
-      `${prefix}${username}:${slug}:`,
-      `${prefix}worldbuilding:${username}:${slug}:`,
-    ];
+    const markers = documentPrefixes(prefix, username, slug);
     return (await this.listDatabasesForContext(configId)).filter(name =>
       markers.some(marker => name.startsWith(marker))
     );
@@ -2222,6 +2249,7 @@ export class StorageContextService implements OnDestroy {
 
   /** Delete all IndexedDB databases and localStorage keys under a prefix */
   async clearPrefixedData(prefix: string): Promise<void> {
+    this.databaseRemoval$.next({ prefix });
     // Sequential: one database deletion at a time.
     await forEachSequential(
       (await this.listAllDatabaseNames()).filter(name =>

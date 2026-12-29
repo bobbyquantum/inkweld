@@ -114,10 +114,31 @@ describe('getProjectDocumentRevisions (Bun path)', () => {
     await fs.rm(tempRoot, { recursive: true, force: true });
   });
 
-  async function addItem(id: string): Promise<void> {
+  async function addItem(id: string, type = 'ITEM'): Promise<void> {
     const elements = await yjsService.getDocument(`${USERNAME}:${SLUG}:elements/`);
-    elements.doc.getArray('elements').push([{ id, name: id, type: 'ITEM', order: 0 }]);
+    elements.doc.getArray('elements').push([{ id, name: id, type, order: 0 }]);
   }
+
+  /** The entries of the elements, which come after the tree. */
+  async function elementEntries() {
+    const { documents } = await getProjectDocumentRevisions(USERNAME, SLUG);
+    expect(documents[0].documentId).toBe(`${USERNAME}:${SLUG}:elements`);
+    return documents.slice(1);
+  }
+
+  it('reports the tree and the entries as well as the chapters', async () => {
+    await addItem('hero', 'WORLDBUILDING');
+    const hero = await yjsService.getDocument(`${USERNAME}:${SLUG}:hero/`);
+    hero.doc.getMap('worldbuilding').set('age', '34');
+
+    const { documents } = await getProjectDocumentRevisions(USERNAME, SLUG);
+
+    expect(documents.map(({ documentId }) => documentId)).toEqual([
+      `${USERNAME}:${SLUG}:elements`,
+      `${USERNAME}:${SLUG}:hero`,
+    ]);
+    for (const { revision } of documents) expect(revision).toBeString();
+  });
 
   it('reports a revision for a document written under the WebSocket (trailing-slash) name', async () => {
     await addItem('doc1');
@@ -126,7 +147,7 @@ describe('getProjectDocumentRevisions (Bun path)', () => {
     const doc = await yjsService.getDocument(`${USERNAME}:${SLUG}:doc1/`);
     doc.doc.getText('prosemirror').insert(0, 'hello');
 
-    const { documents: entries } = await getProjectDocumentRevisions(USERNAME, SLUG);
+    const entries = await elementEntries();
 
     expect(entries).toHaveLength(1);
     // The id the client matches on is reported without the slash.
@@ -140,7 +161,7 @@ describe('getProjectDocumentRevisions (Bun path)', () => {
     const doc = await yjsService.getDocument(`${USERNAME}:${SLUG}:doc2`);
     doc.doc.getText('prosemirror').insert(0, 'hello');
 
-    const { documents: entries } = await getProjectDocumentRevisions(USERNAME, SLUG);
+    const entries = await elementEntries();
 
     expect(entries[0].documentId).toBe(`${USERNAME}:${SLUG}:doc2`);
     expect(entries[0].revision).not.toBeNull();
@@ -154,24 +175,24 @@ describe('getProjectDocumentRevisions (Bun path)', () => {
     slashed.doc.getText('prosemirror').insert(0, 'b');
     bare.doc.getText('prosemirror').insert(0, 'c');
 
-    const first = (await getProjectDocumentRevisions(USERNAME, SLUG)).documents[0].revision;
+    const first = (await elementEntries())[0].revision;
     expect(first).not.toBeNull();
 
     // The bare form's clock is behind the slash form's; a max() would hide this.
     bare.doc.getText('prosemirror').insert(0, 'd');
-    const second = (await getProjectDocumentRevisions(USERNAME, SLUG)).documents[0].revision;
+    const second = (await elementEntries())[0].revision;
     expect(second).not.toBe(first);
 
     slashed.doc.getText('prosemirror').insert(0, 'e');
-    const third = (await getProjectDocumentRevisions(USERNAME, SLUG)).documents[0].revision;
+    const third = (await elementEntries())[0].revision;
     expect(third).not.toBe(second);
   });
 
   it('reports null for a document never persisted under either name', async () => {
     await addItem('doc4');
 
-    const { documents: entries } = await getProjectDocumentRevisions(USERNAME, SLUG);
-
-    expect(entries).toEqual([{ documentId: `${USERNAME}:${SLUG}:doc4`, revision: null }]);
+    expect(await elementEntries()).toEqual([
+      { documentId: `${USERNAME}:${SLUG}:doc4`, revision: null },
+    ]);
   });
 });

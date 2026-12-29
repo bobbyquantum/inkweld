@@ -37,6 +37,7 @@ import {
 } from '@services/core/project-cover-open.service';
 import { SetupService } from '@services/core/setup.service';
 import { StorageContextService } from '@services/core/storage-context.service';
+import { StoragePersistenceService } from '@services/core/storage-persistence.service';
 import { TutorialService } from '@services/core/tutorial.service';
 import { LocalProjectDataService } from '@services/local/local-project-data.service';
 import { LocalStorageService } from '@services/local/local-storage.service';
@@ -103,6 +104,10 @@ describe('HomeComponent', () => {
     getProjectStatus: ReturnType<typeof vi.fn>;
   };
   let localCopyCheck: { checkProject: ReturnType<typeof vi.fn> };
+  let storagePersistence: {
+    warns: WritableSignal<boolean>;
+    shelfOpened: ReturnType<typeof vi.fn>;
+  };
   let mockActivationService: {
     initialize: ReturnType<typeof vi.fn>;
     isActivated: ReturnType<typeof vi.fn>;
@@ -307,6 +312,11 @@ describe('HomeComponent', () => {
 
     localCopyCheck = { checkProject: vi.fn().mockResolvedValue({}) };
 
+    storagePersistence = {
+      warns: signal(false),
+      shelfOpened: vi.fn().mockResolvedValue(undefined),
+    };
+
     localProjectData = mock<LocalProjectDataService>();
     localProjectData.removeContent.mockResolvedValue(undefined);
     localProjectData.removeDeleted.mockResolvedValue(undefined);
@@ -360,6 +370,7 @@ describe('HomeComponent', () => {
         { provide: ProjectsService, useValue: projectsService },
         { provide: SyncQueueService, useValue: mockSyncQueueService },
         { provide: LocalCopyCheckService, useValue: localCopyCheck },
+        { provide: StoragePersistenceService, useValue: storagePersistence },
         {
           provide: NetworkStatusService,
           useValue: { online: networkOnline.asReadonly() },
@@ -416,6 +427,31 @@ describe('HomeComponent', () => {
     const headings = el.querySelectorAll('main h1');
     expect(headings).toHaveLength(1);
     expect(headings[0].textContent?.trim()).toBe('Your projects');
+  });
+
+  describe('in a browser that deletes the projects', () => {
+    const shown = (selector: string): boolean =>
+      (fixture.nativeElement as HTMLElement).querySelector(selector) !== null;
+
+    it('warns in place of offering the app, once there are projects', () => {
+      storagePersistence.warns.set(true);
+      component.isInitializing.set(false);
+      fixture.detectChanges();
+
+      expect(storagePersistence.shelfOpened).toHaveBeenCalledOnce();
+      expect(shown('app-storage-warning-banner')).toBe(false);
+      expect(shown('app-install-app-banner')).toBe(true);
+
+      mockProjectsSignal.set([{ id: '1', slug: 'novel' } as Project]);
+      fixture.detectChanges();
+      expect(shown('app-storage-warning-banner')).toBe(true);
+      expect(shown('app-install-app-banner')).toBe(false);
+
+      storagePersistence.warns.set(false);
+      fixture.detectChanges();
+      expect(shown('app-storage-warning-banner')).toBe(false);
+      expect(shown('app-install-app-banner')).toBe(true);
+    });
   });
 
   it('should load projects on init', () => {
@@ -498,9 +534,7 @@ describe('HomeComponent', () => {
 
   it('should open import project dialog when importProject is called', () => {
     component.importProject();
-    expect(dialogGateway.openImportProjectDialog).toHaveBeenCalledWith(
-      'testuser'
-    );
+    expect(dialogGateway.openImportProjectDialog).toHaveBeenCalled();
   });
 
   it('should reload projects after successful import', async () => {

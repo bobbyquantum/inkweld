@@ -839,9 +839,8 @@ export class SettingsTabComponent implements OnDestroy {
 
   /**
    * Get all IndexedDB databases that belong to this project in the active
-   * profile. y-indexeddb creates databases named after the document ID;
-   * elements, prose documents and worldbuilding docs all carry the profile
-   * prefix.
+   * profile. They are named after the document ID; elements, prose documents
+   * and worldbuilding docs all carry the profile prefix.
    */
   private async getProjectDatabases(
     username: string,
@@ -899,6 +898,7 @@ export class SettingsTabComponent implements OnDestroy {
    * Delete a single IndexedDB database
    */
   private deleteDatabase(name: string): Promise<void> {
+    this.storageContext.databaseRemoval$.next({ prefix: name });
     return new Promise((resolve, reject) => {
       const request = indexedDB.deleteDatabase(name);
       request.onsuccess = () => resolve();
@@ -1316,21 +1316,19 @@ export class SettingsTabComponent implements OnDestroy {
    * Open the import project dialog.
    */
   importProject(): void {
-    const project = this.projectState.project();
-    void this.dialogGateway
-      .openImportProjectDialog(project?.username)
-      .then(result => {
-        if (result?.success && result.slug) {
-          this.snackBar
-            .open('Project imported successfully!', 'View', {
-              duration: 5000,
-            })
-            .onAction()
-            .subscribe(() => {
-              const username = project?.username ?? 'offline';
-              void this.router.navigate(['/', username, result.slug]);
-            });
-        }
-      });
+    void this.dialogGateway.openImportProjectDialog().then(result => {
+      if (result?.success && result.slug) {
+        this.snackBar
+          .open(
+            this.transloco.translate('project.snackbar.projectImported'),
+            this.transloco.translate('project.snackbar.view'),
+            { duration: 5000 }
+          )
+          .onAction()
+          .subscribe(() => {
+            void this.router.navigate(['/', result.username, result.slug]);
+          });
+      }
+    });
   }
 }

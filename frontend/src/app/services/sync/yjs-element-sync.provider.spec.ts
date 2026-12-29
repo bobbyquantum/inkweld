@@ -20,9 +20,11 @@ import { type TimeSystem } from '@models/time-system';
 import { TRASH_MAP_KEY, type TrashEntry } from '@models/trash';
 import type * as decoding from 'lib0/decoding';
 import { createDecoder, readVarUint } from 'lib0/decoding';
+import { Subject } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 
+import { fakeClock } from '../../../testing/document-database';
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
 import { DocumentSyncState } from '../../models/document-sync-state';
 import { type MediaProjectTag } from '../../models/media-project-tag.model';
@@ -37,7 +39,10 @@ import {
 import { type ElementTypeSchema } from '../../models/schema-types';
 import { AuthTokenService } from '../auth/auth-token.service';
 import { LoggerService } from '../core/logger.service';
-import { StorageContextService } from '../core/storage-context.service';
+import {
+  type DatabaseRemoval,
+  StorageContextService,
+} from '../core/storage-context.service';
 import { VersionCompatibilityService } from '../core/version-compatibility.service';
 import { type SyncConnectionResult } from './element-sync-provider.interface';
 import { YjsElementSyncProvider } from './yjs-element-sync.provider';
@@ -58,7 +63,10 @@ describe('YjsElementSyncProvider', () => {
     getToken: ReturnType<typeof vi.fn>;
     getTokenForUrl: ReturnType<typeof vi.fn>;
   };
-  let storageContext: { prefixDocumentId: ReturnType<typeof vi.fn> };
+  let storageContext: {
+    prefixDocumentId: ReturnType<typeof vi.fn>;
+    databaseRemoval$: Subject<DatabaseRemoval>;
+  };
   let versionCompatibility: { syncBlocked: ReturnType<typeof vi.fn> };
   let websocketProvider: {
     on: ReturnType<typeof vi.fn>;
@@ -178,6 +186,7 @@ describe('YjsElementSyncProvider', () => {
       getTokenForUrl: vi.fn(() => getToken() as string | null),
     };
     storageContext = {
+      databaseRemoval$: new Subject(),
       prefixDocumentId: vi.fn((documentId: string) => `prefix:${documentId}`),
     };
     versionCompatibility = {
@@ -743,13 +752,10 @@ describe('YjsElementSyncProvider', () => {
     (
       provider as unknown as { wsProvider: { destroy: () => void } | null }
     ).wsProvider = { destroy };
+    const close = vi.fn();
     (
-      provider as unknown as {
-        idbProvider: { destroy: () => Promise<void> } | null;
-      }
-    ).idbProvider = {
-      destroy: vi.fn().mockResolvedValue(undefined),
-    };
+      provider as unknown as { idbProvider: { close: () => void } | null }
+    ).idbProvider = { close };
     (
       provider as unknown as { onlineHandler: (() => void) | null }
     ).onlineHandler = () => {};
@@ -760,6 +766,7 @@ describe('YjsElementSyncProvider', () => {
     provider.disconnect();
 
     expect(destroy).toHaveBeenCalledTimes(1);
+    expect(close).toHaveBeenCalledTimes(1);
     expect(removeEventListenerSpy).toHaveBeenCalled();
     expect(provider.getElements()).toEqual([]);
     expect(provider.getSyncState()).toBe(DocumentSyncState.Unavailable);
@@ -2266,7 +2273,7 @@ describe('YjsElementSyncProvider', () => {
     }
 
     beforeEach(() => {
-      vi.useFakeTimers();
+      fakeClock();
       createWs = vi.fn();
       (provider as unknown as { createAuthWsProvider: unknown })[
         'createAuthWsProvider'
@@ -2366,8 +2373,9 @@ describe('YjsElementSyncProvider', () => {
         // The document is there at once; its content comes from the browser.
         const doc = (provider as unknown as { doc: Y.Doc }).doc;
         doc.getArray<Element>('elements').insert(0, tree);
-        await vi.advanceTimersByTimeAsync(0);
-        expect(createWs).toHaveBeenCalledTimes(1);
+        await vi.waitFor(() => expect(createWs).toHaveBeenCalledTimes(1), {
+          interval: 1,
+        });
       }
 
       it('opens a project that is on this device after a few seconds', async () => {

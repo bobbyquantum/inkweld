@@ -5,6 +5,7 @@ import * as awarenessProtocol from 'y-protocols/awareness';
 import * as encoding from 'lib0/encoding';
 import * as decoding from 'lib0/decoding';
 import { fileStorageService } from './file-storage.service';
+import { createHash } from 'node:crypto';
 import * as path from 'node:path';
 import { type Element, type ElementType } from '../types/element.types';
 import { logger } from './logger.service';
@@ -58,26 +59,36 @@ interface LeveldbPersistence {
   destroy(): Promise<void>;
   /**
    * Run `f` inside y-leveldb's serialized transaction, handing it the raw
-   * LevelDB handle. Used to read a document's update clock without loading the
-   * whole document (see {@link YjsService.getDocumentRevision}).
+   * LevelDB handle. Used to read a document's newest update without loading
+   * the whole document (see {@link YjsService.getDocumentRevisions}).
    */
   _transact<T>(f: (db: unknown) => Promise<T>): Promise<T>;
 }
 
-/**
- * Read a document's latest update clock straight from LevelDB. Exported by
- * `y-leveldb` as `getCurrentUpdateClock`; a reverse scan with `limit: 1`, so it
- * is O(1) and never loads the document's update history.
- */
-type GetCurrentUpdateClock = (db: unknown, docName: string) => Promise<number>;
+/** A stored update. Its key is `['v1', docName, 'update', clock]`. */
+interface StoredUpdate {
+  key: [string, string, string, number];
+  value: Uint8Array;
+}
 
 /**
- * Lazily-loaded pieces of `y-leveldb`. Kept as a pair so the clock reader
- * travels with the constructor through the same deferred import.
+ * Read a document's stored updates straight from LevelDB. Asked for the newest
+ * one only: a reverse scan with `limit: 1`, so it is O(1) and never loads the
+ * document's update history.
+ */
+type GetLevelUpdatesEntries = (
+  db: unknown,
+  docName: string,
+  opts: { reverse: true; limit: 1 }
+) => Promise<StoredUpdate[]>;
+
+/**
+ * Lazily-loaded pieces of `y-leveldb`. Kept as a pair so the reader travels
+ * with the constructor through the same deferred import.
  */
 interface LeveldbModule {
   LeveldbPersistence: new (location: string) => LeveldbPersistence;
-  getCurrentUpdateClock: GetCurrentUpdateClock;
+  getLevelUpdatesEntries: GetLevelUpdatesEntries;
 }
 
 /**
@@ -99,27 +110,14 @@ function stripTrailingSlashes(documentId: string): string {
 }
 
 /**
- * Build a manifest entry from the update clocks read under a document's
- * `<id>/` and `<id>` names. Each clock is `-1` (never persisted), `null`
- * (read failed) or the latest clock.
+ * The revision token of a stored document: the clock of its newest update and
+ * a hash of that update. The clock alone can come back: a store that was lost,
+ * or replaced by an older backup, counts on from where it is, and then other
+ * text gets the number that a device has noted for its own.
  */
-function revisionEntryFromClocks(
-  documentId: string,
-  slashClock: number | null,
-  bareClock: number | null
-): DocumentRevisionEntry {
-  // A failed read is "couldn't tell, so sync it" — never "nothing to pull".
-  if (slashClock === null || bareClock === null) {
-    return { documentId, revision: null, unknown: true };
-  }
-  // Never persisted under either name: nothing to pull.
-  if (slashClock === -1 && bareClock === -1) return { documentId, revision: null };
-  // Clocks under different names are independent counters, so a max could
-  // hide an update to the lower one; combine them instead when both exist,
-  // and keep the plain clock when only one does.
-  if (bareClock === -1) return { documentId, revision: String(slashClock) };
-  if (slashClock === -1) return { documentId, revision: String(bareClock) };
-  return { documentId, revision: `${slashClock}/${bareClock}` };
+function revisionOf({ key, value }: StoredUpdate): string {
+  const hash = createHash('sha256').update(value).digest('base64url').slice(0, 11);
+  return `${key[3]}.${hash}`;
 }
 
 function loadLeveldbModule(): Promise<LeveldbModule> {
@@ -710,11 +708,12 @@ export class YjsService {
    * Read the current revision token for a set of documents in one pass.
    *
    * Opens (or reuses) the project's LevelDB handle and reads each document's
-   * latest update clock with a single reverse key scan — no document is loaded
-   * and no update history is replayed, so this is cheap enough to call on
-   * every bulk sync. A document that has never been persisted returns
-   * `revision: null` (nothing to pull); a read failure is reported as
-   * `unknown` so the client falls back to syncing it rather than skipping it.
+   * newest update with a single reverse scan — no document is loaded and no
+   * update history is replayed, so this is cheap enough to call on every bulk
+   * sync and whenever a project is opened. A document that has never been
+   * persisted returns `revision: null` (nothing to pull); a read failure is
+   * reported as `unknown` so the client falls back to syncing it rather than
+   * skipping it.
    *
    * The handle is only opened for the duration of the call when this project
    * had no live document (an idle project would otherwise hold a LevelDB
@@ -730,16 +729,17 @@ export class YjsService {
     const projectKey = `${username}:${projectSlug}`;
     const openedHere = !this.persistences.has(projectKey);
     const persistence = await this.getPersistenceForProject(username, projectSlug);
-    const { getCurrentUpdateClock } = await loadLeveldbModule();
+    const { getLevelUpdatesEntries } = await loadLeveldbModule();
 
     try {
-      const readClock = async (docName: string): Promise<number | null> => {
-        // `_transact` swallows a thrown callback error and resolves `null`,
-        // so validate the shape rather than trusting `>= 0` (null >= 0 is
-        // true and would mint a bogus "null" revision).
-        const clock = await persistence._transact((db) => getCurrentUpdateClock(db, docName));
-        if (clock === -1) return -1;
-        return typeof clock === 'number' && Number.isFinite(clock) && clock >= 0 ? clock : null;
+      const readRevision = async (docName: string): Promise<string[]> => {
+        const newest = await persistence._transact((db) =>
+          getLevelUpdatesEntries(db, docName, { reverse: true, limit: 1 })
+        );
+        // `_transact` swallows a thrown callback error and resolves `null`.
+        // That is "couldn't tell, so sync it", never "nothing to pull".
+        if (!Array.isArray(newest)) throw new TypeError(`Could not read the updates of ${docName}`);
+        return newest.map(revisionOf);
       };
 
       const entries: DocumentRevisionEntry[] = [];
@@ -749,14 +749,15 @@ export class YjsService {
           // Browser clients join y-websocket with an empty room name, so a
           // document edited over the WebSocket is persisted as `<id>/` (see
           // "Yjs Document ID Trailing Slash" in AGENTS.md), while MCP and other
-          // backend writers may use the bare `<id>`. Read both and report a
-          // token that moves when either one does.
+          // backend writers may use the bare `<id>`. The two count on their
+          // own, so the token holds both and moves when either one does.
           const bareName = stripTrailingSlashes(documentId);
-          const [slashClock, bareClock] = await Promise.all([
-            readClock(`${bareName}/`),
-            readClock(bareName),
+          const [slashed, bare] = await Promise.all([
+            readRevision(`${bareName}/`),
+            readRevision(bareName),
           ]);
-          entries.push(revisionEntryFromClocks(documentId, slashClock, bareClock));
+          // Null when it was never persisted under either name.
+          entries.push({ documentId, revision: [...slashed, ...bare].join('/') || null });
         } catch (error) {
           yjsLog.warn(`Failed to read revision for ${documentId}`, {
             error: String(error),

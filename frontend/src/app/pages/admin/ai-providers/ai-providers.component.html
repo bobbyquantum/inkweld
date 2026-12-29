@@ -134,6 +134,33 @@
               </div>
             }
 
+            <output
+              [attr.data-testid]="'ai-provider-connection-' + provider.id">
+              @if (provider.connection; as connection) {
+                @let problem = connectionProblem(provider);
+                <span class="status-row connection">
+                  <span class="status-label">{{
+                    'admin.aiProviders.connectionStatus' | transloco
+                  }}</span>
+                  @if (connection === 'testing') {
+                    <span class="status-value">{{
+                      'admin.aiProviders.connectionTesting' | transloco
+                    }}</span>
+                  } @else if (problem) {
+                    <span class="status-value problem">
+                      <mat-icon>error</mat-icon>
+                      <span class="status-text">{{ problem }}</span>
+                    </span>
+                  } @else {
+                    <span class="status-value configured">
+                      <mat-icon>check_circle</mat-icon>
+                      {{ 'admin.aiProviders.connectionWorks' | transloco }}
+                    </span>
+                  }
+                </span>
+              }
+            </output>
+
             @for (setting of provider.settings; track setting.name) {
               @if (setting.typed !== undefined) {
                 @let text = texts[setting.name];
@@ -245,6 +272,19 @@
                   </button>
                 }
               }
+            }
+
+            @if (canTest(provider)) {
+              <button
+                mat-button
+                (click)="testConnection(provider.id)"
+                [disabled]="
+                  provider.isSaving || provider.connection === 'testing'
+                "
+                [attr.data-testid]="'ai-provider-test-' + provider.id">
+                <mat-icon>network_check</mat-icon>
+                {{ 'admin.aiProviders.testConnection' | transloco }}
+              </button>
             }
           </mat-card-actions>
         </mat-card>

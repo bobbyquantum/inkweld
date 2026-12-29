@@ -176,7 +176,7 @@ export class DocumentsService extends BaseService {
   }
 
   /**
-   * Per-document revision tokens for every prose document in a project. A client that already synced a revision can skip that document instead of opening a WebSocket for it.
+   * Revision tokens for every document in a project: the element tree, the chapters and the worldbuilding entries, those in the Trash too. A client that already synced a revision can skip that document instead of opening a WebSocket for it.
    * @endpoint get /api/v1/projects/{username}/{slug}/docs/sync-manifest
    * @param username Username
    * @param slug Project slug

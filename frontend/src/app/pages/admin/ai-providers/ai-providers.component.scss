@@ -161,7 +161,21 @@
       &.not-configured {
         color: var(--sys-on-surface-variant);
       }
+
+      &.problem {
+        align-items: flex-start;
+        color: var(--sys-error);
+      }
     }
+
+    // What is wrong takes several lines.
+    &.connection {
+      align-items: flex-start;
+    }
+  }
+
+  output {
+    display: block;
   }
 
   .edit-section {

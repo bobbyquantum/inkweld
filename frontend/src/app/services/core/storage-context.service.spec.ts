@@ -12,6 +12,7 @@ import {
   buildLocalConfigId,
   buildServerConfigId,
   cloneDatabase,
+  type DatabaseRemoval,
   extractContextPrefix,
   getCloudProviderDisplayName,
   getLocalConfigDisplayName,
@@ -1606,6 +1607,38 @@ describe('StorageContextService', () => {
         req.onblocked = () => resolve();
       });
     }
+
+    it('tells which databases it is about to move or delete', async () => {
+      const removals: DatabaseRemoval[] = [];
+      service.databaseRemoval$.subscribe(removal => removals.push(removal));
+
+      const renaming = service.renameProjectInContext(
+        LOCAL_CONFIG_ID,
+        'a',
+        'novel',
+        'my-novel'
+      );
+      // Before anything else happens
+      expect(removals).toEqual([
+        { prefix: 'local:a:novel:', newPrefix: 'local:a:my-novel:' },
+        {
+          prefix: 'local:worldbuilding:a:novel:',
+          newPrefix: 'local:worldbuilding:a:my-novel:',
+        },
+      ]);
+      await renaming;
+
+      removals.length = 0;
+      await service.removeProjectInContext(LOCAL_CONFIG_ID, 'a', 'my-novel');
+      expect(removals).toEqual([
+        { prefix: 'local:a:my-novel:' },
+        { prefix: 'local:worldbuilding:a:my-novel:' },
+      ]);
+
+      removals.length = 0;
+      await service.clearContextData(LOCAL_CONFIG_ID);
+      expect(removals).toEqual([{ prefix: 'local:' }]);
+    });
 
     it('moves databases, composite records and the list entry to the new slug', async () => {
       service.addLocalConfig({ name: 'A', username: 'a' });

@@ -17,7 +17,7 @@ import {
   type ElementAppearance,
 } from '@models/element-appearance';
 import { DialogGatewayService } from '@services/core/dialog-gateway.service';
-import { LocalStorageService } from '@services/local/local-storage.service';
+import { InsertImageService } from '@services/core/insert-image.service';
 import { WorldbuildingService } from '@services/worldbuilding/worldbuilding.service';
 import {
   buildMediaReference,
@@ -96,7 +96,7 @@ export class AppearancePanelComponent implements OnDestroy {
 
   private readonly worldbuildingService = inject(WorldbuildingService);
   private readonly dialogGateway = inject(DialogGatewayService);
-  private readonly localStorage = inject(LocalStorageService);
+  private readonly insertImage = inject(InsertImageService);
   private readonly transloco = inject(TranslocoService);
 
   /** Current appearance config for this element. */
@@ -215,12 +215,13 @@ export class AppearancePanelComponent implements OnDestroy {
       if (result.blob) {
         const projectKey = `${this.username()}/${this.slug()}`;
         const mediaId = mediaIdFromReference(reference);
-        await this.localStorage.saveMedia(
+        const isStored = await this.insertImage.store(
           projectKey,
           mediaId,
           result.blob,
           result.selected.filename
         );
+        if (!isStored) return;
       }
       this.onAppearanceEdited(
         this.withValue(this.appearance(), region, slot, reference)

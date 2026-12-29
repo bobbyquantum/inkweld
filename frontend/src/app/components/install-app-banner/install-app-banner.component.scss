@@ -41,14 +41,24 @@
 }
 
 .install-body,
+.install-storage,
 .install-ios {
   margin: 0;
   color: var(--t2);
   font-size: 0.875rem;
 }
 
+.install-storage,
 .install-ios {
   margin-top: 4px;
+}
+
+.install-storage {
+  color: var(--t1);
+
+  a {
+    color: var(--sys-primary);
+  }
 }
 
 .inline-icon {

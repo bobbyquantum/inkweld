@@ -17,11 +17,13 @@ import {
 } from '@services/core/app-mode-policy.service';
 import { DialogGatewayService } from '@services/core/dialog-gateway.service';
 import { ProfileManagerService } from '@services/core/profile-manager.service';
+import { PwaInstallService } from '@services/core/pwa-install.service';
 import {
   buildCloudConfigId,
   ProfileNotEmptyError,
   StorageContextService,
 } from '@services/core/storage-context.service';
+import { StoragePersistenceService } from '@services/core/storage-persistence.service';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { environment } from '../../../environments/environment';
@@ -51,8 +53,12 @@ describe('SetupComponent', () => {
   let mockProfileManager: any;
   let mockStorageContext: any;
   let mockDialogGateway: any;
+  let runsApart: ReturnType<typeof signal<boolean>>;
+  const storagePersistence = { deletesUnvisited: false };
 
   beforeEach(async () => {
+    runsApart = signal(false);
+    storagePersistence.deletesUnvisited = false;
     mockSetupService = {
       isLoading: vi.fn().mockReturnValue(false),
       isConfigured: vi.fn().mockReturnValue(false),
@@ -172,6 +178,8 @@ describe('SetupComponent', () => {
         { provide: ProfileManagerService, useValue: mockProfileManager },
         { provide: StorageContextService, useValue: mockStorageContext },
         { provide: DialogGatewayService, useValue: mockDialogGateway },
+        { provide: PwaInstallService, useValue: { runsApart } },
+        { provide: StoragePersistenceService, useValue: storagePersistence },
       ],
     }).compileComponents();
 
@@ -401,6 +409,78 @@ describe('SetupComponent', () => {
           '[data-testid="app-mode-policy-note"]'
         )
       ).toBeNull();
+    });
+
+    describe('in an installed app with a storage of its own', () => {
+      const note = (): HTMLElement | null =>
+        (fixture.nativeElement as HTMLElement).querySelector(
+          '[data-testid="separate-app-note"]'
+        );
+
+      it('says on the first start where the projects are', async () => {
+        runsApart.set(true);
+        await init();
+        expect(note()?.textContent).toContain(
+          "This app can't use what a browser on this device has stored."
+        );
+
+        component['chooseLocalMode']();
+        fixture.detectChanges();
+        expect(note()).not.toBeNull();
+      });
+
+      it('says nothing once there is a profile, or in a browser', async () => {
+        runsApart.set(true);
+        mockSetupService.isConfigured.mockReturnValue(true);
+        await init();
+        expect(note()).toBeNull();
+
+        mockSetupService.isConfigured.mockReturnValue(false);
+        runsApart.set(false);
+        fixture.detectChanges();
+        expect(note()).toBeNull();
+      });
+    });
+
+    describe('in a browser that deletes what a website stored', () => {
+      const text = (selector: string): string | undefined =>
+        (fixture.nativeElement as HTMLElement)
+          .querySelector(selector)
+          ?.textContent?.trim();
+      const CARD = '[data-testid="local-mode-button"]';
+      const NOTE = '[data-testid="browser-deletes-note"]';
+      const WARNING = "can delete projects when you don't open Inkweld";
+
+      beforeEach(() => {
+        storagePersistence.deletesUnvisited = true;
+        fixture = TestBed.createComponent(SetupComponent);
+        component = fixture.componentInstance;
+      });
+
+      it('says so where a Browser profile is offered', async () => {
+        await init();
+        expect(text(CARD)).toContain(WARNING);
+        expect(text(NOTE)).toBeUndefined();
+
+        component['chooseLocalMode']();
+        fixture.detectChanges();
+        expect(text(NOTE)).toBeUndefined();
+      });
+
+      it('says so in the form where nothing else is offered', async () => {
+        policyMode.set('LOCAL');
+        await init();
+
+        expect(text(NOTE)).toContain(WARNING);
+      });
+    });
+
+    it('says nothing about deleting in other browsers', async () => {
+      await init();
+
+      expect((fixture.nativeElement as HTMLElement).textContent).not.toContain(
+        'can delete projects'
+      );
     });
 
     it('returns to the app from the only step left once configured', async () => {

@@ -225,6 +225,27 @@
   height: 100%;
   padding-top: 0;
   background-color: var(--sys-background);
+
+  // Without its text it would pass for an empty document
+  &[inert] {
+    opacity: 0;
+  }
+}
+
+// Only for a document that takes long: with the others it would flicker
+.editor-loading {
+  position: absolute;
+  inset: 30% 0 auto;
+  margin: 0;
+  text-align: center;
+  color: var(--sys-on-surface-variant);
+  animation: editor-loading-appears 200ms 1s both;
+}
+
+@keyframes editor-loading-appears {
+  from {
+    opacity: 0;
+  }
 }
 
 .editor-content {
@@ -492,74 +513,8 @@
   content: 'description';
 }
 
-::ng-deep .element-ref--character::before {
-  content: 'person';
-}
-
-::ng-deep .element-ref--location::before {
-  content: 'place';
-}
-
-::ng-deep .element-ref--wb_item::before {
-  content: 'category';
-}
-
-::ng-deep .element-ref--map::before {
-  content: 'map';
-}
-
 ::ng-deep .element-ref--folder::before {
   content: 'folder';
-}
-
-/* Character refs get a slightly different color */
-::ng-deep .element-ref--character {
-  --element-ref-bg-end: #f0c8d8;
-  background: linear-gradient(
-    135deg,
-    var(--sys-tertiary-container, #ffd8e4) 0%,
-    var(--element-ref-bg-end, #f0c8d8) 100%
-  );
-  color: var(--sys-on-tertiary-container, #31111d);
-  border-color: var(--sys-outline-variant, rgba(125, 82, 96, 0.3));
-}
-
-::ng-deep .element-ref--character:hover {
-  background: linear-gradient(
-    135deg,
-    var(--sys-tertiary, #7d5260) 0%,
-    #6a4552 100%
-  );
-  color: var(--sys-on-tertiary, #ffffff);
-  border-color: var(--sys-tertiary, #7d5260);
-  box-shadow:
-    0 2px 6px rgba(125, 82, 96, 0.4),
-    inset 0 1px 0 rgba(255, 255, 255, 0.2);
-}
-
-/* Location refs */
-::ng-deep .element-ref--location {
-  --element-ref-bg-end: #c8d8f0;
-  background: linear-gradient(
-    135deg,
-    var(--sys-secondary-container, #e8dff5) 0%,
-    var(--element-ref-bg-end, #c8d8f0) 100%
-  );
-  color: var(--sys-on-secondary-container, #1d192b);
-  border-color: var(--sys-outline-variant, rgba(98, 91, 113, 0.3));
-}
-
-::ng-deep .element-ref--location:hover {
-  background: linear-gradient(
-    135deg,
-    var(--sys-secondary, #625b71) 0%,
-    #524b61 100%
-  );
-  color: var(--sys-on-secondary, #ffffff);
-  border-color: var(--sys-secondary, #625b71);
-  box-shadow:
-    0 2px 6px rgba(98, 91, 113, 0.4),
-    inset 0 1px 0 rgba(255, 255, 255, 0.2);
 }
 
 /* Deleted element style */
@@ -625,48 +580,6 @@
   box-shadow:
     0 2px 6px rgba(208, 188, 255, 0.3),
     inset 0 1px 0 rgba(255, 255, 255, 0.2);
-}
-
-:host-context(.dark-theme) ::ng-deep .element-ref--character {
-  --element-ref-bg-end: #4a2838;
-  background: linear-gradient(
-    135deg,
-    var(--sys-tertiary-container, #633b48) 0%,
-    var(--element-ref-bg-end, #4a2838) 100%
-  );
-  color: var(--sys-on-tertiary-container, #ffd8e4);
-  border-color: rgba(255, 216, 228, 0.3);
-}
-
-:host-context(.dark-theme) ::ng-deep .element-ref--character:hover {
-  background: linear-gradient(
-    135deg,
-    var(--sys-tertiary, #efb8c8) 0%,
-    #d8a4b8 100%
-  );
-  color: var(--sys-on-tertiary, #492532);
-  border-color: var(--sys-tertiary, #efb8c8);
-}
-
-:host-context(.dark-theme) ::ng-deep .element-ref--location {
-  --element-ref-bg-end: #383248;
-  background: linear-gradient(
-    135deg,
-    var(--sys-secondary-container, #4a4458) 0%,
-    var(--element-ref-bg-end, #383248) 100%
-  );
-  color: var(--sys-on-secondary-container, #e8def8);
-  border-color: rgba(232, 223, 248, 0.3);
-}
-
-:host-context(.dark-theme) ::ng-deep .element-ref--location:hover {
-  background: linear-gradient(
-    135deg,
-    var(--sys-secondary, #ccc2dc) 0%,
-    #b4aac4 100%
-  );
-  color: var(--sys-on-secondary, #332d41);
-  border-color: var(--sys-secondary, #ccc2dc);
 }
 
 :host-context(.dark-theme) ::ng-deep .element-ref--has-note::after {

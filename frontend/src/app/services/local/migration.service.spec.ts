@@ -8,7 +8,7 @@ import { TestBed } from '@angular/core/testing';
 import { AuthenticationService } from '@inkweld/api/authentication.service';
 import { ProjectsService } from '@inkweld/api/projects.service';
 import { type Project } from '@inkweld/model/project';
-import { of, throwError } from 'rxjs';
+import { of, Subject, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { skipTimerWaits } from '../../../testing/skip-timer-waits';
@@ -16,7 +16,10 @@ import { translocoTestProvider } from '../../../testing/transloco-test-provider'
 import { AuthTokenService } from '../auth/auth-token.service';
 import { CloudSyncStateService } from '../cloud-sync/cloud-sync-state.service';
 import { LoggerService } from '../core/logger.service';
-import { StorageContextService } from '../core/storage-context.service';
+import {
+  type DatabaseRemoval,
+  StorageContextService,
+} from '../core/storage-context.service';
 import { ProjectUploadService } from '../sync/project-upload.service';
 import { UserService } from '../user/user.service';
 import { LocalProjectService } from './local-project.service';
@@ -34,6 +37,7 @@ import { ProjectSyncService } from './project-sync.service';
 describe('MigrationService', () => {
   let service: MigrationService;
   let storageContextServiceMock: {
+    databaseRemoval$: Subject<DatabaseRemoval>;
     getServerUrl: ReturnType<typeof vi.fn>;
     getActiveConfig: ReturnType<typeof vi.fn>;
     updateConfigUserProfile: ReturnType<typeof vi.fn>;
@@ -193,6 +197,7 @@ describe('MigrationService', () => {
     );
 
     storageContextServiceMock = {
+      databaseRemoval$: new Subject(),
       getServerUrl: vi.fn().mockReturnValue('http://localhost:8333'),
       getActiveConfig: vi.fn().mockReturnValue({
         id: 'test-config-123',

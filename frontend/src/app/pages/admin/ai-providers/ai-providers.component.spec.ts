@@ -14,6 +14,8 @@ import { DialogGatewayService } from '@services/core/dialog-gateway.service';
 import { SystemConfigService } from '@services/core/system-config.service';
 import {
   AIProvidersService,
+  type ProviderConnectionTest,
+  ProviderConnectionTestProblem,
   ProviderSettingSource,
   type ProvidersStatusResponse,
   type ProviderStatus,
@@ -93,6 +95,9 @@ describe('AdminAiProvidersComponent', () => {
   beforeEach(async () => {
     mockProvidersService = {
       getAiProvidersStatus: vi.fn().mockReturnValue(of(createMockProviders())),
+      testAiProviderConnection: vi
+        .fn()
+        .mockReturnValue(of({ ok: true } satisfies ProviderConnectionTest)),
       setAiProviderKey: vi
         .fn()
         .mockReturnValue(
@@ -457,6 +462,140 @@ describe('AdminAiProvidersComponent', () => {
       ['workersai', { accountId: 'other-account' }],
       ['workersai', { accountId: '' }],
     ]);
+  });
+
+  describe('connection', () => {
+    const ready: Partial<ProviderStatus> = {
+      name: 'ComfyUI',
+      id: 'comfyui',
+      missing: [],
+      requiresEndpoint: true,
+      hasEndpoint: true,
+      endpoint: 'http://192.168.1.20:8188',
+    };
+    const said = (id = 'comfyui') =>
+      find(id, `connection-${id}`)!.textContent.replace(/\s+/g, ' ');
+    const answer = (result: ProviderConnectionTest) =>
+      mockProvidersService.testAiProviderConnection.mockReturnValue(
+        of(result) as never
+      );
+    const saveEndpoint = async () => {
+      await click('comfyui', 'update-endpoint-comfyui');
+      await click('comfyui', 'endpoint-save');
+    };
+
+    it('should be tested once a setting is saved, and not before', async () => {
+      await show('falai', ready);
+      expect(said()).toBe('');
+      expect(
+        mockProvidersService.testAiProviderConnection
+      ).not.toHaveBeenCalled();
+
+      await saveEndpoint();
+
+      expect(
+        mockProvidersService.testAiProviderConnection
+      ).toHaveBeenCalledExactlyOnceWith('comfyui');
+      expect(said()).toContain('Works');
+    });
+
+    it('should keep what was saved and say what is wrong', async () => {
+      await show('falai', ready);
+      answer({
+        ok: false,
+        problem: ProviderConnectionTestProblem.IpFromCloudflare,
+        status: 403,
+      });
+      await saveEndpoint();
+
+      expect(typed('comfyui', 'endpoint')).toBeUndefined();
+      expect(said()).toContain("runs on Cloudflare, which can't call an IP");
+
+      answer({ ok: true });
+      await click('comfyui', 'test-comfyui');
+      expect(said()).toContain('Works');
+    });
+
+    it.each(Object.values(ProviderConnectionTestProblem))(
+      'should have a sentence for %s',
+      async problem => {
+        await show('falai', ready);
+        answer({ ok: false, problem, status: 418 });
+        await click('comfyui', 'test-comfyui');
+
+        expect(said()).not.toContain('admin.aiProviders');
+        expect(said()).not.toContain('{{');
+        expect(said()).toMatch(/\.\s*$/);
+      }
+    );
+
+    it('should say what a wrong answer means for each provider', async () => {
+      await show('openai', { missing: [] });
+      answer({
+        ok: false,
+        problem: ProviderConnectionTestProblem.WrongService,
+      });
+      await click('openai', 'test-openai');
+      expect(said('openai')).toContain('for Open WebUI with /api/v1');
+    });
+
+    it('should name both the token and the account of Workers AI', async () => {
+      await show('falai', { ...ready, id: 'workersai' });
+      answer({
+        ok: false,
+        problem: ProviderConnectionTestProblem.KeyRefused,
+        status: 401,
+      });
+      await click('workersai', 'test-workersai');
+      expect(said('workersai')).toContain('this token for this account');
+    });
+
+    it('should not speak of an address that nobody entered', async () => {
+      await show('openai', { missing: [] });
+      answer({ ok: false, problem: ProviderConnectionTestProblem.Unreachable });
+      await click('openai', 'test-openai');
+      expect(said('openai')).toContain("can't reach OpenAI");
+    });
+
+    it('should say when it could not be tested', async () => {
+      vi.spyOn(console, 'error').mockReturnValue();
+      await show('falai', ready);
+      mockProvidersService.testAiProviderConnection.mockReturnValue(
+        throwError(() => new Error('no connection'))
+      );
+      await click('comfyui', 'test-comfyui');
+      expect(said()).toContain('could not be tested');
+    });
+
+    it('should wait until nothing is missing', async () => {
+      await show('stable-diffusion', {
+        missing: [ProviderStatusMissing.Endpoint],
+      });
+      expect(find('stable-diffusion', 'test-stable-diffusion')).toBeNull();
+
+      await click('stable-diffusion', 'add-key-stable-diffusion');
+      await typeInto('stable-diffusion', 'key', 'user:password');
+      await click('stable-diffusion', 'key-save');
+      expect(
+        mockProvidersService.testAiProviderConnection
+      ).not.toHaveBeenCalled();
+    });
+
+    it('should forget the answer for settings that have changed', async () => {
+      await show('falai', ready);
+      const slow = new Subject<ProviderConnectionTest>();
+      mockProvidersService.testAiProviderConnection.mockReturnValue(
+        slow as never
+      );
+      await click('comfyui', 'test-comfyui');
+      expect(said()).toContain('Testing');
+
+      answer({ ok: true });
+      await saveEndpoint();
+      slow.next({ ok: false, problem: ProviderConnectionTestProblem.Timeout });
+      await settle();
+      expect(said()).toContain('Works');
+    });
   });
 
   describe('several open fields', () => {

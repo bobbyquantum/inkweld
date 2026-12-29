@@ -1,11 +1,11 @@
 import { inject, Injectable } from '@angular/core';
 import { type Element } from '@inkweld/index';
+import { DocumentStorageService } from '@services/local/document-storage.service';
 import { LocalProjectElementsService } from '@services/local/local-project-elements.service';
 import { LiveDocumentRegistryService } from '@services/project/live-document-registry.service';
 import { ProjectStateService } from '@services/project/project-state.service';
 import { createEntryDoc } from '@services/worldbuilding/entry-values';
 import { WorldbuildingService } from '@services/worldbuilding/worldbuilding.service';
-import { IndexeddbPersistence, storeState } from 'y-indexeddb';
 import * as Y from 'yjs';
 
 import { StorageContextService } from '../core/storage-context.service';
@@ -45,6 +45,7 @@ export interface AcquiredDoc {
 })
 export class YDocAccessService {
   private readonly storageContext = inject(StorageContextService);
+  private readonly documentStorage = inject(DocumentStorageService);
   private readonly localElements = inject(LocalProjectElementsService);
   private readonly liveDocs = inject(LiveDocumentRegistryService);
   private readonly worldbuilding = inject(WorldbuildingService);
@@ -130,20 +131,17 @@ export class YDocAccessService {
     findLive: () => Y.Doc | null,
     doc = new Y.Doc()
   ): Promise<AcquiredDoc> {
-    const provider = new IndexeddbPersistence(docId, doc);
-    await provider.whenSynced;
+    const stored = await this.documentStorage.openBriefly(docId, doc);
     return {
       doc,
       live: false,
-      flush: async () => {
-        await storeState(provider, true);
-      },
+      flush: () => stored.flush(),
       release: async () => {
         const live = findLive();
         if (live) {
           Y.applyUpdate(live, Y.encodeStateAsUpdate(doc), CLOUD_SYNC_ORIGIN);
         }
-        await provider.destroy();
+        await stored.close();
         doc.destroy();
       },
     };

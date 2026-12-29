@@ -122,8 +122,7 @@ describe('ProjectRenameMigrationService', () => {
   describe('with real IndexedDB', () => {
     let service: ProjectRenameMigrationService;
 
-    // y-indexeddb is mocked globally, so write and read its on-disk
-    // schema directly: an autoIncrement `updates` log of Yjs updates
+    // The schema on the disk: an autoIncrement `updates` log of Yjs updates
     function openYDatabase(name: string): Promise<IDBDatabase> {
       return new Promise((resolve, reject) => {
         const req = indexedDB.open(name);

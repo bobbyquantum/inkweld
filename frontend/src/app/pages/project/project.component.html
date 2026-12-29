@@ -6,6 +6,18 @@
       {{ 'project.nav.exitProject' | transloco }}
     </button>
   </section>
+} @else if (projectState.isUnreadable()) {
+  <main id="main-content" class="unreadable-project">
+    <app-unreadable-notice what="project">
+      <button
+        mat-button
+        type="button"
+        data-testid="unreadable-exit"
+        (click)="exitProject()">
+        {{ 'project.nav.exitProject' | transloco }}
+      </button>
+    </app-unreadable-notice>
+  </main>
 } @else {
   @if (projectState.isLoading()) {
     <div class="loading-indicator">

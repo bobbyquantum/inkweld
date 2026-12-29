@@ -4,6 +4,7 @@ import { provideZonelessChangeDetection } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { closeLikeSystem } from '../../../testing/document-database';
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
 import { LoggerService } from '../core/logger.service';
 import { SetupService } from '../core/setup.service';
@@ -112,6 +113,38 @@ describe('ProjectActivationService', () => {
       await service.activate(TEST_PROJECT_KEY);
 
       // Second initialize returns cached promise — does not re-read
+      await service.initialize();
+      expect(service.isActivated(TEST_PROJECT_KEY)).toBe(true);
+    });
+
+    it('goes on after the system has closed the database', async () => {
+      await service.initialize();
+      closeLikeSystem(
+        await storageService.initializeDatabase({
+          dbName: 'srv:test:inkweld-activations',
+          version: 1,
+          stores: {},
+        })
+      );
+
+      await service.activate(TEST_PROJECT_KEY);
+
+      expect(await service.isActivatedInConfig('test', TEST_PROJECT_KEY)).toBe(
+        true
+      );
+    });
+
+    it('fails when the list cannot be read, and reads it on the next call', async () => {
+      await service.activate(TEST_PROJECT_KEY);
+      TestBed.resetTestingModule();
+      createService();
+      vi.spyOn(storageService, 'getAll').mockRejectedValueOnce(
+        new Error('no answer')
+      );
+
+      await expect(service.initialize()).rejects.toThrow('no answer');
+      expect(service.isActivated(TEST_PROJECT_KEY)).toBe(false);
+
       await service.initialize();
       expect(service.isActivated(TEST_PROJECT_KEY)).toBe(true);
     });

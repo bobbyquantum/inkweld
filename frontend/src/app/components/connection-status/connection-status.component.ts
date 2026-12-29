@@ -18,6 +18,7 @@ import { TooltipAriaLabelDirective } from '@directives/tooltip-aria-label.direct
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 
 import { DocumentSyncState } from '../../models/document-sync-state';
+import { DocumentStorageService } from '../../services/local/document-storage.service';
 import { type MediaSyncState } from '../../services/local/media-sync.service';
 import { DocStatsService } from '../../services/sync/doc-stats.service';
 
@@ -117,6 +118,9 @@ export class ConnectionStatusComponent {
 
   private readonly docStatsService = inject(DocStatsService);
   private readonly statsText = signal('');
+
+  /** Then nothing may say that changes are saved in this browser. */
+  private readonly isNotSaving = inject(DocumentStorageService).isNotSaving;
 
   /**
    * The state the template renders — follows `syncState` with the
@@ -244,7 +248,11 @@ export class ConnectionStatusComponent {
   syncStatusText = computed(() => {
     // In local mode, always show "Saved in this browser" regardless of sync state
     if (this.isLocalMode()) {
-      return this.transloco.translate('project.connection.localMode');
+      return this.transloco.translate(
+        this.isNotSaving()
+          ? 'app.notSaved.status'
+          : 'project.connection.localMode'
+      );
     }
     switch (this.effectiveState()) {
       case DocumentSyncState.Synced:
@@ -269,7 +277,11 @@ export class ConnectionStatusComponent {
     let base: string;
     // In local mode, show local-specific tooltip
     if (this.isLocalMode()) {
-      base = this.transloco.translate('project.connection.localTooltip');
+      base = this.transloco.translate(
+        this.isNotSaving()
+          ? 'app.notSaved.status'
+          : 'project.connection.localTooltip'
+      );
     } else {
       const error = this.lastError();
       switch (this.effectiveState()) {
@@ -306,7 +318,9 @@ export class ConnectionStatusComponent {
   private localTooltip(error: string | null): string {
     if (!error) {
       return this.transloco.translate(
-        'project.connection.offlineNoErrorTooltip'
+        this.isNotSaving()
+          ? 'app.notSaved.status'
+          : 'project.connection.offlineNoErrorTooltip'
       );
     }
     return this.incomplete()

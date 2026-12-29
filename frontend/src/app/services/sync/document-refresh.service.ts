@@ -103,7 +103,7 @@ export class DocumentRefreshService {
       }
     );
 
-    await this.planner.record(username, slug, plan.before, digests);
+    await this.planner.record(username, slug, plan, digests);
     return {
       reached: !outage || plan.before !== null || digests.size > 0,
       documents: refreshed,

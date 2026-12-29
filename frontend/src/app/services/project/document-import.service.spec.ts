@@ -4,30 +4,20 @@ import { readProseTabs } from '@utils/prose-tabs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 
+import { readRecords, refuseWrites } from '../../../testing/document-database';
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
 import { LoggerService } from '../core/logger.service';
 import { StorageContextService } from '../core/storage-context.service';
 import { DocumentImportService } from './document-import.service';
 
-/**
- * Keep the docs the service writes from being destroyed, so a test can read
- * back what reached the (mocked) IndexedDB provider.
- */
-function captureWrittenDocs(): Y.Doc[] {
-  const docs: Y.Doc[] = [];
-  vi.spyOn(Y.Doc.prototype, 'destroy').mockImplementation(function (
-    this: Y.Doc
-  ) {
-    docs.push(this);
-  });
-  return docs;
+/** Reads what this browser now has under `documentId` in its own profile. */
+async function readStored(documentId: string): Promise<Y.Doc> {
+  const doc = new Y.Doc();
+  for (const record of await readRecords(`local:${documentId}`)) {
+    Y.applyUpdate(doc, record);
+  }
+  return doc;
 }
-
-// y-indexeddb is mocked globally in setup-vitest.ts with full on/off support.
-// Real yjs is used here (not mocked) because vi.mock('yjs') is unreliable with
-// isolate: false — the service may already have a bound reference to the real
-// module from another test file's import. Real yjs is fine since it only does
-// in-memory CRDT operations; the storage layer (y-indexeddb) is the mock.
 
 describe('DocumentImportService', () => {
   let service: DocumentImportService;
@@ -67,6 +57,16 @@ describe('DocumentImportService', () => {
         'DocumentImport',
         expect.stringContaining(documentId)
       );
+      const written = await readStored(documentId);
+      expect(written.getMap('importedContent').get('content')).toEqual(content);
+    });
+
+    it('fails when the browser refuses to store a chapter', async () => {
+      refuseWrites();
+
+      await expect(
+        service.writeDocumentContent('testuser:project-slug:refused', [])
+      ).rejects.toThrow();
     });
 
     it('should handle empty content', async () => {
@@ -227,7 +227,6 @@ describe('DocumentImportService', () => {
     });
 
     it('writes the prose tabs beside the fields', async () => {
-      const docs = captureWrittenDocs();
       const prose = {
         journal: '<paragraph>Day one</paragraph>',
         retired: '<paragraph>From a removed tab</paragraph>',
@@ -244,10 +243,12 @@ describe('DocumentImportService', () => {
         'project-slug'
       );
 
-      expect(docs).toHaveLength(1);
-      expect(readProseTabs(docs[0])).toEqual(prose);
-      expect(docs[0].getMap('worldbuilding').get('name')).toBe('Mira');
-      expect(docs[0].getMap('worldbuilding').has('prose')).toBe(false);
+      const written = await readStored(
+        'worldbuilding:testuser:project-slug:wb-prose'
+      );
+      expect(readProseTabs(written)).toEqual(prose);
+      expect(written.getMap('worldbuilding').get('name')).toBe('Mira');
+      expect(written.getMap('worldbuilding').has('prose')).toBe(false);
     });
 
     it('should write dot-notation keys as nested Y.Map structures', async () => {
@@ -298,14 +299,15 @@ describe('DocumentImportService', () => {
       async function importData(
         data: Record<string, unknown>
       ): Promise<Y.Map<unknown>> {
-        const docs = captureWrittenDocs();
         await service.writeWorldbuildingData(
           { elementId: 'wb-grouped', schemaId: 'character-v1', data },
           'testuser',
           'project-slug'
         );
-        expect(docs).toHaveLength(1);
-        return docs[0].getMap<unknown>('worldbuilding');
+        const written = await readStored(
+          'worldbuilding:testuser:project-slug:wb-grouped'
+        );
+        return written.getMap<unknown>('worldbuilding');
       }
 
       it('restores the nested groups an export writes', async () => {
@@ -373,7 +375,6 @@ describe('DocumentImportService', () => {
       });
 
       it('keeps the group when its flat identity key comes after it', async () => {
-        const docs = captureWrittenDocs();
         await service.writeWorldbuildingData(
           {
             elementId: 'wb-flat-last',
@@ -387,7 +388,9 @@ describe('DocumentImportService', () => {
           'project-slug'
         );
 
-        const [written] = docs;
+        const written = await readStored(
+          'worldbuilding:testuser:project-slug:wb-flat-last'
+        );
         expect(
           written.getMap<unknown>('worldbuilding').get('description')
         ).toBeInstanceOf(Y.Map);
@@ -404,33 +407,24 @@ describe('DocumentImportService', () => {
       // Exports write the identity description as a flat `description` next
       // to a schema's `description.*` group; the flat value must not replace
       // the group (which emptied the Description tab).
-      // Keep the written document alive past the service's destroy().
-      const destroyed: Y.Doc[] = [];
-      const destroy = vi
-        .spyOn(Y.Doc.prototype, 'destroy')
-        .mockImplementation(function (this: Y.Doc) {
-          destroyed.push(this);
-        });
-      try {
-        await service.writeWorldbuildingData(
-          {
-            elementId: 'wb-elem-group',
-            schemaId: 'region-v1',
-            data: {
-              description: 'The fertile lowlands.',
-              'description.overview': 'The breadbasket of the realm.',
-              'description.features': ['The Moonveil River'],
-              name: 'The Silver Vales',
-            },
+      await service.writeWorldbuildingData(
+        {
+          elementId: 'wb-elem-group',
+          schemaId: 'region-v1',
+          data: {
+            description: 'The fertile lowlands.',
+            'description.overview': 'The breadbasket of the realm.',
+            'description.features': ['The Moonveil River'],
+            name: 'The Silver Vales',
           },
-          'testuser',
-          'project-slug'
-        );
-      } finally {
-        destroy.mockRestore();
-      }
+        },
+        'testuser',
+        'project-slug'
+      );
 
-      const [written] = destroyed;
+      const written = await readStored(
+        'worldbuilding:testuser:project-slug:wb-elem-group'
+      );
       const data = written.getMap<unknown>('worldbuilding');
       const group = data.get('description');
       expect(group).toBeInstanceOf(Y.Map);
@@ -442,7 +436,6 @@ describe('DocumentImportService', () => {
       expect(written.getMap<unknown>('identity').get('description')).toBe(
         'The fertile lowlands.'
       );
-      written.destroy();
     });
   });
 });

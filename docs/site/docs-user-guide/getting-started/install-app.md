@@ -8,8 +8,12 @@ sidebar_position: 5
 
 Inkweld is a web app you can install. Once installed it opens from your home
 screen, dock or start menu in its own window, works offline, and updates
-itself. Your projects stay exactly where they were: installing doesn't move or
-copy any data.
+itself.
+
+In Chrome, Edge and other Chromium browsers the app opens the same storage as
+the browser, so your projects are there at once. On an iPhone or iPad, and with
+Safari on a Mac, the app has a storage of its own and
+[starts empty](#iphone-and-ipad).
 
 When your browser can install Inkweld, the bookshelf shows an **Install
 Inkweld** card. If you dismissed it, use **Settings → General → Install app**
@@ -26,9 +30,39 @@ This covers Android phones and tablets, Windows, macOS, Linux and ChromeOS.
 
 ## iPhone and iPad
 
+:::warning[The app starts empty]
+An app on the home screen can't use what Safari, or another browser on the
+device, has stored. Nothing moves over by itself. If you haven't written
+anything yet, install the app first and set it up there.
+:::
+
 1. Open Inkweld in Safari (other iOS browsers work too, from iOS 16.4).
-2. Tap **Share**, then **Add to Home Screen**.
-3. Tap **Add**.
+2. If you have projects there, get them ready, as described below.
+3. Tap **Share**, then **Add to Home Screen**.
+4. Tap **Add**, and open Inkweld from the home screen.
+
+What gets your projects into the app depends on your
+[profile](./client-mode) in the browser:
+
+| Profile        | In the browser                                                             | In the app                                                     |
+| -------------- | -------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| **Browser**    | Choose **Connect to sync** in the user menu                                | Choose **Cloud Sync** or your server, with the same account    |
+|                | Or [export](../organizing/import-export#exporting-a-project) every project | [Import](../organizing/import-export#importing-a-project) them |
+| **Cloud Sync** | Keep Inkweld open until the user menu says that everything is up to date   | Choose **Cloud Sync** and connect the same account             |
+| **Server**     | Keep Inkweld open until everything is synced                               | Connect to the same server and log in                          |
+
+Then go on writing in the app only. With a Browser profile, the browser and the
+app know nothing of each other.
+
+Don't leave your only copy in the browser. Safari deletes what a website has
+stored when you have used Safari on 30 days without opening that website (7 days
+in Safari 17 and older). So does every other browser on an iPhone or iPad. The
+app on the home screen is exempt from this.
+
+## Safari on a Mac
+
+From macOS Sonoma on, choose **File → Add to Dock**. This app has a storage of
+its own too, so get your projects into it [as on an iPhone](#iphone-and-ipad).
 
 ## Firefox and other browsers
 

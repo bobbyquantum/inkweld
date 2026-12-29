@@ -396,7 +396,7 @@ export class LocalElementSyncProvider implements IElementSyncProvider {
       this.errorsSubject.next(errorMessage);
       this.syncStateSubject.next(DocumentSyncState.Unavailable);
 
-      return { success: false, error: errorMessage };
+      return { success: false, error: errorMessage, cause: error };
     }
   }
 

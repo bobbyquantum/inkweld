@@ -1,0 +1,17 @@
+@if (reason(); as reason) {
+  <span data-testid="not-saved-bar">{{ texts[reason] | transloco }}</span>
+  @if (reason === 'removed') {
+    <a mat-button routerLink="/" data-testid="not-saved-bookshelf">{{
+      'app.notSaved.bookshelf' | transloco
+    }}</a>
+  } @else {
+    <a
+      mat-button
+      target="_blank"
+      rel="noopener"
+      data-testid="not-saved-help"
+      [href]="guideUrl"
+      >{{ 'app.notSaved.help' | transloco }}</a
+    >
+  }
+}

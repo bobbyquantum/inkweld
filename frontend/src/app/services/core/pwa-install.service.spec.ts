@@ -1,4 +1,4 @@
-import { provideZonelessChangeDetection } from '@angular/core';
+import { provideZonelessChangeDetection, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -10,6 +10,16 @@ import {
   PwaInstallService,
   resetEarlyInstallPrompt,
 } from './pwa-install.service';
+import {
+  type StorageConfigType,
+  StorageContextService,
+} from './storage-context.service';
+
+const IPHONE =
+  'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15';
+const MAC = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)';
+const SAFARI_ON_MAC = `${MAC} AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1 Safari/605.1.15`;
+const CHROME_ON_MAC = `${MAC} AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36`;
 
 function installEvent(
   outcome: 'accepted' | 'dismissed' = 'accepted'
@@ -21,9 +31,16 @@ function installEvent(
   });
 }
 
-function createService(): PwaInstallService {
+function createService(profile?: StorageConfigType): PwaInstallService {
   TestBed.configureTestingModule({
-    providers: [provideZonelessChangeDetection(), PwaInstallService],
+    providers: [
+      provideZonelessChangeDetection(),
+      PwaInstallService,
+      {
+        provide: StorageContextService,
+        useValue: { activeConfig: signal(profile && { type: profile }) },
+      },
+    ],
   });
   const service = TestBed.inject(PwaInstallService);
   service.initialize();
@@ -135,13 +152,50 @@ describe('PwaInstallService', () => {
   });
 
   it('shows Add to Home Screen instructions on iPhone', () => {
-    vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(
-      'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15'
-    );
+    vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(IPHONE);
     const service = createService();
 
     expect(service.mode()).toBe('ios');
     expect(service.showBanner()).toBe(true);
+  });
+
+  it.each([
+    ['local', 'home.installBanner.ownStorageBrowser'],
+    ['cloud', 'home.installBanner.ownStorageCloud'],
+    ['server', 'home.installBanner.ownStorageServer'],
+  ] as const)(
+    'says on an iPhone that the app starts empty (%s profile)',
+    (profile, key) => {
+      vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(IPHONE);
+
+      expect(createService(profile).ownStorageKey()).toBe(key);
+    }
+  );
+
+  it('says nothing about storage where the app shares it', () => {
+    const service = createService('local');
+    globalThis.dispatchEvent(installEvent());
+
+    expect(service.mode()).toBe('prompt');
+    expect(service.ownStorageKey()).toBeNull();
+  });
+
+  it.each([
+    [IPHONE, true],
+    [SAFARI_ON_MAC, true],
+    [CHROME_ON_MAC, false],
+  ])('knows an installed app with a storage of its own: %s', (ua, apart) => {
+    vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(ua);
+    expect(createService().runsApart()).toBe(false);
+
+    TestBed.resetTestingModule();
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn((query: string) => ({
+        matches: query === '(display-mode: standalone)',
+      }))
+    );
+    expect(createService().runsApart()).toBe(apart);
   });
 
   it('offers nothing when already running as an installed app', () => {

@@ -1,26 +1,26 @@
 /**
  * Per-document revision manifest.
  *
- * Reports the current server revision of every prose document in a project so a
- * client can skip WebSocket syncs for documents whose revision it has already
- * seen. Two runtimes are supported behind one signature:
+ * Reports the current server revision of every document in a project: the tree,
+ * the chapters and the worldbuilding entries, also those in the Trash. A client
+ * can skip WebSocket syncs for documents whose revision it has already seen,
+ * and notices when the server has lost something that the client still has. Two
+ * runtimes are supported behind one signature:
  *
- *  - **Bun/Node**: reads each document's latest LevelDB update clock via
+ *  - **Bun/Node**: reads each document's newest LevelDB update via
  *    `yjsService.getDocumentRevisions` (one reverse scan per document, no
  *    document loaded).
  *  - **Cloudflare Workers**: asks the project's Durable Object for the same
  *    data through its HTTP API (`GET /api/revisions`), which enumerates the
- *    project's `ITEM` elements and reads one storage row per document.
+ *    project's documents and reads one storage row of each.
  *
  * The token is opaque to callers — only ever compared to a token previously
  * received from the *same* deployment.
  */
 
-import { logger } from './logger.service';
 import type { DocumentManifest } from '../types/document-revision.types';
 import type { DurableObjectNamespace } from '../types/cloudflare';
-
-const revisionLog = logger.child('DocumentRevision');
+import { listProjectDocuments } from '../utils/project-documents';
 
 /** Minimal env bindings needed to reach the project's Durable Object. */
 export interface RevisionEnv {
@@ -33,7 +33,7 @@ function isCloudflareRuntime(env?: Partial<RevisionEnv>): boolean {
 }
 
 /**
- * Return the revision token for every prose (`ITEM`) document in a project.
+ * Return the revision token for every document in a project.
  *
  * A document that has never been persisted reports `revision: null`; a document
  * whose revision could not be read reports `unknown: true` so callers sync it
@@ -50,10 +50,9 @@ export async function getProjectDocumentRevisions(
   }
 
   const { yjsService } = await import('./yjs.service');
-  const elements = await yjsService.getElements(username, slug);
-  const documentIds = elements
-    .filter((element) => element.type === 'ITEM')
-    .map((element) => `${username}:${slug}:${element.id}`);
+  const projectKey = `${username}:${slug}`;
+  const { doc } = await yjsService.getDocument(`${projectKey}:elements/`);
+  const documentIds = listProjectDocuments(projectKey, doc);
   return {
     documents: await yjsService.getDocumentRevisions(username, slug, documentIds),
     unsaved: await yjsService.getUnsavedDocuments(username, slug),

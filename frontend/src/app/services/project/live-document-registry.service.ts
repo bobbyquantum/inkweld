@@ -3,6 +3,7 @@ import { Subject } from 'rxjs';
 import type * as Y from 'yjs';
 
 import { StorageContextService } from '../core/storage-context.service';
+import { DocumentStorageService } from '../local/document-storage.service';
 
 /**
  * ProseMirror-free view of the documents that currently have a live
@@ -21,6 +22,7 @@ import { StorageContextService } from '../core/storage-context.service';
 })
 export class LiveDocumentRegistryService {
   private readonly storageContext = inject(StorageContextService);
+  private readonly documentStorage = inject(DocumentStorageService);
   private readonly liveDocs = new Map<string, Y.Doc>();
 
   /**
@@ -80,9 +82,10 @@ export class LiveDocumentRegistryService {
   }
 
   /**
-   * Whether the y-indexeddb database named `dbName` holds at least one
-   * persisted update. Takes the database name as-is (no profile prefix is
-   * added), for docs whose storage name is not a prose document id.
+   * Whether the document database named `dbName` holds at least one persisted
+   * update, or gets one as soon as the browser accepts it. Takes the database
+   * name as-is (no profile prefix is added), for docs whose storage name is not
+   * a prose document id.
    *
    * A database that can't be read counts as empty, unless the caller has to
    * know the difference and asks for a rejection.
@@ -91,6 +94,7 @@ export class LiveDocumentRegistryService {
     dbName: string,
     unreadable: 'empty' | 'reject' = 'empty'
   ): Promise<boolean> {
+    if (this.documentStorage.heldText(dbName)) return Promise.resolve(true);
     return new Promise((resolve, reject) => {
       const fail = () => {
         if (unreadable === 'empty') resolve(false);
@@ -117,7 +121,7 @@ export class LiveDocumentRegistryService {
             return;
           }
 
-          // y-indexeddb stores persisted updates in the 'updates' store.
+          // Persisted updates are in the 'updates' store.
           // A schema-only database (created but never synced) has the store
           // but zero records. Check for at least one record.
           const storeName = 'updates';

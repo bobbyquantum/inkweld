@@ -1,11 +1,13 @@
 import { inject, Injectable } from '@angular/core';
 import { StorageContextService } from '@services/core/storage-context.service';
+import { StorageService } from '@services/local/storage.service';
 
 const DB_BASE_NAME = 'inkweld-cloud-sync';
 const STORE_NAME = 'files';
 
-function toError(reason: DOMException | null): Error {
-  return reason ?? new Error('IndexedDB request failed');
+/** Every path that starts with `prefix` */
+function startingWith(prefix: string): IDBKeyRange {
+  return IDBKeyRange.bound(prefix, `${prefix}\uffff`);
 }
 
 /**
@@ -34,69 +36,36 @@ export interface CloudFileRecord {
   providedIn: 'root',
 })
 export class CloudSyncStateService {
+  private readonly storage = inject(StorageService);
   private readonly storageContext = inject(StorageContextService);
-  private db: IDBDatabase | null = null;
-  private dbName: string | null = null;
-  private opening: Promise<IDBDatabase> | null = null;
+  /** The database that was opened for the active profile */
+  private ownDbName: string | null = null;
 
   async get(path: string): Promise<CloudFileRecord | null> {
     const db = await this.ensureDb();
-    return new Promise((resolve, reject) => {
-      const request = db
-        .transaction(STORE_NAME, 'readonly')
-        .objectStore(STORE_NAME)
-        .get(path);
-      request.onsuccess = () =>
-        resolve((request.result as CloudFileRecord | undefined) ?? null);
-      request.onerror = () => reject(toError(request.error));
-    });
+    return (
+      (await this.storage.get<CloudFileRecord>(db, STORE_NAME, path)) ?? null
+    );
   }
 
   async set(record: CloudFileRecord): Promise<void> {
-    const db = await this.ensureDb();
-    return new Promise((resolve, reject) => {
-      const tx = db.transaction(STORE_NAME, 'readwrite');
-      tx.objectStore(STORE_NAME).put(record);
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(toError(tx.error));
-    });
+    await this.storage.put(await this.ensureDb(), STORE_NAME, record);
   }
 
   async delete(path: string): Promise<void> {
-    const db = await this.ensureDb();
-    return new Promise((resolve, reject) => {
-      const tx = db.transaction(STORE_NAME, 'readwrite');
-      tx.objectStore(STORE_NAME).delete(path);
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(toError(tx.error));
-    });
+    await this.storage.delete(await this.ensureDb(), STORE_NAME, path);
   }
 
   /** All records whose path starts with `prefix` */
   async listByPrefix(prefix: string): Promise<CloudFileRecord[]> {
     const db = await this.ensureDb();
-    return new Promise((resolve, reject) => {
-      const range = IDBKeyRange.bound(prefix, `${prefix}￿`);
-      const request = db
-        .transaction(STORE_NAME, 'readonly')
-        .objectStore(STORE_NAME)
-        .getAll(range);
-      request.onsuccess = () => resolve(request.result as CloudFileRecord[]);
-      request.onerror = () => reject(toError(request.error));
-    });
+    return this.storage.getAll(db, STORE_NAME, startingWith(prefix));
   }
 
   /** Forget every record under a prefix (project deleted or reset) */
   async deleteByPrefix(prefix: string): Promise<void> {
     const db = await this.ensureDb();
-    return new Promise((resolve, reject) => {
-      const tx = db.transaction(STORE_NAME, 'readwrite');
-      tx.objectStore(STORE_NAME).delete(
-        IDBKeyRange.bound(prefix, `${prefix}￿`)
-      );
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(toError(tx.error));
-    });
+    await this.storage.delete(db, STORE_NAME, startingWith(prefix));
   }
 
   /**
@@ -109,55 +78,27 @@ export class CloudSyncStateService {
     if (dbName === this.storageContext.prefixDbName(DB_BASE_NAME)) {
       return (await this.get(path)) !== null;
     }
-    const db = await openStateDb(dbName);
     try {
-      return await new Promise((resolve, reject) => {
-        const request = db
-          .transaction(STORE_NAME, 'readonly')
-          .objectStore(STORE_NAME)
-          .get(path);
-        request.onsuccess = () => resolve(request.result !== undefined);
-        request.onerror = () => reject(toError(request.error));
-      });
+      const db = await this.open(dbName);
+      return (await this.storage.get(db, STORE_NAME, path)) !== undefined;
     } finally {
-      db.close();
+      this.storage.closeDatabase(dbName);
     }
   }
 
+  /** The active profile's database. StorageService keeps the connection. */
   private ensureDb(): Promise<IDBDatabase> {
-    const wanted = this.storageContext.prefixDbName(DB_BASE_NAME);
-    if (this.db && this.dbName === wanted) return Promise.resolve(this.db);
-    if (this.opening && this.dbName === wanted) return this.opening;
-
-    // Context switched (different account): drop the old handle
-    this.db?.close();
-    this.db = null;
-    this.dbName = wanted;
-    this.opening = openStateDb(wanted).then(
-      db => {
-        this.db = db;
-        this.opening = null;
-        return db;
-      },
-      (error: unknown) => {
-        this.opening = null;
-        throw error;
-      }
-    );
-    return this.opening;
+    const dbName = this.storageContext.prefixDbName(DB_BASE_NAME);
+    // Context switched (different account): drop the old connection
+    if (this.ownDbName && this.ownDbName !== dbName) {
+      this.storage.closeDatabase(this.ownDbName);
+    }
+    this.ownDbName = dbName;
+    return this.open(dbName);
   }
-}
 
-function openStateDb(name: string): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
-    const request = indexedDB.open(name, 1);
-    request.onupgradeneeded = () => {
-      const db = request.result;
-      if (!db.objectStoreNames.contains(STORE_NAME)) {
-        db.createObjectStore(STORE_NAME, { keyPath: 'path' });
-      }
-    };
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(toError(request.error));
-  });
+  private open(dbName: string): Promise<IDBDatabase> {
+    const stores = { [STORE_NAME]: 'path' };
+    return this.storage.initializeDatabase({ dbName, version: 1, stores });
+  }
 }

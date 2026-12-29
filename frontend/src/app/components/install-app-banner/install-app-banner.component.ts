@@ -4,6 +4,8 @@ import { MatIconModule } from '@angular/material/icon';
 import { TranslocoModule } from '@jsverse/transloco';
 import { PwaInstallService } from '@services/core/pwa-install.service';
 
+import { APPLE_INSTALL_GUIDE_PATH, docsUrl } from '../../config/docs-links';
+
 /**
  * Home-screen card offering to install Inkweld as an app. Renders nothing
  * unless {@link PwaInstallService.showBanner} is true.
@@ -17,6 +19,7 @@ import { PwaInstallService } from '@services/core/pwa-install.service';
 })
 export class InstallAppBannerComponent {
   protected readonly pwaInstall = inject(PwaInstallService);
+  protected readonly guideUrl = docsUrl(APPLE_INSTALL_GUIDE_PATH);
 
   protected install(): void {
     void this.pwaInstall.install();

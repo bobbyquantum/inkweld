@@ -48,6 +48,7 @@ Your work saves automatically:
   - **Syncing…**: A save is in progress
   - **Offline - changes saved locally**: Your edits are stored on this device and will sync when you reconnect
   - **Unable to connect to server**: The server could not be reached; your edits are still kept on this device
+- If the browser can't store your changes, for example because the disk is full, a [red bar at the top](../organizing/local-first-design#when-the-browser-doesnt-save) says so
 
 ## The Toolbar
 

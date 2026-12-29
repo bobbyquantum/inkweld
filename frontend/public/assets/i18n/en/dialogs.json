@@ -218,7 +218,8 @@
     "newerVersion": "This archive was made by a newer version of Inkweld. Update Inkweld, then try again.",
     "unsupportedVersion": "This archive was made by a version of Inkweld that can no longer be imported.",
     "startingImport": "Starting import...",
-    "nothingImported": "Something went wrong and nothing was imported. Try again."
+    "nothingImported": "Something went wrong and nothing was imported. Try again.",
+    "storageFull": "This browser has no room for the project, so nothing was imported. Free some disk space, then try again."
   },
   "localCopy": {
     "onlyHere": "What is listed here exists only on this device, and will be deleted for good. Export anything you want to keep first.",

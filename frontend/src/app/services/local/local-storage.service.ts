@@ -109,9 +109,7 @@ export class LocalStorageService {
   private readonly http = inject(HttpClient);
   private readonly storageService = inject(StorageService);
   private readonly storageContext = inject(StorageContextService);
-  private db: IDBDatabase | null = null;
-  private initPromise: Promise<IDBDatabase> | null = null;
-  /** Name of the database `db` holds (or is opening) */
+  /** The media database that was opened for the active profile */
   private ownDbName: string | null = null;
 
   /** Cache of active blob URLs to prevent memory leaks */
@@ -136,37 +134,16 @@ export class LocalStorageService {
     };
   }
 
-  /**
-   * Initialize the media database. Called automatically on first use.
-   */
+  /** The active profile's media database. StorageService keeps the connection. */
   private ensureDb(): Promise<IDBDatabase> {
     const config = this.dbConfig;
     // The move to a server switches profiles without a reload: read the
     // active profile's media, not the one opened before the switch
     if (this.ownDbName && this.ownDbName !== config.dbName) {
       this.storageService.closeDatabase(this.ownDbName);
-      this.db = null;
-      this.initPromise = null;
-      this.ownDbName = null;
     }
-
-    if (this.db) {
-      return Promise.resolve(this.db);
-    }
-
-    if (this.initPromise) {
-      return this.initPromise;
-    }
-
     this.ownDbName = config.dbName;
-    this.initPromise = this.storageService
-      .initializeDatabase(config)
-      .then(db => {
-        this.db = db;
-        return db;
-      });
-
-    return this.initPromise;
+    return this.storageService.initializeDatabase(config);
   }
 
   /**

@@ -84,6 +84,7 @@ import {
 } from '../../models/schema-types';
 import { CanvasTabComponent } from '../../pages/project/tabs/canvas/canvas-tab.component';
 import { DialogGatewayService } from '../../services/core/dialog-gateway.service';
+import { DocumentStorageService } from '../../services/local/document-storage.service';
 import { ProjectStateService } from '../../services/project/project-state.service';
 import { ElementSyncProviderFactory } from '../../services/sync/element-sync-provider.factory';
 import { TagService } from '../../services/tag/tag.service';
@@ -310,6 +311,7 @@ export class WorldbuildingEditorComponent implements OnDestroy {
   private readonly elementRefService = inject(ElementRefService);
   private readonly relationshipFieldService = inject(RelationshipFieldService);
   private readonly schemaEditService = inject(SchemaEditService);
+  private readonly documentStorage = inject(DocumentStorageService);
   private readonly injector = inject(Injector);
 
   /**
@@ -403,7 +405,11 @@ export class WorldbuildingEditorComponent implements OnDestroy {
       case DocumentSyncState.Syncing:
         return this.transloco.translate('worldbuilding.editor.syncSyncing');
       case DocumentSyncState.Local:
-        return this.transloco.translate('worldbuilding.editor.syncLocal');
+        return this.transloco.translate(
+          this.documentStorage.isNotSaving()
+            ? 'app.notSaved.status'
+            : 'worldbuilding.editor.syncLocal'
+        );
       default:
         return this.transloco.translate('worldbuilding.editor.syncUnavailable');
     }
