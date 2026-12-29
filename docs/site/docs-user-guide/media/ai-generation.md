@@ -30,11 +30,13 @@ The dialog has three steps:
 
 Select up to four worldbuilding elements to include as context. For each element, toggle what to send to the AI:
 
-- **Reference** — Include the element's existing image, if it has one
+- **Reference** — Include the element's existing image, if it has one, so that a character keeps their looks. Not every model can use it: the next step says so under **Model Profile**
 - **Description** — Include the description text
 - **Data** — Include structured field data
 
-This helps the AI understand your characters, locations, etc. You can skip this step if you prefer to write your prompt from scratch. Whatever you select here, together with your prompt, is sent to the AI provider your administrator has configured, even if you take it out of the prompt in the next step. So turn off here what you don't want shared.
+This helps the AI understand your characters, locations, etc. You can skip this step if you prefer to write your prompt from scratch.
+
+The next step fills the prompt in with the descriptions and data. What you take out of it there isn't sent. If you write a prompt of your own instead, the descriptions and data go along beside it. All of it goes to the AI provider your administrator has configured, so turn off here what you don't want shared.
 
 <ThemedImage
   src="/img/features/image-generation-dialog"
@@ -93,6 +95,7 @@ If your device has no room for a finished image, make some room and click **Save
 
 - **No Generate with AI option**: Check that you have chosen **Allow AI** in **Settings → General** and that you are using a server profile. If so, ask your administrator whether AI is turned on.
 - **Generation failed**: Check your connection, or the AI service may be temporarily unavailable.
+- **A message about reference images**: The model takes fewer of them than you turned on, or can't use one of them. Go back to **Context** and turn **Reference** off where the message says so.
 - **Poor results**: Be more specific in your prompt. Results vary each generation.
 
 :::note

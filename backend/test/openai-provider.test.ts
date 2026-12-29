@@ -127,20 +127,28 @@ describe('OpenAIImageProvider', () => {
     let server: ReturnType<typeof Bun.serve>;
     let redirect: { mockRestore(): void };
     let asked: Record<string, unknown>[];
+    let paths: string[];
     /** What the server sends for a stream, and how long it takes over the end. */
     let events: object[];
     let lastsMs: number;
+    /** How the server answers a request with reference images, when it doesn't take any. */
+    let refusal: (() => Response) | undefined;
 
     beforeEach(() => {
       asked = [];
+      paths = [];
       events = [];
       lastsMs = 0;
+      refusal = undefined;
       server = Bun.serve({
         port: 0,
         fetch: async (req) => {
-          const body = (await req.json()) as { stream?: boolean };
-          asked.push(body);
-          if (!body.stream) {
+          if (refusal && req.url.endsWith('/images/edits')) return refusal();
+          const isForm = req.headers.get('content-type')?.startsWith('multipart/form-data');
+          const body = isForm ? await readForm(req) : ((await req.json()) as object);
+          asked.push(body as Record<string, unknown>);
+          paths.push(new URL(req.url).pathname);
+          if (!('stream' in body && body.stream)) {
             return Response.json({
               created: 1,
               data: [{ b64_json: 'AAAA' }, { b64_json: 'BBBB' }],
@@ -171,7 +179,110 @@ describe('OpenAIImageProvider', () => {
       server.stop(true);
     });
 
+    /** The fields of a form, with every image as its type and its text. */
+    async function readForm(req: Request): Promise<object> {
+      const form = await req.formData();
+      const { 'image[]': _, prompt, ...fields } = Object.fromEntries(form);
+      const images = form.getAll('image[]') as unknown as File[];
+      const shown = await Promise.all(
+        images.map(async (image) => `${image.name} ${image.type} ${await image.text()}`)
+      );
+      // A form ends its lines like a mail
+      return { ...fields, prompt: String(prompt).replaceAll('\r\n', '\n'), images: shown };
+    }
+
     const stream = () => Array.fromAsync(provider.generateStream(request));
+
+    const withReferences: ResolvedImageRequest = {
+      ...request,
+      referenceImages: [
+        {
+          name: 'Elara',
+          type: 'Character',
+          data: Buffer.from('elara').toString('base64'),
+          mimeType: 'image/jpeg',
+          source: 'media://elara.jpg',
+        },
+        {
+          name: 'Theron',
+          type: 'Character',
+          data: Buffer.from('theron').toString('base64'),
+          mimeType: 'image/webp',
+          source: 'media://theron.webp',
+        },
+      ],
+    };
+    const PROMPT_WITH_REFERENCES =
+      'Reference images: image 1 shows "Elara" (Character), image 2 shows "Theron" (Character). Keep what they look like.\n\na lighthouse';
+
+    it('sends reference images along to be edited, and says who they show', async () => {
+      const { data } = await provider.generate({ ...withReferences, n: 2 });
+
+      expect(paths).toEqual(['/v1/images/edits']);
+      expect(asked).toEqual([
+        {
+          prompt: PROMPT_WITH_REFERENCES,
+          model: 'gpt-image-2.6-flare',
+          n: '2',
+          size: '1024x1024',
+          quality: 'high',
+          output_format: 'png',
+          images: ['image-1.jpeg image/jpeg elara', 'image-2.webp image/webp theron'],
+        },
+      ]);
+      expect(data.map((picture) => picture.b64Json)).toEqual(['AAAA', 'BBBB']);
+    });
+
+    it('streams a picture that goes by reference images', async () => {
+      events = [
+        { type: 'image_edit.partial_image', b64_json: 'AAAA', partial_image_index: 0 },
+        { type: 'image_edit.completed', b64_json: 'BBBB' },
+      ];
+
+      const [preview, end] = await Array.fromAsync(provider.generateStream(withReferences));
+
+      expect(paths).toEqual(['/v1/images/edits']);
+      expect(asked[0]).toMatchObject({
+        prompt: PROMPT_WITH_REFERENCES,
+        stream: 'true',
+        partial_images: '2',
+        images: ['image-1.jpeg image/jpeg elara', 'image-2.webp image/webp theron'],
+      });
+      expect(preview).toEqual({ type: 'partial_image', b64Json: 'AAAA', partialImageIndex: 0 });
+      expect(end).toMatchObject({ type: 'completed', result: { data: [{ b64Json: 'BBBB' }] } });
+    });
+
+    const NO_REFERENCES =
+      "This model can't use reference images. Switch them off, or choose another image profile.";
+
+    it.each([
+      ['has no address for them', () => new Response(null, { status: 404 }), NO_REFERENCES],
+      [
+        'only knows other ways to ask',
+        () => Response.json({ detail: 'Method Not Allowed' }, { status: 405 }),
+        NO_REFERENCES,
+      ],
+      [
+        "doesn't know the model",
+        () =>
+          Response.json(
+            { error: { message: 'No such model', code: 'model_not_found' } },
+            { status: 404 }
+          ),
+        'Failed to generate image with OpenAI: 404 No such model',
+      ],
+    ])('says why reference images are refused by a server that %s', async (_why, answer, told) => {
+      refusal = answer;
+
+      const [streamed] = await Array.fromAsync(provider.generateStream(withReferences));
+      const failure = await provider.generate(withReferences).catch((error: Error) => error);
+
+      expect(streamed).toEqual({ type: 'error', error: told });
+      expect(failure).toMatchObject({
+        name: told === NO_REFERENCES ? 'BadRequestError' : 'Error',
+        message: told,
+      });
+    });
 
     it('streams one picture with previews', async () => {
       events = [

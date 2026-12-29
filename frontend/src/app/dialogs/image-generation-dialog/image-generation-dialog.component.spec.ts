@@ -18,6 +18,7 @@ import {
   ImageProviderType,
   type PublicImageModelProfile,
   PublicImageModelProfileProvider,
+  WorldbuildingContextRole,
 } from '../../../api-client/model/models';
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
 import { type WorldbuildingElementSelection } from '../../components/worldbuilding-element-selector/worldbuilding-element-selector.component';
@@ -1727,6 +1728,30 @@ describe('ImageGenerationDialogComponent', () => {
       expect(component.negativePrompt()).toBe('people');
     });
 
+    it('should not send an image that was switched off', async () => {
+      const element = (elementId: string, role: WorldbuildingContextRole) => ({
+        elementId,
+        name: elementId,
+        type: 'Character',
+        role,
+        data: {},
+      });
+      await createDialog({
+        retryOf: {
+          ...failed,
+          request: {
+            ...failed.request,
+            worldbuildingContext: [
+              element('ada', WorldbuildingContextRole.Reference),
+              element('ben', WorldbuildingContextRole.Subject),
+            ],
+          },
+        },
+      });
+
+      expect(component.withoutReferenceIds).toEqual(['ben']);
+    });
+
     it('should keep the failed one until images are asked for again', () => {
       expect(generationService.removeJob).not.toHaveBeenCalled();
 
@@ -1925,6 +1950,35 @@ describe('ImageGenerationDialogComponent', () => {
       expect(component.isAboutFormerChoice()).toBe(false);
     });
 
+    describe('what the server tells the model beside it', () => {
+      const facts = () => {
+        component.generate();
+        return generationService.startGeneration.mock.lastCall?.[1].worldbuildingContext?.map(
+          ({ data }) => data
+        );
+      };
+
+      it('should be nothing that the prompt was filled in with', () => {
+        choose({ ...ada, description: 'A sailor from Port Vane.' }, ben);
+
+        expect(facts()).toEqual([{}, {}]);
+      });
+
+      it('should not be a line that a person took out', () => {
+        choose({ ...ada, description: 'A sailor from Port Vane.' });
+        component.setPrompt('Ada, at sea\nA sailor from Port Vane.');
+
+        expect(facts()).toEqual([{}]);
+      });
+
+      it('should be what a text of their own leaves out', () => {
+        choose(ada, ben);
+        component.setPrompt('Ada in the rain\n\nBen\nHair: grey');
+
+        expect(facts()).toEqual([{ Hair: 'red' }, {}]);
+      });
+    });
+
     it('should add them to the text for a cover', async () => {
       await createDialog({ forCover: true });
       const cover = component.prompt();
@@ -2007,22 +2061,23 @@ describe('ImageGenerationDialogComponent', () => {
     });
   });
 
+  const hero = {
+    id: 'hero',
+    name: 'Hero',
+    type: 'WORLDBUILDING',
+    schemaId: 'character-v1',
+    typeLabel: 'Character',
+    hasImage: true,
+    imageUrl: 'media://img-hero.png',
+    includeReference: true,
+    includeDescription: false,
+    includeData: false,
+  };
+
   it('should preview reference pictures from their resolved address', async () => {
     const resolve = vi
       .spyOn(TestBed.inject(AppearanceService), 'resolveImageReference')
       .mockResolvedValue('blob:hero');
-    const hero = {
-      id: 'hero',
-      name: 'Hero',
-      type: 'WORLDBUILDING',
-      schemaId: 'character-v1',
-      typeLabel: 'Character',
-      hasImage: true,
-      imageUrl: 'media://img-hero.png',
-      includeReference: true,
-      includeDescription: false,
-      includeData: false,
-    };
 
     component.onWorldbuildingSelectionChange({ elements: [hero] });
     await flushPromises();
@@ -2036,6 +2091,75 @@ describe('ImageGenerationDialogComponent', () => {
       'media://img-hero.png',
       'testuser',
       'test-project'
+    );
+  });
+
+  describe('models that take no reference images', () => {
+    const query = (selector: string) =>
+      (fixture.nativeElement as HTMLElement).querySelector(selector);
+    const hint = () =>
+      query('[data-testid="image-gen-profile-hint"]')?.textContent.trim();
+
+    async function open(...supportsImageInput: boolean[]): Promise<void> {
+      imageProfilesService.listImageProfiles.mockReturnValue(
+        of(
+          supportsImageInput.map((supports, index) => ({
+            ...mockProfiles[0],
+            id: `profile-${index}`,
+            supportsImageInput: supports,
+          }))
+        ) as never
+      );
+      await createDialog({});
+      vi.spyOn(
+        TestBed.inject(AppearanceService),
+        'resolveImageReference'
+      ).mockResolvedValue('blob:hero');
+      fixture.detectChanges();
+      await flushPromises();
+      component.onWorldbuildingSelectionChange({ elements: [hero] });
+      component.goToPromptStage();
+      await flushPromises();
+      fixture.detectChanges();
+    }
+
+    it('should be told apart from those that do', async () => {
+      await open(false, true);
+
+      expect(component.canUseReferences()).toBe(true);
+      expect(hint()).toMatch(
+        /This model can't use reference images, so it only gets the text\.$/
+      );
+      expect(query('.image-preview-trigger')).toBeNull();
+
+      component.onProfileChange(component.profiles()[1]);
+      fixture.detectChanges();
+
+      expect(hint()).toMatch(/Can use reference images$/);
+      expect(query('.image-preview-trigger')).not.toBeNull();
+    });
+
+    it('should not be mentioned when there is no image to send', async () => {
+      await open(false, true);
+
+      component.onWorldbuildingSelectionChange({
+        elements: [{ ...hero, includeReference: false }],
+      });
+      fixture.detectChanges();
+
+      expect(hint()).toBe('');
+    });
+
+    it.each([true, false])(
+      'should be told apart when there is only one model: %s',
+      async supports => {
+        await open(supports);
+
+        expect(component.canUseReferences()).toBe(supports);
+        expect(query('.single-profile-info')?.textContent).toMatch(
+          supports ? /Can use reference images/ : /^\s*Test Profile 1\s*$/
+        );
+      }
     );
   });
 

@@ -172,7 +172,7 @@ For image editing with references:
       '@cf/black-forest-labs/flux-2-dev', // Workers AI dev
     ],
     maxPromptChars: 3000,
-    maxInputImages: 2,
+    maxInputImages: 4,
     supportsImageInput: true,
     /** Workers AI FLUX.2 models require multipart/form-data format */
     requiresMultipart: true,
@@ -219,6 +219,50 @@ export function findModelLimits(modelId: string, provider?: string): ModelLimits
     }
   }
   return undefined;
+}
+
+/** How many reference images can go along with one prompt, and how large. */
+export interface ReferenceImageRules {
+  count: number;
+  /** The longest side that is accepted, in pixels, where there is such a limit */
+  maxEdge?: number;
+}
+
+/**
+ * What each service accepts, unless its model is listed above with a number of
+ * its own. Stable Diffusion and the older models of Workers AI start from one
+ * image and change it. Last checked in December 2026.
+ *
+ * https://developers.openai.com/api/reference/resources/images/methods/edit/
+ * https://openrouter.ai/docs/api/api-reference/images/generate-an-image
+ * https://developers.cloudflare.com/workers-ai/models/flux-2-klein-4b/
+ */
+const REFERENCE_IMAGE_RULES: Record<ImageProviderType, ReferenceImageRules> = {
+  openai: { count: 16 },
+  openrouter: { count: 16 },
+  falai: { count: 16 },
+  workersai: { count: 1, maxEdge: 511 },
+  'stable-diffusion': { count: 1 },
+  comfyui: { count: 1 },
+};
+
+/** The reference images that a model accepts, if it accepts any. */
+export function referenceImageRules(
+  provider: ImageProviderType,
+  modelId: string
+): ReferenceImageRules {
+  const rules = REFERENCE_IMAGE_RULES[provider];
+  return { ...rules, count: findModelLimits(modelId, provider)?.maxInputImages ?? rules.count };
+}
+
+/** Says that a model takes no reference images. */
+export const NO_REFERENCES_MESSAGE =
+  "This model can't use reference images. Switch them off, or choose another image profile.";
+
+/** Say that a request has more reference images than its model accepts. */
+export function referenceLimitMessage(count: number): string {
+  const accepted = count === 1 ? '1 reference image' : `${count} reference images`;
+  return `This model accepts only ${accepted}. Switch the others off.`;
 }
 
 /**
@@ -272,19 +316,19 @@ export function normalizeSize(
 }
 
 /**
- * Reference/input image for image-to-image or style reference.
- * This is an internal type - reference images are loaded server-side
- * from worldbuilding elements with role "reference".
+ * The image of a worldbuilding element that goes along with the prompt. The
+ * server reads it from the project (`utils/reference-image-loader.ts`).
  */
 export interface ReferenceImage {
-  /** Base64-encoded image data (with or without data URL prefix) */
+  /** The element that it shows, and what kind of element that is */
+  name: string;
+  type: string;
+  /** Base64-encoded, without a `data:` prefix */
   data: string;
-  /** MIME type (e.g., 'image/png', 'image/jpeg') */
-  mimeType?: string;
-  /** Role of this reference image */
-  role?: 'style' | 'subject' | 'composition' | 'reference';
-  /** Optional weight/strength for this reference (0-1) */
-  weight?: number;
+  /** PNG, JPEG or WebP */
+  mimeType: string;
+  /** Where the element keeps it, for the audit log */
+  source: string;
 }
 
 /**
@@ -307,7 +351,7 @@ export interface ImageGenerateRequest {
   style?: ImageStyle;
   /** Negative prompt (for Stable Diffusion and ComfyUI) */
   negativePrompt?: string;
-  /** Worldbuilding elements context - elements with role 'reference' will have images loaded server-side */
+  /** Worldbuilding elements context - the image of an element with role 'reference' goes along */
   worldbuildingContext?: WorldbuildingContext[];
 }
 
@@ -335,7 +379,7 @@ export interface ResolvedImageRequest {
   negativePrompt?: string;
   /** Worldbuilding elements context */
   worldbuildingContext?: WorldbuildingContext[];
-  /** Reference images for image-to-image or style guidance */
+  /** The images of elements that the new one goes by, in the order the prompt names them */
   referenceImages?: ReferenceImage[];
   /** Profile-specific model config options */
   options?: Record<string, unknown>;

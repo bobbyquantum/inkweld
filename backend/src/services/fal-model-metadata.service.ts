@@ -83,6 +83,7 @@ export interface PropertySchema {
   minimum?: number;
   maximum?: number;
   items?: PropertySchema;
+  maxItems?: number;
   properties?: Record<string, PropertySchema>;
   $ref?: string;
   oneOf?: PropertySchema[];
@@ -133,6 +134,7 @@ export async function fetchFalModels(options: {
   cursor?: string;
   status?: 'active' | 'deprecated';
   q?: string;
+  signal?: AbortSignal;
 }): Promise<FalModelsResponse> {
   const params = new URLSearchParams();
 
@@ -173,8 +175,12 @@ export async function fetchFalModels(options: {
     headers['Authorization'] = `Key ${options.apiKey}`;
   }
 
-  const response = await fetch(url, { headers });
+  const response = await fetch(url, { headers, signal: options.signal });
 
+  // Asked for one model by name, Fal.ai may also say this way that there is none
+  if (response.status === 404 && options.endpointId) {
+    return { models: [], has_more: false, next_cursor: null };
+  }
   if (!response.ok) {
     throw new Error(`Fal.ai API error: ${response.status} ${response.statusText}`);
   }
@@ -187,13 +193,15 @@ export async function fetchFalModels(options: {
  */
 export async function fetchFalModelWithSchema(
   endpointId: string,
-  apiKey?: string
+  apiKey?: string,
+  signal?: AbortSignal
 ): Promise<FalModelMetadata | null> {
   const response = await fetchFalModels({
     apiKey,
     endpointId,
     expand: ['openapi-3.0'],
     limit: 1,
+    signal,
   });
 
   return response.models[0] ?? null;

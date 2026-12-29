@@ -159,6 +159,14 @@ h2[mat-dialog-title] {
     color: var(--sys-on-surface);
   }
 
+  .profile-hint {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 0.875rem;
+    color: var(--sys-on-surface-variant);
+  }
+
   .hint-icon {
     font-size: 18px;
     width: 18px;

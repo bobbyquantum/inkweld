@@ -18,7 +18,7 @@ import {
   type ImageModelInfo,
   ImageProviderType,
 } from 'api-client';
-import { of, Subject, throwError } from 'rxjs';
+import { NEVER, type Observable, of, Subject, throwError } from 'rxjs';
 import { vi } from 'vitest';
 
 import { translocoTestProvider } from '../../../../../testing/transloco-test-provider';
@@ -99,7 +99,10 @@ describe('ImageProfileDialogComponent', () => {
   const listedModels = (...ids: string[]) =>
     of({ models: ids.map(id => ({ id, name: id })), cached: false });
 
-  const createComponent = async (data: ImageProfileDialogData) => {
+  const createComponent = async (
+    data: ImageProfileDialogData,
+    modelMetadata: Observable<Partial<FalaiModelMetadata>> = NEVER
+  ) => {
     mockDialogRef = { close: vi.fn() };
     mockAiImageService = {
       getDefaultTextToImageModels: vi.fn().mockReturnValue(
@@ -130,7 +133,7 @@ describe('ImageProfileDialogComponent', () => {
       getWorkersAiImageModels: vi
         .fn()
         .mockReturnValue(of({ models: mockImageModels, cached: false })),
-      getFalaiModelMetadata: vi.fn(),
+      getFalaiModelMetadata: vi.fn().mockReturnValue(modelMetadata),
     };
 
     await TestBed.configureTestingModule({
@@ -311,6 +314,25 @@ describe('ImageProfileDialogComponent', () => {
       );
     });
   });
+
+  it.each(['openai', 'openrouter', 'falai', 'stable-diffusion', 'workersai'])(
+    'should let an administrator say whether a model of %s takes images',
+    async provider => {
+      await createComponent({ mode: 'create', providers: mockProviders });
+      component.form.provider().value.set(provider);
+      component.onProviderChange();
+      fixture.detectChanges();
+      const before = component.model().supportsImageInput;
+
+      (fixture.nativeElement as HTMLElement)
+        .querySelector<HTMLButtonElement>(
+          '[data-testid="profile-image-input-toggle"] button'
+        )
+        ?.click();
+
+      expect(component.model().supportsImageInput).toBe(!before);
+    }
+  );
 
   describe('sizes management', () => {
     beforeEach(async () => {
@@ -636,12 +658,18 @@ describe('ImageProfileDialogComponent', () => {
       usesAspectRatioOnly: false,
       creditCost: 1,
     };
-    const edit = (changes: Partial<AdminImageModelProfile> = {}) =>
-      createComponent({
-        mode: 'edit',
-        profile: { ...profile, ...changes },
-        providers: mockProviders,
-      });
+    const edit = (
+      changes: Partial<AdminImageModelProfile> = {},
+      modelMetadata?: Observable<Partial<FalaiModelMetadata>>
+    ) =>
+      createComponent(
+        {
+          mode: 'edit',
+          profile: { ...profile, ...changes },
+          providers: mockProviders,
+        },
+        modelMetadata
+      );
     const setSize = (row: number, size: string) =>
       component.model.update(m => ({
         ...m,
@@ -662,6 +690,31 @@ describe('ImageProfileDialogComponent', () => {
         fixture.nativeElement as HTMLElement
       ).querySelector<HTMLInputElement>('[data-testid="profile-model-input"]');
       expect(input?.value).toBe('vendor/covers');
+    });
+
+    it('should show the type of a model that makes images from a text and takes others along', async () => {
+      const metadata = new Subject<{ category: string }>();
+      await edit({}, metadata);
+      expect(component.selectedFalaiCategory()).toBe('image-to-image');
+
+      metadata.next({ category: 'text-to-image' });
+      metadata.complete();
+      await fixture.whenStable();
+
+      expect(component.selectedFalaiCategory()).toBe('text-to-image');
+      expect(saved()).toMatchObject({ supportsImageInput: true });
+    });
+
+    it('should keep a type that was chosen while the model was looked up', async () => {
+      const metadata = new Subject<{ category: string }>();
+      await edit({}, metadata);
+
+      component.onFalaiCategoryChange('image-to-image');
+      metadata.next({ category: 'text-to-image' });
+      metadata.complete();
+      await fixture.whenStable();
+
+      expect(component.selectedFalaiCategory()).toBe('image-to-image');
     });
 
     it('should save an unchanged profile as it was', async () => {
@@ -801,6 +854,25 @@ describe('ImageProfileDialogComponent', () => {
       expect(value.usesAspectRatioOnly).toBe(true);
       expect(value.supportsCustomResolutions).toBe(false);
     });
+
+    it.each([
+      [FalaiModelMetadataSizeMode.AspectRatio, ['1:1@1K']],
+      [FalaiModelMetadataSizeMode.Unknown, []],
+    ])(
+      'should note that a model takes images, its sizes being %s',
+      async (sizeMode, supportedSizes) => {
+        mockAiProvidersService.getFalaiModelMetadata.mockReturnValue(
+          of(metadata({ sizeMode, supportedSizes, supportsImageInput: true }))
+        );
+
+        chooseModel('google/nano-banana-2.1', 'Nano Banana 2.1');
+        await vi.waitFor(() => {
+          expect(component.isLoadingModelMetadata()).toBe(false);
+        });
+
+        expect(component.model().supportsImageInput).toBe(true);
+      }
+    );
 
     it('should mark a dimensions model as supporting custom resolutions', async () => {
       mockAiProvidersService.getFalaiModelMetadata.mockReturnValue(

@@ -61,24 +61,39 @@ To create a profile:
 
 Which fields appear depends on the provider:
 
-| Field                                  | Applies to                             | What it does                                                                                                                                                                                         |
-| -------------------------------------- | -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Model Type**                         | Fal.ai                                 | **Text to Image** or **Image to Image**. Choose it first; it filters the model list and sets **Supports Image Input**.                                                                               |
-| **Model**                              | OpenAI, OpenRouter, Fal.ai, Workers AI | Search the provider's live list, or type an ID that isn't in it. Use the refresh button if the list is empty or your API key just changed. With OpenAI, the models Inkweld knows by name come first. |
-| **Checkpoint**                         | ComfyUI                                | The checkpoint's file name, as ComfyUI lists it.                                                                                                                                                     |
-| **Workflow in API format**             | ComfyUI                                | Your own workflow, see [below](#comfyui).                                                                                                                                                            |
-| **Model ID**                           | Stable Diffusion                       | Typed in by hand: the model identifier from your Stable Diffusion API.                                                                                                                               |
-| **Enabled**                            | All                                    | Whether users can pick the profile. Same switch as on the profile card.                                                                                                                              |
-| **Supports Image Input**               | All except OpenRouter                  | Lets users attach reference images. OpenRouter sets this automatically.                                                                                                                              |
-| **Custom Resolutions**                 | All except OpenRouter                  | Stored with the profile, but has no effect yet: users still pick a listed size.                                                                                                                      |
-| **Aspect Ratio Only**                  | All except OpenRouter                  | For models that accept an aspect ratio (such as 16:9) rather than pixel dimensions; the size list then shows ratios.                                                                                 |
-| **Supported Sizes** / **Default Size** | All except OpenRouter                  | Sizes users can choose, and the one pre-selected: pixels (`1024x1024`), a ratio (`16:9`), or `auto` to let the model choose. OpenRouter models use fixed aspect ratios, configured automatically.    |
-| **Sort Order**                         | All                                    | Lower numbers appear first in the user's profile list.                                                                                                                                               |
-| **Advanced: Model Config JSON**        | All                                    | Provider-specific options as a JSON object, for example `{"quality": "medium"}`. OpenAI's models decide the quality themselves when you leave it out, and a higher one costs more.                   |
+| Field                                  | Applies to                             | What it does                                                                                                                                                                                                                       |
+| -------------------------------------- | -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Model Type**                         | Fal.ai                                 | **Text to Image** or **Image to Image**. Choose it first; it filters the model list.                                                                                                                                               |
+| **Model**                              | OpenAI, OpenRouter, Fal.ai, Workers AI | Search the provider's live list, or type an ID that isn't in it. Use the refresh button if the list is empty or your API key just changed. With OpenAI, the models Inkweld knows by name come first.                               |
+| **Checkpoint**                         | ComfyUI                                | The checkpoint's file name, as ComfyUI lists it.                                                                                                                                                                                   |
+| **Workflow in API format**             | ComfyUI                                | Your own workflow, see [below](#comfyui).                                                                                                                                                                                          |
+| **Model ID**                           | Stable Diffusion                       | Typed in by hand: the model identifier from your Stable Diffusion API.                                                                                                                                                             |
+| **Enabled**                            | All                                    | Whether users can pick the profile. Same switch as on the profile card.                                                                                                                                                            |
+| **Supports Image Input**               | All                                    | Lets people send images of characters and places along, see [reference images](#reference-images). Set when you choose a model from the list. Set it yourself for Stable Diffusion and ComfyUI, and for a model whose ID you type. |
+| **Custom Resolutions**                 | All except OpenRouter                  | Stored with the profile, but has no effect yet: users still pick a listed size.                                                                                                                                                    |
+| **Aspect Ratio Only**                  | All except OpenRouter                  | For models that accept an aspect ratio (such as 16:9) rather than pixel dimensions; the size list then shows ratios.                                                                                                               |
+| **Supported Sizes** / **Default Size** | All except OpenRouter                  | Sizes users can choose, and the one pre-selected: pixels (`1024x1024`), a ratio (`16:9`), or `auto` to let the model choose. OpenRouter models use fixed aspect ratios, configured automatically.                                  |
+| **Sort Order**                         | All                                    | Lower numbers appear first in the user's profile list.                                                                                                                                                                             |
+| **Advanced: Model Config JSON**        | All                                    | Provider-specific options as a JSON object, for example `{"quality": "medium"}`. OpenAI's models decide the quality themselves when you leave it out, and a higher one costs more.                                                 |
 
 The server enforces a profile's sizes, for the app and for direct API calls. A profile with no size list accepts only its default size, `auto`, an aspect ratio, or up to 4 megapixels (2048×2048). In the admin API, leave `supportedSizes` out when you create the profile (or set it to `null` in an update) for that: an empty array counts as a list with nothing in it, so any size a request sends is refused, and so is the profile's default. A `quality` set in **Model Config JSON** can't be changed by the person generating.
 
 Each account can send 60 generation requests an hour through the app or the image API. Requests that fail count too. How the hour is measured depends on the server, see [rate limits](../developer/api.md#rate-limiting).
+
+#### Reference images
+
+With **Supports Image Input** on, people can send the images of the elements they choose along with a prompt, so that a character keeps their looks. The server reads the images from the project, makes large ones smaller, and hands them on as the provider wants them:
+
+| Provider             | What it does with the images                                                                                                                                                                        |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **OpenAI**           | Takes up to 16, at the API's address for editing (`/images/edits`). A server of your own may not have it: switch **Supports Image Input** off then.                                                 |
+| **OpenRouter**       | Takes up to 16 beside the prompt.                                                                                                                                                                   |
+| **Fal.ai**           | The model takes them itself. For one that only reads a prompt, such as `fal-ai/flux-2-pro`, Inkweld asks its variant for editing, `fal-ai/flux-2-pro/edit`. How many it takes depends on the model. |
+| **ComfyUI**          | Takes one, in a workflow of yours that has `%reference_image%` in it, see [below](#comfyui). The simple workflow uses none.                                                                         |
+| **Stable Diffusion** | Starts from one image (img2img), so the new one keeps its composition.                                                                                                                              |
+| **Workers AI**       | The FLUX.2 models take up to 4, other models that change images take 1. They are made smaller than 512 pixels.                                                                                      |
+
+A request with more images than the model takes is refused before it costs anything. A model of Fal.ai that changes an image instead of making a new one can only be used with a reference image.
 
 #### Models that are switched off
 
@@ -116,14 +131,14 @@ The Inkweld server makes the requests, so a self-hosted address has to be reacha
 
 For Flux, LoRAs, upscaling or anything else, use a workflow of your own. Get it running in ComfyUI, export it with **File → Export (API)**, put placeholders where Inkweld should fill something in, and paste it into **Workflow in API format**:
 
-| Placeholder           | Filled in with                                                                                                                       |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| `%prompt%`            | The author's prompt. Required.                                                                                                       |
-| `%negative_prompt%`   | The author's negative prompt                                                                                                         |
-| `%width%`, `%height%` | The size the author picked                                                                                                           |
-| `%seed%`              | A new seed for each image. Without it, a request for several images gives one.                                                       |
-| `%model%`             | The profile's **Checkpoint**. Leave it out if the workflow names its own models.                                                     |
-| `%reference_image%`   | The picture of the first element with **Reference** on, uploaded to ComfyUI for a **Load Image** node. Every request then needs one. |
+| Placeholder           | Filled in with                                                                                                                 |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `%prompt%`            | The author's prompt. Required.                                                                                                 |
+| `%negative_prompt%`   | The author's negative prompt                                                                                                   |
+| `%width%`, `%height%` | The size the author picked                                                                                                     |
+| `%seed%`              | A new seed for each image. Without it, a request for several images gives one.                                                 |
+| `%model%`             | The profile's **Checkpoint**. Leave it out if the workflow names its own models.                                               |
+| `%reference_image%`   | The picture of the element with **Reference** on, uploaded to ComfyUI for a **Load Image** node. Every request then needs one. |
 
 For example, a text node becomes `"inputs": { "text": "ink drawing of %prompt%", "clip": ["4", 1] }` and a sampler gets `"seed": "%seed%"`. Write the quotes, also for numbers: Inkweld sends the number itself.
 

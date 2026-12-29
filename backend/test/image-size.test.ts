@@ -6,7 +6,7 @@ import { describe, it, expect } from 'bun:test';
 import sharp from 'sharp';
 import { readImageSize } from '../src/services/image.service';
 
-const pixels = (format: 'png' | 'jpeg' | 'gif', options: object = {}) =>
+const pixels = (format: 'png' | 'jpeg' | 'gif' | 'webp', options: object = {}) =>
   sharp({ create: { width: 30, height: 20, channels: 3, background: '#336699' } })
     [format](options)
     .toBuffer();
@@ -27,6 +27,25 @@ describe('readImageSize', () => {
   it('reads a progressive JPEG', async () => {
     const jpeg = await pixels('jpeg', { progressive: true });
     expect(readImageSize(jpeg, 'image/jpeg')).toEqual({ width: 30, height: 20 });
+  });
+
+  it('reads a WebP, whichever of its three forms it has', async () => {
+    const size = { width: 30, height: 20 };
+    const lossy = await pixels('webp');
+    const lossless = await pixels('webp', { lossless: true });
+    const extended = await sharp({
+      create: { width: 30, height: 20, channels: 4, background: '#33669980' },
+    })
+      .webp()
+      .toBuffer();
+
+    const form = (file: Buffer) => file.toString('latin1', 12, 16);
+    expect([lossy, lossless, extended].map(form)).toEqual(['VP8 ', 'VP8L', 'VP8X']);
+    expect(readImageSize(lossy, 'image/webp')).toEqual(size);
+    expect(readImageSize(lossless, 'image/webp')).toEqual(size);
+    expect(readImageSize(extended, 'image/webp')).toEqual(size);
+    expect(readImageSize(lossy.subarray(0, 24), 'image/webp')).toBeNull();
+    expect(readImageSize(Buffer.from('RIFFxxxxWEBPWHAT0123456789012345'), 'image/webp')).toBeNull();
   });
 
   it('finds a JPEG frame after other segments and padding', async () => {

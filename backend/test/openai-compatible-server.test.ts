@@ -8,7 +8,7 @@ import { getDatabase } from '../src/db/index';
 import { configService } from '../src/services/config.service';
 import { imageGenerationService } from '../src/services/image-generation.service';
 import { OpenAIImageProvider } from '../src/services/image-providers/openai-provider';
-import type { ResolvedImageRequest } from '../src/types/image-generation';
+import type { ReferenceImage, ResolvedImageRequest } from '../src/types/image-generation';
 import { TEST_API_KEYS } from './test-credentials';
 
 const PNG = Buffer.from('a drawn picture');
@@ -118,14 +118,20 @@ describe('OpenAI-compatible image servers', () => {
     await expect(providerFor(`${endpoint}/v1`).generate(request)).rejects.toThrow('not an image');
   });
 
-  it('asks a server that fails only once', async () => {
-    let calls = 0;
-    const endpoint = serve(() => {
-      calls++;
+  const elara = { data: PNG.toString('base64'), mimeType: 'image/png' } as ReferenceImage;
+
+  it.each([
+    ['', [], '/v1/images/generations'],
+    [' with a reference image', [elara], '/v1/images/edits'],
+  ])('asks a server that fails only once%s', async (_name, referenceImages, address) => {
+    const asked: string[] = [];
+    const endpoint = serve((path) => {
+      asked.push(path);
       return new Response('busy', { status: 500 });
     });
-    await expect(providerFor(`${endpoint}/v1`).generate(request)).rejects.toThrow();
-    expect(calls).toBe(1);
+    const generate = providerFor(`${endpoint}/v1`).generate({ ...request, referenceImages });
+    await expect(generate).rejects.toThrow('busy');
+    expect(asked).toEqual([address]);
   });
 
   it('refuses to generate when the endpoint cannot be read, instead of using OpenAI', async () => {

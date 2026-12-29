@@ -9,7 +9,7 @@
  * Each model has its own supported sizes/aspect ratios since different
  * models have different capabilities.
  */
-import { fal } from '@fal-ai/client';
+import { fal, ValidationError } from '@fal-ai/client';
 import type {
   ResolvedImageRequest,
   ImageGenerateResponse,
@@ -17,7 +17,10 @@ import type {
   ImageProviderType,
   ImageSize,
 } from '../../types/image-generation';
+import { BadRequestError } from '../../errors';
+import { aspectRatioOf, parseAspectRatioSize } from '../../utils/aspect-ratio';
 import { BaseImageProvider } from './base-provider';
+import { explainRefusal, withReferences } from './falai-references';
 import { logger } from '../logger.service';
 
 const falLog = logger.child('Fal.ai');
@@ -95,16 +98,6 @@ const GPT_IMAGE_15_RESOLUTIONS = DEFAULT_ASPECT_RESOLUTIONS;
  */
 function aspectRatioToSizeString(ratio: string, resolution: string): ImageSize {
   return `${ratio}@${resolution}`;
-}
-
-/**
- * Parse an aspect-ratio size string: "16:9@4K", "1:1@512sq", "2.35:1@2k" or a
- * bare ratio ("16:9", no resolution). Returns null for pixel sizes and "auto".
- */
-export function parseAspectRatioSize(size: string): { ratio: string; resolution?: string } | null {
-  const match = /^(\d+(?:\.\d+)?:\d+(?:\.\d+)?)(?:@([A-Za-z0-9]+))?$/.exec(size);
-  if (!match) return null;
-  return match[2] ? { ratio: match[1], resolution: match[2] } : { ratio: match[1] };
 }
 
 /**
@@ -352,13 +345,7 @@ export class FalAiImageProvider extends BaseImageProvider {
     if (knownAspectModel || usesAspectRatioOnly) {
       // Only the built-in aspect-ratio models are known to take `resolution`.
       const resolution: Record<string, string> = knownAspectModel ? { resolution: '2K' } : {};
-      const dimMatch = /^(\d+)x(\d+)$/.exec(size);
-      if (dimMatch) {
-        const w = Number.parseInt(dimMatch[1], 10);
-        const h = Number.parseInt(dimMatch[2], 10);
-        return { aspect_ratio: this.dimensionsToAspectRatio(w, h), ...resolution };
-      }
-      return { aspect_ratio: '1:1', ...resolution };
+      return { aspect_ratio: aspectRatioOf(size) ?? '1:1', ...resolution };
     }
 
     // Dimensions mode
@@ -366,37 +353,6 @@ export class FalAiImageProvider extends BaseImageProvider {
     return {
       image_size: { width, height },
     };
-  }
-
-  /**
-   * Convert dimensions to the closest standard aspect ratio.
-   */
-  private dimensionsToAspectRatio(width: number, height: number): string {
-    const ratio = width / height;
-    // Common aspect ratios
-    const ratios: [number, string][] = [
-      [1, '1:1'],
-      [16 / 9, '16:9'],
-      [9 / 16, '9:16'],
-      [4 / 3, '4:3'],
-      [3 / 4, '3:4'],
-      [21 / 9, '21:9'],
-      [9 / 21, '9:21'],
-      [3 / 2, '3:2'],
-      [2 / 3, '2:3'],
-    ];
-
-    // Find closest ratio
-    let closest = ratios[0];
-    let minDiff = Math.abs(ratio - closest[0]);
-    for (const r of ratios) {
-      const diff = Math.abs(ratio - r[0]);
-      if (diff < minDiff) {
-        minDiff = diff;
-        closest = r;
-      }
-    }
-    return closest[1];
   }
 
   async generate(request: ResolvedImageRequest): Promise<ImageGenerateResponse> {
@@ -451,9 +407,12 @@ export class FalAiImageProvider extends BaseImageProvider {
 
       applyProfileOptions(input, request.options);
 
+      const references = (request.referenceImages ?? []).map((image) => this.asDataUrl(image));
+      const asked = await withReferences({ model, input }, references, this.apiKey ?? undefined);
+
       // Use fal.subscribe for async generation with progress updates
-      const result = (await fal.subscribe(model, {
-        input,
+      const result = (await fal.subscribe(asked.model, {
+        input: asked.input,
         logs: true,
         // The app stops waiting a little later. Images that come in after that
         // are paid for, and nobody gets them.
@@ -521,8 +480,10 @@ export class FalAiImageProvider extends BaseImageProvider {
         },
       };
     } catch (error: unknown) {
-      const err = error as { name?: string; message?: string };
+      const reason = error instanceof ValidationError ? explainRefusal(error) : error;
+      const err = reason as { name?: string; message?: string };
       falLog.error(`Error generating image: ${err.message || 'Unknown error'}`);
+      if (reason instanceof BadRequestError) throw reason;
       throw new Error(`Failed to generate image with Fal.ai: ${err.message || 'Unknown error'}`, {
         cause: error,
       });

@@ -2746,7 +2746,7 @@
           "projectKey": {
             "type": "string",
             "example": "alice/my-novel",
-            "description": "Project key (username/slug) for loading reference images from worldbuilding elements. Required if worldbuildingContext includes elements with role \"reference\"."
+            "description": "Project key (username/slug) for loading reference images from worldbuilding elements. Required if worldbuildingContext includes elements with role \"reference\" and the profile supports image input."
           },
           "n": {
             "type": "integer",
@@ -2788,7 +2788,7 @@
             "items": {
               "$ref": "#/components/schemas/WorldbuildingContext"
             },
-            "description": "Worldbuilding elements to include in the prompt. Elements with role \"reference\" will have their images loaded server-side."
+            "description": "Worldbuilding elements to include in the prompt. The image of an element with role \"reference\" goes along if the profile supports image input. If one of them cannot be sent, nothing is generated and the answer is 400."
           }
         },
         "required": [
@@ -3637,7 +3637,8 @@
             ]
           },
           "supportsImageInput": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "The model, or its variant for editing, takes images"
           },
           "supportsCustomResolutions": {
             "type": "boolean"

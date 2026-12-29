@@ -652,6 +652,7 @@
     "workflowNoPrompt": "Put %prompt% in the text input where the prompt goes",
     "enabledToggle": "Enabled",
     "supportsImageInput": "Supports Image Input",
+    "imageInputTooltip": "People can send the image of a character or place along, so that the new image looks like it",
     "customResolutionsTooltip": "Allow users to specify arbitrary width/height values",
     "customResolutions": "Custom Resolutions",
     "aspectRatioTooltip": "Model only accepts aspect ratio (e.g., 16:9), not pixel dimensions. Size options will show aspect ratios.",

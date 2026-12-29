@@ -14,6 +14,7 @@ import {
   parseModelSchema,
   type ParsedFalModelInfo,
 } from '../services/fal-model-metadata.service';
+import { hasEditVariant } from '../services/image-providers/falai-references';
 import { logger } from '../services/logger.service';
 import { stripTrailingSlashes } from '../utils/string-utils';
 import {
@@ -1116,6 +1117,8 @@ aiProvidersRoutes.openapi(getFalaiModelMetadataRoute, async (c) => {
     }
 
     const parsed = parseModelSchema(model);
+    // Reference images go to the variant of a model that only reads a prompt
+    parsed.supportsImageInput ||= await hasEditVariant(modelId, apiKey);
 
     // Cache the result
     falaiModelMetadataCache[modelId] = {

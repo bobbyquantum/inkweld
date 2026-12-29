@@ -1,5 +1,7 @@
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { MatDialog } from '@angular/material/dialog';
+import { MatTooltip } from '@angular/material/tooltip';
+import { By } from '@angular/platform-browser';
 import { of } from 'rxjs';
 import { vi } from 'vitest';
 
@@ -337,6 +339,54 @@ describe('WorldbuildingElementSelectorComponent', () => {
     expect(selection[0].id).toBe('char-1');
     expect(selection[0].includeReference).toBe(true);
     expect(typeof selection[0].includeReference).toBe('boolean'); // Not a signal
+  });
+
+  describe('the switch for the reference image', () => {
+    const element = () => fixture.nativeElement as HTMLElement;
+    const referenceSwitch = () =>
+      element().querySelector<HTMLButtonElement>(
+        '[aria-label="Include reference image for Hero"], mat-slide-toggle button'
+      );
+
+    it('should be on for an element with an image', async () => {
+      await component.addElement(mockElements[0]);
+      fixture.detectChanges();
+
+      expect(referenceSwitch()?.getAttribute('aria-checked')).toBe('true');
+      expect(referenceSwitch()?.disabled).toBe(false);
+      expect(element().querySelector('.no-image-icon')).toBeNull();
+    });
+
+    it('should be off, and say why, when no model can use one', async () => {
+      const emitted = vi.spyOn(component.selectionChange, 'emit');
+      fixture.componentRef.setInput('canUseReferences', false);
+
+      await component.addElement(mockElements[0]);
+      fixture.detectChanges();
+
+      expect(referenceSwitch()?.getAttribute('aria-checked')).toBe('false');
+      expect(referenceSwitch()?.disabled).toBe(true);
+      const reason = fixture.debugElement
+        .query(By.css('.no-image-icon'))
+        .injector.get(MatTooltip);
+      expect(reason.message).toBe(
+        'None of the image models here can use reference images'
+      );
+      expect(emitted.mock.lastCall?.[0].elements).toEqual([
+        expect.objectContaining({ id: 'char-1', includeReference: false }),
+      ]);
+    });
+
+    it('should start off where the image was left out before', async () => {
+      fixture.componentRef.setInput('withoutReferenceIds', ['char-1']);
+
+      await component.addElement(mockElements[0]);
+      await component.addElement(mockElements[1]);
+
+      expect(
+        component.getSelection().map(({ includeReference }) => includeReference)
+      ).toEqual([false, true]);
+    });
   });
 
   it('should handle errors when loading identity data', async () => {

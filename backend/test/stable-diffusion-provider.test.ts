@@ -1,5 +1,6 @@
-import { describe, it, expect, beforeEach } from 'bun:test';
+import { describe, it, expect, beforeEach, afterEach, spyOn } from 'bun:test';
 import { StableDiffusionProvider } from '../src/services/image-providers/stable-diffusion-provider';
+import type { ResolvedImageRequest } from '../src/types/image-generation';
 import { TEST_API_KEYS } from './test-credentials';
 
 describe('StableDiffusionProvider', () => {
@@ -61,6 +62,69 @@ describe('StableDiffusionProvider', () => {
           model: 'sd-default',
         })
       ).rejects.toThrow('not available');
+    });
+  });
+
+  describe('asking for an image', () => {
+    const request: ResolvedImageRequest = {
+      prompt: 'a lighthouse',
+      profileId: 'p1',
+      provider: 'stable-diffusion',
+      model: 'sd-default',
+      size: '1024x1792',
+    };
+    let asked: { url: string; body: Record<string, unknown> }[];
+    let fetchSpy: ReturnType<typeof spyOn>;
+
+    beforeEach(() => {
+      asked = [];
+      provider.configure({ endpoint: 'http://sd.test:7860', enabled: true });
+      fetchSpy = spyOn(globalThis, 'fetch').mockImplementation(((
+        url: string,
+        init: RequestInit
+      ) => {
+        asked.push({ url, body: JSON.parse(init.body as string) });
+        return Promise.resolve(Response.json({ images: ['QUJD'], parameters: {}, info: '' }));
+      }) as never);
+    });
+
+    afterEach(() => {
+      fetchSpy.mockRestore();
+    });
+
+    it('makes one from the text alone', async () => {
+      const { data } = await provider.generate(request);
+
+      expect(data).toEqual([{ b64Json: 'QUJD', mimeType: 'image/png', index: 0 }]);
+      expect(asked[0].url).toBe('http://sd.test:7860/sdapi/v1/txt2img');
+      expect(asked[0].body).toMatchObject({ prompt: 'a lighthouse', width: 1024, height: 1792 });
+      expect(asked[0].body).not.toHaveProperty('init_images');
+    });
+
+    it('starts from a reference image without stretching it', async () => {
+      await provider.generate({
+        ...request,
+        referenceImages: [
+          {
+            name: 'Elara',
+            type: 'Character',
+            data: 'RUxB',
+            mimeType: 'image/jpeg',
+            source: 'media://elara.jpg',
+          },
+        ],
+      });
+
+      expect(asked[0].url).toBe('http://sd.test:7860/sdapi/v1/img2img');
+      expect(asked[0].body).toMatchObject({
+        // This model reads no sentences about images
+        prompt: 'a lighthouse',
+        width: 1024,
+        height: 1792,
+        init_images: ['RUxB'],
+        denoising_strength: 0.75,
+        resize_mode: 1,
+      });
     });
   });
 

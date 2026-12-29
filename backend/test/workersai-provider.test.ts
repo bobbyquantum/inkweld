@@ -1,5 +1,6 @@
-import { describe, it, expect, beforeEach } from 'bun:test';
+import { describe, it, expect, beforeEach, afterEach, spyOn } from 'bun:test';
 import { WorkersAIImageProvider } from '../src/services/image-providers/workersai-provider';
+import type { ReferenceImage, ResolvedImageRequest } from '../src/types/image-generation';
 import { TEST_API_KEYS } from './test-credentials';
 
 describe('WorkersAIImageProvider', () => {
@@ -160,6 +161,138 @@ describe('WorkersAIImageProvider', () => {
         enabled: true,
       });
       expect(provider.isAvailable()).toBe(true);
+    });
+  });
+
+  describe('asking for an image', () => {
+    const FLUX = '@cf/black-forest-labs/flux-2-klein-4b';
+    const LUCID = '@cf/leonardo/lucid-origin';
+
+    const reference = (name: string, mimeType: string): ReferenceImage => ({
+      name,
+      type: 'Character',
+      data: Buffer.from(name.toLowerCase()).toString('base64'),
+      mimeType,
+      source: `media://${name}`,
+    });
+    const references = [reference('Elara', 'image/jpeg'), reference('Theron', 'image/png')];
+
+    const request = (model: string, referenceImages: ReferenceImage[]): ResolvedImageRequest => ({
+      prompt: 'a lighthouse',
+      profileId: 'p1',
+      provider: 'workersai',
+      model,
+      size: '1024x1024',
+      options: { steps: 4 },
+      referenceImages,
+    });
+
+    /** The fields of a form, with every image as its type and its text. */
+    async function readForm(response: Response): Promise<Record<string, string>> {
+      const form = await response.formData();
+      const fields = await Promise.all(
+        [...form.entries()].map(async ([field, value]) => {
+          // A form ends its lines like a mail
+          if (typeof value === 'string') return [field, value.replaceAll('\r\n', '\n')];
+          const file = value as Blob;
+          return [field, `${file.type} ${await file.text()}`];
+        })
+      );
+      return Object.fromEntries(fields);
+    }
+
+    const FORM = {
+      prompt:
+        'Reference images: image 1 shows "Elara" (Character), image 2 shows "Theron" (Character). Keep what they look like.\n\na lighthouse',
+      width: '1024',
+      height: '1024',
+      steps: '4',
+      input_image_0: 'image/jpeg elara',
+      input_image_1: 'image/png theron',
+    };
+
+    describe('through the REST API', () => {
+      let asked: { url: string; init: RequestInit }[];
+      let fetchSpy: ReturnType<typeof spyOn>;
+
+      beforeEach(() => {
+        asked = [];
+        provider.configure({ apiKey: TEST_API_KEYS.GENERIC, accountId: 'acc', enabled: true });
+        fetchSpy = spyOn(globalThis, 'fetch').mockImplementation(((
+          url: string,
+          init: RequestInit
+        ) => {
+          asked.push({ url, init });
+          return Promise.resolve(Response.json({ result: { image: 'QUJD' } }));
+        }) as never);
+      });
+
+      afterEach(() => {
+        fetchSpy.mockRestore();
+      });
+
+      it('gives FLUX.2 a field for every reference image', async () => {
+        const { data } = await provider.generate(request(FLUX, references));
+
+        expect(data[0].b64Json).toBe('QUJD');
+        const [{ url, init }] = asked;
+        expect(url).toBe(`https://api.cloudflare.com/client/v4/accounts/acc/ai/run/${FLUX}`);
+        // The boundary between the fields is only known to fetch
+        expect(init.headers).not.toHaveProperty('Content-Type');
+        expect(await readForm(new Response(init.body as FormData))).toEqual(FORM);
+      });
+
+      it('lets another model start from the image', async () => {
+        await provider.generate(request(LUCID, references.slice(0, 1)));
+
+        const [{ init }] = asked;
+        expect(init.headers).toHaveProperty('Content-Type', 'application/json');
+        expect(JSON.parse(init.body as string)).toEqual({
+          prompt: 'a lighthouse',
+          width: 1024,
+          height: 1024,
+          num_steps: 4,
+          image_b64: Buffer.from('elara').toString('base64'),
+        });
+      });
+
+      it('sends no image field when there is none', async () => {
+        await provider.generate(request(LUCID, []));
+        await provider.generate(request(FLUX, []));
+
+        expect(JSON.parse(asked[0].init.body as string)).not.toHaveProperty('image_b64');
+        expect(await readForm(new Response(asked[1].init.body as FormData))).toEqual({
+          prompt: 'a lighthouse',
+          width: '1024',
+          height: '1024',
+          steps: '4',
+        });
+      });
+    });
+
+    it('sends the same form through the binding of a Worker', async () => {
+      type Multipart = { multipart: { body: ReadableStream; contentType: string } };
+      const inputs: unknown[] = [];
+      provider.setAiBinding({
+        run: (_model, input) => {
+          inputs.push(input);
+          return Promise.resolve({ image: 'QUJD' });
+        },
+      });
+
+      await provider.generate(request(FLUX, references));
+      await provider.generate(request(LUCID, []));
+
+      const { body, contentType } = (inputs[0] as Multipart).multipart;
+      expect(contentType).toStartWith('multipart/form-data; boundary=');
+      const form = new Response(body, { headers: { 'Content-Type': contentType } });
+      expect(await readForm(form)).toEqual(FORM);
+      expect(inputs[1]).toEqual({
+        prompt: 'a lighthouse',
+        width: 1024,
+        height: 1024,
+        num_steps: 4,
+      });
     });
   });
 

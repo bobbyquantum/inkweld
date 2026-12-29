@@ -113,6 +113,12 @@ export class WorldbuildingElementSelectorComponent implements OnInit {
   /** Pre-selected element IDs */
   readonly preSelectedIds = input<string[]>([]);
 
+  /** Elements whose reference image starts switched off */
+  readonly withoutReferenceIds = input<string[]>([]);
+
+  /** Whether there is a model that can use reference images */
+  readonly canUseReferences = input(true);
+
   /** Emitted when selection changes */
   readonly selectionChange = output<SelectionChangeEvent>();
 
@@ -229,7 +235,10 @@ export class WorldbuildingElementSelectorComponent implements OnInit {
       imageUrl: identity.image,
       description: identity.description,
       data,
-      includeReference: signal(hasImage), // Auto-enable if image exists
+      // Auto-enable if image exists
+      includeReference: signal(
+        hasImage && !this.withoutReferenceIds().includes(element.id)
+      ),
       includeDescription: signal(hasDescription),
       includeData: signal(true), // Default to including data
     };
@@ -287,22 +296,7 @@ export class WorldbuildingElementSelectorComponent implements OnInit {
    * Emit selection change event with flattened data
    */
   private emitChange(): void {
-    const elements: WorldbuildingElementSelection[] =
-      this.selectedElements().map(e => ({
-        id: e.id,
-        name: e.name,
-        type: e.type,
-        schemaId: e.schemaId,
-        typeLabel: e.typeLabel,
-        hasImage: e.hasImage,
-        imageUrl: e.imageUrl,
-        description: e.description,
-        data: e.data,
-        includeReference: e.includeReference(),
-        includeDescription: e.includeDescription(),
-        includeData: e.includeData(),
-      }));
-    this.selectionChange.emit({ elements });
+    this.selectionChange.emit({ elements: this.getSelection() });
   }
 
   /**
@@ -327,7 +321,7 @@ export class WorldbuildingElementSelectorComponent implements OnInit {
       imageUrl: e.imageUrl,
       description: e.description,
       data: e.data,
-      includeReference: e.includeReference(),
+      includeReference: this.canUseReferences() && e.includeReference(),
       includeDescription: e.includeDescription(),
       includeData: e.includeData(),
     }));

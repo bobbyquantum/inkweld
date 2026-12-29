@@ -217,14 +217,12 @@
         {{ 'admin.imageProfile.enabledToggle' | transloco }}
       </mat-slide-toggle>
 
-      <!-- Hide for OpenRouter (auto-detected from API) -->
-      @if (!isOpenRouterProvider()) {
-        <mat-slide-toggle
-          [formField]="form.supportsImageInput"
-          data-testid="profile-image-input-toggle">
-          {{ 'admin.imageProfile.supportsImageInput' | transloco }}
-        </mat-slide-toggle>
-      }
+      <mat-slide-toggle
+        [formField]="form.supportsImageInput"
+        data-testid="profile-image-input-toggle"
+        [matTooltip]="'admin.imageProfile.imageInputTooltip' | transloco">
+        {{ 'admin.imageProfile.supportsImageInput' | transloco }}
+      </mat-slide-toggle>
 
       <!-- Hide these options for OpenRouter - all OpenRouter models use aspect ratio only -->
       @if (!isOpenRouterProvider()) {

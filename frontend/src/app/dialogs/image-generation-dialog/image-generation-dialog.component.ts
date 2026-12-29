@@ -269,6 +269,32 @@ export class ImageGenerationDialogComponent implements OnInit, OnDestroy {
   /** Loadable address of each selected element's picture, by its reference. */
   readonly referencePreviews = signal<Record<string, string | null>>({});
 
+  /** Whether there is a model that can use the elements' images as references */
+  readonly canUseReferences = computed(() =>
+    this.profiles().some(({ supportsImageInput }) => supportsImageInput)
+  );
+
+  /** Whether the chosen model can */
+  readonly usesReferences = computed(
+    () => this.selectedProfile()?.supportsImageInput ?? false
+  );
+
+  /** Whether images are switched on that the chosen model can't use */
+  readonly leavesReferencesOut = computed(
+    () =>
+      !this.usesReferences() &&
+      this.selectedWorldbuildingElements().some(
+        ({ includeReference }) => includeReference
+      )
+  );
+
+  /** Elements whose image was switched off when this was tried before */
+  readonly withoutReferenceIds = (
+    this.data.retryOf?.request.worldbuildingContext ?? []
+  )
+    .filter(({ role }) => role !== WorldbuildingContextRole.Reference)
+    .map(({ elementId }) => elementId);
+
   /** The prompt that the dialog writes for the chosen elements */
   readonly autoPrompt = computed(() => this.buildAutoPrompt());
 
@@ -956,12 +982,18 @@ export class ImageGenerationDialogComponent implements OnInit, OnDestroy {
   }
 
   /**
-   * What the server tells the model about the chosen elements, whatever the
-   * prompt says about them.
+   * What the server tells the model about the chosen elements beside the
+   * prompt. Of one that the prompt was filled in with it's only the name, or
+   * the model would still hear about a line that a person took out.
    */
   private buildWorldbuildingContext(
-    elements: WorldbuildingElementSelection[]
+    elements: WorldbuildingElementSelection[],
+    prompt: string
   ): WorldbuildingContext[] {
+    const lines = new Set(prompt.split('\n'));
+    const isFilledIn = (element: WorldbuildingElementSelection) =>
+      this.describeElement(element).some(line => lines.has(line));
+
     return elements.map(element => ({
       elementId: element.id,
       name: element.name,
@@ -969,11 +1001,13 @@ export class ImageGenerationDialogComponent implements OnInit, OnDestroy {
       role: element.includeReference
         ? WorldbuildingContextRole.Reference
         : WorldbuildingContextRole.Subject,
-      data: {
-        ...(element.includeDescription &&
-          element.description && { description: element.description }),
-        ...(element.includeData && element.data),
-      },
+      data: isFilledIn(element)
+        ? {}
+        : {
+            ...(element.includeDescription &&
+              element.description && { description: element.description }),
+            ...(element.includeData && element.data),
+          },
     }));
   }
 
@@ -1027,7 +1061,10 @@ export class ImageGenerationDialogComponent implements OnInit, OnDestroy {
 
     // Build worldbuilding context from selected elements
     const elements = this.selectedWorldbuildingElements();
-    const worldbuildingContext = this.buildWorldbuildingContext(elements);
+    const worldbuildingContext = this.buildWorldbuildingContext(
+      elements,
+      prompt
+    );
 
     // Build the projectKey for server-side reference image loading
     const projectKey = `${project.username}/${project.slug}`;

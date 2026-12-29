@@ -3,6 +3,9 @@ import {
   type AdminImageModelProfile,
   AdminImageModelProfileProvider,
   type DefaultTextToImageModelsResponseProvidersOpenai,
+  type FalaiModelMetadata,
+  FalaiModelMetadataSizeMode,
+  FalaiModelMetadataStatus,
   type ImageModelsResponse,
   ImageProviderType,
   type OpenaiCompatibleModelsResponse,
@@ -62,6 +65,22 @@ const FAL_MODELS: ImageModelsResponse = {
   ],
 };
 
+/** What Fal.ai says about `fal-ai/flux-pro/v1.1`. */
+const FAL_METADATA: FalaiModelMetadata = {
+  id: 'fal-ai/flux-pro/v1.1',
+  name: 'FLUX1.1 [pro]',
+  description: 'Slower, with more detail',
+  category: 'text-to-image',
+  status: FalaiModelMetadataStatus.Active,
+  supportsImageInput: true,
+  supportsCustomResolutions: true,
+  supportedSizes: ['1024x1024', '1024x1536', '1536x1024'],
+  supportedAspectRatios: [],
+  supportedResolutions: [],
+  sizeMode: FalaiModelMetadataSizeMode.Dimensions,
+  usesAspectRatioOnly: false,
+};
+
 /** The models of OpenAI that Inkweld knows by name. */
 const OPENAI_NAMED: DefaultTextToImageModelsResponseProvidersOpenai = {
   name: 'OpenAI',
@@ -116,6 +135,7 @@ const meta: Meta = {
       user: { isAdmin: true },
       api: {
         'GET /api/v1/ai/providers/falai/models': FAL_MODELS,
+        'GET /api/v1/ai/providers/falai/models/*/metadata': FAL_METADATA,
         'GET /api/v1/ai/providers/openai/models': OPENAI_LISTED,
         'GET /api/v1/ai/image/default-models': {
           providers: { openai: OPENAI_NAMED },
@@ -205,6 +225,23 @@ export const BrowseModels: Story = {
     });
     // The list fades in.
     await waitFor(() => expect(option).toBeVisible());
+  },
+};
+
+/** What a model of Fal.ai takes is read when it's chosen: sizes and images. */
+export const FalAiChosen: Story = {
+  ...create,
+  play: async context => {
+    await BrowseModels.play?.(context);
+    await userEvent.click(
+      await screen.findByRole('option', { name: /FLUX1\.1 \[pro\]/ })
+    );
+    await waitFor(() =>
+      expect(
+        screen.getByRole('switch', { name: 'Supports Image Input' })
+      ).toBeChecked()
+    );
+    await expect(screen.getAllByTestId('profile-size-input')).toHaveLength(3);
   },
 };
 

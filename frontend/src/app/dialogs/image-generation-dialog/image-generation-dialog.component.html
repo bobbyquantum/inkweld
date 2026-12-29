@@ -63,6 +63,8 @@
             <app-worldbuilding-element-selector
               [maxElements]="4"
               [preSelectedIds]="data.selectedElementIds || []"
+              [withoutReferenceIds]="withoutReferenceIds"
+              [canUseReferences]="canUseReferences()"
               (selectionChange)="onWorldbuildingSelectionChange($event)" />
           </div>
 
@@ -94,7 +96,8 @@
                     <mat-icon>{{ getElementIcon(el.schemaId ?? '') }}</mat-icon>
                     {{ el.name }}
                     @if (
-                      el.includeReference &&
+                      usesReferences() &&
+                        el.includeReference &&
                         el.imageUrl &&
                         referencePreviews()[el.imageUrl];
                       as preview
@@ -196,7 +199,10 @@
           @if (profiles().length > 1) {
             <div class="form-section">
               <h3>{{ 'media.imageGeneration.modelProfile' | transloco }}</h3>
-              <mat-form-field appearance="outline" class="full-width">
+              <mat-form-field
+                appearance="outline"
+                class="full-width"
+                subscriptSizing="dynamic">
                 <mat-label>{{
                   'media.imageGeneration.modelProfileLabel' | transloco
                 }}</mat-label>
@@ -219,14 +225,13 @@
                     </mat-option>
                   }
                 </mat-select>
-                <mat-hint>
-                  @if (selectedProfile()) {
-                    @if (selectedProfile()!.supportsImageInput) {
-                      <mat-icon class="hint-icon">image</mat-icon>
-                      {{
-                        'media.imageGeneration.supportsImageInput' | transloco
-                      }}
-                    }
+                <mat-hint data-testid="image-gen-profile-hint">
+                  @if (usesReferences()) {
+                    <mat-icon class="hint-icon">image</mat-icon>
+                    {{ 'media.imageGeneration.supportsImageInput' | transloco }}
+                  } @else if (leavesReferencesOut()) {
+                    <mat-icon class="hint-icon">image_not_supported</mat-icon>
+                    {{ 'media.imageGeneration.referencesLeftOut' | transloco }}
                   }
                 </mat-hint>
               </mat-form-field>
@@ -235,8 +240,11 @@
             <!-- Show selected profile info when only one exists -->
             <div class="single-profile-info">
               <span class="profile-name">{{ selectedProfile()!.name }}</span>
-              @if (selectedProfile()!.supportsImageInput) {
-                <mat-icon class="hint-icon">image</mat-icon>
+              @if (usesReferences()) {
+                <span class="profile-hint">
+                  <mat-icon class="hint-icon">image</mat-icon>
+                  {{ 'media.imageGeneration.supportsImageInput' | transloco }}
+                </span>
               }
             </div>
           }

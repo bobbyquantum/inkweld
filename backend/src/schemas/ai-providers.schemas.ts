@@ -182,7 +182,9 @@ export const FalaiModelMetadataSchema = z
     description: z.string(),
     category: z.string(),
     status: z.enum(['active', 'deprecated']),
-    supportsImageInput: z.boolean(),
+    supportsImageInput: z
+      .boolean()
+      .openapi({ description: 'The model, or its variant for editing, takes images' }),
     supportsCustomResolutions: z.boolean(),
     supportedSizes: z.array(z.string()),
     supportedAspectRatios: z.array(z.string()),

@@ -3,7 +3,6 @@ import { fal } from '@fal-ai/client';
 import {
   FalAiImageProvider,
   applyProfileOptions,
-  parseAspectRatioSize,
 } from '../src/services/image-providers/falai-provider';
 import { TEST_API_KEYS } from './test-credentials';
 
@@ -168,24 +167,6 @@ describe('FalAiImageProvider', () => {
       expect(input).toMatchObject({ aspect_ratio: '9:16', resolution: '4K' });
       const fromPixels = await inputFor('fal-ai/nano-banana-pro', '1024x1024');
       expect(fromPixels).toMatchObject({ aspect_ratio: '1:1', resolution: '2K' });
-    });
-  });
-
-  describe('parseAspectRatioSize', () => {
-    it('parses ratio@resolution sizes', () => {
-      expect(parseAspectRatioSize('16:9@4K')).toEqual({ ratio: '16:9', resolution: '4K' });
-      expect(parseAspectRatioSize('1:1@512sq')).toEqual({ ratio: '1:1', resolution: '512sq' });
-      expect(parseAspectRatioSize('2.35:1@2k')).toEqual({ ratio: '2.35:1', resolution: '2k' });
-    });
-
-    it('parses bare ratios without a resolution', () => {
-      expect(parseAspectRatioSize('16:9')).toEqual({ ratio: '16:9' });
-    });
-
-    it('rejects pixel sizes and auto', () => {
-      expect(parseAspectRatioSize('1024x1024')).toBeNull();
-      expect(parseAspectRatioSize('auto')).toBeNull();
-      expect(parseAspectRatioSize('16:9@')).toBeNull();
     });
   });
 

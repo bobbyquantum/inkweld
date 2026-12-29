@@ -1,12 +1,13 @@
 import { OpenAPIHono, createRoute, z } from '@hono/zod-openapi';
 import { projectService } from '../services/project.service';
-import { yjsService } from '../services/yjs.service';
+import { readElements } from '../services/yjs-document-access';
 import { collaborationService } from '../services/collaboration.service';
 import { getProjectDocumentRevisions } from '../services/document-revision.service';
 import { requireAuth } from '../middleware/auth';
 import { logger } from '../services/logger.service';
 import { type AppContext } from '../types/context';
 import { ProjectPathParamsSchema } from '../schemas/common.schemas';
+import { documentRuntime } from '../utils/document-runtime';
 
 /** Escape user-controlled values to prevent reflected XSS */
 export const escapeHtml = (str: string) =>
@@ -125,7 +126,7 @@ documentRoutes.openapi(listDocsRoute, async (c) => {
 
   // Get elements from Yjs document and filter for items (documents)
   try {
-    const elements = await yjsService.getElements(username, slug);
+    const elements = await readElements(username, slug, documentRuntime(c));
     const documents = elements.filter((e) => e.type === 'ITEM');
     return c.json(documents, 200);
   } catch (error) {
@@ -299,7 +300,7 @@ documentRoutes.openapi(getDocRoute, async (c) => {
 
   // Look up the document element from Yjs
   try {
-    const elements = await yjsService.getElements(username, slug);
+    const elements = await readElements(username, slug, documentRuntime(c));
     const document = elements.find((e) => e.id === docId && e.type === 'ITEM');
 
     if (!document) {

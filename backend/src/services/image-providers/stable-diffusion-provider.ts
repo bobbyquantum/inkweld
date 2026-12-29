@@ -27,7 +27,7 @@ const DEFAULT_SD_MODELS: ImageModelInfo[] = [
   },
 ];
 
-interface SDTxt2ImgRequest {
+interface SDRequest {
   prompt: string;
   negative_prompt?: string;
   width?: number;
@@ -39,7 +39,20 @@ interface SDTxt2ImgRequest {
   n_iter?: number;
 }
 
-interface SDTxt2ImgResponse {
+/** Start from an image, instead of from nothing. */
+interface SDImg2ImgRequest extends SDRequest {
+  /** Base64 encoded */
+  init_images: string[];
+  /** How much of the image may change, from 0 to 1 */
+  denoising_strength: number;
+  /** 1 fills the new size and cuts off what is left over. 0 would stretch. */
+  resize_mode: 1;
+}
+
+/** Leaves enough of the image to recognise it, and lets the prompt set the scene. */
+const DENOISING_STRENGTH = 0.75;
+
+interface SDResponse {
   images: string[]; // Base64 encoded images
   parameters: Record<string, unknown>;
   info: string;
@@ -142,15 +155,18 @@ export class StableDiffusionProvider extends BaseImageProvider {
       throw new Error('Stable Diffusion is not available. Please configure endpoint.');
     }
 
-    // Build prompt with worldbuilding context
-    const prompt = this.buildPromptWithContext(request);
+    const [reference] = request.referenceImages ?? [];
+
+    // Build prompt with worldbuilding context. The model starts from the image
+    // and can't be told what it shows.
+    const prompt = this.buildPromptWithContext({ ...request, referenceImages: undefined });
 
     // Parse size into width/height
     const [width, height] = this.parseSize(request.size || '1024x1024');
 
     sdLog.info(`Generating image: ${width}x${height}`);
 
-    const sdRequest: SDTxt2ImgRequest = {
+    const sdRequest: SDRequest | SDImg2ImgRequest = {
       prompt,
       negative_prompt: request.negativePrompt,
       width,
@@ -159,7 +175,13 @@ export class StableDiffusionProvider extends BaseImageProvider {
       cfg_scale: 7,
       sampler_name: 'DPM++ 2M Karras',
       batch_size: Math.min(request.n || 1, 4),
+      ...(reference && {
+        init_images: [reference.data],
+        denoising_strength: DENOISING_STRENGTH,
+        resize_mode: 1,
+      }),
     };
+    const action = reference ? 'img2img' : 'txt2img';
 
     try {
       const headers: Record<string, string> = {
@@ -173,7 +195,7 @@ export class StableDiffusionProvider extends BaseImageProvider {
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), 300000); // 5 minutes for SD
 
-      const response = await fetch(`${this.endpoint}/sdapi/v1/txt2img`, {
+      const response = await fetch(`${this.endpoint}/sdapi/v1/${action}`, {
         method: 'POST',
         headers,
         body: JSON.stringify(sdRequest),
@@ -188,7 +210,7 @@ export class StableDiffusionProvider extends BaseImageProvider {
         throw new Error(`Stable Diffusion API error: ${response.status}`);
       }
 
-      const data = (await response.json()) as SDTxt2ImgResponse;
+      const data = (await response.json()) as SDResponse;
 
       sdLog.info(`Generated ${data.images.length} images`);
 

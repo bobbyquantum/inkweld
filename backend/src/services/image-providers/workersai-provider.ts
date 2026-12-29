@@ -13,6 +13,7 @@ import type {
   ImageGenerateResponse,
   ImageModelInfo,
   ImageProviderType,
+  ReferenceImage,
 } from '../../types/image-generation';
 import { findModelLimits, normalizeSize } from '../../types/image-generation';
 import { BaseImageProvider } from './base-provider';
@@ -30,6 +31,40 @@ interface CloudflareAiBinding {
     inputs: Record<string, unknown>,
     options?: Record<string, unknown>
   ): Promise<unknown>;
+}
+
+/** What a model is asked, whichever way it goes there. */
+interface WorkersAIInput {
+  prompt: string;
+  width: number;
+  height: number;
+  steps?: number;
+  images: ReferenceImage[];
+}
+
+/** FLUX.2 takes a form, with every reference image in a field of its own. */
+function asForm({ prompt, width, height, steps, images }: WorkersAIInput): FormData {
+  const form = new FormData();
+  form.append('prompt', prompt);
+  form.append('width', width.toString());
+  form.append('height', height.toString());
+  if (steps) form.append('steps', steps.toString());
+  for (const [index, { data, mimeType }] of images.entries()) {
+    const file = new Blob([Buffer.from(data, 'base64')], { type: mimeType });
+    form.append(`input_image_${index}`, file);
+  }
+  return form;
+}
+
+/** The other models take JSON, with one image at most. */
+function asJson({ prompt, width, height, steps, images }: WorkersAIInput): Record<string, unknown> {
+  return {
+    prompt,
+    width,
+    height,
+    ...(steps && { num_steps: steps }),
+    ...(images.length > 0 && { image_b64: images[0].data }),
+  };
 }
 
 export class WorkersAIImageProvider extends BaseImageProvider {
@@ -113,13 +148,17 @@ export class WorkersAIImageProvider extends BaseImageProvider {
     }
 
     const model = request.model;
-    const prompt = this.buildPromptWithContext(request);
+    const modelLimits = findModelLimits(model, 'workersai');
+    const usesForm = modelLimits?.requiresMultipart ?? false;
+    // Only FLUX.2 can be told what its images show. The others start from one.
+    const prompt = this.buildPromptWithContext(
+      usesForm ? request : { ...request, referenceImages: undefined }
+    );
 
     // Parse size into width/height
     const [requestedWidth, requestedHeight] = this.parseSize(request.size || '1024x1024');
 
     // Normalize size to nearest supported size for this model
-    const modelLimits = findModelLimits(model, 'workersai');
     const [width, height] = normalizeSize(requestedWidth, requestedHeight, modelLimits);
 
     if (width !== requestedWidth || height !== requestedHeight) {
@@ -131,18 +170,26 @@ export class WorkersAIImageProvider extends BaseImageProvider {
       );
     }
 
-    waiLog.info(`Generating image`, { model, width, height, promptLength: prompt.length });
+    const input: WorkersAIInput = {
+      prompt,
+      width,
+      height,
+      steps: request.options?.steps as number | undefined,
+      images: request.referenceImages ?? [],
+    };
+
+    waiLog.info(`Generating image`, {
+      model,
+      width,
+      height,
+      promptLength: prompt.length,
+      referenceImages: input.images.length,
+    });
 
     try {
-      let result: unknown;
-
-      if (this.aiBinding) {
-        // Use AI binding (Cloudflare Workers runtime)
-        result = await this.generateWithBinding(model, prompt, width, height, request);
-      } else {
-        // Use REST API (Docker, self-hosted, local dev)
-        result = await this.generateWithRestApi(model, prompt, width, height, request);
-      }
+      const result = this.aiBinding
+        ? await this.generateWithBinding(this.aiBinding, model, input, usesForm)
+        : await this.generateWithRestApi(model, input, usesForm);
 
       return this.transformResult(result, model, request);
     } catch (error: unknown) {
@@ -155,62 +202,19 @@ export class WorkersAIImageProvider extends BaseImageProvider {
   /**
    * Generate using Cloudflare AI binding (Workers runtime)
    */
-  private async generateWithBinding(
+  private generateWithBinding(
+    binding: CloudflareAiBinding,
     model: string,
-    prompt: string,
-    width: number,
-    height: number,
-    request: ResolvedImageRequest
+    input: WorkersAIInput,
+    usesForm: boolean
   ): Promise<unknown> {
-    if (!this.aiBinding) {
-      throw new Error('AI binding not available');
-    }
+    if (!usesForm) return binding.run(model, asJson(input));
 
-    // Check if this model requires multipart format (FLUX.2 models)
-    const modelLimits = findModelLimits(model, 'workersai');
-    const requiresMultipart = modelLimits?.requiresMultipart ?? false;
-
-    waiLog.debug('Using AI binding for generation', { model, requiresMultipart });
-
-    // Build input based on model type
-    const innerBody: Record<string, unknown> = {
-      prompt,
-      width,
-      height,
-    };
-
-    // Add steps/guidance if available (model-dependent, passed via profile options)
-    const steps = request.options?.steps as number | undefined;
-    if (steps) {
-      innerBody.num_steps = steps;
-    }
-
-    // Add reference images for models that support it
-    if (request.referenceImages && request.referenceImages.length > 0) {
-      // Workers AI uses 'image' for single input or 'images' for multiple
-      const images = request.referenceImages.map((img) => {
-        // Extract base64 data without data URL prefix
-        const base64Data = img.data.includes(',') ? img.data.split(',')[1] : img.data;
-        return base64Data;
-      });
-      if (images.length === 1) {
-        innerBody.image = images[0];
-      } else {
-        innerBody.images = images;
-      }
-    }
-
-    // FLUX.2 models require multipart wrapper even with binding
-    if (requiresMultipart) {
-      return await this.aiBinding.run(model, {
-        multipart: {
-          body: innerBody,
-          contentType: 'application/json',
-        },
-      });
-    }
-
-    return await this.aiBinding.run(model, innerBody);
+    // A response writes the form out and knows the boundary between its fields
+    const form = new Response(asForm(input));
+    return binding.run(model, {
+      multipart: { body: form.body, contentType: form.headers.get('content-type') },
+    });
   }
 
   /**
@@ -218,28 +222,12 @@ export class WorkersAIImageProvider extends BaseImageProvider {
    */
   private async generateWithRestApi(
     model: string,
-    prompt: string,
-    width: number,
-    height: number,
-    request: ResolvedImageRequest
+    input: WorkersAIInput,
+    usesForm: boolean
   ): Promise<unknown> {
     if (!this.apiKey || !this.accountId) {
       throw new Error('API token and Account ID required for REST API mode');
     }
-
-    // Check if this model requires multipart format (FLUX.2 models)
-    const modelLimits = findModelLimits(model, 'workersai');
-    const requiresMultipart = modelLimits?.requiresMultipart ?? false;
-
-    waiLog.debug('REST API generation request', {
-      model,
-      requiresMultipart,
-      promptLength: prompt.length,
-      promptPreview: prompt.slice(0, 100),
-      requestedSize: `${width}x${height}`,
-      hasReferenceImages: !!request.referenceImages?.length,
-      options: request.options,
-    });
 
     const url = `https://api.cloudflare.com/client/v4/accounts/${this.accountId}/ai/run/${model}`;
 
@@ -247,30 +235,16 @@ export class WorkersAIImageProvider extends BaseImageProvider {
     const timeoutId = setTimeout(() => controller.abort(), 90_000); // 90s (within CF Workers' 100s subrequest limit)
 
     try {
-      let response: Response;
-
-      if (requiresMultipart) {
-        // FLUX.2 models require multipart/form-data format
-        response = await this.generateWithMultipart(
-          url,
-          model,
-          prompt,
-          width,
-          height,
-          request,
-          controller.signal
-        );
-      } else {
-        // Standard JSON format for other models
-        response = await this.generateWithJson(
-          url,
-          prompt,
-          width,
-          height,
-          request,
-          controller.signal
-        );
-      }
+      const response = await fetch(url, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${this.apiKey}`,
+          // For a form, fetch adds the type itself, with the boundary
+          ...(!usesForm && { 'Content-Type': 'application/json' }),
+        },
+        body: usesForm ? asForm(input) : JSON.stringify(asJson(input)),
+        signal: controller.signal,
+      });
 
       clearTimeout(timeoutId);
 
@@ -287,9 +261,9 @@ export class WorkersAIImageProvider extends BaseImageProvider {
           status: response.status,
           statusText: response.statusText,
           model,
-          requiresMultipart,
+          usesForm,
           errorDetails,
-          requestedSize: `${width}x${height}`,
+          requestedSize: `${input.width}x${input.height}`,
         });
         throw new Error(`Workers AI API error: ${response.status} - ${errorText}`);
       }
@@ -315,114 +289,6 @@ export class WorkersAIImageProvider extends BaseImageProvider {
       }
       throw error;
     }
-  }
-
-  /**
-   * Generate using standard JSON format (most Workers AI models)
-   */
-  private generateWithJson(
-    url: string,
-    prompt: string,
-    width: number,
-    height: number,
-    request: ResolvedImageRequest,
-    signal: AbortSignal
-  ): Promise<Response> {
-    // Build request body
-    const body: Record<string, unknown> = {
-      prompt,
-      width,
-      height,
-    };
-
-    // Add optional parameters (passed via profile options)
-    const steps = request.options?.steps as number | undefined;
-    if (steps) {
-      body.num_steps = steps;
-    }
-
-    // Add reference images for models that support it
-    if (request.referenceImages && request.referenceImages.length > 0) {
-      const images = request.referenceImages.map((img) => {
-        const base64Data = img.data.includes(',') ? img.data.split(',')[1] : img.data;
-        return base64Data;
-      });
-      if (images.length === 1) {
-        body.image = images[0];
-      } else {
-        body.images = images;
-      }
-    }
-
-    return fetch(url, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${this.apiKey}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify(body),
-      signal,
-    });
-  }
-
-  /**
-   * Generate using multipart/form-data format (FLUX.2 models)
-   *
-   * FLUX.2 models expect simple form fields:
-   * curl --form 'prompt=...' --form 'steps=25' --form 'width=1024' --form 'height=1024'
-   *
-   * @see https://developers.cloudflare.com/workers-ai/models/flux-2-klein-4b/
-   */
-  private generateWithMultipart(
-    url: string,
-    model: string,
-    prompt: string,
-    width: number,
-    height: number,
-    request: ResolvedImageRequest,
-    signal: AbortSignal
-  ): Promise<Response> {
-    const formData = new FormData();
-
-    // Required fields
-    formData.append('prompt', prompt);
-    formData.append('width', width.toString());
-    formData.append('height', height.toString());
-
-    // Optional parameters
-    const steps = request.options?.steps as number | undefined;
-    if (steps) {
-      formData.append('steps', steps.toString());
-    }
-
-    // Add reference images for image-to-image
-    if (request.referenceImages && request.referenceImages.length > 0) {
-      const img = request.referenceImages[0];
-      const base64Data = img.data.includes(',') ? img.data.split(',')[1] : img.data;
-      // Convert base64 to blob for form upload
-      const imageBuffer = Buffer.from(base64Data, 'base64');
-      const imageBlob = new Blob([imageBuffer], { type: img.mimeType || 'image/png' });
-      formData.append('image', imageBlob);
-    }
-
-    waiLog.debug('Sending FLUX.2 multipart request', {
-      model,
-      prompt: prompt.slice(0, 100),
-      width,
-      height,
-      steps,
-      hasReferenceImages: !!request.referenceImages?.length,
-    });
-
-    return fetch(url, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${this.apiKey}`,
-        // Let fetch set Content-Type with boundary for FormData
-      },
-      body: formData,
-      signal,
-    });
   }
 
   /**

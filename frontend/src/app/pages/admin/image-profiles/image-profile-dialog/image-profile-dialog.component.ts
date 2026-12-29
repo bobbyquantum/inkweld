@@ -398,6 +398,9 @@ export class ImageProfileDialogComponent {
     }
     // Says straight away why an older profile can't be saved as it is
     if (this.isEditMode) this.form().markAsTouched();
+    if (this.isFalaiProvider() && this.model().supportsImageInput) {
+      void this.readFalaiCategory(this.model().modelId);
+    }
   }
 
   /** The current language's text for a validation message. */
@@ -635,9 +638,9 @@ export class ImageProfileDialogComponent {
   }
 
   /**
-   * Fill sizes and size flags from a Fal.ai model's input schema, so the
-   * profile sends the input the model actually reads (aspect ratio +
-   * resolution, or pixel dimensions).
+   * Fill sizes and flags from a Fal.ai model's input schema, so the profile
+   * sends the input the model actually reads (aspect ratio + resolution, or
+   * pixel dimensions, and reference images).
    */
   private async applyFalaiModelMetadata(modelId: string): Promise<void> {
     const request = ++this.metadataRequest;
@@ -647,23 +650,21 @@ export class ImageProfileDialogComponent {
         this.aiProvidersService.getFalaiModelMetadata(modelId)
       );
       // Ignore a late answer once another model has been picked.
-      if (request !== this.metadataRequest) return;
-      if (
-        !info ||
-        info.sizeMode === FalaiModelMetadataSizeMode.Unknown ||
-        !info.supportedSizes.length
-      ) {
-        return;
-      }
+      if (request !== this.metadataRequest || !info) return;
+      const hasSizes =
+        info.sizeMode !== FalaiModelMetadataSizeMode.Unknown &&
+        info.supportedSizes.length > 0;
       this.model.update(m => ({
         ...m,
-        ...sizeFields(
-          info.supportedSizes,
-          info.defaultSize ?? info.supportedSizes[0]
-        ),
-        usesAspectRatioOnly: info.usesAspectRatioOnly,
-        supportsCustomResolutions: info.supportsCustomResolutions,
         supportsImageInput: m.supportsImageInput || info.supportsImageInput,
+        ...(hasSizes && {
+          ...sizeFields(
+            info.supportedSizes,
+            info.defaultSize ?? info.supportedSizes[0]
+          ),
+          usesAspectRatioOnly: info.usesAspectRatioOnly,
+          supportsCustomResolutions: info.supportsCustomResolutions,
+        }),
       }));
     } catch (error) {
       // Sizes stay editable by hand if the schema can't be read.
@@ -672,6 +673,25 @@ export class ImageProfileDialogComponent {
       if (request === this.metadataRequest) {
         this.isLoadingModelMetadata.set(false);
       }
+    }
+  }
+
+  /**
+   * Find out which list the model of a stored profile is from: models of
+   * either type can take images.
+   */
+  private async readFalaiCategory(modelId: string): Promise<void> {
+    const request = ++this.metadataRequest;
+    try {
+      const info = await firstValueFrom(
+        this.aiProvidersService.getFalaiModelMetadata(modelId)
+      );
+      if (request !== this.metadataRequest) return;
+      if (info.category === 'text-to-image') {
+        this.selectedFalaiCategory.set(info.category);
+      }
+    } catch (error) {
+      console.error('Failed to load model metadata:', error);
     }
   }
 

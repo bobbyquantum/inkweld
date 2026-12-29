@@ -5,13 +5,16 @@
  */
 import OpenAI from 'openai';
 
-import type {
-  ResolvedImageRequest,
-  GeneratedImageData,
-  ImageGenerateResponse,
-  ImageModelInfo,
-  ImageProviderType,
-  ImageStreamEvent,
+import { BadRequestError } from '../../errors';
+import {
+  type ResolvedImageRequest,
+  type GeneratedImageData,
+  type ImageGenerateResponse,
+  type ImageModelInfo,
+  type ImageProviderType,
+  type ImageStreamEvent,
+  type ReferenceImage,
+  NO_REFERENCES_MESSAGE,
 } from '../../types/image-generation';
 import { BaseImageProvider } from './base-provider';
 import { fetchImageAsBase64 } from './fetch-image';
@@ -25,6 +28,30 @@ const OPENAI_TIMEOUT_MS = 3 * 60 * 1000;
 const OTHER_SERVER_TIMEOUT_MS = 10 * 60 * 1000;
 
 const STREAM_TIMED_OUT = 'OpenAI streaming image generation timed out';
+
+const DEFAULT_SIZE = '1024x1024';
+
+/** GPT image models have other names for the quality than the app. */
+const QUALITY_NAMES: Record<string, string> = { standard: 'medium', hd: 'high' };
+
+/** Reference images as OpenAI takes them. */
+function asFiles(images: ReferenceImage[]): File[] {
+  return images.map(({ data, mimeType }, index) => {
+    const ending = mimeType.split('/')[1];
+    return new File([Buffer.from(data, 'base64')], `image-${index + 1}.${ending}`, {
+      type: mimeType,
+    });
+  });
+}
+
+/**
+ * Whether a server that speaks OpenAI's API has no address for reference
+ * images. OpenAI itself names a code when it doesn't know a model.
+ */
+function lacksEditing(error: unknown): boolean {
+  const { status, code } = error as { status?: number; code?: string | null };
+  return !code && (status === 404 || status === 405 || status === 501);
+}
 
 /**
  * OpenAI's own picture models. An admin can also choose another one that the
@@ -137,87 +164,91 @@ export class OpenAIImageProvider extends BaseImageProvider {
     return this.configuredModels;
   }
 
+  /** What to ask for, apart from how many images and in which form they come. */
+  private buildParams(request: ResolvedImageRequest) {
+    const { model, quality } = request;
+    return {
+      prompt: this.buildPromptWithContext(request),
+      model,
+      size: request.size || DEFAULT_SIZE,
+      output_format: 'png' as const, // GPT image models always use output_format
+      ...(quality && {
+        quality: (QUALITY_NAMES[quality] ?? quality) as OpenAI.Images.ImageEditParams['quality'],
+      }),
+      // Note: GPT image models do not support the 'style' parameter
+    };
+  }
+
+  private async buildResponse(
+    request: ResolvedImageRequest,
+    images: OpenAI.Images.Image[],
+    created = Math.floor(Date.now() / 1000)
+  ): Promise<ImageGenerateResponse> {
+    const data = images.map(async (image, index) => ({
+      ...(await this.embedImage(image)),
+      revisedPrompt: image.revised_prompt,
+      index,
+    }));
+    return {
+      created,
+      data: await Promise.all(data),
+      provider: this.type,
+      model: request.model,
+      request: {
+        prompt: request.prompt,
+        size: request.size || DEFAULT_SIZE,
+        quality: request.quality,
+        style: request.style,
+      },
+    };
+  }
+
   async generate(request: ResolvedImageRequest): Promise<ImageGenerateResponse> {
     if (!this.isAvailable() || !this.client) {
       throw new Error('OpenAI image generation is not available. Please configure API key.');
     }
 
     // Model comes from the profile - no validation needed
-    const model = request.model;
-    const size = request.size || '1024x1024';
-    const n = request.n || 1;
+    const params = { ...this.buildParams(request), n: request.n || 1 };
+    const image = asFiles(request.referenceImages ?? []);
 
-    // Build prompt with worldbuilding context
-    const prompt = this.buildPromptWithContext(request);
+    oaiLog.info(`Generating image`, {
+      model: params.model,
+      size: params.size,
+      n: params.n,
+      referenceImages: image.length,
+    });
 
-    oaiLog.info(`Generating image`, { model, size, n });
-
-    // Build request parameters for GPT image models
-    const params: OpenAI.Images.ImageGenerateParamsNonStreaming = {
-      prompt,
-      model,
-      n,
-      size,
-      output_format: 'png', // GPT image models always use output_format
-    };
-
-    // Add quality parameter if provided
-    // GPT image models use: 'low', 'medium', 'high', 'auto'
-    if (request.quality) {
-      // Map DALL-E style quality values to GPT image model values
-      const qualityMap: Record<string, string> = {
-        standard: 'medium',
-        hd: 'high',
-      };
-      params.quality = (qualityMap[request.quality] ||
-        request.quality) as OpenAI.Images.ImageGenerateParams['quality'];
-    }
-
-    // Note: GPT image models do not support the 'style' parameter
-
+    const { images } = this.client;
     const controller = new AbortController();
     const timeoutId = setTimeout(
       () => controller.abort(),
       this.usesOtherServer ? OTHER_SERVER_TIMEOUT_MS : OPENAI_TIMEOUT_MS
     );
+    const options = {
+      signal: controller.signal,
+      // A second try would draw the picture twice on somebody's own hardware
+      ...(this.usesOtherServer && { maxRetries: 0 }),
+    };
     try {
-      const response = await this.client.images.generate(params, {
-        signal: controller.signal,
-        // A second try would draw the picture twice on somebody's own hardware
-        ...(this.usesOtherServer ? { maxRetries: 0 } : {}),
-      });
+      const response = await (image.length > 0
+        ? images.edit({ ...params, image }, options)
+        : images.generate(params, options));
 
       oaiLog.info(`Image generated successfully`, { created: response.created });
 
       // Open WebUI answers with the bare list of images
-      const images: OpenAI.Images.Image[] = Array.isArray(response)
+      const made: OpenAI.Images.Image[] = Array.isArray(response)
         ? response
         : (response.data ?? []);
-
-      return {
-        created: response.created ?? Math.floor(Date.now() / 1000),
-        data: await Promise.all(
-          images.map(async (img, index) => ({
-            ...(await this.embedImage(img)),
-            revisedPrompt: img.revised_prompt,
-            index,
-          }))
-        ),
-        provider: this.type,
-        model,
-        request: {
-          prompt: request.prompt,
-          size,
-          quality: request.quality,
-          style: request.style,
-        },
-      };
+      return await this.buildResponse(request, made, response.created);
     } catch (error: unknown) {
       const err = error as { message?: string };
       if (controller.signal.aborted) {
         throw new Error('OpenAI image generation timed out', { cause: error });
       }
       oaiLog.error(`Error generating image: ${err.message || 'Unknown error'}`);
+      if (image.length > 0 && lacksEditing(error)) throw new BadRequestError(NO_REFERENCES_MESSAGE);
       throw new Error(`Failed to generate image with OpenAI: ${err.message || 'Unknown error'}`, {
         cause: error,
       });
@@ -246,70 +277,47 @@ export class OpenAIImageProvider extends BaseImageProvider {
       return;
     }
 
-    const model = request.model;
-    const size = request.size || '1024x1024';
-    const prompt = this.buildPromptWithContext(request);
-
-    oaiLog.info(`Streaming image generation`, { model, size });
-
-    // Build request parameters — same as non-streaming but with stream + partial_images
-    const params: OpenAI.Images.ImageGenerateParamsStreaming = {
-      prompt,
-      model,
+    // Same as non-streaming, but with stream + partial_images
+    const params = {
+      ...this.buildParams(request),
       n: 1,
-      size,
-      output_format: 'png',
-      stream: true,
+      stream: true as const,
       partial_images: 2, // 2 intermediate renders (balanced cost vs UX)
     };
+    const image = asFiles(request.referenceImages ?? []);
 
-    if (request.quality) {
-      const qualityMap: Record<string, string> = {
-        standard: 'medium',
-        hd: 'high',
-      };
-      params.quality = (qualityMap[request.quality] ||
-        request.quality) as OpenAI.Images.ImageGenerateParams['quality'];
-    }
+    oaiLog.info(`Streaming image generation`, {
+      model: params.model,
+      size: params.size,
+      referenceImages: image.length,
+    });
 
+    const { images } = this.client;
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 300000); // 5 minutes for streaming
+    const options = { signal: controller.signal };
     try {
-      const stream = await this.client.images.generate(params, {
-        signal: controller.signal,
-      });
+      const stream = await (image.length > 0
+        ? images.edit({ ...params, image }, options)
+        : images.generate(params, options));
 
-      // The SDK returns a Stream<ImageGenStreamEvent> when stream: true
       for await (const event of stream) {
-        if (event.type === 'image_generation.partial_image') {
-          yield {
-            type: 'partial_image',
-            b64Json: event.b64_json,
-            partialImageIndex: event.partial_image_index ?? 0,
-          };
-        } else if (event.type === 'image_generation.completed') {
-          // Build the full response matching ImageGenerateResponse shape
-          const result: ImageGenerateResponse = {
-            created: Math.floor(Date.now() / 1000),
-            data: [
-              {
-                b64Json: event.b64_json,
-                mimeType: 'image/png',
-                index: 0,
-              },
-            ],
-            provider: this.type,
-            model,
-            request: {
-              prompt: request.prompt,
-              size,
-              quality: request.quality,
-              style: request.style,
-            },
-          };
-
-          yield { type: 'completed', result };
-          return;
+        switch (event.type) {
+          case 'image_generation.partial_image':
+          case 'image_edit.partial_image':
+            yield {
+              type: 'partial_image',
+              b64Json: event.b64_json,
+              partialImageIndex: event.partial_image_index ?? 0,
+            };
+            break;
+          case 'image_generation.completed':
+          case 'image_edit.completed':
+            yield {
+              type: 'completed',
+              result: await this.buildResponse(request, [event]),
+            };
+            return;
         }
       }
       // The library ends a stream without an error when it was stopped
@@ -325,7 +333,10 @@ export class OpenAIImageProvider extends BaseImageProvider {
         oaiLog.error(`Streaming error: ${err.message || 'Unknown error'}`);
         yield {
           type: 'error',
-          error: `Failed to generate image with OpenAI: ${err.message || 'Unknown error'}`,
+          error:
+            image.length > 0 && lacksEditing(error)
+              ? NO_REFERENCES_MESSAGE
+              : `Failed to generate image with OpenAI: ${err.message || 'Unknown error'}`,
         };
       }
     } finally {

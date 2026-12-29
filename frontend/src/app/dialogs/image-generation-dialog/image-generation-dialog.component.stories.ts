@@ -195,6 +195,24 @@ export const ChangedPrompt: Story = {
   },
 };
 
+/** Not every model can use the picture of a character. */
+export const ReferenceLeftOut: Story = {
+  ...generation({}, { selectedElementIds: ['char-elara'] }),
+  play: async () => {
+    await openPrompt();
+    await userEvent.click(
+      await screen.findByTestId('image-gen-profile-select')
+    );
+    await userEvent.click(
+      await screen.findByRole('option', { name: /Photographic/ })
+    );
+    const hint = await screen.findByText(
+      "This model can't use reference images, so it only gets the text."
+    );
+    await waitFor(() => expect(hint).toBeVisible());
+  },
+};
+
 /** Some providers add settings of their own. */
 export const Quality: Story = {
   ...generation({ 'GET /api/v1/ai/image-profiles': [PHOTOGRAPHIC] }),
