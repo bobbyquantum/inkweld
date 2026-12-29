@@ -2,8 +2,9 @@
  * Server-side auto-review service.
  *
  * Loads a Yjs document, extracts paragraph text with position mapping,
- * calls the OpenAI-compatible LLM for corrections, and surgically
- * applies `auto_review` marks back onto the Y.XmlText nodes via
+ * calls the OpenAI-compatible LLM for corrections, finds the words they
+ * are about in the document as it is by then (`auto-review-placement`),
+ * and surgically applies `auto_review` marks to them via
  * `Y.XmlText.format()`. Documents are opened with `openEditableDocument`:
  * on Bun the live Y.Doc (its `update` listener broadcasts to connected
  * clients), on Workers a copy whose changes are sent to the project's
@@ -14,8 +15,18 @@
  */
 
 import type * as YModule from 'yjs';
+import {
+  asString,
+  findAgain,
+  placeCorrections,
+  textOf,
+  type LintSuggestion,
+  type ParagraphInfo,
+  type TextPlace,
+} from './auto-review-placement';
 import { openAILintService } from './openai-lint.service';
 import { openEditableDocument, type DocumentRuntime } from './yjs-document-access';
+import { YjsWorkerService } from './yjs-worker.service';
 import { logger } from './logger.service';
 import { autoReviewRejectionService, type RejectionContext } from './auto-review-rejection.service';
 import { projectService } from './project.service';
@@ -26,38 +37,13 @@ const AUTO_REVIEW_MARK_NAME = 'auto_review';
 
 const autoReviewLog = logger.child('AutoReviewDoc');
 
-export interface LintSuggestion {
-  id: string;
-  message: string;
-  suggestion: string;
-  category: string;
-  severity: 'error' | 'warning' | 'suggestion';
-  /** Start offset within the paragraph text. */
-  paragraphStart: number;
-  /** End offset within the paragraph text. */
-  paragraphEnd: number;
-  originalText: string;
-}
+/** What became of a suggestion that was accepted. */
+export type AcceptOutcome = 'accepted' | 'changed' | 'missing';
 
 export interface LintReviewResult {
   suggestions: LintSuggestion[];
   /** Number of existing marks that were cleared. */
   clearedMarks: number;
-}
-
-interface ParagraphInfo {
-  /** Flat text of the paragraph for LLM input (includes elementRef display text). */
-  text: string;
-  /**
-   * Map from flat-text character offset → either a `{ textNode, offset }`
-   * (markable: a character inside a Y.XmlText) or `{ elementRef: true }`
-   * (non-markable: a character inside an elementRef chip's display text).
-   * Lets us translate LLM char positions back to Y.XmlText.format() offsets
-   * while skipping suggestions that overlap elementRef chips.
-   */
-  offsetMap: Array<
-    { textNode: YModule.XmlText; offset: number; elementRef?: false } | { elementRef: true }
-  >;
 }
 
 interface DeltaOp {
@@ -100,162 +86,51 @@ function getAutoReviewMarkAttrs(op: DeltaOp): Record<string, unknown> | undefine
 }
 
 /**
- * Walk a Y.XmlFragment, collecting leaf text runs grouped by paragraph
- * (top-level block). Returns text + a position map per paragraph.
+ * The blocks that hold text; all others hold blocks (lists, quotes, tables,
+ * conversations). Preformatted text (`code_block`) is missing on purpose: it
+ * takes no marks, and the editor deletes a block whose content it can't show.
  */
-/** Block-level node names that should each be treated as a separate
- *  paragraph for review purposes. Everything else (bulletList, listItem,
- *  blockquote, etc.) is a container — we recurse into it. */
-const BLOCK_PARAGRAPH_NODES = new Set(['paragraph', 'heading', 'codeBlock']);
+const TEXT_BLOCKS = new Set(['paragraph', 'heading', 'dialogue', 'parenthetical']);
 
-function extractParagraphs(Y: typeof YModule, fragment: YModule.XmlFragment): ParagraphInfo[] {
+/** Collect the text of every block in document order, leaving out blank ones. */
+function extractParagraphs(
+  Y: typeof YModule,
+  node: YModule.XmlElement | YModule.XmlFragment
+): ParagraphInfo[] {
   const paragraphs: ParagraphInfo[] = [];
-  walkBlockNodes(Y, fragment, paragraphs);
+  for (let i = 0; i < node.length; i++) {
+    const child = node.get(i);
+    if (!(child instanceof Y.XmlElement)) continue;
+    if (!TEXT_BLOCKS.has(child.nodeName)) {
+      paragraphs.push(...extractParagraphs(Y, child));
+      continue;
+    }
+    const paragraph = readParagraph(Y, child);
+    if (paragraph.text.trim()) paragraphs.push(paragraph);
+  }
   return paragraphs;
 }
 
-/** Walk the fragment recursively. Block-paragraph nodes produce a
- *  ParagraphInfo; container nodes (bulletList, listItem, blockquote,
- *  doc, etc.) are recursed into. */
-function walkBlockNodes(
-  Y: typeof YModule,
-  node: YModule.XmlElement | YModule.XmlFragment,
-  out: ParagraphInfo[]
-): void {
-  for (let i = 0; i < node.length; i++) {
-    const child = node.get(i);
+/** The inline content of a block as text, with the place of each character. */
+function readParagraph(Y: typeof YModule, block: YModule.XmlElement): ParagraphInfo {
+  const paragraph: ParagraphInfo = { text: '', places: [] };
+  const append = (text: string, placeOf: (offset: number) => TextPlace | null) => {
+    paragraph.text += text;
+    for (let offset = 0; offset < text.length; offset++) paragraph.places.push(placeOf(offset));
+  };
+
+  for (let i = 0; i < block.length; i++) {
+    const child = block.get(i);
     if (child instanceof Y.XmlText) {
-      // Bare text at this level — treat as a paragraph.
-      const info = collectParagraphFromSegments(Y, [{ type: 'text', node: child }]);
-      if (info) out.push(info);
+      append(textOf(child), (offset) => ({ textNode: child, offset }));
     } else if (child instanceof Y.XmlElement) {
-      if (BLOCK_PARAGRAPH_NODES.has(child.nodeName)) {
-        // A paragraph/heading/codeBlock — collect its inline content.
-        const info = collectParagraphFromElement(Y, child);
-        if (info) out.push(info);
-      } else {
-        // Container (bulletList, listItem, blockquote, etc.) — recurse.
-        walkBlockNodes(Y, child, out);
-      }
+      // An elementRef chip reads as its name. A line break ends the line, and
+      // so does a picture.
+      const isChip = child.nodeName === 'elementRef';
+      append(isChip ? asString(child.getAttribute('displayText')) : '\n', () => null);
     }
   }
-}
-
-function collectParagraphFromElement(
-  Y: typeof YModule,
-  element: YModule.XmlElement
-): ParagraphInfo | null {
-  // A paragraph/heading/etc. — collect all descendant inline content in
-  // document order, including elementRef chip display text.
-  const segments: Array<
-    { type: 'text'; node: YModule.XmlText } | { type: 'elementRef'; displayText: string }
-  > = [];
-  collectInlineContent(Y, element, segments);
-  if (segments.length === 0) return null;
-  return collectParagraphFromSegments(Y, segments);
-}
-
-/** Inline element names that we recurse into to collect text.
- *  Block-level elements (paragraph, heading, bulletList, etc.) are
- *  NOT in this set — they're handled by walkBlockNodes. */
-const INLINE_NODES = new Set([
-  'bold',
-  'italic',
-  'underline',
-  'strike',
-  'link',
-  'subscript',
-  'superscript',
-  'inlineCode',
-  'elementRef',
-]);
-
-function collectInlineContent(
-  Y: typeof YModule,
-  element: YModule.XmlElement,
-  segments: Array<
-    { type: 'text'; node: YModule.XmlText } | { type: 'elementRef'; displayText: string }
-  >
-): void {
-  for (let i = 0; i < element.length; i++) {
-    const child = element.get(i);
-    if (child instanceof Y.XmlText) {
-      segments.push({ type: 'text', node: child });
-    } else if (child instanceof Y.XmlElement) {
-      if (child.nodeName === 'elementRef') {
-        const attrs = child.getAttributes();
-        segments.push({
-          type: 'elementRef',
-          displayText: String(attrs.displayText ?? ''),
-        });
-      } else if (INLINE_NODES.has(child.nodeName)) {
-        // Recurse into known inline elements only.
-        collectInlineContent(Y, child, segments);
-      }
-      // Block elements inside a paragraph shouldn't exist in valid
-      // ProseMirror docs, but if they do, we skip them here.
-    }
-  }
-}
-
-/** Append a text segment's delta ops to `text` + `offsetMap`. */
-function appendTextSegment(
-  node: YModule.XmlText,
-  textacc: { text: string; offsetMap: ParagraphInfo['offsetMap'] }
-): void {
-  const delta = node.toDelta() as DeltaOp[];
-  for (const op of delta) {
-    if (!op.insert) continue;
-    for (let i = 0; i < op.insert.length; i++) {
-      textacc.offsetMap.push({
-        textNode: node,
-        offset: i + getTextLengthBefore(delta, op),
-        elementRef: false,
-      });
-    }
-    textacc.text += op.insert;
-  }
-}
-
-/** Append an elementRef chip's display text as non-markable positions. */
-function appendElementRefSegment(
-  displayText: string,
-  textacc: { text: string; offsetMap: ParagraphInfo['offsetMap'] }
-): void {
-  for (const _char of displayText) {
-    textacc.offsetMap.push({ elementRef: true });
-  }
-  textacc.text += displayText;
-}
-
-function collectParagraphFromSegments(
-  _Y: typeof YModule,
-  segments: Array<
-    { type: 'text'; node: YModule.XmlText } | { type: 'elementRef'; displayText: string }
-  >
-): ParagraphInfo | null {
-  const acc = { text: '', offsetMap: [] as ParagraphInfo['offsetMap'] };
-
-  for (const seg of segments) {
-    if (seg.type === 'text') {
-      appendTextSegment(seg.node, acc);
-    } else {
-      appendElementRefSegment(seg.displayText, acc);
-    }
-  }
-
-  if (!acc.text.trim()) return null;
-  return { text: acc.text, offsetMap: acc.offsetMap };
-}
-
-/** Get cumulative text length in delta before the given op. */
-function getTextLengthBefore(delta: DeltaOp[], targetOp: DeltaOp): number {
-  let len = 0;
-  for (const op of delta) {
-    if (op === targetOp) break;
-    len += op.insert?.length ?? 0;
-  }
-  return len;
+  return paragraph;
 }
 
 /**
@@ -345,95 +220,17 @@ function clearMarksFromText(Y: typeof YModule, text: YModule.XmlText): number {
  * Uses `format()` to surgically add the mark without disturbing
  * surrounding text or CRDT object identity.
  */
-function applySuggestionMark(
-  Y: typeof YModule,
-  paragraph: ParagraphInfo,
-  suggestion: LintSuggestion
-): boolean {
-  const start = suggestion.paragraphStart;
-  const end = suggestion.paragraphEnd;
-  if (start < 0 || end > paragraph.offsetMap.length || start >= end) return false;
-
-  // Skip suggestions that overlap any elementRef position — we can't
-  // apply marks on XmlElement content, and trying would corrupt the chip.
-  for (let i = start; i < end; i++) {
-    if (paragraph.offsetMap[i].elementRef) return false;
-  }
-
-  // Find the XmlText + local offset for start and end.
-  const startEntry = paragraph.offsetMap[start];
-  const endEntry = paragraph.offsetMap[end - 1];
-
-  if (!startEntry || !endEntry || startEntry.elementRef || endEntry.elementRef) {
-    autoReviewLog.info(
-      `applySuggestionMark failed: start=${start} end=${end} mapLen=${paragraph.offsetMap.length} ` +
-        `startEntry=${startEntry ? 'ok' : 'null'} endEntry=${endEntry ? 'ok' : 'null'}`
-    );
-    return false;
-  }
-
-  const markAttrs = {
-    id: suggestion.id,
-    message: suggestion.message,
-    suggestion: suggestion.suggestion,
-    category: suggestion.category,
-    severity: suggestion.severity,
-  };
-
-  if (startEntry.textNode === endEntry.textNode) {
-    // Single XmlText — one format call.
-    const length = endEntry.offset - startEntry.offset + 1;
-    startEntry.textNode.format(startEntry.offset, length, {
-      [AUTO_REVIEW_MARK_NAME]: markAttrs,
-    });
-    return true;
-  }
-
-  // Spans multiple XmlText nodes — format each segment, grouped by textNode.
-  return formatMultiNodeMark(Y, paragraph, start, end, markAttrs);
-}
-
-/**
- * Format a mark that spans multiple `Y.XmlText` nodes: iterate the offset
- * map from `start`..`end`, grouping consecutive positions that share the
- * same text node, and emit one `format()` call per group.
- */
-function formatMultiNodeMark(
-  _Y: typeof YModule,
-  paragraph: ParagraphInfo,
-  start: number,
-  end: number,
-  markAttrs: Record<string, unknown>
-): boolean {
-  let currentText: YModule.XmlText | null = null;
-  let currentStart = 0;
-  let currentEnd = 0;
-
-  for (let i = start; i < end; i++) {
-    const entry = paragraph.offsetMap[i];
-    // The caller (applySuggestionMark) guarantees the start..end range
-    // contains no elementRef entries, but TypeScript can't see through
-    // that cross-function guard. Narrow explicitly before reading textNode.
-    if (entry.elementRef) continue;
-    if (entry.textNode === currentText) {
-      currentEnd = entry.offset;
-    } else {
-      if (currentText) {
-        currentText.format(currentStart, currentEnd - currentStart + 1, {
-          [AUTO_REVIEW_MARK_NAME]: markAttrs,
-        });
-      }
-      currentText = entry.textNode;
-      currentStart = entry.offset;
-      currentEnd = entry.offset;
-    }
-  }
-  if (currentText) {
-    currentText.format(currentStart, currentEnd - currentStart + 1, {
-      [AUTO_REVIEW_MARK_NAME]: markAttrs,
-    });
-  }
-  return true;
+function applySuggestionMark({ textNode, offset }: TextPlace, suggestion: LintSuggestion): void {
+  textNode.format(offset, suggestion.originalText.length, {
+    [AUTO_REVIEW_MARK_NAME]: {
+      id: suggestion.id,
+      message: suggestion.message,
+      suggestion: suggestion.suggestion,
+      category: suggestion.category,
+      severity: suggestion.severity,
+      original: suggestion.originalText,
+    },
+  });
 }
 
 export interface ElementRefInfo {
@@ -474,8 +271,8 @@ function extractElementRefs(Y: typeof YModule, fragment: YModule.XmlFragment): E
 
 export class AutoReviewService {
   /**
-   * Run a auto-review on a document: clear existing auto-review marks,
-   * call the LLM per paragraph, apply new marks.
+   * Run an auto-review on a document: ask the LLM about its text, clear the
+   * existing auto-review marks and apply new ones.
    */
   async reviewDocument(
     db: DatabaseInstance,
@@ -490,12 +287,17 @@ export class AutoReviewService {
       throw new Error('AI auto-review is not configured');
     }
 
-    const editable = await openEditableDocument(documentId, runtime);
-    const fragment = editable.doc.getXmlFragment('prosemirror');
+    // The model reads a copy. It takes up to two minutes, and meanwhile people
+    // go on writing in the document, or leave it, and the server drops it.
+    const seen = new Y.Doc();
+    const { doc } = await openEditableDocument(documentId, runtime);
+    Y.applyUpdate(seen, Y.encodeStateAsUpdate(doc));
+    const fragment = seen.getXmlFragment('prosemirror');
 
-    // Extract paragraphs before mutation.
     const paragraphs = extractParagraphs(Y, fragment);
     autoReviewLog.info(`Reviewing ${paragraphs.length} paragraphs for ${documentId}`);
+    // Providers refuse an empty message.
+    if (paragraphs.length === 0) return { suggestions: [], clearedMarks: 0 };
 
     // Extract element references for LLM context (characters, locations, etc.)
     const elementRefs = extractElementRefs(Y, fragment);
@@ -514,101 +316,38 @@ export class AutoReviewService {
       }
     }
 
-    // Single LLM call with the full document for coherent context.
-    const allSuggestions: LintSuggestion[] = [];
-
-    try {
-      const result = await openAILintService.processDocument(
-        db,
-        paragraphs.map((p) => p.text),
-        style,
-        level,
-        { rejections, elementRefs }
-      );
-
-      for (const correction of result.corrections) {
-        const pIdx = correction.paragraph_index;
-        const para = paragraphs[pIdx];
-        if (!para?.text.trim()) continue;
-
-        let start = correction.start_pos;
-        let end = correction.end_pos;
-
-        // Validate / fix offsets via substring match.
-        if (
-          start < 0 ||
-          end > para.text.length ||
-          start >= end ||
-          para.text.substring(start, end) !== correction.original_text
-        ) {
-          const found = para.text.indexOf(correction.original_text);
-          if (found >= 0) {
-            start = found;
-            end = found + correction.original_text.length;
-          } else {
-            continue;
-          }
-        }
-
-        allSuggestions.push({
-          id: `${pIdx}-${start}-${crypto.randomUUID()}`,
-          message: correction.recommendation,
-          suggestion: correction.corrected_text,
-          category: correction.error_type,
-          severity: severityOf(correction.error_type),
-          paragraphStart: start,
-          paragraphEnd: end,
-          originalText: correction.original_text,
-        });
-      }
-    } catch (err) {
-      autoReviewLog.warn(`Failed to review document: ${err}`);
-    }
-
-    // Filter out suggestions that overlap elementRef chip positions —
-    // we can't apply marks on XmlElement content and the LLM shouldn't
-    // be "correcting" proper-noun references anyway.
-    const markableSuggestions = allSuggestions.filter((sug) => {
-      const para = paragraphs[Number(sug.id.split('-')[0])];
-      if (!para) return false;
-      for (let i = sug.paragraphStart; i < sug.paragraphEnd; i++) {
-        if (i >= para.offsetMap.length || para.offsetMap[i].elementRef) {
-          autoReviewLog.info(
-            `Skipping suggestion "${sug.originalText}" — overlaps elementRef at position ${i}`
-          );
-          return false;
-        }
-      }
-      return true;
-    });
+    // Single LLM call with the full document for coherent context. When it
+    // fails, so does the review: the marks of the last one stay, and the
+    // writer is told, instead of reading that there is nothing to improve.
+    const { corrections } = await openAILintService.processDocument(
+      db,
+      paragraphs.map((p) => p.text),
+      style,
+      level,
+      { rejections, elementRefs }
+    );
+    const placed = placeCorrections(corrections, paragraphs);
 
     // Now mutate: clear old marks + apply new ones in a single transaction.
+    const editable = await openEditableDocument(documentId, runtime);
+    const suggestions: LintSuggestion[] = [];
     let cleared = 0;
-    let applied = 0;
-
     editable.doc.transact(() => {
-      cleared = clearLintMarks(Y, fragment);
-      for (const suggestion of markableSuggestions) {
-        const para = paragraphs[Number(suggestion.id.split('-')[0])];
-        if (para && applySuggestionMark(Y, para, suggestion)) {
-          applied++;
-        } else {
-          autoReviewLog.info(
-            `Could not apply mark for "${suggestion.originalText}" (offset mapping failed or overlaps elementRef)`
-          );
-        }
+      cleared = clearLintMarks(Y, editable.doc.getXmlFragment('prosemirror'));
+      for (const one of placed) {
+        const place = findAgain(Y, one, editable.doc);
+        if (!place) continue;
+        applySuggestionMark(place, one.suggestion);
+        suggestions.push(one.suggestion);
       }
     });
     await editable.commit();
 
     autoReviewLog.info(
-      `Review complete: ${applied}/${markableSuggestions.length} marks applied, ${cleared} cleared`
+      `Review complete: ${suggestions.length} of ${corrections.length} corrections marked, ${cleared} cleared`
     );
 
-    return {
-      suggestions: markableSuggestions,
-      clearedMarks: cleared,
-    };
+    return { suggestions, clearedMarks: cleared };
   }
 
   /**
@@ -629,24 +368,27 @@ export class AutoReviewService {
 
   /**
    * Accept a suggestion: replace the marked text with the suggestion
-   * and remove the mark.
+   * and remove the mark. Nothing happens to text that has changed since it
+   * was reviewed ('changed'): whoever wrote it would lose it.
    */
   async acceptSuggestion(
     documentId: string,
     suggestionId: string,
     replacement: string,
     runtime?: DocumentRuntime
-  ): Promise<boolean> {
+  ): Promise<AcceptOutcome> {
+    const namespace = runtime?.env?.YJS_PROJECTS;
+    if (namespace) {
+      // On a copy, a change that someone makes meanwhile would go unnoticed
+      const worker = new YjsWorkerService({
+        env: { YJS_PROJECTS: namespace },
+        authToken: runtime?.authToken ?? '',
+      });
+      return worker.acceptSuggestion(documentId, suggestionId, replacement);
+    }
     const Y = await import('yjs');
-    const editable = await openEditableDocument(documentId, runtime);
-    const fragment = editable.doc.getXmlFragment('prosemirror');
-
-    let success = false;
-    editable.doc.transact(() => {
-      success = this.findAndReplaceMark(Y, fragment, suggestionId, replacement);
-    });
-    await editable.commit();
-    return success;
+    const { doc } = await openEditableDocument(documentId);
+    return acceptInDocument(Y, doc, suggestionId, replacement);
   }
 
   /**
@@ -706,21 +448,6 @@ export class AutoReviewService {
     return walkXmlTexts(Y, fragment, (text) => readMarkInfoFromText(text, suggestionId));
   }
 
-  /**
-   * Walk the fragment, find the auto_review mark with matching id,
-   * replace its text content with `replacement` and strip the mark.
-   */
-  private findAndReplaceMark(
-    Y: typeof YModule,
-    fragment: YModule.XmlFragment,
-    suggestionId: string,
-    replacement: string
-  ): boolean {
-    return (
-      walkXmlTexts(Y, fragment, (text) => replaceInText(text, suggestionId, replacement)) !== null
-    );
-  }
-
   private findAndRemoveMark(
     Y: typeof YModule,
     fragment: YModule.XmlFragment,
@@ -731,13 +458,23 @@ export class AutoReviewService {
 }
 
 /**
- * How a suggestion is marked: mistakes stand out from matters of style.
- * The model names the category freely, so match on what the name contains.
+ * Find the auto_review mark with the given id, replace the text that it covers
+ * with `replacement` and strip the mark. `doc` must be the document that
+ * everyone writes in, not a copy: whether the text is still the one that was
+ * reviewed is looked at in the same step.
  */
-function severityOf(category: string): LintSuggestion['severity'] {
-  if (/spell|typo(?!graph(?:y|ic)\b)|gramma|punctuation/i.test(category)) return 'error';
-  if (/agreement|tense|consisten|repeat|repetit/i.test(category)) return 'warning';
-  return 'suggestion';
+export function acceptInDocument(
+  Y: typeof YModule,
+  doc: YModule.Doc,
+  suggestionId: string,
+  replacement: string
+): AcceptOutcome {
+  return doc.transact(
+    () =>
+      walkXmlTexts(Y, doc.getXmlFragment('prosemirror'), (text) =>
+        replaceInText(text, suggestionId, replacement)
+      ) ?? 'missing'
+  );
 }
 
 /**
@@ -783,27 +520,37 @@ function markedRuns(text: YModule.XmlText, suggestionId: string): MarkedRun[] {
 }
 
 /**
+ * Whether the text covered by a mark is what was reviewed. Someone may have
+ * written in the middle of it since, or mended its end by hand. A mark made by
+ * an earlier version doesn't say what it was, so it can't be checked.
+ */
+function isAsReviewed(runs: MarkedRun[]): boolean {
+  const { original } = runs[0].mark;
+  return typeof original !== 'string' || runs.map((run) => run.text).join('') === original;
+}
+
+/**
  * Replace the text covered by a auto_review mark with the given id and
- * remove the mark. The replacement looks like the start of what it replaces.
- * Returns `true` if the mark was found and replaced, `null` otherwise (so
- * callers can short-circuit the shared walk helper).
+ * remove the mark, unless the text has changed since it was reviewed. The
+ * replacement looks like the start of what it replaces. Returns `null` if the
+ * mark isn't in this text (so callers can short-circuit the shared walk
+ * helper).
  */
 function replaceInText(
   text: YModule.XmlText,
   suggestionId: string,
   replacement: string
-): true | null {
+): 'accepted' | 'changed' | null {
   const runs = markedRuns(text, suggestionId);
   if (runs.length === 0) return null;
+  if (!isAsReviewed(runs)) return 'changed';
   // From the last on, so that the offsets before it still hold
   for (const run of runs.toReversed()) {
     text.delete(run.offset, run.text.length);
   }
-  if (replacement) {
-    const { offset, attributes } = runs[0];
-    text.insert(offset, replacement, { ...attributes, ...buildAutoReviewNullMap(attributes) });
-  }
-  return true;
+  const { offset, attributes } = runs[0];
+  text.insert(offset, replacement, { ...attributes, ...buildAutoReviewNullMap(attributes) });
+  return 'accepted';
 }
 
 /** Remove a auto_review mark with the given id from a single XmlText. */
@@ -829,12 +576,6 @@ function readMarkInfoFromText(
     category: asString(mark.category),
     originalText: runs.map((run) => run.text).join(''),
   };
-}
-
-/** Coerce an unknown mark attribute to a string without risking the
- *  "[object Object]" fallback that `String(obj)` would produce. */
-function asString(value: unknown): string {
-  return typeof value === 'string' ? value : '';
 }
 
 export const autoReviewService = new AutoReviewService();

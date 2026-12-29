@@ -39,31 +39,43 @@ You need write access to the project to run a review. With read-only access the 
 
 The review reads the copy of the document held on the server, so let your latest edits finish syncing first (the sync dot in the status bar should show **Document synced**).
 
+You can go on writing while a review is running. A suggestion for words that you change meanwhile is left out.
+
 If the review finds nothing, the panel says **No suggestions**, with a **Run Again** button.
+
+Blocks of preformatted text are not reviewed. Text copied from a `.txt` page in the browser can become such a block.
+
+If the review can't be run, Inkweld says so, and suggestions that are still open stay as they are. The AI provider may be busy, or something is wrong on its side: the credit is used up, or it no longer offers the chosen model. Try again later, and tell your administrator if it keeps failing.
 
 ## Working Through Suggestions
 
 Suggested problems are underlined in the document and listed in the panel beside the text they refer to. Each one has a category such as grammar or spelling.
 
-Click a suggestion in the panel to open it. You will see an explanation and, usually, the original wording next to the proposed replacement. You can also click the highlighted text in the document, which opens a small box with the explanation, the replacement, and **Accept** and **Reject** buttons.
+Click a suggestion in the panel to open it. You will see an explanation and, usually, the original wording next to the proposed replacement. You can also click the highlighted text in the document, which opens a small box with the same explanation and wording, and **Accept** and **Reject** buttons.
+
+Some suggestions are only a remark, for example that a sentence tells instead of showing. They propose no other wording, so there is no **Accept**: change the text yourself, or click **Reject**.
 
 | Button     | What it does                                                                        |
 | ---------- | ----------------------------------------------------------------------------------- |
-| **Accept** | Replaces the text with the suggestion                                               |
+| **Accept** | Replaces the highlighted words with the suggestion                                  |
 | **Reject** | Leaves your text as it is and tells Auto-Review not to suggest the same thing again |
 | **Undo**   | Appears once a suggestion is resolved. Puts the original text and suggestion back   |
 
-Suggestions you resolve in the panel stay there, labelled **Accepted** or **Rejected**, so you can see what you have done.
+Suggestions you resolve in the panel stay there, labelled **Accepted** or **Rejected**, so you can see what you have done. After **Accept** or **Reject** in the small box, **Undo** is offered for a few seconds at the bottom of the window.
+
+You can go on writing while suggestions are open. What you type before or after the highlighted words is not part of the suggestion. If you change the highlighted words themselves, **Accept** leaves them alone and says so: edit them yourself, or review again.
+
+Suggestions that an older version of Inkweld has left open don't know which words they were for, so **Accept** replaces whatever is highlighted now. After an update, run a new review before you accept any.
 
 :::note
-Use **Undo** in the panel to take back an Accept; the editor's own undo does not cover it. If that text has changed since, or its place can't be told apart from other text that reads the same, the panel says it can't be undone: edit the text yourself or restore a [snapshot](./snapshots). To let rejected suggestions appear again in later reviews, use [Reset](#rejected-suggestions-are-remembered).
+Use this **Undo** to take back an Accept; the editor's own undo does not cover it. If that text has changed since, or its place can't be told apart from other text that reads the same, Inkweld says it can't be undone: edit the text yourself or restore a [snapshot](./snapshots). To let rejected suggestions appear again in later reviews, use [Reset](#rejected-suggestions-are-remembered).
 :::
 
 ## Panel Buttons
 
 At the top of the panel, once a review has run:
 
-- **Re-review**: Clears the current marks and runs a fresh review
+- **Re-review**: Runs a fresh review. Its suggestions take the place of the current ones
 - **Dismiss review**: Removes all the review highlights and returns the panel to its starting state
 - **Close**: Hides the panel. Highlights and suggestions stay in the document until you dismiss them
 

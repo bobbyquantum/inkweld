@@ -1,4 +1,4 @@
-import { provideHttpClient } from '@angular/common/http';
+import { HttpErrorResponse, provideHttpClient } from '@angular/common/http';
 import {
   HttpTestingController,
   provideHttpClientTesting,
@@ -10,7 +10,10 @@ import { AUTO_REVIEW_MARK_NAME } from '@inkweld/prosemirror/schema';
 import { SetupService } from '@services/core/setup.service';
 
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
-import { AutoReviewApiService } from './auto-review.service';
+import {
+  AutoReviewApiService,
+  autoReviewFailureKey,
+} from './auto-review.service';
 
 // Minimal prosemirror mocks for scanDocumentMarks
 // Use the same object reference so `mark.type === markType` passes
@@ -167,6 +170,32 @@ describe('AutoReviewApiService', () => {
     expect(suggestions).toHaveLength(1);
     expect(suggestions[0].id).toBe('sug-1');
     expect(suggestions[0].message).toBe('msg');
+  });
+
+  it('should name the words that were reviewed, not the first piece of them', () => {
+    const attrs = { id: 'sug-1', original: 'the whole passage' };
+    const doc = {
+      descendants: (fn: (node: unknown, pos: number) => boolean) => {
+        fn(mockNode('the ', [mockMark(attrs)]), 0);
+        fn(mockNode('whole', [mockMark(attrs)]), 4);
+      },
+    };
+    const view = { state: { ...mockState, doc } } as never;
+
+    expect(service.scanDocumentMarks(view)).toEqual([
+      expect.objectContaining({ originalText: 'the whole passage' }),
+    ]);
+  });
+
+  it.each([
+    ['accept', new HttpErrorResponse({ status: 409 }), 'changed'],
+    ['accept', new HttpErrorResponse({ status: 404 }), 'accept'],
+    ['reject', new HttpErrorResponse({ status: 409 }), 'reject'],
+    ['review', undefined, 'review'],
+  ] as const)('should tell why it could not %s (%o)', (action, error, key) => {
+    expect(autoReviewFailureKey(action, error)).toBe(
+      `editor.autoReview.failed.${key}`
+    );
   });
 
   describe('rejection endpoints', () => {

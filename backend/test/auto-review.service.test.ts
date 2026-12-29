@@ -96,8 +96,8 @@ function makeDocWithElementRef(
 }
 
 /** Build a Y.Doc with a single paragraph whose text is split across two
- *  adjacent Y.XmlText nodes (simulating a bold/inline-format boundary).
- *  Used to exercise the multi-XmlText mark-formatting path. */
+ *  adjacent Y.XmlText nodes, as two people can leave it behind who edit
+ *  around a line break at the same time. */
 function makeDocWithSplitText(firstText: string, secondText: string): Y.Doc {
   const ydoc = new Y.Doc();
   const fragment = ydoc.getXmlFragment('prosemirror');
@@ -204,7 +204,6 @@ describe('AutoReviewService', () => {
             recommendation: 'Subject-verb agreement',
           },
         ],
-        style_recommendations: [],
         source: 'openai',
       } as never);
 
@@ -253,7 +252,6 @@ describe('AutoReviewService', () => {
             recommendation: 'Change it',
           },
         ],
-        style_recommendations: [],
         source: 'openai',
       } as never);
 
@@ -296,7 +294,6 @@ describe('AutoReviewService', () => {
 
       processDocSpy = spyOn(openAILintService, 'processDocument').mockResolvedValue({
         corrections: [],
-        style_recommendations: [],
         source: 'openai',
       } as never);
 
@@ -337,7 +334,6 @@ describe('AutoReviewService', () => {
             recommendation: 'Better transition',
           },
         ],
-        style_recommendations: [],
         source: 'openai',
       } as never);
 
@@ -354,13 +350,10 @@ describe('AutoReviewService', () => {
       expect(marks.map((mark) => mark.text)).toEqual(['First']);
     });
 
-    it('should apply a mark spanning multiple adjacent XmlText nodes', async () => {
-      // Paragraph text "This are" split across two XmlText nodes:
-      //   textA = "This "  textB = "are"
-      // A correction covering positions 0-7 ("This are") spans both nodes
-      // and must be formatted as two separate segments.
+    it('should leave out a correction across two adjacent XmlText nodes', async () => {
+      // "This are" split across textA = "This " and textB = "are". Accept
+      // replaces the words of one text, so it would only do half of it.
       const ydoc = makeDocWithSplitText('This ', 'are');
-      const fragment = ydoc.getXmlFragment('prosemirror');
 
       getDocumentSpy = spyOn(yjsService, 'getDocument').mockResolvedValue({
         name: 'test:doc',
@@ -375,14 +368,12 @@ describe('AutoReviewService', () => {
           {
             paragraph_index: 0,
             start_pos: 0,
-            end_pos: 8,
             original_text: 'This are',
             corrected_text: 'These are',
             error_type: 'grammar',
             recommendation: 'Subject-verb agreement',
           },
         ],
-        style_recommendations: [],
         source: 'openai',
       } as never);
 
@@ -393,11 +384,8 @@ describe('AutoReviewService', () => {
         'medium'
       );
 
-      expect(result.suggestions).toHaveLength(1);
-      // The mark should be applied across both XmlText nodes.
-      const marks = readLintMarks(fragment);
-      expect(marks).toHaveLength(2);
-      expect(marks.map((m) => m.text).join('')).toBe('This are');
+      expect(result.suggestions).toHaveLength(0);
+      expect(readLintMarks(ydoc.getXmlFragment('prosemirror'))).toHaveLength(0);
     });
 
     it('should extract bullet list items as separate paragraphs', async () => {
@@ -415,7 +403,7 @@ describe('AutoReviewService', () => {
       processDocSpy = spyOn(openAILintService, 'processDocument').mockImplementation(
         async (_db: unknown, paragraphs: string[]) => {
           capturedParagraphs = paragraphs;
-          return { corrections: [], style_recommendations: [], source: 'openai' } as never;
+          return { corrections: [], source: 'openai' } as never;
         }
       );
 
@@ -450,7 +438,6 @@ describe('AutoReviewService', () => {
             recommendation: 'fix',
           },
         ],
-        style_recommendations: [],
         source: 'openai',
       } as never);
 
@@ -480,7 +467,7 @@ describe('AutoReviewService', () => {
       processDocSpy = spyOn(openAILintService, 'processDocument').mockImplementation(
         async (_db: unknown, paragraphs: string[]) => {
           capturedParagraphs = paragraphs;
-          return { corrections: [], style_recommendations: [], source: 'openai' } as never;
+          return { corrections: [], source: 'openai' } as never;
         }
       );
 
@@ -518,7 +505,6 @@ describe('AutoReviewService', () => {
             recommendation: 'missing character reference',
           },
         ],
-        style_recommendations: [],
         source: 'openai',
       } as never);
 
@@ -560,7 +546,6 @@ describe('AutoReviewService', () => {
             recommendation: 'Subject-verb agreement',
           },
         ],
-        style_recommendations: [],
         source: 'openai',
       } as never);
 
@@ -576,6 +561,60 @@ describe('AutoReviewService', () => {
       const marks = readLintMarks(fragment);
       expect(marks).toHaveLength(1);
       expect(marks[0].text).toBe('This are');
+    });
+
+    it('should fail when the AI fails, and leave the open suggestions alone', async () => {
+      const ydoc = makeDocWithParagraph('This are a test.');
+      const fragment = ydoc.getXmlFragment('prosemirror');
+      getDocumentSpy = spyOn(yjsService, 'getDocument').mockResolvedValue({
+        name: 'test:doc',
+        doc: ydoc,
+        awareness: {} as never,
+        conns: new Map(),
+        wsUserIds: new Map(),
+      });
+      processDocSpy = spyOn(openAILintService, 'processDocument').mockResolvedValueOnce({
+        corrections: [
+          {
+            paragraph_index: 0,
+            start_pos: 5,
+            end_pos: 8,
+            original_text: 'are',
+            corrected_text: 'is',
+            error_type: 'grammar',
+            recommendation: 'Subject-verb agreement',
+          },
+        ],
+        source: 'openai',
+      } as never);
+      await autoReviewService.reviewDocument(fakeDb, 'test:doc', 'general', 'medium');
+      const open = readLintMarks(fragment);
+      expect(open).toHaveLength(1);
+
+      processDocSpy.mockRejectedValueOnce(new Error('Failed to process document with lint API'));
+
+      await expect(
+        autoReviewService.reviewDocument(fakeDb, 'test:doc', 'general', 'medium')
+      ).rejects.toThrow('Failed to process document with lint API');
+      expect(readLintMarks(fragment)).toEqual(open);
+    });
+
+    it('should not ask the AI about a document without text', async () => {
+      getDocumentSpy = spyOn(yjsService, 'getDocument').mockResolvedValue({
+        name: 'test:doc',
+        doc: new Y.Doc(),
+        awareness: {} as never,
+        conns: new Map(),
+        wsUserIds: new Map(),
+      });
+      processDocSpy = spyOn(openAILintService, 'processDocument').mockRejectedValue(
+        new Error('Failed to process document with lint API')
+      );
+
+      await expect(
+        autoReviewService.reviewDocument(fakeDb, 'test:doc', 'general', 'medium')
+      ).resolves.toEqual({ suggestions: [], clearedMarks: 0 });
+      expect(processDocSpy).not.toHaveBeenCalled();
     });
 
     it('should throw when AI auto-review is not configured', async () => {
@@ -691,7 +730,7 @@ describe('AutoReviewService', () => {
     });
 
     it('is replaced as a whole when accepted', async () => {
-      expect(await autoReviewService.acceptSuggestion('test:doc', 'sug-1', 'the')).toBe(true);
+      expect(await autoReviewService.acceptSuggestion('test:doc', 'sug-1', 'the')).toBe('accepted');
       expect(ytext.toDelta()).toEqual([{ insert: 'See the sea.' }]);
     });
 
@@ -730,8 +769,8 @@ describe('AutoReviewService', () => {
         wsUserIds: new Map(),
       });
 
-      const success = await autoReviewService.acceptSuggestion('test:doc', 'sug-1', 'These');
-      expect(success).toBe(true);
+      const outcome = await autoReviewService.acceptSuggestion('test:doc', 'sug-1', 'These');
+      expect(outcome).toBe('accepted');
 
       // Check that the text was replaced
       const text = (fragment.get(0) as Y.XmlElement).get(0) as Y.XmlText;
@@ -740,7 +779,7 @@ describe('AutoReviewService', () => {
       expect(readLintMarks(fragment)).toHaveLength(0);
     });
 
-    it('should return false when suggestion id not found', async () => {
+    it('should say so when the suggestion id is not found', async () => {
       const ydoc = makeDocWithParagraph('Test text.');
 
       getDocumentSpy = spyOn(yjsService, 'getDocument').mockResolvedValue({
@@ -751,12 +790,88 @@ describe('AutoReviewService', () => {
         wsUserIds: new Map(),
       });
 
-      const success = await autoReviewService.acceptSuggestion(
+      const outcome = await autoReviewService.acceptSuggestion(
         'test:doc',
         'nonexistent',
         'replacement'
       );
-      expect(success).toBe(false);
+      expect(outcome).toBe('missing');
+    });
+
+    describe('after someone wrote in the text since the review', () => {
+      let ytext: Y.XmlText;
+
+      /** 'He dont knock.' after a review that would have it "He doesn't". */
+      beforeEach(() => {
+        const ydoc = makeDocWithParagraph('He dont knock.');
+        ytext = (ydoc.getXmlFragment('prosemirror').get(0) as Y.XmlElement).get(0) as Y.XmlText;
+        getDocumentSpy = spyOn(yjsService, 'getDocument').mockResolvedValue({
+          name: 'test:doc',
+          doc: ydoc,
+          awareness: {} as never,
+          conns: new Map(),
+          wsUserIds: new Map(),
+        });
+        processDocSpy = spyOn(openAILintService, 'processDocument').mockResolvedValue({
+          corrections: [
+            {
+              paragraph_index: 0,
+              start_pos: 0,
+              end_pos: 7,
+              original_text: 'He dont',
+              corrected_text: "He doesn't",
+              error_type: 'grammar',
+              recommendation: 'Contraction requires an apostrophe.',
+            },
+          ],
+          source: 'openai',
+        } as never);
+      });
+
+      async function review(): Promise<string> {
+        const { suggestions } = await autoReviewService.reviewDocument(
+          fakeDb,
+          'test:doc',
+          'general',
+          'medium'
+        );
+        return suggestions[0].id;
+      }
+
+      const accept = (id: string) =>
+        autoReviewService.acceptSuggestion('test:doc', id, "He doesn't");
+
+      it('replaces the words that were reviewed when they are as they were', async () => {
+        const id = await review();
+        ytext.insert(ytext.length, ' The cat watched him.');
+        expect(await accept(id)).toBe('accepted');
+        expect(ytext.toDelta()).toEqual([{ insert: "He doesn't knock. The cat watched him." }]);
+      });
+
+      it.each([
+        // Text typed right behind took on the mark in earlier versions of the app
+        ['written on at the end', () => ytext.insert(7, ' see it.', ytext.toDelta()[0].attributes)],
+        ['written on in the middle', () => ytext.insert(3, 'really ')],
+        ['mended by hand', () => (ytext.delete(6, 1), ytext.insert(6, "'t", {}))],
+      ])('leaves text alone that was %s, and keeps the suggestion', async (_what, write) => {
+        const id = await review();
+        ytext.doc?.transact(() => write());
+        const before = ytext.toDelta();
+
+        expect(await accept(id)).toBe('changed');
+
+        expect(ytext.toDelta()).toEqual(before);
+        expect(await autoReviewService.rejectSuggestion('test:doc', id)).toBe(true);
+      });
+
+      it('accepts a suggestion of an earlier version, which does not say what it was for', async () => {
+        const id = await review();
+        const { auto_review: mark } = ytext.toDelta()[0].attributes;
+        const { original: _original, ...earlier } = mark;
+        ytext.format(0, 7, { auto_review: earlier });
+        expect(await accept(id)).toBe('accepted');
+        expect(ytext.toDelta()).toEqual([{ insert: "He doesn't knock." }]);
+      });
     });
 
     it('should accept a suggestion stored under a y-prosemirror hashed key', async () => {
@@ -785,8 +900,8 @@ describe('AutoReviewService', () => {
         wsUserIds: new Map(),
       });
 
-      const success = await autoReviewService.acceptSuggestion('test:doc', 'sug-hashed', 'These');
-      expect(success).toBe(true);
+      const outcome = await autoReviewService.acceptSuggestion('test:doc', 'sug-hashed', 'These');
+      expect(outcome).toBe('accepted');
 
       const text = (fragment.get(0) as Y.XmlElement).get(0) as Y.XmlText;
       expect(text.toString()).toBe('These are bad.');

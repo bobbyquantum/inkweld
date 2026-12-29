@@ -1,6 +1,7 @@
 /**
  * Which text model improves image prompts, and where it runs.
  */
+import { defaultTextModel } from '../config/default-text-models';
 import type { DatabaseInstance } from '../types/context';
 import type { TextProviderType } from '../types/text-generation';
 import { configService } from './config.service';
@@ -43,7 +44,7 @@ export async function resolveImagePromptModel(db: DatabaseInstance): Promise<Ima
     cfg.AI_TEXT_IMAGE_PROMPT_MODEL.value || (ownServer && cfg.AI_TEXT_LINT_MODEL.value);
   if (ownServer && !chosen) return { error: 'No model is chosen for image prompts.' };
 
-  const model = chosen || 'gpt-4o-mini';
+  const model = chosen || defaultTextModel(defaultProvider);
   const provider = ownServer ? defaultProvider : (providerForModel(model) ?? defaultProvider);
   const keys: Partial<Record<TextProviderType, string | null>> = {
     openai: cfg.AI_OPENAI_API_KEY.value,

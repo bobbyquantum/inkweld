@@ -16,8 +16,13 @@
  *   • "This are" → "This is"            (grammar, paragraph_index 0)
  *   • "Their is" → "There is"           (grammar, paragraph_index 0)
  *   • "He dont" → "He doesn't"          (grammar, paragraph_index 0)
+ *   • "He was sad." → a remark          (style, paragraph_index 0)
  *
  * Unknown paragraphs produce no corrections, simulating a clean review.
+ *
+ * A text that contains `OUT_OF_CREDIT` is refused the way OpenAI refuses it
+ * when the account has no credit left. One that contains `TAKE_YOUR_TIME` is
+ * answered after two seconds, long enough to go on writing meanwhile.
  *
  * The server is intentionally stateless so parallel test workers can all
  * hit the same instance without interference.
@@ -33,13 +38,11 @@ interface DocumentLintResponseDto {
   corrections: Array<{
     paragraph_index: number;
     start_pos: number;
-    end_pos: number;
     original_text: string;
     corrected_text: string;
     error_type: string;
     recommendation: string;
   }>;
-  style_recommendations: Array<{ suggestion: string; reason: string }>;
 }
 
 export interface MockLlmServer {
@@ -80,7 +83,21 @@ const PATTERNS: Array<{
     error_type: 'grammar',
     recommendation: 'Contraction requires an apostrophe.',
   },
+  {
+    // A remark: it proposes no other words
+    trigger: 'He was sad.',
+    corrected: '',
+    paragraph_index: 0,
+    error_type: 'style',
+    recommendation: 'This tells the reader instead of showing it.',
+  },
 ];
+
+/** Written into a text, it makes the mock refuse the review. */
+export const OUT_OF_CREDIT = 'My credit is used up.';
+
+/** Written into a text, it makes the mock answer after two seconds. */
+export const TAKE_YOUR_TIME = 'Take your time.';
 
 /**
  * Inspect the chat-completion request body and return a canned
@@ -110,7 +127,6 @@ function buildCannedResponse(userMessage: string): DocumentLintResponseDto {
         corrections.push({
           paragraph_index: idx,
           start_pos: idx2,
-          end_pos: idx2 + pattern.trigger.length,
           original_text: pattern.trigger,
           corrected_text: pattern.corrected,
           error_type: pattern.error_type,
@@ -120,10 +136,7 @@ function buildCannedResponse(userMessage: string): DocumentLintResponseDto {
     }
   });
 
-  return {
-    corrections,
-    style_recommendations: [],
-  };
+  return { corrections };
 }
 
 /**
@@ -169,6 +182,20 @@ export async function startMockLlmServer(
           // Malformed body — respond with empty corrections.
         }
 
+        if (userMessage.includes(OUT_OF_CREDIT)) {
+          res.writeHead(429, { 'Content-Type': 'application/json' });
+          res.end(
+            JSON.stringify({
+              error: {
+                message: 'You exceeded your current quota.',
+                type: 'insufficient_quota',
+                code: 'insufficient_quota',
+              },
+            })
+          );
+          return;
+        }
+
         const lintResponse = buildCannedResponse(userMessage);
         const openAiResponse = {
           id: 'chatcmpl-mock',
@@ -191,8 +218,12 @@ export async function startMockLlmServer(
           },
         };
 
-        res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify(openAiResponse));
+        const answer = () => {
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify(openAiResponse));
+        };
+        if (userMessage.includes(TAKE_YOUR_TIME)) setTimeout(answer, 2000);
+        else answer();
       });
       return;
     }

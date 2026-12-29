@@ -2,9 +2,11 @@ import {
   type DefaultTextModelsResponse,
   type OpenaiCompatibleModelsResponse,
   type OpenRouterModelsResponse,
+  TextProviderType,
 } from '@inkweld/index';
 import { type ConfigValue } from '@services/admin/admin-config.service';
 import { type Meta, type StoryObj } from '@storybook/angular-vite';
+import { expect } from 'storybook/test';
 
 import {
   API_PENDING,
@@ -89,6 +91,47 @@ export const Default: Story = { decorators: [adminApp()] };
 export const Phone: Story = {
   ...Default,
   globals: { viewport: { value: 'mobile2', isRotated: false } },
+};
+
+/** The model that was picked is gone: Anthropic has withdrawn it. */
+export const WithdrawnModel: Story = {
+  decorators: [
+    adminApp({
+      'GET /api/v1/admin/config': settings({
+        AI_TEXT_ENABLED: 'true',
+        AI_TEXT_DEFAULT_PROVIDER: 'anthropic',
+        AI_ANTHROPIC_API_KEY: '********',
+        AI_TEXT_LINT_MODEL: 'claude-sonnet-4-20250514',
+      }),
+      'GET /api/v1/ai/text/default-models': {
+        providers: {
+          ...NO_MODELS.providers,
+          anthropic: {
+            name: 'Anthropic',
+            models: [
+              {
+                id: 'claude-haiku-5-5',
+                name: 'Claude Haiku 5.5',
+                provider: TextProviderType.Anthropic,
+                maxTokens: 1000000,
+              },
+              {
+                id: 'claude-sonnet-5-6',
+                name: 'Claude Sonnet 5.6',
+                provider: TextProviderType.Anthropic,
+                maxTokens: 1000000,
+              },
+            ],
+          },
+        },
+      } satisfies DefaultTextModelsResponse,
+    }),
+  ],
+  play: async ({ canvas, userEvent }) => {
+    const [, lintModel] = await canvas.findAllByRole('combobox');
+    await expect(lintModel).toHaveTextContent('claude-sonnet-4-20250514');
+    await userEvent.click(lintModel);
+  },
 };
 
 /** Switched on before any provider has a key, so no model can be picked. */

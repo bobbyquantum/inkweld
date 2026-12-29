@@ -110,12 +110,21 @@
     "reject": "Reject",
     "undo": "Undo",
     "failed": {
-      "review": "The review couldn't be run. Please try again.",
+      "review": "The review couldn't be run. Please try again. If it keeps failing, an administrator can check the AI settings.",
       "accept": "The suggestion couldn't be accepted. Please try again.",
       "reject": "The suggestion couldn't be rejected. Please try again.",
-      "dismiss": "The review couldn't be dismissed. Please try again."
+      "dismiss": "The review couldn't be dismissed. Please try again.",
+      "changed": "Nothing was replaced: these words have changed since the review. Edit them yourself, or review again."
     },
-    "undoFailed": "This can't be undone: the text has changed since.",
+    "resolved": {
+      "accept": "Suggestion accepted",
+      "reject": "Suggestion rejected"
+    },
+    "undoFailed": {
+      "changed": "This can't be undone: the text has changed since.",
+      "early": "The change is still on its way here. Try again in a moment.",
+      "readOnly": "This can't be undone: you can only read this text now."
+    },
     "severityError": "Error",
     "severityWarning": "Warning",
     "severitySuggestion": "Suggestion"

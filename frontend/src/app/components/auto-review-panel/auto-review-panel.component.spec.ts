@@ -1,10 +1,15 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { provideZonelessChangeDetection, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { MatSnackBar } from '@angular/material/snack-bar';
+import { extendedSchema as schema } from '@components/element-ref/extended-schema';
 import { AutoReviewSuggestionSeverity } from '@inkweld/index';
 import {
   AutoReviewApiService,
   type AutoReviewSuggestion,
 } from '@services/lint/auto-review.service';
+import { EditorState } from 'prosemirror-state';
+import { EditorView } from 'prosemirror-view';
 
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
 import { AutoReviewPanelComponent } from './auto-review-panel.component';
@@ -141,6 +146,111 @@ describe('AutoReviewPanelComponent', () => {
     expect(component.hasReviewed()).toBe(false);
   });
 
+  describe('reviewing again', () => {
+    const suggestion = (id: string): AutoReviewSuggestion => ({
+      id,
+      message: 'fix',
+      suggestion: 'fixed',
+      category: 'grammar',
+      severity: AutoReviewSuggestionSeverity.Suggestion,
+      paragraphStart: 0,
+      paragraphEnd: 4,
+      originalText: 'test',
+    });
+    const button = (testId: string) =>
+      (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>(
+        `[data-testid="${testId}"]`
+      );
+
+    /** One suggestion of the last review is open, another was rejected. */
+    beforeEach(async () => {
+      await component.onReject(suggestion('rejected'), new Event('click'));
+      vi.mocked(mockAutoReviewApi.scanDocumentMarks!).mockReturnValue([
+        suggestion('open'),
+      ]);
+      fixture.componentRef.setInput('editorView', {
+        dom: document.createElement('div'),
+      });
+      await fixture.whenStable();
+      expect(component.totalCount()).toBe(2);
+    });
+
+    it('should leave everything as it is when the review fails', async () => {
+      const open = vi.spyOn(TestBed.inject(MatSnackBar), 'open');
+      vi.mocked(mockAutoReviewApi.reviewDocument!).mockRejectedValue(
+        new HttpErrorResponse({ status: 503 })
+      );
+
+      button('auto-review-rereview-btn')!.click();
+      await fixture.whenStable();
+
+      expect(open.mock.lastCall![0]).toContain("The review couldn't be run");
+      expect(mockAutoReviewApi.clearAllMarks).not.toHaveBeenCalled();
+      expect(component.totalCount()).toBe(2);
+    });
+
+    it('should take what was decided off the list when the review is done', async () => {
+      const cleared = vi.fn();
+      component.reviewCleared.subscribe(cleared);
+
+      button('auto-review-rereview-btn')!.click();
+      await fixture.whenStable();
+
+      expect(mockAutoReviewApi.reviewDocument).toHaveBeenCalledOnce();
+      expect(component.positionedSuggestions().map(({ id }) => id)).toEqual([
+        'open',
+      ]);
+      expect(cleared).toHaveBeenCalledOnce();
+    });
+  });
+
+  it.each([
+    ['a correction', 'fixed', true],
+    ['a remark, which has no text to put in', '', false],
+  ])('should offer to accept %s: %s', async (_kind, suggestion, offered) => {
+    vi.mocked(mockAutoReviewApi.scanDocumentMarks!).mockReturnValue([
+      {
+        id: 'sug-1',
+        message: 'This tells instead of showing.',
+        suggestion,
+        category: 'style',
+        severity: AutoReviewSuggestionSeverity.Suggestion,
+        paragraphStart: 0,
+        paragraphEnd: 4,
+        originalText: 'test',
+      },
+    ]);
+    fixture.componentRef.setInput('editorView', {
+      dom: document.createElement('div'),
+    });
+    await fixture.whenStable();
+    const panel = fixture.nativeElement as HTMLElement;
+    const find = (testId: string) =>
+      panel.querySelector<HTMLElement>(`[data-testid="${testId}"]`);
+
+    find('auto-review-panel-suggestion')!.click();
+    await fixture.whenStable();
+
+    expect(panel.textContent).toContain('This tells instead of showing.');
+    expect(find('auto-review-accept-btn') !== null).toBe(offered);
+    expect(find('auto-review-reject-btn')).not.toBeNull();
+  });
+
+  it('should not say that there are no suggestions when the first review fails', async () => {
+    vi.mocked(mockAutoReviewApi.reviewDocument!).mockRejectedValue(
+      new HttpErrorResponse({ status: 503 })
+    );
+
+    await component.onReview();
+    await fixture.whenStable();
+
+    const panel = fixture.nativeElement as HTMLElement;
+    expect(
+      panel.querySelector('[data-testid="auto-review-panel-form"]')
+    ).not.toBeNull();
+    expect(panel.textContent).not.toContain('No suggestions');
+  });
+
   it('should show totalCount of active + resolved suggestions', async () => {
     // Initially idle: no suggestions.
     expect(component.totalCount()).toBe(0);
@@ -194,6 +304,92 @@ describe('AutoReviewPanelComponent', () => {
       'sug-1',
       'fixed'
     );
+  });
+
+  describe('taking back what was accepted', () => {
+    const suggestion: AutoReviewSuggestion = {
+      id: 'sug-1',
+      message: 'fix',
+      suggestion: 'the',
+      category: 'grammar',
+      severity: AutoReviewSuggestionSeverity.Suggestion,
+      paragraphStart: 1,
+      paragraphEnd: 4,
+      originalText: 'teh',
+    };
+    const mark = schema.marks['auto_review'].create(suggestion);
+    let view: EditorView;
+    let open: ReturnType<typeof vi.spyOn>;
+
+    /** What the server did reaches the text as a change from outside. */
+    const arrive = () => view.dispatch(view.state.tr.insertText('the', 1, 4));
+
+    beforeEach(async () => {
+      view = new EditorView(null, {
+        state: EditorState.create({
+          doc: schema.node('doc', null, [
+            schema.node('paragraph', null, [
+              schema.text('teh', [mark]),
+              schema.text(' boat'),
+            ]),
+          ]),
+        }),
+      });
+      open = vi.spyOn(TestBed.inject(MatSnackBar), 'open');
+      fixture.componentRef.setInput('editorView', view);
+      await component.onAccept(suggestion, new Event('click'));
+    });
+
+    afterEach(() => view.destroy());
+
+    it('should put the words and the suggestion back', () => {
+      arrive();
+      expect(view.state.doc.textContent).toBe('the boat');
+
+      component.onUndo(suggestion, new Event('click'));
+
+      expect(view.state.doc.textContent).toBe('teh boat');
+      expect(component.totalCount()).toBe(0);
+      expect(open).not.toHaveBeenCalled();
+    });
+
+    it('should stay possible when the change takes longer to arrive', () => {
+      component.onUndo(suggestion, new Event('click'));
+
+      expect(open.mock.lastCall![0]).toBe(
+        'The change is still on its way here. Try again in a moment.'
+      );
+      expect(component.totalCount()).toBe(1);
+
+      arrive();
+      component.onUndo(suggestion, new Event('click'));
+      expect(view.state.doc.textContent).toBe('teh boat');
+    });
+
+    it('should say so when the words were rewritten since', () => {
+      view.dispatch(view.state.tr.insertText('One', 1, 9));
+
+      component.onUndo(suggestion, new Event('click'));
+
+      expect(open.mock.lastCall![0]).toBe(
+        "This can't be undone: the text has changed since."
+      );
+      expect(view.state.doc.textContent).toBe('One');
+      expect(component.totalCount()).toBe(1);
+    });
+  });
+
+  it('should keep a suggestion whose words were changed since, and say why', async () => {
+    const open = vi.spyOn(TestBed.inject(MatSnackBar), 'open');
+    vi.mocked(mockAutoReviewApi.acceptSuggestion!).mockRejectedValue(
+      new HttpErrorResponse({ status: 409 })
+    );
+    await component.onAccept(
+      { id: 'sug-1', suggestion: 'fixed' } as AutoReviewSuggestion,
+      { stopPropagation: vi.fn() } as unknown as Event
+    );
+    expect(open.mock.lastCall![0]).toContain('Nothing was replaced');
+    expect(component.positionedSuggestions()).toEqual([]);
   });
 
   it('should call rejectSuggestion on reject', async () => {

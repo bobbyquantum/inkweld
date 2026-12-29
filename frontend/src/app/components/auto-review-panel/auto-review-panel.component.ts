@@ -18,7 +18,9 @@ import { ScrollWithDirective } from '@directives/scroll-with.directive';
 import { TooltipAriaLabelDirective } from '@directives/tooltip-aria-label.directive';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import {
+  type AutoReviewAction,
   AutoReviewApiService,
+  autoReviewFailureKey,
   type AutoReviewSuggestion,
 } from '@services/lint/auto-review.service';
 import type { EditorView } from 'prosemirror-view';
@@ -26,11 +28,8 @@ import type { EditorView } from 'prosemirror-view';
 import {
   type CapturedSuggestion,
   captureSuggestion,
-  restoreSuggestion,
+  undoResolved,
 } from './auto-review-undo';
-
-/** What the user asked for that the server didn't do. */
-type FailedAction = 'review' | 'accept' | 'reject' | 'dismiss';
 
 /** A suggestion with its computed display position in the gutter. */
 interface PositionedSuggestion extends AutoReviewSuggestion {
@@ -238,8 +237,8 @@ export class AutoReviewPanelComponent {
   }
 
   /** Surface an API failure to the user via a snackbar. */
-  private showApiError(action: FailedAction): void {
-    this.showMessage(`editor.autoReview.failed.${action}`);
+  private showApiError(action: AutoReviewAction, error?: unknown): void {
+    this.showMessage(autoReviewFailureKey(action, error));
   }
 
   private showMessage(key: string): void {
@@ -250,6 +249,11 @@ export class AutoReviewPanelComponent {
     );
   }
 
+  /**
+   * Run a review, the first one or another. The server takes the marks of the
+   * last review off in the step that puts the new ones on, so a review that
+   * fails leaves the open suggestions as they are.
+   */
   async onReview(): Promise<void> {
     const username = this.username();
     const slug = this.slug();
@@ -258,7 +262,9 @@ export class AutoReviewPanelComponent {
     try {
       await this.autoReviewApi.reviewDocument(username, slug, docId);
       this.hasReviewed.set(true);
+      this.expandedSuggestionId.set(null);
       this.resolvedStore.set(new Map());
+      this.reviewCleared.emit();
     } catch {
       this.showApiError('review');
     }
@@ -330,8 +336,8 @@ export class AutoReviewPanelComponent {
       });
       this.resolvedStore.set(store);
       this.suggestionAccepted.emit(suggestion.id);
-    } catch {
-      this.showApiError('accept');
+    } catch (error) {
+      this.showApiError('accept', error);
     } finally {
       this.processingId.set(null);
     }
@@ -388,12 +394,11 @@ export class AutoReviewPanelComponent {
     if (!entry || !view) return;
 
     const { captured } = entry;
-    const tr = captured && restoreSuggestion(view.state, captured);
-    if (!tr) {
-      this.showMessage('editor.autoReview.undoFailed');
+    const failure = captured ? undoResolved(view, captured) : 'changed';
+    if (failure) {
+      this.showMessage(`editor.autoReview.undoFailed.${failure}`);
       return;
     }
-    view.dispatch(tr);
 
     const store = new Map(this.resolvedStore());
     store.delete(suggestion.id);
@@ -418,24 +423,6 @@ export class AutoReviewPanelComponent {
       this.reviewCleared.emit();
     } catch {
       this.showApiError('dismiss');
-    }
-  }
-
-  /** Dismiss + re-review in one action (common workflow). */
-  async onRereview(): Promise<void> {
-    const username = this.username();
-    const slug = this.slug();
-    const docId = this.docId();
-    if (!username || !slug || !docId) return;
-    try {
-      await this.autoReviewApi.clearAllMarks(username, slug, docId);
-      this.resolvedStore.set(new Map());
-      this.expandedSuggestionId.set(null);
-      this.reviewCleared.emit();
-      await this.autoReviewApi.reviewDocument(username, slug, docId);
-      this.hasReviewed.set(true);
-    } catch {
-      this.showApiError('review');
     }
   }
 

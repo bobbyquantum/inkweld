@@ -488,7 +488,7 @@ export const CONFIG_KEYS = {
   },
   AI_TEXT_LINT_MODEL: {
     category: 'ai' as ConfigCategory,
-    description: 'Model to use for AI linting (e.g., gpt-4o, claude-3-sonnet)',
+    description: 'Model to use for AI linting (e.g., gpt-6-luna, claude-haiku-5-5)',
     encrypted: false,
     envVar: 'AI_TEXT_LINT_MODEL',
     type: 'string' as const,

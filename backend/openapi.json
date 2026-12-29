@@ -9762,7 +9762,8 @@
                   },
                   "replacement": {
                     "type": "string",
-                    "description": "Replacement text"
+                    "minLength": 1,
+                    "description": "Replacement text. A remark has none, so it can't be accepted"
                   }
                 },
                 "required": [
@@ -9806,6 +9807,16 @@
           },
           "404": {
             "description": "Suggestion not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AutoReviewError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The marked text has changed since the review; it was left as it is",
             "content": {
               "application/json": {
                 "schema": {

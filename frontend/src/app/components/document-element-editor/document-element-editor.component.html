@@ -255,7 +255,7 @@
   }
 
   <!-- Auto-Review Popover (click on auto-review-highlighted text) -->
-  @if (autoReviewPopoverAttrs()) {
+  @if (autoReviewPopoverAttrs(); as suggestion) {
     <div
       class="auto-review-popover"
       [style.left.px]="autoReviewPopoverPosition().x"
@@ -264,28 +264,39 @@
       (dismissed)="closeAutoReviewPopover()"
       data-testid="auto-review-popover">
       <div class="auto-review-popover__message">
-        {{ autoReviewPopoverAttrs()!.message }}
+        {{ suggestion.message }}
       </div>
-      @if (autoReviewPopoverAttrs()!.suggestion) {
+      @if (suggestion.suggestion) {
         <div class="auto-review-popover__diff">
+          <span
+            class="auto-review-popover__original"
+            data-testid="auto-review-popover-original"
+            >{{ suggestion.original }}</span
+          >
+          <mat-icon class="auto-review-popover__arrow">arrow_forward</mat-icon>
           <span class="auto-review-popover__corrected">{{
-            autoReviewPopoverAttrs()!.suggestion
+            suggestion.suggestion
           }}</span>
         </div>
       }
       <div class="auto-review-popover__actions">
-        <button
-          mat-stroked-button
-          class="auto-review-popover__accept"
-          (click)="onPopoverAccept()"
-          data-testid="auto-review-popover-accept">
-          <mat-icon>check</mat-icon>
-          {{ 'editor.document.accept' | transloco }}
-        </button>
+        <!-- A remark has no text to put in: the author acts on it -->
+        @if (suggestion.suggestion) {
+          <button
+            mat-stroked-button
+            class="auto-review-popover__accept"
+            [disabled]="autoReviewPopover.resolving()"
+            (click)="resolveFromPopover('accept')"
+            data-testid="auto-review-popover-accept">
+            <mat-icon>check</mat-icon>
+            {{ 'editor.document.accept' | transloco }}
+          </button>
+        }
         <button
           mat-stroked-button
           class="auto-review-popover__reject"
-          (click)="onPopoverReject()"
+          [disabled]="autoReviewPopover.resolving()"
+          (click)="resolveFromPopover('reject')"
           data-testid="auto-review-popover-reject">
           <mat-icon>close</mat-icon>
           {{ 'editor.document.reject' | transloco }}

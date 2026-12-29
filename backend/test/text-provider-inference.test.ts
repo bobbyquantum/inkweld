@@ -1,8 +1,8 @@
 /**
  * Which text provider POST /api/v1/ai/text/optimize-image-prompt picks for the
- * configured model, and which server it then talks to.
+ * configured model, which server it then talks to, and what it asks for.
  */
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'bun:test';
+import { afterAll, afterEach, beforeAll, describe, expect, it, spyOn } from 'bun:test';
 import * as bcrypt from 'bcryptjs';
 import { eq } from 'drizzle-orm';
 import { getDatabase } from '../src/db/index';
@@ -26,8 +26,80 @@ const CONFIG_KEYS: ConfigKey[] = [
   'AI_TEXT_LINT_MODEL',
   'AI_OPENAI_API_KEY',
   'AI_OPENROUTER_API_KEY',
+  'AI_ANTHROPIC_API_KEY',
   'AI_OPENAI_ENDPOINT',
 ];
+
+/**
+ * Notes and answers every request of a `describe` that would leave this
+ * machine. Everything else goes to the test server.
+ */
+function answerForProviders() {
+  const realFetch = globalThis.fetch;
+  const usual = 'A castle at dusk';
+  const calls: {
+    url: string;
+    key: string | null;
+    model: string;
+    input: string;
+    /** What the request holds besides the model and the texts. */
+    rest: Record<string, unknown>;
+  }[] = [];
+  const standIn = { calls, answer: usual };
+  let fetchSpy: ReturnType<typeof spyOn>;
+
+  beforeAll(() => {
+    fetchSpy = spyOn(globalThis, 'fetch').mockImplementation((async (
+      input: string | URL | Request,
+      init?: RequestInit
+    ) => {
+      const url = input instanceof Request ? input.url : String(input);
+      const { hostname } = new URL(url);
+      if (hostname === '127.0.0.1' || hostname === 'localhost') return realFetch(input, init);
+
+      const headers = new Headers(init?.headers);
+      const {
+        model,
+        messages,
+        system: _system,
+        ...rest
+      } = JSON.parse(init?.body as string) as {
+        model: string;
+        messages: { content: string }[];
+        system?: string;
+      };
+      calls.push({
+        url,
+        key: headers.get('authorization') ?? headers.get('x-api-key'),
+        model,
+        input: messages.at(-1)?.content ?? '',
+        rest,
+      });
+      const text = standIn.answer;
+      return Response.json(
+        hostname === 'api.anthropic.com'
+          ? {
+              content: [
+                { type: 'thinking', thinking: '' },
+                { type: 'text', text },
+              ],
+            }
+          : { choices: [{ message: { content: text } }] }
+      );
+    }) as typeof fetch);
+  });
+
+  afterEach(() => {
+    calls.length = 0;
+    standIn.answer = usual;
+  });
+
+  afterAll(() => {
+    fetchSpy.mockRestore();
+  });
+
+  return standIn;
+}
 
 describe('Text Provider Inference', () => {
   const db = getDatabase();
@@ -100,45 +172,63 @@ describe('Text Provider Inference', () => {
     expect(await json()).toEqual({ error: `${provider} API key not configured` });
   });
 
+  describe('with a key for every provider', () => {
+    const providers = answerForProviders();
+    const keys: ConfigKey[] = [
+      'AI_OPENAI_API_KEY',
+      'AI_OPENROUTER_API_KEY',
+      'AI_ANTHROPIC_API_KEY',
+    ];
+
+    beforeAll(async () => {
+      for (const key of keys) await configService.set(db, key, TEST_API_KEYS.GENERIC);
+    });
+
+    afterAll(async () => {
+      for (const key of keys) await configService.delete(db, key);
+    });
+
+    it.each([
+      [
+        'openai',
+        'https://api.openai.com/v1/chat/completions',
+        'gpt-6-luna',
+        'max_completion_tokens',
+      ],
+      [
+        'openrouter',
+        'https://openrouter.ai/api/v1/chat/completions',
+        'openai/gpt-6-luna',
+        'max_tokens',
+      ],
+      ['anthropic', 'https://api.anthropic.com/v1/messages', 'claude-haiku-5-5', 'max_tokens'],
+    ])(
+      'asks %s for a model of its own when none is chosen',
+      async (provider, url, model, limit) => {
+        await configService.delete(db, 'AI_TEXT_IMAGE_PROMPT_MODEL');
+        await configService.set(db, 'AI_TEXT_DEFAULT_PROVIDER', provider);
+        expect(await offered()).toBe(true);
+
+        const { response, json } = await optimize();
+
+        expect(response.status).toBe(200);
+        expect(await json()).toMatchObject({ optimizedPrompt: 'A castle at dusk' });
+        expect(providers.calls).toHaveLength(1);
+        expect(providers.calls[0]).toMatchObject({ url, model, input: 'a castle' });
+        expect(providers.calls[0].key).toContain(TEST_API_KEYS.GENERIC);
+        expect(providers.calls[0].rest).toEqual({ [limit]: 4000 });
+      }
+    );
+  });
+
   describe('with an OpenAI-compatible server of its own', () => {
-    const realFetch = globalThis.fetch;
-    const calls: { url: string; key: string | null; model: string; input: string }[] = [];
-    let answer = 'A castle at dusk';
+    const server = answerForProviders();
+    const { calls } = server;
 
     beforeAll(async () => {
       await configService.set(db, 'AI_TEXT_DEFAULT_PROVIDER', 'openai');
       await configService.set(db, 'AI_OPENAI_API_KEY', TEST_API_KEYS.OPENAI);
       await configService.set(db, 'AI_OPENAI_ENDPOINT', 'http://ollama.test:11434/v1/');
-      // Every request that would leave this machine is noted and answered here
-      globalThis.fetch = Object.assign(
-        async (input: string | URL | Request, init?: RequestInit) => {
-          const url = input instanceof Request ? input.url : String(input);
-          if (new URL(url).hostname === '127.0.0.1' || new URL(url).hostname === 'localhost') {
-            return realFetch(input, init);
-          }
-          const body = JSON.parse(init?.body as string) as {
-            model: string;
-            messages: { content: string }[];
-          };
-          calls.push({
-            url,
-            key: new Headers(init?.headers).get('authorization'),
-            model: body.model,
-            input: body.messages.at(-1)?.content ?? '',
-          });
-          return Response.json({ choices: [{ message: { content: answer } }] });
-        },
-        { preconnect: realFetch.preconnect }
-      );
-    });
-
-    afterEach(() => {
-      calls.length = 0;
-      answer = 'A castle at dusk';
-    });
-
-    afterAll(() => {
-      globalThis.fetch = realFetch;
     });
 
     it.each(['llama3.2', 'qwen/qwen3-8b', 'gpt-oss:20b', 'claude-distill'])(
@@ -156,19 +246,20 @@ describe('Text Provider Inference', () => {
             key: `Bearer ${TEST_API_KEYS.OPENAI}`,
             model,
             input: 'a castle',
+            rest: {},
           },
         ]);
       }
     );
 
     it("leaves out a reasoning model's thoughts", async () => {
-      answer = '<think>Which castle?</think>\n\nA ruined castle';
+      server.answer = '<think>Which castle?</think>\n\nA ruined castle';
       expect(await (await optimize()).json()).toMatchObject({ optimizedPrompt: 'A ruined castle' });
 
-      answer = '<think>Which castle';
+      server.answer = '<think>Which castle';
       expect((await optimize()).response.status).toBe(503);
 
-      answer = '<think>Which castle?</think>\n<think>Or a tower';
+      server.answer = '<think>Which castle?</think>\n<think>Or a tower';
       expect((await optimize()).response.status).toBe(503);
     });
 

@@ -80,6 +80,7 @@ import type { EditorView } from 'prosemirror-view';
 import { firstValueFrom, type Subscription } from 'rxjs';
 
 import { AutoReviewPanelComponent } from '../auto-review-panel/auto-review-panel.component';
+import { AutoReviewPopoverService } from '../auto-review-panel/auto-review-popover.service';
 import {
   addLine,
   castOf,
@@ -273,6 +274,7 @@ export class DocumentElementEditorComponent
   private readonly systemConfig = inject(SystemConfigService);
 
   /** Auto-Review popover (click on highlighted text in editor body) */
+  protected readonly autoReviewPopover = inject(AutoReviewPopoverService);
   autoReviewPopoverAttrs = signal<AutoReviewMarkAttrs | null>(null);
   autoReviewPopoverPosition = signal<{ x: number; y: number }>({ x: 0, y: 0 });
 
@@ -587,7 +589,9 @@ export class DocumentElementEditorComponent
         this.autoReviewApi.clickEvent.set(null);
         // A suggestion is only for someone who can accept it into the text.
         if (!untracked(() => this.projectState.canWrite())) return;
-        this.autoReviewPopoverAttrs.set(event.attrs);
+        this.autoReviewPopoverAttrs.set(
+          this.autoReviewPopover.describe(this.editor.view, event.attrs)
+        );
         this.autoReviewPopoverPosition.set(event.coords);
       }
     });
@@ -835,6 +839,7 @@ export class DocumentElementEditorComponent
   private giveWay(editor: Editor): void {
     this.findService.releaseEditor(editor);
     this.elementRefService.closePopup();
+    this.autoReviewPopover.withdrawUndo(editor.view);
   }
 
   /** Zen mode is for writing: go on right away, where the cursor was. */
@@ -1623,36 +1628,21 @@ export class DocumentElementEditorComponent
     this.autoReviewPopoverAttrs.set(null);
   }
 
-  async onPopoverAccept(): Promise<void> {
+  /** Accept or Reject in the box on the highlighted text. */
+  async resolveFromPopover(action: 'accept' | 'reject'): Promise<void> {
     const attrs = this.autoReviewPopoverAttrs();
-    if (!attrs) return;
     const project = this.projectState.project();
-    if (!project) return;
-    await this.autoReviewApi.acceptSuggestion(
-      project.username,
-      project.slug,
-      this.bareElementId(),
-      attrs.id,
-      attrs.suggestion
+    if (!attrs || !project) return;
+    const { username, slug } = project;
+    const resolved = await this.autoReviewPopover.resolve(
+      action,
+      attrs,
+      { username, slug, docId: this.bareElementId() },
+      this.editor.view
     );
+    if (!resolved) return;
     this.autoReviewApi.tickDocVersion();
-    this.autoReviewPopoverAttrs.set(null);
-    this.refreshAutoReviewPanel();
-  }
-
-  async onPopoverReject(): Promise<void> {
-    const attrs = this.autoReviewPopoverAttrs();
-    if (!attrs) return;
-    const project = this.projectState.project();
-    if (!project) return;
-    await this.autoReviewApi.rejectSuggestion(
-      project.username,
-      project.slug,
-      this.bareElementId(),
-      attrs.id
-    );
-    this.autoReviewApi.tickDocVersion();
-    this.autoReviewPopoverAttrs.set(null);
+    if (this.autoReviewPopoverAttrs() === attrs) this.closeAutoReviewPopover();
     this.refreshAutoReviewPanel();
   }
 }
