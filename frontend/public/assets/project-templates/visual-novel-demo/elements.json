@@ -23,7 +23,7 @@
     "expandable": false,
     "version": 0,
     "metadata": {
-      "visualNovelConfig": "{\"version\":1,\"title\":\"The Dragon Would Like a Word\",\"subtitle\":\"A quest, with paperwork\",\"author\":\"\",\"cover\":\"media://vn-hill\",\"chapters\":[\"chapter-1\",\"chapter-2\",\"chapter-3\"],\"variables\":[{\"name\":\"squire\",\"type\":\"text\",\"initial\":\"Wick\",\"label\":\"Your name\",\"shown\":false,\"ask\":true},{\"name\":\"patience\",\"type\":\"number\",\"initial\":3,\"label\":\"Brannoch’s patience\",\"shown\":true,\"ask\":false},{\"name\":\"odile_comes\",\"type\":\"flag\",\"initial\":false,\"label\":\"Odile is coming along\",\"shown\":true,\"ask\":false},{\"name\":\"has_lease\",\"type\":\"flag\",\"initial\":false,\"label\":\"She showed you the lease\",\"shown\":false,\"ask\":false},{\"name\":\"packed\",\"type\":\"number\",\"initial\":0,\"label\":\"Things in the basket\",\"shown\":true,\"ask\":false},{\"name\":\"has_letters\",\"type\":\"flag\",\"initial\":false,\"label\":\"The forty-one letters\",\"shown\":false,\"ask\":false},{\"name\":\"has_jar\",\"type\":\"flag\",\"initial\":false,\"label\":\"The jar\",\"shown\":false,\"ask\":false},{\"name\":\"took_lease\",\"type\":\"flag\",\"initial\":false,\"label\":\"The lease\",\"shown\":false,\"ask\":false},{\"name\":\"convinced\",\"type\":\"number\",\"initial\":0,\"label\":\"The king is listening\",\"shown\":true,\"ask\":false}],\"cast\":[{\"key\":\"id:cast-pell\",\"color\":\"#3d7ad6\",\"side\":\"left\",\"portrait\":\"media://vn-pell-plain\",\"expressions\":[{\"name\":\"heroic\",\"image\":\"media://vn-pell-heroic\"},{\"name\":\"worried\",\"image\":\"media://vn-pell-worried\"},{\"name\":\"delighted\",\"image\":\"media://vn-pell-delighted\"}]},{\"key\":\"id:cast-brannoch\",\"color\":\"#d13a4c\",\"side\":\"right\",\"portrait\":\"media://vn-brannoch-plain\",\"expressions\":[{\"name\":\"cross\",\"image\":\"media://vn-brannoch-cross\"},{\"name\":\"pleased\",\"image\":\"media://vn-brannoch-pleased\"},{\"name\":\"puzzled\",\"image\":\"media://vn-brannoch-puzzled\"}]},{\"key\":\"id:cast-odile\",\"color\":\"#1f9c7c\",\"side\":\"right\",\"portrait\":\"media://vn-odile-plain\",\"expressions\":[{\"name\":\"smug\",\"image\":\"media://vn-odile-smug\"},{\"name\":\"cross\",\"image\":\"media://vn-odile-cross\"},{\"name\":\"surprised\",\"image\":\"media://vn-odile-surprised\"}]},{\"key\":\"id:cast-king\",\"color\":\"#8a45b5\",\"side\":\"right\",\"portrait\":\"media://vn-king-plain\",\"expressions\":[{\"name\":\"alarmed\",\"image\":\"media://vn-king-alarmed\"},{\"name\":\"beaming\",\"image\":\"media://vn-king-beaming\"}]}],\"protagonist\":\"name:you\",\"look\":{\"theme\":\"fantasy\"}}"
+      "visualNovelConfig": "{\"version\":1,\"title\":\"The Dragon Would Like a Word\",\"subtitle\":\"A quest, with paperwork\",\"author\":\"\",\"cover\":\"media://vn-hill\",\"chapters\":[\"chapter-1\",\"chapter-2\",\"chapter-3\"],\"variables\":[{\"name\":\"squire\",\"type\":\"text\",\"initial\":\"Wick\",\"label\":\"Your name\",\"shown\":false,\"ask\":true},{\"name\":\"patience\",\"type\":\"number\",\"initial\":3,\"label\":\"Brannoch’s patience\",\"shown\":true,\"ask\":false},{\"name\":\"odile_comes\",\"type\":\"flag\",\"initial\":false,\"label\":\"Odile is coming along\",\"shown\":true,\"ask\":false},{\"name\":\"has_treaty\",\"type\":\"flag\",\"initial\":false,\"label\":\"She showed you the treaty\",\"shown\":false,\"ask\":false},{\"name\":\"packed\",\"type\":\"number\",\"initial\":0,\"label\":\"Things you’re carrying\",\"shown\":true,\"ask\":false},{\"name\":\"has_letters\",\"type\":\"flag\",\"initial\":false,\"label\":\"The letters\",\"shown\":false,\"ask\":false},{\"name\":\"has_stone\",\"type\":\"flag\",\"initial\":false,\"label\":\"A piece of the wall\",\"shown\":false,\"ask\":false},{\"name\":\"took_treaty\",\"type\":\"flag\",\"initial\":false,\"label\":\"The treaty\",\"shown\":false,\"ask\":false},{\"name\":\"has_cup\",\"type\":\"flag\",\"initial\":false,\"label\":\"The gold cup\",\"shown\":false,\"ask\":false},{\"name\":\"convinced\",\"type\":\"number\",\"initial\":0,\"label\":\"The king is listening\",\"shown\":true,\"ask\":false}],\"cast\":[{\"key\":\"id:cast-pell\",\"color\":\"#3d7ad6\",\"side\":\"left\",\"portrait\":\"media://vn-pell-plain\",\"expressions\":[{\"name\":\"heroic\",\"image\":\"media://vn-pell-heroic\"},{\"name\":\"worried\",\"image\":\"media://vn-pell-worried\"},{\"name\":\"delighted\",\"image\":\"media://vn-pell-delighted\"}]},{\"key\":\"id:cast-brannoch\",\"color\":\"#d13a4c\",\"side\":\"right\",\"portrait\":\"media://vn-brannoch-plain\",\"expressions\":[{\"name\":\"cross\",\"image\":\"media://vn-brannoch-cross\"},{\"name\":\"pleased\",\"image\":\"media://vn-brannoch-pleased\"},{\"name\":\"puzzled\",\"image\":\"media://vn-brannoch-puzzled\"}]},{\"key\":\"id:cast-odile\",\"color\":\"#1f9c7c\",\"side\":\"right\",\"portrait\":\"media://vn-odile-plain\",\"expressions\":[{\"name\":\"smug\",\"image\":\"media://vn-odile-smug\"},{\"name\":\"cross\",\"image\":\"media://vn-odile-cross\"},{\"name\":\"surprised\",\"image\":\"media://vn-odile-surprised\"}]},{\"key\":\"id:cast-king\",\"color\":\"#8a45b5\",\"side\":\"right\",\"portrait\":\"media://vn-king-plain\",\"expressions\":[{\"name\":\"alarmed\",\"image\":\"media://vn-king-alarmed\"},{\"name\":\"beaming\",\"image\":\"media://vn-king-beaming\"}]}],\"protagonist\":\"name:you\",\"look\":{\"theme\":\"fantasy\"}}"
     }
   },
   {
@@ -50,12 +50,12 @@
       "role": "scene",
       "format": "conversation",
       "icon": "forum",
-      "synopsis": "Sir Pell arrives to slay a dragon, and she would like to talk about the damage."
+      "synopsis": "The ninth knight arrives to kill a dragon, and damages her front door."
     }
   },
   {
     "id": "chapter-2",
-    "name": "Gold, G to M",
+    "name": "A Word",
     "type": "ITEM",
     "order": 1,
     "level": 1,
@@ -66,12 +66,12 @@
       "role": "scene",
       "format": "conversation",
       "icon": "forum",
-      "synopsis": "Tea, a princess who is paid by the hour, and forty-one letters nobody opened."
+      "synopsis": "Tea, a princess who left of her own accord, and a crack in the wall."
     }
   },
   {
     "id": "chapter-3",
-    "name": "Nineteen Bathrooms",
+    "name": "The King’s Hill",
     "type": "ITEM",
     "order": 2,
     "level": 1,
@@ -82,7 +82,7 @@
       "role": "scene",
       "format": "conversation",
       "icon": "forum",
-      "synopsis": "The squire puts the case to King Osbert the Comfortable."
+      "synopsis": "The squire puts the case to a king who would rather not hear it."
     }
   },
   {

@@ -4,18 +4,18 @@
     "schemaId": "cast-member-v1",
     "data": {
       "image": "media://vn-pell-plain",
-      "description": "Undaunted, mostly because he has not been told.",
-      "fullName": "Sir Pell the Undaunted",
+      "description": "The ninth knight sent to kill the dragon.",
+      "fullName": "Sir Pell of Ashby",
       "roleType": "Supporting",
-      "age": "41",
-      "summary": "Has been on eleven quests and come back from all of them, usually by lunchtime. He is brave, loud and never cross for long.",
-      "want": "To slay a dragon and be in a song.",
-      "obstacle": "He likes nearly everybody he meets.",
-      "arc": "Learns to lift the flap.",
-      "voice.manner": "Announces things. Uses \"thee\" when he is nervous. Speaks to the back row.",
+      "age": "51",
+      "summary": "Twenty years in the king’s service. Brave, kind to his squire, and better at following orders than at asking about them.",
+      "want": "To keep his word.",
+      "obstacle": "He gave it to the wrong person.",
+      "arc": "Tells the king that he is wrong.",
+      "voice.manner": "Formal and warm. Shouts when he is nervous. Apologises properly.",
       "voice.lines": [
-        "Have at thee, slot!",
-        "I brought the string, in the sense that I brought the squire."
+        "I’m sorry, that was a poor thing to say.",
+        "Sire. Let her finish."
       ]
     }
   },
@@ -24,18 +24,18 @@
     "schemaId": "cast-member-v1",
     "data": {
       "image": "media://vn-brannoch-plain",
-      "description": "Terror of the Nine Valleys, according to the Nine Valleys.",
+      "description": "Lives under the castle hill, and would like it to stay up.",
       "fullName": "Brannoch the Red",
       "roleType": "Lead",
       "age": "About nine hundred",
-      "summary": "A dragon with a nice dry cave, until somebody put a castle on the roof. She has written forty-one letters about it.",
-      "want": "For the drip to stop.",
-      "obstacle": "Every time she writes to the castle, it sends a knight.",
-      "arc": "Gets a letter back.",
-      "voice.manner": "A chatty neighbour with a form for everything. Calls knights \"love\" once they have lost.",
+      "summary": "She has watched a crack grow in her wall for two years and written to the king about it forty-one times.",
+      "want": "For somebody at the castle to listen.",
+      "obstacle": "Every few letters, they send a knight.",
+      "arc": "Gets an answer.",
+      "voice.manner": "Dry and exact, and kinder than she lets on. Says the plain thing.",
       "voice.lines": [
-        "Slaying’s by appointment. Thursdays, two till four.",
-        "It was like biting a cupboard."
+        "I’m not your opponent. I’m the person whose door it is.",
+        "There’s more than one way to end a thing."
       ]
     }
   },
@@ -44,18 +44,18 @@
     "schemaId": "cast-member-v1",
     "data": {
       "image": "media://vn-odile-plain",
-      "description": "Not kidnapped. On four crowns an hour, plus pudding.",
-      "fullName": "Princess Odile of the Upper Hill",
+      "description": "Not kidnapped. She left a note.",
+      "fullName": "Princess Odile",
       "roleType": "Supporting",
       "age": "24",
-      "summary": "Does the dragon’s accounts on Tuesdays, which has got her out of four balls, a regatta and her own wedding.",
-      "want": "To get to the end of G to M without being rescued.",
-      "obstacle": "People keep rescuing her.",
-      "arc": "Is told, loudly, that she was right.",
-      "voice.manner": "Fast, exact and rude to interruptions. Counts out loud. Leans on one word per sentence.",
+      "summary": "Keeps the castle’s accounts, found eleven hundred pit props in them, and followed the carts.",
+      "want": "To be believed.",
+      "obstacle": "Her father tells her that she looks tired.",
+      "arc": "Says it again, and this time he has to hear it.",
+      "voice.manner": "Quick and precise. Leans on one word in a sentence. Never rounds a number.",
       "voice.lines": [
-        "It has not just been counted. It’s being counted.",
-        "He’s seen every single Saturday. You people just don’t shop."
+        "Can I walk? I walked here.",
+        "Four hundred and twelve."
       ]
     }
   },
@@ -64,18 +64,18 @@
     "schemaId": "cast-member-v1",
     "data": {
       "image": "media://vn-king-plain",
-      "description": "Known as the Comfortable. Owns nineteen bathrooms.",
-      "fullName": "King Osbert the Comfortable",
+      "description": "Everybody likes him. He doesn’t open his letters.",
+      "fullName": "King Osbert the Fourth",
       "roleType": "Supporting",
       "age": "66",
-      "summary": "A friendly man who has never opened an envelope that looked cross.",
-      "want": "A quiet life and a warm bath.",
-      "obstacle": "The bath.",
-      "arc": "Reads his post.",
-      "voice.manner": "Rambles, forgets names, and is delighted or horrified with nothing in between.",
+      "summary": "A charming man who has spent his life not hearing bad news, and who has found silver under his own castle.",
+      "want": "For everything to be fine.",
+      "obstacle": "The bucket next to the throne.",
+      "arc": "Reads the third line.",
+      "voice.manner": "Warm, vague and very good at changing the subject.",
       "voice.lines": [
-        "I am well! How nice. Nobody’s asked me that since the coronation.",
-        "What am I sitting on?"
+        "One gets so many letters.",
+        "We’ll talk about it properly in the spring."
       ]
     }
   }

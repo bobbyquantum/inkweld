@@ -17,6 +17,7 @@ import index from '../../../../public/assets/project-templates/index.json';
 import documents from '../../../../public/assets/project-templates/visual-novel-demo/documents.json';
 import elements from '../../../../public/assets/project-templates/visual-novel-demo/elements.json';
 import mediaFiles from '../../../../public/assets/project-templates/visual-novel-demo/media.json';
+import mediaTags from '../../../../public/assets/project-templates/visual-novel-demo/media-tags.json';
 import plans from '../../../../public/assets/project-templates/visual-novel-demo/publish-plans.json';
 import { extendedSchema } from '../../components/element-ref/extended-schema';
 import { PublishFormat } from '../../models/publish-plan';
@@ -62,6 +63,18 @@ describe('visual-novel-demo template', () => {
       format: PublishFormat.VISUAL_NOVEL,
       novelId: novel.id,
     });
+  });
+
+  it('tags the pictures of its characters, which their Media tabs list', () => {
+    const tagsOf = (elementId: string) =>
+      mediaTags
+        .filter(tag => tag.elementId === elementId)
+        .map(tag => `media://${tag.mediaId}`);
+    expect(config.cast).toHaveLength(4);
+    for (const { key, portrait, expressions } of config.cast) {
+      const pictures = [portrait, ...expressions.map(e => e.image)];
+      expect(tagsOf(key.replace('id:', ''))).toEqual(pictures);
+    }
   });
 
   it('is made of conversations', () => {

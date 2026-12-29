@@ -37,12 +37,12 @@ test.describe('Visual novel designer', () => {
     await expect(page.getByTestId('novel-issues-toggle')).toBeHidden();
 
     // A passage's play button starts the story there.
-    const passage = page.locator('[data-id="chapter-2#drains"]');
+    const passage = page.locator('[data-id="chapter-2#wall"]');
     await passage.getByTestId('novel-card-play').click();
     await readToChoices(page);
     await page
       .getByTestId('novel-choice')
-      .filter({ hasText: 'You poor thing.' })
+      .filter({ hasText: 'all in danger' })
       .click();
     await expect(page.getByTestId('novel-live-state')).toContainText(
       /Brannoch’s patience\s*4/
@@ -82,10 +82,12 @@ test.describe('Visual novel designer', () => {
     await reader.getByTestId('novel-answer').fill('Sam');
     await reader.getByTestId('novel-begin').click();
     await readToChoices(reader);
-    await expect(reader.getByTestId('novel-line')).toContainText('frightened');
+    await expect(reader.getByTestId('novel-line')).toContainText(
+      'about a sign'
+    );
     await reader.getByTestId('novel-log').click();
     await expect(reader.getByTestId('novel-panel')).toContainText(
-      'Behold, Sam!'
+      'Stay behind me, Sam.'
     );
     // It remembers where the reader was.
     await reader.reload();

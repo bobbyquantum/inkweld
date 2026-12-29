@@ -176,7 +176,7 @@
           "description": "A short film written as conversations, with cast, sets and props templates and a script ready to publish as a PDF."
         },
         "visual-novel-demo": {
-          "description": "The Dragon Would Like a Word, a funny illustrated visual novel in three chapters: branching conversations, state, conditions and six endings, ready to play and to publish."
+          "description": "The Dragon Would Like a Word, an illustrated visual novel in three chapters: branching conversations, state, conditions and six endings, ready to play and to publish."
         },
         "empty": {
           "description": "A blank slate with just a README to get you started."
