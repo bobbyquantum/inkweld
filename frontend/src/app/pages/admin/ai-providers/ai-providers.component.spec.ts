@@ -9,7 +9,6 @@ import { MatIconTestingModule } from '@angular/material/icon/testing';
 import { MatInputModule } from '@angular/material/input';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
-import { MatTooltipModule } from '@angular/material/tooltip';
 import { provideRouter } from '@angular/router';
 import { DialogGatewayService } from '@services/core/dialog-gateway.service';
 import { SystemConfigService } from '@services/core/system-config.service';
@@ -141,7 +140,6 @@ describe('AdminAiProvidersComponent', () => {
         MatInputModule,
         MatProgressSpinnerModule,
         MatSnackBarModule,
-        MatTooltipModule,
       ],
       providers: [
         provideZonelessChangeDetection(),
@@ -541,6 +539,25 @@ describe('AdminAiProvidersComponent', () => {
       ]);
       expect(card('openai').textContent).toContain('Use for images');
       expect(card('anthropic').textContent).toContain('Use for text');
+    });
+
+    it('should explain the switches on the card, not in tooltips over them', async () => {
+      await show('openrouter', { missing: [ProviderStatusMissing.ApiKey] });
+
+      expect(
+        card('openai').querySelector('.mat-mdc-tooltip-trigger')
+      ).toBeNull();
+      const described = (id: string, testId = 'toggle') => {
+        const ids = toggle(id, testId)!.getAttribute('aria-describedby');
+        return ids && card(id).querySelector(`[id="${ids}"]`)?.textContent;
+      };
+      expect(described('openai')).toBeFalsy();
+      expect(described('openai', 'text-toggle')).toContain('Auto-Review');
+      expect(described('openrouter')).toBe('Configure API key first');
+      expect(described('openrouter', 'text-toggle')).toBe(
+        'Configure API key first'
+      );
+      expect(find('openai', 'missing-openai')).toBeNull();
     });
 
     it('should stop text without stopping images', async () => {
