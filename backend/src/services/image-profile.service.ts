@@ -7,6 +7,7 @@ import {
   IMAGE_PROVIDERS,
   type ImageProvider,
 } from '../db/schema/image-model-profiles';
+import { resolveWorkflow, workflowUses } from './image-providers/comfyui-workflow';
 
 /**
  * Public representation of an image model profile (for API responses)
@@ -19,6 +20,7 @@ export interface PublicImageModelProfile {
   modelId: string;
   enabled: boolean;
   supportsImageInput: boolean;
+  supportsNegativePrompt: boolean;
   supportsCustomResolutions: boolean;
   usesAspectRatioOnly: boolean;
   supportedSizes: string[] | null;
@@ -36,6 +38,17 @@ export interface AdminImageModelProfile extends PublicImageModelProfile {
   updatedAt: Date;
 }
 
+/** Whether anything reads the negative prompt an author writes. */
+function supportsNegativePrompt(profile: ImageModelProfile): boolean {
+  if (profile.provider !== 'comfyui') return profile.provider === 'stable-diffusion';
+  try {
+    return workflowUses(resolveWorkflow(profile.modelConfig ?? {}), 'negative_prompt');
+  } catch {
+    // Generating says what is wrong with the workflow
+    return false;
+  }
+}
+
 /**
  * Convert database profile to public representation (hides internal config)
  */
@@ -48,6 +61,7 @@ export function toPublicProfile(profile: ImageModelProfile): PublicImageModelPro
     modelId: profile.modelId,
     enabled: profile.enabled,
     supportsImageInput: profile.supportsImageInput,
+    supportsNegativePrompt: supportsNegativePrompt(profile),
     supportsCustomResolutions: profile.supportsCustomResolutions,
     usesAspectRatioOnly: profile.usesAspectRatioOnly,
     supportedSizes: profile.supportedSizes,
@@ -192,6 +206,9 @@ class ImageProfileService {
       throw new Error(`Invalid provider: ${input.provider}`);
     }
 
+    // Throws when the workflow can't take a prompt
+    if (input.provider === 'comfyui') resolveWorkflow(input.modelConfig);
+
     // Check for duplicate name
     const existing = await this.getByName(db, input.name);
     if (existing) {
@@ -249,6 +266,12 @@ class ImageProfileService {
     // Validate provider if provided
     if (input.provider && !isValidProvider(input.provider)) {
       throw new Error(`Invalid provider: ${input.provider}`);
+    }
+
+    const provider = input.provider ?? existing.provider;
+    if (provider === 'comfyui' && (input.provider || input.modelConfig !== undefined)) {
+      const config = input.modelConfig === undefined ? existing.modelConfig : input.modelConfig;
+      resolveWorkflow(config ?? {});
     }
 
     const updateData: Partial<ImageModelProfile> = {

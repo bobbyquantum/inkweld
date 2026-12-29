@@ -55,6 +55,7 @@ const PAINTERLY: PublicImageModelProfile = {
   modelId: 'painterly-v2',
   enabled: true,
   supportsImageInput: true,
+  supportsNegativePrompt: false,
   supportsCustomResolutions: false,
   usesAspectRatioOnly: false,
   supportedSizes: null,
@@ -71,6 +72,7 @@ const PHOTOGRAPHIC: PublicImageModelProfile = {
   provider: PublicImageModelProfileProvider.Openai,
   modelId: 'photographic-v1',
   supportsImageInput: false,
+  supportsNegativePrompt: false,
 };
 
 const PROMPT =

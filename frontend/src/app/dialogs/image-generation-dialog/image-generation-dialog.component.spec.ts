@@ -80,6 +80,7 @@ describe('ImageGenerationDialogComponent', () => {
       provider: PublicImageModelProfileProvider.Openrouter,
       modelId: 'model-1',
       supportsImageInput: false,
+      supportsNegativePrompt: false,
       supportsCustomResolutions: false,
       supportedSizes: ['1024x1024', '1920x1080'],
       defaultSize: '1024x1024',
@@ -95,6 +96,7 @@ describe('ImageGenerationDialogComponent', () => {
       provider: PublicImageModelProfileProvider.Openai,
       modelId: 'gpt-image-1',
       supportsImageInput: false,
+      supportsNegativePrompt: false,
       supportsCustomResolutions: false,
       supportedSizes: ['1024x1024', '1792x1024'],
       defaultSize: '1024x1024',
@@ -246,6 +248,7 @@ describe('ImageGenerationDialogComponent', () => {
         provider: PublicImageModelProfileProvider.Openrouter, // Use an enabled provider
         modelId: 'openrouter/imagen-edit',
         supportsImageInput: true, // This should NOT be filtered out - it can still do text-to-image
+        supportsNegativePrompt: false,
         supportsCustomResolutions: false,
         supportedSizes: ['1024x1024'],
         defaultSize: '1024x1024',
@@ -737,6 +740,7 @@ describe('ImageGenerationDialogComponent', () => {
       const profile: PublicImageModelProfile = {
         ...mockProfiles[0],
         provider: PublicImageModelProfileProvider.Comfyui,
+        supportsNegativePrompt: true,
       };
       await open();
       component.onProfileChange(profile);
@@ -749,6 +753,17 @@ describe('ImageGenerationDialogComponent', () => {
         { forCover: undefined, providerType: 'comfyui' }
       );
     });
+  });
+
+  it('offers only the size of the workflow, and no field nothing reads', () => {
+    component.onProfileChange({
+      ...mockProfiles[0],
+      provider: PublicImageModelProfileProvider.Comfyui,
+      supportedSizes: ['auto'],
+      defaultSize: 'auto',
+    });
+    expect(component.sizeOptions().map(size => size.value)).toEqual(['auto']);
+    expect(component.takesNegativePrompt()).toBe(false);
   });
 
   describe('forCover mode', () => {
@@ -843,6 +858,7 @@ describe('ImageGenerationDialogComponent', () => {
         provider: PublicImageModelProfileProvider.Openrouter,
         modelId: 'model-1',
         supportsImageInput: false,
+        supportsNegativePrompt: false,
         supportsCustomResolutions: false,
         supportedSizes: ['1024x1024'],
         defaultSize: '1024x1024',
@@ -964,6 +980,7 @@ describe('ImageGenerationDialogComponent', () => {
         provider: PublicImageModelProfileProvider.Falai,
         modelId: 'test-model',
         supportsImageInput: false,
+        supportsNegativePrompt: false,
         supportsCustomResolutions: false,
         supportedSizes: ['1024x1024', '1920x1080'],
         defaultSize: '1024x1024',
@@ -990,6 +1007,7 @@ describe('ImageGenerationDialogComponent', () => {
         provider: PublicImageModelProfileProvider.Falai,
         modelId: 'aspect-model',
         supportsImageInput: false,
+        supportsNegativePrompt: false,
         supportsCustomResolutions: false,
         supportedSizes: ['16:9@4K', '9:16@2K', '1:1@1K'],
         defaultSize: '16:9@4K',
@@ -1017,6 +1035,7 @@ describe('ImageGenerationDialogComponent', () => {
         provider: PublicImageModelProfileProvider.Falai,
         modelId: 'krea/v2/large/text-to-image',
         supportsImageInput: false,
+        supportsNegativePrompt: false,
         supportsCustomResolutions: false,
         supportedSizes: ['1:1@512sq', '16:9@2k', '2.35:1'],
         defaultSize: '1:1@512sq',
@@ -1046,6 +1065,7 @@ describe('ImageGenerationDialogComponent', () => {
         provider: PublicImageModelProfileProvider.Falai,
         modelId: 'aspect-model',
         supportsImageInput: false,
+        supportsNegativePrompt: false,
         supportsCustomResolutions: false,
         supportedSizes: ['16:9@4K'],
         defaultSize: '16:9@4K',
@@ -1073,6 +1093,7 @@ describe('ImageGenerationDialogComponent', () => {
         provider: PublicImageModelProfileProvider.Openai,
         modelId: 'gpt-image-1',
         supportsImageInput: false,
+        supportsNegativePrompt: false,
         supportsCustomResolutions: false,
         supportedSizes: [],
         defaultSize: null,
@@ -1096,6 +1117,7 @@ describe('ImageGenerationDialogComponent', () => {
         provider: PublicImageModelProfileProvider.Falai,
         modelId: 'custom-model',
         supportsImageInput: false,
+        supportsNegativePrompt: false,
         supportsCustomResolutions: false,
         supportedSizes: ['1234x5678'], // Not in defaults
         defaultSize: '1234x5678',

@@ -205,13 +205,9 @@ export class ImageGenerationDialogComponent implements OnInit, OnDestroy {
   );
   readonly negativePrompt = signal<string>('');
 
-  readonly takesNegativePrompt = computed(() => {
-    const provider = this.selectedProfile()?.provider;
-    return (
-      provider === PublicImageModelProfileProvider.StableDiffusion ||
-      provider === PublicImageModelProfileProvider.Comfyui
-    );
-  });
+  readonly takesNegativePrompt = computed(
+    () => this.selectedProfile()?.supportsNegativePrompt ?? false
+  );
 
   // Selected worldbuilding elements (from selector component)
   readonly selectedWorldbuildingElements = signal<
@@ -443,6 +439,11 @@ export class ImageGenerationDialogComponent implements OnInit, OnDestroy {
 
     // Get supported sizes from the profile, or empty array
     const supportedSizes = profile?.supportedSizes ?? [];
+
+    // A ComfyUI workflow that sets its own size leaves nothing to choose
+    if (supportedSizes.length === 1 && supportedSizes[0] === 'auto') {
+      return [{ value: 'auto', label: this.sizeName('auto'), megapixels: '-' }];
+    }
 
     // Build options list
     const options: {

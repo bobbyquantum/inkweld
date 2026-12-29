@@ -23,6 +23,10 @@
   display: flex;
   gap: 16px;
 
+  &:empty {
+    display: none;
+  }
+
   mat-form-field {
     flex: 1;
   }
@@ -115,10 +119,4 @@
     color: var(--sys-primary);
     flex-shrink: 0;
   }
-}
-
-.workflow-hint {
-  margin: 0 0 16px;
-  font-size: 0.75rem;
-  color: var(--sys-on-surface-variant);
 }

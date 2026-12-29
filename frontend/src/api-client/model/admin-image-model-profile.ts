@@ -19,6 +19,10 @@ export interface AdminImageModelProfile {
   modelId: string;
   enabled: boolean;
   supportsImageInput: boolean;
+  /**
+   * Whether a negative prompt has any effect
+   */
+  supportsNegativePrompt: boolean;
   supportsCustomResolutions: boolean;
   usesAspectRatioOnly: boolean;
   supportedSizes: Array<string> | null;

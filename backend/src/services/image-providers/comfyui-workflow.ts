@@ -1,7 +1,6 @@
 /**
  * ComfyUI workflows in API format: a map of node id to node. An administrator
- * can paste their own into an image profile, with placeholders where Inkweld
- * fills in the request.
+ * uploads one to an image profile and says which inputs Inkweld fills in.
  */
 
 export interface ComfyNode {
@@ -26,62 +25,18 @@ export interface WorkflowValues {
 
 const PLACEHOLDER = /%(prompt|negative_prompt|width|height|seed|model|reference_image)%/g;
 
-/** The settings a profile without a workflow of its own can change. */
-interface SamplerOptions {
-  steps?: unknown;
-  cfg?: unknown;
-  sampler_name?: unknown;
-  scheduler?: unknown;
-}
+const ROLES = new Set<string>([
+  'prompt',
+  'negative_prompt',
+  'width',
+  'height',
+  'seed',
+  'model',
+  'reference_image',
+] satisfies (keyof WorkflowValues)[]);
 
-const numberOr = (value: unknown, fallback: number): number =>
-  typeof value === 'number' && Number.isFinite(value) ? value : fallback;
-const textOr = (value: unknown, fallback: string): string =>
-  typeof value === 'string' && value ? value : fallback;
-
-/** Text to image with a checkpoint (SD 1.5, SDXL and models built on them). */
-function checkpointWorkflow(options: SamplerOptions): ComfyWorkflow {
-  return {
-    checkpoint: { class_type: 'CheckpointLoaderSimple', inputs: { ckpt_name: '%model%' } },
-    positive: {
-      class_type: 'CLIPTextEncode',
-      inputs: { text: '%prompt%', clip: ['checkpoint', 1] },
-    },
-    negative: {
-      class_type: 'CLIPTextEncode',
-      inputs: { text: '%negative_prompt%', clip: ['checkpoint', 1] },
-    },
-    latent: {
-      class_type: 'EmptyLatentImage',
-      inputs: { width: '%width%', height: '%height%', batch_size: 1 },
-    },
-    sampler: {
-      class_type: 'KSampler',
-      inputs: {
-        model: ['checkpoint', 0],
-        positive: ['positive', 0],
-        negative: ['negative', 0],
-        latent_image: ['latent', 0],
-        seed: '%seed%',
-        steps: numberOr(options.steps, 30),
-        cfg: numberOr(options.cfg, 7),
-        sampler_name: textOr(options.sampler_name, 'dpmpp_2m'),
-        scheduler: textOr(options.scheduler, 'karras'),
-        denoise: 1,
-      },
-    },
-    decode: {
-      class_type: 'VAEDecode',
-      inputs: { samples: ['sampler', 0], vae: ['checkpoint', 2] },
-    },
-    save: {
-      class_type: 'SaveImage',
-      inputs: { images: ['decode', 0], filename_prefix: 'Inkweld' },
-    },
-  };
-}
-
-function isWorkflow(value: unknown): value is ComfyWorkflow {
+/** Whether a value has the shape of ComfyUI's API format. */
+export function isWorkflow(value: unknown): value is ComfyWorkflow {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
   const nodes = Object.values(value);
   return (
@@ -90,21 +45,63 @@ function isWorkflow(value: unknown): value is ComfyWorkflow {
   );
 }
 
-/** The workflow a profile's model config describes, or why it can't be used. */
+/**
+ * The workflow a profile's model config describes, with a placeholder in every
+ * input that Inkweld fills in, or why it can't be used. `nodes` says which
+ * inputs those are, as `{"prompt": [["6", "text"]]}`: node id and input name. An
+ * input that already has the placeholder keeps the text around it.
+ */
 export function resolveWorkflow(options: Record<string, unknown> = {}): ComfyWorkflow {
   const own = options['workflow'];
-  if (own === undefined || own === null) return checkpointWorkflow(options);
+  if (own === undefined || own === null) {
+    throw new Error('The profile has no workflow. Upload one in the image profile.');
+  }
   if (!isWorkflow(own)) {
     throw new Error(
       "The profile's workflow is not in ComfyUI's API format. Export it with File > Export (API)."
     );
   }
-  if (!workflowUses(own, 'prompt')) {
+  const workflow = connectInputs(own, options['nodes'] ?? {});
+  if (!workflowUses(workflow, 'prompt')) {
     throw new Error(
-      "The profile's workflow has no %prompt% placeholder, so it can't use a prompt."
+      "The prompt isn't connected to the profile's workflow, so every picture would show the same."
     );
   }
-  return own;
+  return workflow;
+}
+
+function connectInputs(workflow: ComfyWorkflow, nodes: unknown): ComfyWorkflow {
+  if (typeof nodes !== 'object' || nodes === null || Array.isArray(nodes)) {
+    throw new Error("The profile's node mapping is not an object.");
+  }
+  const connected = structuredClone(workflow);
+  const taken = new Set<string>();
+  for (const [role, targets] of Object.entries(nodes)) {
+    if (!ROLES.has(role) || !Array.isArray(targets)) {
+      throw new Error(`The profile's node mapping has an unknown entry "${role}".`);
+    }
+    for (const target of targets as unknown[]) {
+      const [id, input] = Array.isArray(target) ? (target as unknown[]).map(String) : [];
+      const inputs = Object.hasOwn(connected, id) ? connected[id].inputs : undefined;
+      // Setting an input the node doesn't have would change nothing, unnoticed
+      if (!inputs || !Object.hasOwn(inputs, input)) {
+        throw new Error(
+          `"${role}" is connected to the input "${input}" of node ${id}, which the workflow doesn't have.`
+        );
+      }
+      const key = JSON.stringify([id, input]);
+      if (taken.has(key)) {
+        throw new Error(`The input "${input}" of node ${id} is connected more than once.`);
+      }
+      taken.add(key);
+      const current = inputs[input];
+      const placeholder = `%${role}%`;
+      if (typeof current !== 'string' || !current.includes(placeholder)) {
+        inputs[input] = placeholder;
+      }
+    }
+  }
+  return connected;
 }
 
 /** Whether a workflow has the placeholder for `name` anywhere in its inputs. */

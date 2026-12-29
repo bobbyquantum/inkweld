@@ -221,6 +221,7 @@
     "backgroundContinue": "Generation will continue in the background. Check Media tab for results.",
     "noData": "No data available",
     "sizes": {
+      "auto": "Set by the model",
       "square": "1024×1024 (1:1 Square)",
       "portrait23": "832×1248 (2:3 Portrait)",
       "landscape32": "1248×832 (3:2 Landscape)",

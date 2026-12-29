@@ -9,55 +9,28 @@ import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi';
 import { requireAdmin, requireAuth } from '../middleware/auth';
 import {
   imageProfileService,
+  toAdminProfile,
   type CreateProfileInput,
   type UpdateProfileInput,
 } from '../services/image-profile.service';
+import { imageGenerationService } from '../services/image-generation.service';
+import type { ComfyUIProvider } from '../services/image-providers/comfyui-provider';
+import { isWorkflow } from '../services/image-providers/comfyui-workflow';
 import type { AppContext } from '../types/context';
 import { errorResponse, errorResponses, MessageResponseSchema } from '../schemas/common.schemas';
-import { IMAGE_PROVIDERS } from '../db/schema/image-model-profiles';
+import { IMAGE_PROVIDERS, type ImageModelProfile } from '../db/schema/image-model-profiles';
 
 // ============================================
 // Types & Helpers
 // ============================================
 
-type ProviderType = z.infer<typeof ProviderSchema>;
-
 /**
- * Format a profile for API response with proper provider typing
+ * Convert a DB profile row to an admin API response shape.
  */
-function formatAdminProfile(profile: {
-  id: string;
-  name: string;
-  description: string | null;
-  provider: string;
-  modelId: string;
-  enabled: boolean;
-  supportsImageInput: boolean;
-  supportsCustomResolutions: boolean;
-  usesAspectRatioOnly: boolean;
-  supportedSizes: string[] | null;
-  defaultSize: string | null;
-  sortOrder: number;
-  creditCost: number;
-  modelConfig: Record<string, unknown> | null;
-  createdAt: Date;
-  updatedAt: Date;
-}) {
+function formatAdminProfile(row: ImageModelProfile) {
+  const profile = toAdminProfile(row);
   return {
-    id: profile.id,
-    name: profile.name,
-    description: profile.description,
-    provider: profile.provider as ProviderType,
-    modelId: profile.modelId,
-    enabled: profile.enabled,
-    supportsImageInput: profile.supportsImageInput,
-    supportsCustomResolutions: profile.supportsCustomResolutions,
-    usesAspectRatioOnly: profile.usesAspectRatioOnly,
-    supportedSizes: profile.supportedSizes,
-    defaultSize: profile.defaultSize,
-    sortOrder: profile.sortOrder,
-    creditCost: profile.creditCost,
-    modelConfig: profile.modelConfig,
+    ...profile,
     createdAt: profile.createdAt.toISOString(),
     updatedAt: profile.updatedAt.toISOString(),
   };
@@ -82,6 +55,9 @@ const PublicProfileSchema = z
     modelId: z.string(),
     enabled: z.boolean(),
     supportsImageInput: z.boolean(),
+    supportsNegativePrompt: z
+      .boolean()
+      .openapi({ description: 'Whether a negative prompt has any effect' }),
     supportsCustomResolutions: z.boolean(),
     usesAspectRatioOnly: z.boolean(),
     supportedSizes: z.array(z.string()).nullable(),
@@ -270,6 +246,68 @@ imageProfileAdminRoutes.openapi(listProvidersRoute, (c) => {
     }[id],
   }));
   return c.json(providers, 200);
+});
+
+const WorkflowInspectionSchema = z
+  .object({
+    choices: z.array(
+      z.object({
+        node: z.string().openapi({ description: 'Node ID in the workflow' }),
+        input: z.string().openapi({ example: 'unet_name' }),
+        options: z.array(z.string()).openapi({ description: 'Files the server has' }),
+      })
+    ),
+    unknownNodes: z
+      .array(z.string())
+      .openapi({ description: 'Node types the server does not have' }),
+  })
+  .openapi('ComfyUiWorkflowInspection');
+
+// What the ComfyUI server has for a workflow. Reads only: nothing is queued.
+const inspectWorkflowRoute = createRoute({
+  method: 'post',
+  path: '/comfyui/inspect',
+  tags: ['Admin - Image Profiles'],
+  summary: 'Check a ComfyUI workflow',
+  description:
+    'List the model files the ComfyUI server has for a workflow, and the nodes it lacks (admin only)',
+  operationId: 'adminInspectComfyUiWorkflow',
+  request: {
+    body: {
+      content: {
+        'application/json': {
+          schema: z.object({
+            workflow: z
+              .record(z.string(), z.unknown())
+              .openapi({ description: "Workflow in ComfyUI's API format" }),
+          }),
+        },
+      },
+    },
+  },
+  responses: {
+    200: {
+      description: 'What the server has',
+      content: { 'application/json': { schema: WorkflowInspectionSchema } },
+    },
+    ...errorResponses.badRequest,
+    ...errorResponses.admin,
+    503: errorResponse('The ComfyUI server is not set up or does not answer'),
+  },
+});
+
+imageProfileAdminRoutes.openapi(inspectWorkflowRoute, async (c) => {
+  const { workflow } = c.req.valid('json');
+  if (!isWorkflow(workflow)) {
+    return c.json({ error: "The workflow is not in ComfyUI's API format" }, 400);
+  }
+  await imageGenerationService.configure(c.get('db'));
+  const comfy = imageGenerationService.getProvider('comfyui') as ComfyUIProvider;
+  try {
+    return c.json(await comfy.inspectWorkflow(workflow), 200);
+  } catch (error) {
+    return c.json({ error: error instanceof Error ? error.message : 'Unknown error' }, 503);
+  }
 });
 
 // Get a single profile

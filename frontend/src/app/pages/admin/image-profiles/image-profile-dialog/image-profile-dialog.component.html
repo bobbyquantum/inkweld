@@ -153,31 +153,20 @@
           }}</mat-hint>
         </mat-form-field>
       } @else if (isManualModelEntry()) {
-        <!-- Manual entry for Stable Diffusion and ComfyUI -->
+        <!-- Manual entry for Stable Diffusion -->
         <mat-form-field appearance="outline" class="full-width">
           <mat-label>{{
-            (isComfyUiProvider()
-              ? 'admin.imageProfile.checkpointLabel'
-              : 'admin.imageProfile.modelIdLabel'
-            ) | transloco
+            'admin.imageProfile.modelIdLabel' | transloco
           }}</mat-label>
           <input
             matInput
             [formField]="form.modelId"
             id="image-profile-model-id-input"
             data-testid="profile-model-id-input"
-            [placeholder]="
-              (isComfyUiProvider()
-                ? 'admin.imageProfile.checkpointPlaceholder'
-                : 'admin.imageProfile.modelIdPlaceholder'
-              ) | transloco
-            "
+            [placeholder]="'admin.imageProfile.modelIdPlaceholder' | transloco"
             [attr.aria-label]="'admin.imageProfile.modelIdAria' | transloco" />
           <mat-hint>{{
-            (isComfyUiProvider()
-              ? 'admin.imageProfile.checkpointHint'
-              : 'admin.imageProfile.modelIdHint'
-            ) | transloco
+            'admin.imageProfile.modelIdHint' | transloco
           }}</mat-hint>
           @if (form.modelId().touched() && form.modelId().invalid()) {
             <mat-error>{{ form.modelId().errors()[0]?.message }}</mat-error>
@@ -187,28 +176,10 @@
     </div>
 
     @if (isComfyUiProvider()) {
-      <mat-form-field appearance="outline" class="full-width">
-        <mat-label>{{
-          'admin.imageProfile.workflowLabel' | transloco
-        }}</mat-label>
-        <textarea
-          matInput
-          [formField]="form.workflowJson"
-          rows="6"
-          id="image-profile-workflow-input"
-          data-testid="profile-workflow-input"
-          [attr.aria-label]="
-            'admin.imageProfile.workflowAria' | transloco
-          "></textarea>
-        @if (form.workflowJson().touched() && form.workflowJson().invalid()) {
-          <mat-error data-testid="workflow-error">{{
-            form.workflowJson().errors()[0]?.message
-          }}</mat-error>
-        }
-      </mat-form-field>
-      <p class="workflow-hint">
-        {{ 'admin.imageProfile.workflowHint' | transloco }}
-      </p>
+      <app-comfy-workflow-editor
+        [(workflow)]="workflow"
+        [(nodes)]="nodes"
+        data-testid="profile-workflow-editor" />
     }
 
     <div class="toggles-row">
@@ -218,8 +189,8 @@
         {{ 'admin.imageProfile.enabledToggle' | transloco }}
       </mat-slide-toggle>
 
-      <!-- Hide for OpenRouter (auto-detected from API) -->
-      @if (!isOpenRouterProvider()) {
+      <!-- OpenRouter's API and the ComfyUI workflow say so themselves -->
+      @if (!isOpenRouterProvider() && !isComfyUiProvider()) {
         <mat-slide-toggle
           [formField]="form.supportsImageInput"
           data-testid="profile-image-input-toggle">
@@ -228,7 +199,7 @@
       }
 
       <!-- Hide these options for OpenRouter - all OpenRouter models use aspect ratio only -->
-      @if (!isOpenRouterProvider()) {
+      @if (listsSizes()) {
         <mat-slide-toggle
           [formField]="form.supportsCustomResolutions"
           data-testid="profile-custom-resolutions-toggle"
@@ -248,7 +219,7 @@
     </div>
 
     <!-- Hide sizes section for OpenRouter - they use fixed aspect ratios -->
-    @if (!isOpenRouterProvider()) {
+    @if (listsSizes()) {
       <div class="sizes-section">
         <div class="sizes-header">
           <span class="label">{{
@@ -322,7 +293,7 @@
           </mat-form-field>
         }
       </div>
-    } @else {
+    } @else if (isOpenRouterProvider()) {
       <!-- OpenRouter info notice -->
       <div class="openrouter-info">
         <mat-icon>info</mat-icon>
@@ -388,7 +359,7 @@
   <button
     mat-raised-button
     color="primary"
-    [disabled]="form().invalid()"
+    [disabled]="!canSubmit()"
     (click)="onSubmit()"
     data-testid="profile-dialog-submit">
     @if (isEditMode) {
