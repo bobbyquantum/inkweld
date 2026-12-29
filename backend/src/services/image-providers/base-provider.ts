@@ -22,8 +22,9 @@ export function applyProfileOptions(
   input: object,
   options: Record<string, unknown> | undefined
 ): void {
-  const { prompt: _, ...settings } = options ?? {};
-  const given = Object.entries(settings).filter(([, value]) => value !== undefined);
+  const given = Object.entries(options ?? {}).filter(
+    ([name, value]) => name !== 'prompt' && value !== undefined
+  );
   Object.assign(input, Object.fromEntries(given));
 }
 

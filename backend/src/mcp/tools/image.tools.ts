@@ -1030,6 +1030,36 @@ registerTool({
   },
 });
 
+/** The image itself, from wherever the call takes it. */
+async function acquireImage(
+  ic: ImageContext,
+  args: Record<string, unknown>,
+  source: string,
+  target: string
+): Promise<AcquireResult> {
+  if (source === 'generate') return await acquireFromGenerate(ic.ctx, args, ic.db, target);
+  if (source === 'upload') return acquireFromUpload(args);
+  return await acquireFromMedia(args, ic.storageService, ic.username, ic.slug);
+}
+
+/** What the assistant is told when an image couldn't be applied. */
+function explainFailure(err: unknown): McpToolResult {
+  const failed = (text: string): McpToolResult => ({
+    content: [{ type: 'text', text }],
+    isError: true,
+  });
+  if (err instanceof ImageToolError) return failed(`Error: nothing was done. ${err.message}`);
+  if (err instanceof QuotaExceededError) {
+    return failed(
+      `Error: the project owner's sync capacity is full ` +
+        `(${err.usedBytes} of ${err.quotaBytes} bytes used). ` +
+        'Free up space by deleting media or projects, or ask an administrator for more.'
+    );
+  }
+  mcpImageLog.error('Error in apply_image', err);
+  return failed(`Error in apply_image: ${err}`);
+}
+
 // ============================================
 // apply_image tool — unified image endpoint
 // ============================================
@@ -1146,14 +1176,7 @@ registerTool({
       if (target === 'elementImage') await requireImageElement(ic, elementId as string);
 
       // Step 1: Acquire image buffer
-      let acquireResult: AcquireResult;
-      if (source === 'generate') {
-        acquireResult = await acquireFromGenerate(ctx, args, db, target);
-      } else if (source === 'upload') {
-        acquireResult = acquireFromUpload(args);
-      } else {
-        acquireResult = await acquireFromMedia(args, storageService, username, slug);
-      }
+      const acquireResult = await acquireImage(ic, args, source, target);
       if ('error' in acquireResult) return acquireResult.error;
 
       const { image } = acquireResult;
@@ -1190,28 +1213,7 @@ registerTool({
         },
       };
     } catch (err) {
-      if (err instanceof ImageToolError) {
-        return {
-          content: [{ type: 'text', text: `Error: nothing was done. ${err.message}` }],
-          isError: true,
-        };
-      }
-      if (err instanceof QuotaExceededError) {
-        return {
-          content: [
-            {
-              type: 'text',
-              text:
-                `Error: the project owner's sync capacity is full ` +
-                `(${err.usedBytes} of ${err.quotaBytes} bytes used). ` +
-                'Free up space by deleting media or projects, or ask an administrator for more.',
-            },
-          ],
-          isError: true,
-        };
-      }
-      mcpImageLog.error('Error in apply_image', err);
-      return { content: [{ type: 'text', text: `Error in apply_image: ${err}` }], isError: true };
+      return explainFailure(err);
     }
   },
 });

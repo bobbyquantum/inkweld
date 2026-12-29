@@ -123,10 +123,7 @@ interface FalModelsResponse {
   next_cursor: string | null;
 }
 
-/**
- * Fetch models from Fal.ai API
- */
-export async function fetchFalModels(options: {
+interface FalModelsQuery {
   apiKey?: string;
   category?: string;
   endpointId?: string | string[];
@@ -136,37 +133,27 @@ export async function fetchFalModels(options: {
   status?: 'active' | 'deprecated';
   q?: string;
   signal?: AbortSignal;
-}): Promise<FalModelsResponse> {
+}
+
+/** The part of the question that goes into the address. */
+function queryParams(query: FalModelsQuery): URLSearchParams {
+  const { category, status, q, limit, cursor, expand = [], endpointId = [] } = query;
   const params = new URLSearchParams();
+  for (const [name, value] of Object.entries({ category, status, q, limit, cursor })) {
+    if (value) params.set(name, String(value));
+  }
+  for (const part of expand) params.append('expand', part);
+  for (const id of [endpointId].flat()) {
+    if (id) params.append('endpoint_id', id);
+  }
+  return params;
+}
 
-  if (options.category) {
-    params.set('category', options.category);
-  }
-  if (options.status) {
-    params.set('status', options.status);
-  }
-  if (options.q) {
-    params.set('q', options.q);
-  }
-  if (options.limit) {
-    params.set('limit', options.limit.toString());
-  }
-  if (options.cursor) {
-    params.set('cursor', options.cursor);
-  }
-  if (options.expand) {
-    for (const exp of options.expand) {
-      params.append('expand', exp);
-    }
-  }
-  if (options.endpointId) {
-    const ids = Array.isArray(options.endpointId) ? options.endpointId : [options.endpointId];
-    for (const id of ids) {
-      params.append('endpoint_id', id);
-    }
-  }
-
-  const url = `${FAL_MODELS_API}?${params.toString()}`;
+/**
+ * Fetch models from Fal.ai API
+ */
+export async function fetchFalModels(options: FalModelsQuery): Promise<FalModelsResponse> {
+  const url = `${FAL_MODELS_API}?${queryParams(options).toString()}`;
 
   const headers: Record<string, string> = {
     Accept: 'application/json',

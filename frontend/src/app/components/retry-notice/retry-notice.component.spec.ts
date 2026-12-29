@@ -18,7 +18,7 @@ describe('RetryNoticeComponent', () => {
     fixture.detectChanges();
     const notice = fixture.nativeElement as HTMLElement;
 
-    expect(notice.querySelector('[role="status"]')?.textContent).toBe(
+    expect(notice.querySelector('output')?.textContent).toBe(
       'Some may be missing.'
     );
     notice.querySelector('button')?.click();

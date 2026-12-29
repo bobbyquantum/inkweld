@@ -19,7 +19,10 @@ export function nearestAspectRatio(width: number, height: number): string {
     const [w, h] = name.split(':').map(Number);
     return Math.abs(width / height - w / h);
   };
-  return NAMED_RATIOS.reduce((best, name) => (distance(name) < distance(best) ? name : best));
+  return NAMED_RATIOS.reduce(
+    (best, name) => (distance(name) < distance(best) ? name : best),
+    NAMED_RATIOS[0]
+  );
 }
 
 /** The shape of any size, or undefined when it names none ("auto"). */
