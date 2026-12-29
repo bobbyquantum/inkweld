@@ -75,18 +75,11 @@ export class DocumentSyncPlannerService {
   private readonly documentService = inject(DocumentService);
   private readonly logger = inject(LoggerService);
 
-  /**
-   * Plan a bulk sync for a project.
-   *
-   * `forceSync` document ids (e.g. the user-opened priority document) are
-   * always scheduled, because their state may not be reflected in the
-   * manifest/record yet.
-   */
+  /** Plan a bulk sync for a project. */
   async plan(
     username: string,
     slug: string,
-    documentIds: string[],
-    forceSync: ReadonlySet<string> = new Set()
+    documentIds: string[]
   ): Promise<DocumentSyncPlan> {
     const plannedAt = new Date().toISOString();
     const manifest = await this.manifestService.getManifest(username, slug);
@@ -113,13 +106,12 @@ export class DocumentSyncPlannerService {
     // Only candidates need a local IndexedDB digest read, and those reads are
     // independent — run them with bounded concurrency so the plan itself does
     // not become the bottleneck on a large project.
-    const candidates = documentIds.filter(id => !forceSync.has(id));
-    const digests = await this.computeDigests(candidates, before, records);
+    const digests = await this.computeDigests(documentIds, before, records);
 
     const toSync: string[] = [];
     const skipped: string[] = [];
     for (const documentId of documentIds) {
-      if (forceSync.has(documentId) || !digests.get(documentId)) {
+      if (!digests.get(documentId)) {
         toSync.push(documentId);
       } else {
         skipped.push(documentId);

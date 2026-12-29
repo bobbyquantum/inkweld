@@ -6,6 +6,7 @@ import {
   type CloudSyncStatus,
 } from '@services/cloud-sync/cloud-sync-engine.service';
 import { SetupService } from '@services/core/setup.service';
+import { DocumentService } from '@services/project/document.service';
 import { ProjectStateService } from '@services/project/project-state.service';
 import { SyncQueueService } from '@services/sync/sync-queue.service';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -16,6 +17,10 @@ import { DocumentSyncService } from './document-sync.service';
 describe('DocumentSyncService', () => {
   let service: DocumentSyncService;
   let mockProjectState: Partial<ProjectStateService>;
+  const documents = {
+    syncDocumentToServer: vi.fn(),
+    syncWorldbuildingToServer: vi.fn(),
+  };
   let mockSyncQueueService: Partial<SyncQueueService>;
   let mockSetupService: Partial<SetupService>;
   const cloudSync = {
@@ -38,18 +43,13 @@ describe('DocumentSyncService', () => {
 
     mockSyncQueueService = {
       syncAllProjects: vi.fn().mockResolvedValue(undefined),
-      queueState: signal({
-        isActive: false,
-        totalProjects: 1,
-        completedProjects: 1,
-        failedProjects: 0,
-        currentProjectKey: null,
-      }),
     };
 
     mockSetupService = {
       getMode: vi.fn().mockReturnValue('server'),
     };
+    documents.syncDocumentToServer.mockReset().mockResolvedValue('digest');
+    documents.syncWorldbuildingToServer.mockReset().mockResolvedValue('digest');
     cloudSync.syncNow.mockReset().mockResolvedValue(undefined);
     cloudSync.syncProject.mockReset().mockResolvedValue(undefined);
     cloudSync.status.set('synced');
@@ -60,6 +60,7 @@ describe('DocumentSyncService', () => {
         provideZonelessChangeDetection(),
         DocumentSyncService,
         { provide: ProjectStateService, useValue: mockProjectState },
+        { provide: DocumentService, useValue: documents },
         { provide: SyncQueueService, useValue: mockSyncQueueService },
         { provide: SetupService, useValue: mockSetupService },
         { provide: CloudSyncEngineService, useValue: cloudSync },
@@ -141,9 +142,9 @@ describe('DocumentSyncService', () => {
         mockProjectState.isDocumentUnavailable as ReturnType<typeof vi.fn>;
       isUnavailable.mockResolvedValue(true);
       let endSync = () => {};
-      (
-        mockSyncQueueService.syncAllProjects as ReturnType<typeof vi.fn>
-      ).mockReturnValue(new Promise<void>(resolve => (endSync = resolve)));
+      documents.syncDocumentToServer.mockReturnValue(
+        new Promise<string>(resolve => (endSync = () => resolve('digest')))
+      );
 
       TestBed.runInInjectionContext(() =>
         effect(() => void service.checkAvailability('elem-1'))
@@ -169,8 +170,7 @@ describe('DocumentSyncService', () => {
 
         await service.checkAvailability('elem-1');
 
-        expect(mockSyncQueueService.syncAllProjects).toHaveBeenCalledWith(
-          [mockProject],
+        expect(documents.syncDocumentToServer).toHaveBeenCalledWith(
           'user:proj:elem-1'
         );
       });
@@ -183,6 +183,7 @@ describe('DocumentSyncService', () => {
 
         await service.checkAvailability('elem-1');
 
+        expect(documents.syncDocumentToServer).not.toHaveBeenCalled();
         expect(mockSyncQueueService.syncAllProjects).not.toHaveBeenCalled();
       });
 
@@ -197,6 +198,7 @@ describe('DocumentSyncService', () => {
 
         await service.checkAvailability('elem-1');
 
+        expect(documents.syncDocumentToServer).not.toHaveBeenCalled();
         expect(mockSyncQueueService.syncAllProjects).not.toHaveBeenCalled();
       });
 
@@ -209,7 +211,7 @@ describe('DocumentSyncService', () => {
         await service.checkAvailability('elem-1');
         await service.checkAvailability('elem-1');
 
-        expect(mockSyncQueueService.syncAllProjects).toHaveBeenCalledTimes(1);
+        expect(documents.syncDocumentToServer).toHaveBeenCalledTimes(1);
       });
 
       it('auto-syncs again for a different document', async () => {
@@ -222,7 +224,42 @@ describe('DocumentSyncService', () => {
         await vi.waitFor(() => expect(service.syncing()).toBe(false));
         await service.checkAvailability('elem-2');
 
-        expect(mockSyncQueueService.syncAllProjects).toHaveBeenCalledTimes(2);
+        expect(documents.syncDocumentToServer).toHaveBeenCalledTimes(2);
+      });
+
+      it('fetches a document that is opened while another one is on its way', async () => {
+        vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
+        const fetched = new Set<string>();
+        const answers = new Map<string, () => void>();
+        vi.mocked(mockProjectState.isDocumentUnavailable!).mockImplementation(
+          id => Promise.resolve(!fetched.has(id))
+        );
+        documents.syncDocumentToServer.mockImplementation(
+          (documentId: string) =>
+            new Promise<string>(resolve => {
+              const id = documentId.split(':')[2];
+              answers.set(id, () => {
+                fetched.add(id);
+                resolve('digest');
+              });
+            })
+        );
+
+        await service.checkAvailability('elem-1');
+        await service.checkAvailability('elem-2');
+        expect([...answers.keys()]).toEqual(['elem-1', 'elem-2']);
+
+        // The first one's answer says nothing about the one on screen
+        answers.get('elem-1')!();
+        await new Promise(resolve => setTimeout(resolve));
+        expect(service.syncing()).toBe(true);
+        expect(service.documentUnavailable()).toBe(true);
+        expect(service.syncError()).toBeNull();
+
+        answers.get('elem-2')!();
+        await vi.waitFor(() => expect(service.syncing()).toBe(false));
+        expect(service.documentUnavailable()).toBe(false);
+        expect(service.syncError()).toBeNull();
       });
 
       it('syncs with the cloud in cloud mode, without asking for a sign-in', async () => {
@@ -246,12 +283,30 @@ describe('DocumentSyncService', () => {
   });
 
   describe('triggerSync', () => {
-    it('calls syncAllProjects with the current project and priority document ID', async () => {
+    it('shows the document without waiting for the rest of the project', async () => {
+      vi.mocked(mockSyncQueueService.syncAllProjects!).mockReturnValue(
+        new Promise(() => {})
+      );
+
       await service.triggerSync('elem-1');
-      expect(mockSyncQueueService.syncAllProjects).toHaveBeenCalledWith(
-        [mockProject],
+
+      expect(documents.syncDocumentToServer).toHaveBeenCalledExactlyOnceWith(
         'user:proj:elem-1'
       );
+      expect(service.syncing()).toBe(false);
+      expect(service.documentUnavailable()).toBe(false);
+      expect(
+        mockSyncQueueService.syncAllProjects
+      ).toHaveBeenCalledExactlyOnceWith([mockProject]);
+    });
+
+    it('fetches a worldbuilding element as one', async () => {
+      await service.triggerSync('elem-1', 'worldbuilding');
+
+      expect(
+        documents.syncWorldbuildingToServer
+      ).toHaveBeenCalledExactlyOnceWith('worldbuilding:user:proj:elem-1');
+      expect(documents.syncDocumentToServer).not.toHaveBeenCalled();
     });
 
     it('sets syncing to true during sync and false after', async () => {
@@ -261,18 +316,19 @@ describe('DocumentSyncService', () => {
       expect(service.syncing()).toBe(false);
     });
 
-    it('sets syncError when queueState reports failed projects', async () => {
-      (mockSyncQueueService.queueState as ReturnType<typeof signal>).set({
-        isActive: false,
-        totalProjects: 1,
-        completedProjects: 0,
-        failedProjects: 1,
-        currentProjectKey: null,
-      });
+    it.each([
+      ['the server gives no answer', () => Promise.reject(new Error('down'))],
+      ['nobody is signed in', () => Promise.resolve(null)],
+    ])('says that the sync failed when %s', async (_, answer) => {
+      documents.syncDocumentToServer.mockImplementation(answer);
+
       await service.triggerSync('elem-1');
+
       expect(service.syncError()).toBe(
         'Sync failed. Check your connection and try again.'
       );
+      expect(service.syncing()).toBe(false);
+      expect(mockSyncQueueService.syncAllProjects).not.toHaveBeenCalled();
     });
 
     it('clears syncError and updates availability on successful sync', async () => {

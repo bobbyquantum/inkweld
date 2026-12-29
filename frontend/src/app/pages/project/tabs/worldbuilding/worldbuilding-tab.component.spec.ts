@@ -7,6 +7,7 @@ import {
 import { By } from '@angular/platform-browser';
 import { ActivatedRoute, convertToParamMap } from '@angular/router';
 import { CloudSyncEngineService } from '@services/cloud-sync/cloud-sync-engine.service';
+import { DocumentService } from '@services/project/document.service';
 import { ProjectStateService } from '@services/project/project-state.service';
 import { SyncQueueService } from '@services/sync/sync-queue.service';
 import { WorldbuildingService } from '@services/worldbuilding/worldbuilding.service';
@@ -32,8 +33,8 @@ describe('WorldbuildingTabComponent', () => {
   };
   let mockSyncQueueService: {
     syncAllProjects: ReturnType<typeof vi.fn>;
-    queueState: ReturnType<typeof signal<any>>;
   };
+  const mockDocumentService = { syncWorldbuildingToServer: vi.fn() };
   let paramMapSubject: BehaviorSubject<any>;
 
   const mockProject: Project = {
@@ -73,15 +74,11 @@ describe('WorldbuildingTabComponent', () => {
       isDocumentUnavailable: vi.fn().mockResolvedValue(false),
     };
 
+    mockDocumentService.syncWorldbuildingToServer
+      .mockReset()
+      .mockResolvedValue('digest');
     mockSyncQueueService = {
       syncAllProjects: vi.fn().mockResolvedValue(undefined),
-      queueState: signal({
-        isActive: false,
-        totalProjects: 1,
-        completedProjects: 1,
-        failedProjects: 0,
-        currentProjectKey: null,
-      }),
     };
 
     await TestBed.configureTestingModule({
@@ -89,6 +86,7 @@ describe('WorldbuildingTabComponent', () => {
       providers: [
         provideZonelessChangeDetection(),
         { provide: ProjectStateService, useValue: mockProjectState },
+        { provide: DocumentService, useValue: mockDocumentService },
         { provide: SyncQueueService, useValue: mockSyncQueueService },
         {
           provide: ActivatedRoute,
@@ -589,12 +587,14 @@ describe('WorldbuildingTabComponent', () => {
       fixture.detectChanges();
     });
 
-    it('calls syncAllProjects with the current project and priority document ID', async () => {
+    it('fetches the document first, then the rest of the project', async () => {
       await (component as any).triggerSync();
-      expect(mockSyncQueueService.syncAllProjects).toHaveBeenCalledWith(
-        [mockProject],
-        'testuser:test-project:element-123'
-      );
+      expect(
+        mockDocumentService.syncWorldbuildingToServer
+      ).toHaveBeenCalledWith('worldbuilding:testuser:test-project:element-123');
+      expect(mockSyncQueueService.syncAllProjects).toHaveBeenCalledWith([
+        mockProject,
+      ]);
     });
 
     it('sets syncing to true during sync and false after', async () => {
@@ -604,14 +604,10 @@ describe('WorldbuildingTabComponent', () => {
       expect((component as any).syncing()).toBe(false);
     });
 
-    it('sets syncError when queueState reports failed projects', async () => {
-      mockSyncQueueService.queueState.set({
-        isActive: false,
-        totalProjects: 1,
-        completedProjects: 0,
-        failedProjects: 1,
-        currentProjectKey: null,
-      });
+    it('sets syncError when the document could not be fetched', async () => {
+      vi.mocked(
+        mockDocumentService.syncWorldbuildingToServer
+      ).mockRejectedValue(new Error('down'));
       await (component as any).triggerSync();
       expect((component as any).syncError()).toBe(
         'Sync failed. Check your connection and try again.'
@@ -619,13 +615,6 @@ describe('WorldbuildingTabComponent', () => {
     });
 
     it('clears syncError on successful sync where document becomes available', async () => {
-      mockSyncQueueService.queueState.set({
-        isActive: false,
-        totalProjects: 1,
-        completedProjects: 1,
-        failedProjects: 0,
-        currentProjectKey: null,
-      });
       mockProjectState.isDocumentUnavailable.mockResolvedValue(false);
       await (component as any).triggerSync();
       expect((component as any).syncError()).toBeNull();
@@ -633,13 +622,6 @@ describe('WorldbuildingTabComponent', () => {
     });
 
     it('sets syncError when document still unavailable after successful sync', async () => {
-      mockSyncQueueService.queueState.set({
-        isActive: false,
-        totalProjects: 1,
-        completedProjects: 1,
-        failedProjects: 0,
-        currentProjectKey: null,
-      });
       mockProjectState.isDocumentUnavailable.mockResolvedValue(true);
       await (component as any).triggerSync();
       expect((component as any).syncError()).toBe(

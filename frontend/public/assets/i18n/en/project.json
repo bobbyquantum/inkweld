@@ -242,6 +242,8 @@
     "notSyncedHint": "Reconnect to the server and try again once the document has finished syncing.",
     "syncing": "Syncing…",
     "syncProject": "Sync Project",
+    "syncFailed": "Sync failed. Check your connection and try again.",
+    "stillUnavailable": "Document still unavailable after sync. Try again.",
     "loadingEditor": "Loading editor...",
     "loadingDocument": "Loading document..."
   },

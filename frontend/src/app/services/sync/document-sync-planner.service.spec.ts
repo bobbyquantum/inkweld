@@ -198,19 +198,6 @@ describe('DocumentSyncPlannerService', () => {
     expect(plan.toSync).toEqual(['u:p:a', 'u:p:b']);
   });
 
-  it('always forces documents in the forceSync set', async () => {
-    manifestService.getManifest.mockResolvedValue(manifest([['u:p:a', 'r1']]));
-    syncState.getMany.mockResolvedValue(
-      new Map([['u:p:a', record('u:p:a', 'r1', 'd1')]])
-    );
-    documentService.getLocalStateDigest.mockResolvedValue('d1');
-
-    const plan = await service.plan('u', 'p', ['u:p:a'], new Set(['u:p:a']));
-
-    expect(plan.toSync).toEqual(['u:p:a']);
-    expect(plan.skipped).toEqual([]);
-  });
-
   it('syncs a document missing from the manifest', async () => {
     manifestService.getManifest.mockResolvedValue(manifest([['u:p:a', 'r1']]));
     syncState.getMany.mockResolvedValue(new Map());
