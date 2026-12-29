@@ -51,8 +51,12 @@ export class NovelPlayerComponent {
   private readonly saved = new Map<string, string>();
   private readonly storage: PlayerStorage = {
     getItem: key => this.saved.get(key) ?? null,
-    setItem: (key, value) => void this.saved.set(key, value),
-    removeItem: key => void this.saved.delete(key),
+    setItem: (key, value) => {
+      this.saved.set(key, value);
+    },
+    removeItem: key => {
+      this.saved.delete(key);
+    },
   };
   private wasInStory = false;
 

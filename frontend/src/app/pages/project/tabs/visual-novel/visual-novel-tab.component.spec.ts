@@ -623,7 +623,7 @@ describe('VisualNovelTabComponent', () => {
       await open({}, 'look');
       await click('novel-theme-horror');
       expect(config().look).toEqual(createNovelLook('horror'));
-      expect(all('novel-look-reset').length > 0).toBe(false);
+      expect(all('novel-look-reset')).toHaveLength(0);
 
       await enter('novel-accent', '#445566');
       await enter('novel-textFont', 'vt323');
@@ -651,13 +651,13 @@ describe('VisualNovelTabComponent', () => {
 
     it('warns when the words would be hard to read', async () => {
       await open({}, 'look');
-      expect(all('novel-hard-to-read').length > 0).toBe(false);
+      expect(all('novel-hard-to-read')).toHaveLength(0);
       await enter('novel-textColor', '#eeeeee');
-      expect(all('novel-hard-to-read').length > 0).toBe(true);
+      expect(all('novel-hard-to-read')).toHaveLength(1);
       await enter('novel-textColor', '#000000');
       await enter('novel-boxOpacity', '20');
       expect(config().look.boxOpacity).toBe(20);
-      expect(all('novel-hard-to-read').length > 0).toBe(true);
+      expect(all('novel-hard-to-read')).toHaveLength(1);
       await enter('novel-boxOpacity', '96');
       expect(config().look.boxOpacity).toBeNull();
     });

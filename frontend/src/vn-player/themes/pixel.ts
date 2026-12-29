@@ -11,7 +11,7 @@ img { image-rendering: pixelated; }
 .vn-choice { gap: 0.4em; min-height: 42px; border: 0; background: none; font-weight: 400; }
 .vn-choice[aria-disabled] { background: none; }
 .vn-choice__number { font-size: 0; }
-.vn-choice__number::after { content: "\\25B6"; color: var(--vn-accent-on-box); font-size: 20px; visibility: hidden; }
+.vn-choice__number::after { content: "▶"; color: var(--vn-accent-on-box); font-size: 20px; visibility: hidden; }
 .vn-choice:not([aria-disabled]):is(:hover, :focus-visible) { background: none; color: var(--vn-accent-on-box); outline: none; }
 .vn-choice:not([aria-disabled]):is(:hover, :focus-visible) .vn-choice__number::after { visibility: visible; }
 .vn-menu { gap: 0; }
