@@ -246,6 +246,10 @@ Text from Word, Google Docs, a web page, a mail or a chat arrives as you saw it 
 - Headings, lists, links, tables, bold and italic come along. Fonts, sizes and colours do not, so the chapter keeps its look.
 - Comments, tracked deletions and hidden text of a Word document stay behind.
 - Web addresses that begin with `https://` or `www.` become links. Paste without formatting to keep them as plain text.
+- Images inside the text come along if your browser gets them. They go into the [media library](../media/library). Word on Windows keeps its images to itself: Inkweld leaves them out and tells you how many, so you can insert them from their files.
+- Images on a web page stay on that page, and the text only links to them. To keep one in your project, copy it alone with **Copy image** in the browser, then paste it.
+
+Text that you copy from another of your projects brings its images along too.
 
 ## Find and Replace
 
