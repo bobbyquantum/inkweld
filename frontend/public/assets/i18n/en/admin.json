@@ -676,10 +676,11 @@
       "reference_image": "Reference image"
     },
     "noPrompt": "Choose the input that takes the prompt. Without it, every picture would show the same.",
+    "unused": "The saved image doesn't use {{inputs}}. Choose another input.",
     "filesTitle": "Model files",
     "fileMissing": "ComfyUI doesn't have this file. Choose another.",
     "unknownNodes": "ComfyUI doesn't know these nodes: {{nodes}}. Install them there first.",
-    "serverUnavailable": "ComfyUI didn't answer, so its model files can't be listed. Check its address on the AI Providers page."
+    "serverUnavailable": "ComfyUI didn't answer, so its model files can't be listed. Check on the AI Providers page that it is turned on and has the right address."
   },
   "appearance": {
     "loginTitle": "Login background",

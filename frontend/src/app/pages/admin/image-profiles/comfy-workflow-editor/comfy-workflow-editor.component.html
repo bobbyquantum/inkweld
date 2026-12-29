@@ -62,6 +62,16 @@
               </mat-option>
             }
           </mat-select>
+          @if (field.unused) {
+            <mat-hint
+              class="error"
+              [attr.data-testid]="'workflow-unused-' + field.role"
+              >{{
+                'admin.comfyWorkflow.unused'
+                  | transloco: { inputs: field.unused }
+              }}</mat-hint
+            >
+          }
         </mat-form-field>
       }
     </div>

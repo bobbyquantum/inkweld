@@ -98,9 +98,9 @@ function allInputs(workflow: ComfyWorkflow): InputRef[] {
   );
 }
 
-/** Whether an input names a model file (`unet_name`, `vae_name`…). */
+/** Whether an input names a model file (`unet_name`, `clip_name2`…). */
 function isFileInput([, input]: InputRef): boolean {
-  return input.endsWith('_name') && input !== 'sampler_name';
+  return /_name\d*$/.test(input) && input !== 'sampler_name';
 }
 
 /** The inputs that name a model file. */
@@ -126,6 +126,17 @@ export function withModel(
   return allInputs(workflow)
     .filter(ref => inputValue(workflow, ref) === MODEL_PLACEHOLDER)
     .reduce((result, ref) => withInputValue(result, ref, model), workflow);
+}
+
+/**
+ * Whether a value has the placeholder for a role. Only the prompts can stand
+ * inside a longer text: ComfyUI has its own `%width%` for file names.
+ */
+function isMarked(value: unknown, role: ComfyRole): boolean {
+  if (typeof value !== 'string') return false;
+  return role === 'prompt' || role === 'negative_prompt'
+    ? value.includes(`%${role}%`)
+    : value === `%${role}%`;
 }
 
 /** The inputs an administrator can pick for a role, the likely ones first. */
@@ -157,7 +168,7 @@ export function inputChoices(
         return role !== 'reference_image' && likely[role].includes(ref[1]);
       }
       if (typeof value === 'string') {
-        return (isText && !isFileInput(ref)) || value.includes(`%${role}%`);
+        return (isText && !isFileInput(ref)) || isMarked(value, role);
       }
       return typeof value === 'number' && !isText;
     })
@@ -185,10 +196,9 @@ export function detectMapping(workflow: ComfyWorkflow): NodeMapping {
   const mapping: NodeMapping = {};
   const taken: InputRef[] = [];
   for (const role of COMFY_ROLES) {
-    const marked = allInputs(workflow).filter(ref => {
-      const value = inputValue(workflow, ref);
-      return typeof value === 'string' && value.includes(`%${role}%`);
-    });
+    const marked = allInputs(workflow).filter(ref =>
+      isMarked(inputValue(workflow, ref), role)
+    );
     const refs = unique(marked.length ? marked : found[role]).filter(
       ref => !taken.some(other => sameInput(ref, other))
     );
@@ -196,6 +206,21 @@ export function detectMapping(workflow: ComfyWorkflow): NodeMapping {
     taken.push(...refs);
   }
   return mapping;
+}
+
+/**
+ * The connected inputs that change nothing in the picture: their node is not
+ * behind the image that is saved, or is behind the unused side of a switch.
+ */
+export function unusedInputs(
+  workflow: ComfyWorkflow,
+  refs: InputRef[]
+): InputRef[] {
+  const active = activeNodes(workflow);
+  return refs.filter(
+    ([id, input]) =>
+      !active.has(id) || !Object.hasOwn(readInputs(workflow[id]), input)
+  );
 }
 
 function isLink(value: unknown): value is [string, number] {

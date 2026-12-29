@@ -104,6 +104,22 @@ const WORKFLOW_MODEL_ID = 'custom-workflow';
 /** The size of a ComfyUI workflow that sets its own. */
 const OWN_SIZE = 'auto';
 
+/** The sizes to edit. For ComfyUI "auto" is none; OpenAI has it as a size. */
+function savedSizes(profile: AdminImageModelProfile | undefined): {
+  supportedSizes: string[];
+  defaultSize: string;
+} {
+  const sizes = profile?.supportedSizes ?? [];
+  const size = profile?.defaultSize ?? '';
+  if (profile?.provider !== AdminImageModelProfileProvider.Comfyui) {
+    return { supportedSizes: [...sizes], defaultSize: size };
+  }
+  return {
+    supportedSizes: sizes.filter(item => item !== OWN_SIZE),
+    defaultSize: size === OWN_SIZE ? '' : size,
+  };
+}
+
 /** The workflow of a saved ComfyUI profile and how it is connected. */
 function savedWorkflow(profile: AdminImageModelProfile | undefined): {
   workflow: ComfyWorkflow | null;
@@ -177,13 +193,7 @@ export class ImageProfileDialogComponent {
     usesAspectRatioOnly: Boolean(
       this.data.profile?.usesAspectRatioOnly ?? false
     ),
-    supportedSizes: this.data.profile?.supportedSizes
-      ? this.data.profile.supportedSizes.filter(size => size !== OWN_SIZE)
-      : [],
-    defaultSize:
-      this.data.profile?.defaultSize === OWN_SIZE
-        ? ''
-        : (this.data.profile?.defaultSize ?? ''),
+    ...savedSizes(this.data.profile),
     sortOrder: this.data.profile?.sortOrder ?? 0,
     modelConfigJson: optionsJson(this.data.profile),
   });

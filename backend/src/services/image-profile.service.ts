@@ -42,7 +42,7 @@ export interface AdminImageModelProfile extends PublicImageModelProfile {
 function supportsNegativePrompt(profile: ImageModelProfile): boolean {
   if (profile.provider !== 'comfyui') return profile.provider === 'stable-diffusion';
   try {
-    return workflowUses(resolveWorkflow(profile.modelConfig ?? {}), 'negative_prompt');
+    return workflowUses(resolveWorkflow(profile.modelConfig), 'negative_prompt');
   } catch {
     // Generating says what is wrong with the workflow
     return false;
@@ -271,7 +271,7 @@ class ImageProfileService {
     const provider = input.provider ?? existing.provider;
     if (provider === 'comfyui' && (input.provider || input.modelConfig !== undefined)) {
       const config = input.modelConfig === undefined ? existing.modelConfig : input.modelConfig;
-      resolveWorkflow(config ?? {});
+      resolveWorkflow(config);
     }
 
     const updateData: Partial<ImageModelProfile> = {

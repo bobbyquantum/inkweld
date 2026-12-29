@@ -24,6 +24,7 @@ import {
   type NodeMapping,
   parseWorkflow,
   sameInput,
+  unusedInputs,
   withInputValue,
   type WorkflowProblem,
 } from '@utils/comfy-workflow';
@@ -98,6 +99,10 @@ export class ComfyWorkflowEditorComponent implements OnInit {
         role,
         value,
         connected: value
+          .map(ref => this.describe(workflow, ref).label)
+          .join(', '),
+        // Filling these in would go unnoticed
+        unused: unusedInputs(workflow, value)
           .map(ref => this.describe(workflow, ref).label)
           .join(', '),
         // An input takes one value, so what another list uses is left out

@@ -11,7 +11,10 @@ export interface ComfyNode {
 
 export type ComfyWorkflow = Record<string, ComfyNode>;
 
-/** What a workflow may ask for, written as `%name%` in any text input. */
+/**
+ * What a workflow may ask for, written as `%name%` in place of an input's value.
+ * The two prompts can also stand inside a longer text.
+ */
 export interface WorkflowValues {
   prompt: string;
   negative_prompt: string;
@@ -23,7 +26,13 @@ export interface WorkflowValues {
   reference_image?: string;
 }
 
-const PLACEHOLDER = /%(prompt|negative_prompt|width|height|seed|model|reference_image)%/g;
+const PLACEHOLDER = /^%(prompt|negative_prompt|width|height|seed|model|reference_image)%$/;
+
+/**
+ * Placeholders inside a longer text. Only these: ComfyUI has its own `%width%`
+ * and `%height%` for file names, as in "castle_%width%x%height%".
+ */
+const PLACEHOLDER_IN_TEXT = /%(prompt|negative_prompt)%/g;
 
 const ROLES = new Set<string>([
   'prompt',
@@ -49,10 +58,14 @@ export function isWorkflow(value: unknown): value is ComfyWorkflow {
  * The workflow a profile's model config describes, with a placeholder in every
  * input that Inkweld fills in, or why it can't be used. `nodes` says which
  * inputs those are, as `{"prompt": [["6", "text"]]}`: node id and input name. An
- * input that already has the placeholder keeps the text around it.
+ * input that already has the placeholder keeps the text around it, and one for
+ * a value in `unset` keeps what the workflow has there.
  */
-export function resolveWorkflow(options: Record<string, unknown> = {}): ComfyWorkflow {
-  const own = options['workflow'];
+export function resolveWorkflow(
+  options: Record<string, unknown> | null = {},
+  unset: (keyof WorkflowValues)[] = []
+): ComfyWorkflow {
+  const own = options?.['workflow'];
   if (own === undefined || own === null) {
     throw new Error('The profile has no workflow. Upload one in the image profile.');
   }
@@ -61,7 +74,7 @@ export function resolveWorkflow(options: Record<string, unknown> = {}): ComfyWor
       "The profile's workflow is not in ComfyUI's API format. Export it with File > Export (API)."
     );
   }
-  const workflow = connectInputs(own, options['nodes'] ?? {});
+  const workflow = connectInputs(own, options?.['nodes'] ?? {}, unset);
   if (!workflowUses(workflow, 'prompt')) {
     throw new Error(
       "The prompt isn't connected to the profile's workflow, so every picture would show the same."
@@ -70,7 +83,7 @@ export function resolveWorkflow(options: Record<string, unknown> = {}): ComfyWor
   return workflow;
 }
 
-function connectInputs(workflow: ComfyWorkflow, nodes: unknown): ComfyWorkflow {
+function connectInputs(workflow: ComfyWorkflow, nodes: unknown, unset: string[]): ComfyWorkflow {
   if (typeof nodes !== 'object' || nodes === null || Array.isArray(nodes)) {
     throw new Error("The profile's node mapping is not an object.");
   }
@@ -94,19 +107,30 @@ function connectInputs(workflow: ComfyWorkflow, nodes: unknown): ComfyWorkflow {
         throw new Error(`The input "${input}" of node ${id} is connected more than once.`);
       }
       taken.add(key);
-      const current = inputs[input];
-      const placeholder = `%${role}%`;
-      if (typeof current !== 'string' || !current.includes(placeholder)) {
-        inputs[input] = placeholder;
-      }
+      if (!unset.includes(role) && !asksFor(inputs[input], role)) inputs[input] = `%${role}%`;
     }
   }
   return connected;
 }
 
+/** Whether a value has the placeholder for `name`. */
+function asksFor(value: unknown, name: string): boolean {
+  if (typeof value === 'string') {
+    return (
+      value === `%${name}%` ||
+      [...value.matchAll(PLACEHOLDER_IN_TEXT)].some(([, found]) => found === name)
+    );
+  }
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    Object.values(value).some((item) => asksFor(item, name))
+  );
+}
+
 /** Whether a workflow has the placeholder for `name` anywhere in its inputs. */
 export function workflowUses(workflow: ComfyWorkflow, name: keyof WorkflowValues): boolean {
-  return JSON.stringify(Object.values(workflow).map((node) => node.inputs)).includes(`%${name}%`);
+  return Object.values(workflow).some((node) => asksFor(node.inputs, name));
 }
 
 /**
@@ -117,10 +141,11 @@ export function workflowUses(workflow: ComfyWorkflow, name: keyof WorkflowValues
 export function fillWorkflow(workflow: ComfyWorkflow, values: WorkflowValues): ComfyWorkflow {
   const fill = (value: unknown): unknown => {
     if (typeof value === 'string') {
-      const [whole] = value.match(PLACEHOLDER) ?? [];
-      if (whole === value) return values[value.slice(1, -1) as keyof WorkflowValues] ?? '';
-      return value.replace(PLACEHOLDER, (_, name: keyof WorkflowValues) =>
-        String(values[name] ?? '')
+      const whole = PLACEHOLDER.exec(value);
+      if (whole) return values[whole[1] as keyof WorkflowValues] ?? '';
+      return value.replace(
+        PLACEHOLDER_IN_TEXT,
+        (_, name: 'prompt' | 'negative_prompt') => values[name]
       );
     }
     if (Array.isArray(value)) return value.map(fill);

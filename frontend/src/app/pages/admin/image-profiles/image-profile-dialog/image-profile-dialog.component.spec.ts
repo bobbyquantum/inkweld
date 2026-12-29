@@ -248,6 +248,26 @@ describe('ImageProfileDialogComponent', () => {
       });
     });
 
+    it('keeps the size "auto" of an OpenAI profile', async () => {
+      TestBed.resetTestingModule();
+      await createComponent({
+        mode: 'edit',
+        profile: {
+          ...existingProfile,
+          supportedSizes: ['1024x1024', 'auto'],
+          defaultSize: 'auto',
+        },
+        providers: mockProviders,
+      });
+      component.onSubmit();
+      expect(mockDialogRef.close).toHaveBeenCalledWith(
+        expect.objectContaining({
+          supportedSizes: ['1024x1024', 'auto'],
+          defaultSize: 'auto',
+        })
+      );
+    });
+
     it('should be in edit mode', () => {
       expect(component.isEditMode).toBe(true);
     });

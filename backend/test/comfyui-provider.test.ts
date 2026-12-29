@@ -3,6 +3,7 @@ import { ComfyUIProvider } from '../src/services/image-providers/comfyui-provide
 import {
   fillWorkflow,
   resolveWorkflow,
+  workflowUses,
   type ComfyWorkflow,
 } from '../src/services/image-providers/comfyui-workflow';
 import type { ResolvedImageRequest } from '../src/types/image-generation';
@@ -190,6 +191,18 @@ describe('ComfyUIProvider', () => {
     expect([...server.keys]).toEqual([`Bearer ${TEST_API_KEYS.GENERIC}`]);
   });
 
+  it("keeps the workflow's own negative prompt when the author has none", async () => {
+    const { server, generate } = setUp();
+    const own = { class_type: 'CLIPTextEncode', inputs: { text: 'blurry' } };
+    const options = {
+      workflow: { ...EXPORTED, '7': own },
+      nodes: { prompt: [['9:1', 'value']], negative_prompt: [['7', 'text']] },
+    };
+    await generate({ options });
+    await generate({ options, negativePrompt: 'fog' });
+    expect(server.queued.map((workflow) => workflow['7'].inputs?.text)).toEqual(['blurry', 'fog']);
+  });
+
   it('runs a workflow without a seed once, as it would only repeat itself', async () => {
     const { server, generate } = setUp();
     await generate({ n: 4, options: { workflow: { '6': WORKFLOW['6'] } } });
@@ -280,6 +293,9 @@ describe('ComfyUIProvider', () => {
       'New/Loader': {
         input: { optional: { vae_name: ['COMBO', { options: ['b.safetensors'] }] } },
       },
+      DualCLIPLoader: {
+        input: { required: { clip_name1: [['c.safetensors']], clip_name2: [['d.safetensors']] } },
+      },
       KSamplerSelect: { input: { required: { sampler_name: [['euler']] } } },
     };
     const inspection = await provider.inspectWorkflow({
@@ -287,11 +303,14 @@ describe('ComfyUIProvider', () => {
       '2': { class_type: 'New/Loader', inputs: { vae_name: 'y' } },
       '3': { class_type: 'KSamplerSelect', inputs: { sampler_name: 'euler' } },
       '4': { class_type: 'SomebodysNode', inputs: { model_name: 'z' } },
+      '5': { class_type: 'DualCLIPLoader', inputs: { clip_name1: 'c', clip_name2: 'd' } },
     });
     expect(inspection).toEqual({
       choices: [
         { node: '1', input: 'unet_name', options: ['a.safetensors'] },
         { node: '2', input: 'vae_name', options: ['b.safetensors'] },
+        { node: '5', input: 'clip_name1', options: ['c.safetensors'] },
+        { node: '5', input: 'clip_name2', options: ['d.safetensors'] },
       ],
       unknownNodes: ['SomebodysNode'],
     });
@@ -339,6 +358,27 @@ describe('ComfyUI workflows', () => {
     expect(workflow['6'].inputs?.text).toBe('ink drawing of %prompt%');
     expect(workflow['3'].inputs?.steps).toBe('%seed%');
     expect(WORKFLOW['3'].inputs?.steps).toBe(4);
+  });
+
+  it("leaves ComfyUI's own placeholders in a file name to ComfyUI", () => {
+    const workflow = resolveWorkflow({
+      workflow: {
+        ...EXPORTED,
+        '8': { class_type: 'SaveImage', inputs: { filename_prefix: '%width%x%height%_%seed%' } },
+      },
+      nodes: { prompt: [['9:1', 'value']] },
+    });
+    // Counting this as a seed would draw the same image several times
+    expect(workflowUses(workflow, 'seed')).toBe(false);
+    const filled = fillWorkflow(workflow, {
+      prompt: 'a castle',
+      negative_prompt: '',
+      width: 832,
+      height: 1248,
+      seed: 7,
+      model: '',
+    });
+    expect(filled['8'].inputs?.filename_prefix).toBe('%width%x%height%_%seed%');
   });
 
   it('never fills in placeholders that stand in the prompt itself', () => {

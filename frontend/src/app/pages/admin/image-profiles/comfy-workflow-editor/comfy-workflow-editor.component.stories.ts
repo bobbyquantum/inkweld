@@ -64,6 +64,18 @@ export const Incomplete: Story = {
   ],
 };
 
+/** The prompt goes to the prompt enhancer, which the template has off. */
+export const PromptUnused: Story = {
+  args: { nodes: { prompt: [['459:471', 'prompt']] } },
+  decorators: [app({ choices: [], unknownNodes: [] })],
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(
+      await canvas.findByTestId('workflow-unused-prompt')
+    ).toBeVisible();
+  },
+};
+
 /** ComfyUI is switched off: the files keep their names from the workflow. */
 export const ServerUnavailable: Story = {
   decorators: [app(apiError(503, 'ComfyUI is not available'))],

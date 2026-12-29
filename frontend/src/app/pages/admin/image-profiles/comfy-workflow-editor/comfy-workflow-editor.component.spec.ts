@@ -107,6 +107,16 @@ describe('ComfyWorkflowEditorComponent', () => {
     expect(element('workflow-no-prompt')).toBeNull();
   });
 
+  it('warns about a connected input the picture does not use', () => {
+    setUp(TEXT_TO_IMAGE_WORKFLOW, { prompt: [['459:471', 'prompt']] });
+    expect(element('workflow-unused-prompt')?.textContent).toContain(
+      'Generate Text · prompt'
+    );
+    component.connect('prompt', [['459:474', 'on_false']]);
+    fixture.detectChanges();
+    expect(element('workflow-unused-prompt')).toBeNull();
+  });
+
   it('leaves out of a list what another one uses', () => {
     setUp(TEXT_TO_IMAGE_WORKFLOW, { prompt: [['459:474', 'on_false']] });
     const options = (role: string) =>

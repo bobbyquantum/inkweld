@@ -140,7 +140,11 @@ export class ComfyUIProvider extends BaseImageProvider {
     }
 
     try {
-      const workflow = resolveWorkflow(request.options);
+      // Without a negative prompt from the author, the workflow's own stays
+      const workflow = resolveWorkflow(
+        request.options,
+        request.negativePrompt ? [] : ['negative_prompt']
+      );
       const [width, height] = pixelSize(request.size);
       const reference = await this.prepareReference(workflow, request.referenceImages);
       const seed = randomSeed();
@@ -328,11 +332,11 @@ function outputImages(entry: HistoryEntry): OutputImage[] {
 }
 
 /**
- * The files an input can name (`ckpt_name`, `vae_name`…), undefined for any
+ * The files an input can name (`ckpt_name`, `clip_name2`…), undefined for any
  * other input. Older nodes list them in place of the type, newer ones beside it.
  */
 function fileOptions(info: NodeInfo | undefined, input: string): string[] | undefined {
-  if (!input.endsWith('_name') || input === 'sampler_name') return undefined;
+  if (!/_name\d*$/.test(input) || input === 'sampler_name') return undefined;
   const [type, details] =
     Object.values(info?.input ?? {}).find((group) => group?.[input])?.[input] ?? [];
   const options = Array.isArray(type)

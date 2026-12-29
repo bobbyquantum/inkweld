@@ -9,6 +9,7 @@ import {
   mainModel,
   modelFileInputs,
   parseWorkflow,
+  unusedInputs,
   withInputValue,
   withModel,
 } from './comfy-workflow';
@@ -156,6 +157,15 @@ describe('detectMapping', () => {
     expect(mapping.negative_prompt).toBeUndefined();
   });
 
+  it("is not misled by ComfyUI's placeholders for file names", () => {
+    const named = withInputValue(
+      CLASSIC,
+      ['9', 'filename_prefix'],
+      'castle_%width%x%height%'
+    );
+    expect(detectMapping(named)).toEqual(detectMapping(CLASSIC));
+  });
+
   it('survives links in a circle and to nodes that are missing', () => {
     const odd: ComfyWorkflow = {
       '1': { class_type: 'KSampler', inputs: { positive: ['2', 0] } },
@@ -167,6 +177,32 @@ describe('detectMapping', () => {
       '4': { class_type: 'Note' },
     };
     expect(detectMapping(odd)).toEqual({});
+  });
+});
+
+describe('unusedInputs', () => {
+  it('names the inputs that change nothing in the picture', () => {
+    // The enhancer and its side of the switch are off in this template
+    expect(
+      unusedInputs(TEXT_TO_IMAGE_WORKFLOW, [
+        ['459:471', 'prompt'],
+        ['459:474', 'on_true'],
+        ['459:474', 'on_false'],
+      ])
+    ).toEqual([
+      ['459:471', 'prompt'],
+      ['459:474', 'on_true'],
+    ]);
+  });
+
+  it.each([
+    ['uploaded', CLASSIC],
+    ['template', TEXT_TO_IMAGE_WORKFLOW],
+    ['edit', IMAGE_EDIT_WORKFLOW],
+  ])('finds none in what was connected by itself (%s)', (_, workflow) => {
+    const refs = Object.values(detectMapping(workflow)).flat();
+    expect(refs.length).toBeGreaterThan(0);
+    expect(unusedInputs(workflow, refs)).toEqual([]);
   });
 });
 
@@ -197,6 +233,20 @@ describe('model files', () => {
       ['459:454', 'vae_name'],
       ['459:473', 'clip_name'],
     ]);
+  });
+
+  it('lists the numbered encoders of a double loader', () => {
+    const flux: ComfyWorkflow = {
+      '1': {
+        class_type: 'DualCLIPLoader',
+        inputs: { clip_name1: 'clip_l', clip_name2: 't5xxl', type: 'flux' },
+      },
+    };
+    expect(modelFileInputs(flux)).toEqual([
+      ['1', 'clip_name1'],
+      ['1', 'clip_name2'],
+    ]);
+    expect(inputChoices(flux, 'prompt')).toEqual([['1', 'type']]);
   });
 
   it('names the main model when there is one', () => {

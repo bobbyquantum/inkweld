@@ -104,15 +104,15 @@ The Inkweld server makes the requests, so a self-hosted address has to be reacha
 2. On **Admin → AI Images**, create a profile with the provider **ComfyUI**.
 3. Get your workflow running in ComfyUI and save it there with **File → Export (API)**. The normal export and **Save** write another format, which Inkweld can't use.
 4. Choose **Upload workflow** and pick that file.
-5. Check **What Inkweld fills in**. Inkweld finds the inputs by following the workflow back from the image it saves; correct what it got wrong, or connect what it left empty.
+5. Check **What Inkweld fills in**. Inkweld finds the inputs by following the workflow back from the image it saves; correct what it got wrong, or connect what it left empty. It warns about an input that the saved image doesn't use.
 
-| Filled in             | With                                                                                                                            | If you leave it empty                                                          |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| **Prompt**            | The author's prompt                                                                                                             | The profile can't be saved                                                     |
-| **Negative prompt**   | What the author wants to avoid. Models that run at a guidance (`cfg`) of 1, such as most turbo models, ignore it.               | Authors don't get the field                                                    |
-| **Width**, **Height** | The size the author picked                                                                                                      | Authors can't pick a size, and the workflow's own applies                      |
-| **Seed**              | A new seed for each image                                                                                                       | A request for several images gives one                                         |
-| **Reference image**   | The picture of the first element with **Reference** on, uploaded to ComfyUI for a **Load Image** node. Every request needs one. | Authors can't attach one, and the workflow keeps the picture it was saved with |
+| Filled in             | With                                                                                                                                                                    | If you leave it empty                                                          |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| **Prompt**            | The author's prompt                                                                                                                                                     | The profile can't be saved                                                     |
+| **Negative prompt**   | What the author wants to avoid; the workflow's own text if the author writes nothing. Models that run at a guidance (`cfg`) of 1, such as most turbo models, ignore it. | Authors don't get the field                                                    |
+| **Width**, **Height** | The size the author picked                                                                                                                                              | Authors can't pick a size, and the workflow's own applies                      |
+| **Seed**              | A new seed for each image                                                                                                                                               | A request for several images gives one                                         |
+| **Reference image**   | The picture of the first element with **Reference** on, uploaded to ComfyUI for a **Load Image** node. Every request needs one.                                         | Authors can't attach one, and the workflow keeps the picture it was saved with |
 
 You can connect one value to several inputs, for example a prompt to both encoders of an SDXL workflow.
 
