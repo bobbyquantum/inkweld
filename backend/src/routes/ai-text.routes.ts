@@ -418,10 +418,7 @@ aiTextRoutes.openapi(optimizeImagePromptRoute, async (c) => {
   // send the text to another company instead.
   const ownServer = provider === 'openai' && !isOpenAiEndpoint(openaiEndpoint ?? undefined);
   if (ownServer && !imagePromptModel && !lintModel) {
-    return c.json(
-      { error: 'No model is chosen for image prompts. Choose one under Admin > AI Text.' },
-      503
-    );
+    return c.json({ error: 'No model is chosen for image prompts.' }, 503);
   }
   const model = imagePromptModel || (ownServer && lintModel) || 'gpt-4o-mini';
 

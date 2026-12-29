@@ -31,9 +31,18 @@
       <mat-icon>warning</mat-icon>
       <h3>{{ 'media.imageGeneration.disabledTitle' | transloco }}</h3>
       <p>{{ 'media.imageGeneration.disabledMessage' | transloco }}</p>
-      <p>
-        {{ 'media.imageGeneration.disabledHint' | transloco }}
-      </p>
+      @if (isAdmin()) {
+        <a
+          routerLink="/admin/ai-providers"
+          target="_blank"
+          rel="noopener"
+          (click)="onSetupOpened()"
+          data-testid="image-gen-setup-providers"
+          >{{ 'media.imageGeneration.setUpProviders' | transloco }}</a
+        >
+      } @else {
+        <p>{{ 'media.imageGeneration.disabledHint' | transloco }}</p>
+      }
     </div>
   } @else if (isLoadingProfiles()) {
     <div class="loading-container">
@@ -152,6 +161,22 @@
                 <p>
                   {{ 'media.imageGeneration.noProfilesMessage' | transloco }}
                 </p>
+                <p>
+                  @if (isAdmin()) {
+                    <a
+                      routerLink="/admin/ai"
+                      target="_blank"
+                      rel="noopener"
+                      (click)="onSetupOpened()"
+                      data-testid="image-gen-setup-profiles"
+                      >{{
+                        'media.imageGeneration.setUpProfiles' | transloco
+                      }}</a
+                    >
+                  } @else {
+                    {{ 'media.imageGeneration.askForProfiles' | transloco }}
+                  }
+                </p>
               </div>
             </div>
           }
@@ -266,6 +291,23 @@
                 }
               }
             </div>
+            @if (needsTextSetup()) {
+              <p class="setup-hint" data-testid="image-gen-no-text-ai">
+                @if (isAdmin()) {
+                  {{ 'media.imageGeneration.noTextAi' | transloco }}
+                  <a
+                    routerLink="/admin/ai-text"
+                    target="_blank"
+                    rel="noopener"
+                    (click)="onSetupOpened()"
+                    data-testid="image-gen-setup-text"
+                    >{{ 'media.imageGeneration.setUpTextAi' | transloco }}</a
+                  >
+                } @else {
+                  {{ 'media.imageGeneration.askForTextAi' | transloco }}
+                }
+              </p>
+            }
             @if (isImprovingPrompt()) {
               <mat-progress-bar
                 mode="indeterminate"

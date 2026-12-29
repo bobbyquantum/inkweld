@@ -28,6 +28,7 @@ import { MatSelectModule } from '@angular/material/select';
 import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
 import { type MatStepper, MatStepperModule } from '@angular/material/stepper';
 import { MatTooltipModule } from '@angular/material/tooltip';
+import { RouterLink } from '@angular/router';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { LocalStorageService } from '@services/local/local-storage.service';
 import { formatWorldbuildingFields } from '@utils/worldbuilding.utils';
@@ -62,6 +63,7 @@ import {
 import { LoggerService } from '../../services/core/logger.service';
 import { SystemConfigService } from '../../services/core/system-config.service';
 import { ProjectStateService } from '../../services/project/project-state.service';
+import { UnifiedUserService } from '../../services/user/unified-user.service';
 import { AppearanceService } from '../../services/worldbuilding/appearance.service';
 import { WorldbuildingService } from '../../services/worldbuilding/worldbuilding.service';
 
@@ -106,6 +108,7 @@ const ASPECT_RATIO_SIZE_PATTERN =
   templateUrl: './image-generation-dialog.component.html',
   styleUrls: ['./image-generation-dialog.component.scss'],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { '(window:focus)': 'onWindowFocus()' },
   imports: [
     CommonModule,
     MatDialogModule,
@@ -120,6 +123,7 @@ const ASPECT_RATIO_SIZE_PATTERN =
     MatStepperModule,
     MatTooltipModule,
     MatSnackBarModule,
+    RouterLink,
     TranslocoModule,
     WorldbuildingElementSelectorComponent,
   ],
@@ -133,6 +137,7 @@ export class ImageGenerationDialogComponent implements OnInit, OnDestroy {
   private readonly imageProfilesService = inject(ImageProfilesService);
   private readonly aiTextService = inject(AITextGenerationService);
   private readonly systemConfig = inject(SystemConfigService);
+  private readonly userService = inject(UnifiedUserService);
   private readonly clipboard = inject(Clipboard);
   private readonly generationService = inject(ImageGenerationService);
   private readonly projectState = inject(ProjectStateService);
@@ -225,6 +230,19 @@ export class ImageGenerationDialogComponent implements OnInit, OnDestroy {
   /** Whether the server has a text model that can rewrite the prompt. */
   readonly canImprovePrompt = this.systemConfig.isAiAutoReviewEnabled;
   readonly isImprovingPrompt = signal(false);
+  /** Text AI is switched on, but the server can't use it as it is set up. */
+  private readonly improveUnavailable = signal(false);
+  readonly needsTextSetup = computed(
+    () => !this.canImprovePrompt() || this.improveUnavailable()
+  );
+
+  /** Admins get links to the settings, everyone else is told to ask one. */
+  readonly isAdmin = computed(
+    () => this.userService.currentUser()?.isAdmin === true
+  );
+  /** An admin has opened the settings, which may change what is offered. */
+  private setupOpened = false;
+
   private readonly improvement = signal<{ from: string; to: string } | null>(
     null
   );
@@ -552,10 +570,29 @@ export class ImageGenerationDialogComponent implements OnInit, OnDestroy {
     this.stopPolling();
   }
 
-  /** Load enabled image model profiles */
-  private async loadProfiles(): Promise<void> {
+  /** The settings open in a new tab, so that the prompt isn't lost. */
+  onSetupOpened(): void {
+    this.setupOpened = true;
+  }
+
+  /** Back from the settings: offer what has been set up there. */
+  onWindowFocus(): void {
+    if (!this.setupOpened) return;
+    this.setupOpened = false;
+    this.improveUnavailable.set(false);
+    this.systemConfig.refreshSystemFeatures();
+    if (!this.canGenerate()) {
+      void this.loadStatus(true).then(() => this.loadProfiles(true));
+    }
+  }
+
+  /**
+   * Load enabled image model profiles. `quiet` leaves the steps on screen,
+   * which keeps the selected elements.
+   */
+  private async loadProfiles(quiet = false): Promise<void> {
     this.logger.debug('ImageGenDialog', 'loadProfiles() called');
-    this.isLoadingProfiles.set(true);
+    this.isLoadingProfiles.set(!quiet);
 
     try {
       this.logger.debug(
@@ -657,8 +694,8 @@ export class ImageGenerationDialogComponent implements OnInit, OnDestroy {
     }
   }
 
-  private async loadStatus(): Promise<void> {
-    this.isLoadingStatus.set(true);
+  private async loadStatus(quiet = false): Promise<void> {
+    this.isLoadingStatus.set(!quiet);
     this.error.set(null);
 
     try {
@@ -790,6 +827,9 @@ export class ImageGenerationDialogComponent implements OnInit, OnDestroy {
       }
     } catch (err) {
       this.logger.error('ImageGenDialog', 'Failed to improve the prompt', err);
+      this.improveUnavailable.set(
+        err instanceof HttpErrorResponse && err.status === 503
+      );
       this.error.set(
         serverMessage(err) ??
           this.transloco.translate('media.imageGeneration.improveFailed')

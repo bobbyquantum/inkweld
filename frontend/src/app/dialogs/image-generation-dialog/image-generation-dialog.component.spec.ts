@@ -4,6 +4,7 @@ import { provideZonelessChangeDetection, signal } from '@angular/core';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
 import { MatSnackBar } from '@angular/material/snack-bar';
+import { provideRouter } from '@angular/router';
 import { of, Subject, throwError } from 'rxjs';
 import { type MockedObject, vi } from 'vitest';
 
@@ -26,6 +27,7 @@ import {
 import { SystemConfigService } from '../../services/core/system-config.service';
 import { LocalStorageService } from '../../services/local/local-storage.service';
 import { ProjectStateService } from '../../services/project/project-state.service';
+import { UnifiedUserService } from '../../services/user/unified-user.service';
 import { AppearanceService } from '../../services/worldbuilding/appearance.service';
 import { WorldbuildingService } from '../../services/worldbuilding/worldbuilding.service';
 import {
@@ -45,6 +47,8 @@ describe('ImageGenerationDialogComponent', () => {
   let snackBar: MockedObject<MatSnackBar>;
   const canImprove = signal(true);
   const optimizeImagePrompt = vi.fn();
+  const currentUser = signal({ isAdmin: false });
+  const refreshSystemFeatures = vi.fn();
   const copy = vi.fn();
 
   const mockStatus: ImageGenerationStatus = {
@@ -115,6 +119,8 @@ describe('ImageGenerationDialogComponent', () => {
 
   beforeEach(async () => {
     canImprove.set(true);
+    currentUser.set({ isAdmin: false });
+    refreshSystemFeatures.mockReset();
     optimizeImagePrompt.mockReset();
     copy.mockReset().mockReturnValue(true);
     dialogRef = {
@@ -171,13 +177,18 @@ describe('ImageGenerationDialogComponent', () => {
         { provide: WorldbuildingService, useValue: worldbuildingService },
         { provide: MatSnackBar, useValue: snackBar },
         { provide: Clipboard, useValue: { copy } },
+        provideRouter([]),
+        { provide: UnifiedUserService, useValue: { currentUser } },
         {
           provide: AITextGenerationService,
           useValue: { optimizeImagePrompt },
         },
         {
           provide: SystemConfigService,
-          useValue: { isAiAutoReviewEnabled: canImprove },
+          useValue: {
+            isAiAutoReviewEnabled: canImprove,
+            refreshSystemFeatures,
+          },
         },
       ],
     }).compileComponents();
@@ -581,6 +592,77 @@ describe('ImageGenerationDialogComponent', () => {
       expect(byTestId('image-gen-copy-button')).toBeTruthy();
     });
 
+    it('tells everyone but admins to ask for what is not set up', async () => {
+      canImprove.set(false);
+      await open([]);
+      component.goToPromptStage();
+      fixture.detectChanges();
+
+      expect(byTestId('image-gen-no-profile')!.textContent).toContain(
+        'Ask your administrator'
+      );
+      expect(byTestId('image-gen-no-text-ai')!.textContent).toContain(
+        'Ask your administrator'
+      );
+      expect(byTestId('image-gen-setup-profiles')).toBeNull();
+      expect(byTestId('image-gen-setup-text')).toBeNull();
+    });
+
+    it('takes admins to the settings, and offers what they set up', async () => {
+      currentUser.set({ isAdmin: true });
+      canImprove.set(false);
+      await open([]);
+      select('Elara');
+      component.goToPromptStage();
+      fixture.detectChanges();
+
+      const profileLink = byTestId<HTMLAnchorElement>(
+        'image-gen-setup-profiles'
+      )!;
+      expect(profileLink.getAttribute('href')).toBe('/admin/ai');
+      expect(profileLink.target).toBe('_blank');
+      expect(byTestId('image-gen-setup-text')!.getAttribute('href')).toBe(
+        '/admin/ai-text'
+      );
+
+      profileLink.addEventListener('click', event => event.preventDefault());
+      profileLink.click();
+      imageProfilesService.listImageProfiles.mockReturnValue(
+        of(mockProfiles) as never
+      );
+      refreshSystemFeatures.mockImplementation(() => canImprove.set(true));
+      window.dispatchEvent(new Event('focus'));
+      expect(component.isLoadingStatus()).toBe(false);
+      expect(component.isLoadingProfiles()).toBe(false);
+      await flushPromises();
+      fixture.detectChanges();
+
+      expect(component.prompt()).toContain('Elara');
+      expect(component.selectedWorldbuildingElements()).toHaveLength(1);
+      expect(byTestId('image-gen-generate-button')).toBeTruthy();
+      expect(byTestId('image-gen-improve-button')).toBeTruthy();
+      expect(byTestId('image-gen-no-profile')).toBeNull();
+      expect(byTestId('image-gen-no-text-ai')).toBeNull();
+    });
+
+    it('does not reload when the settings were not opened', async () => {
+      await open([]);
+      window.dispatchEvent(new Event('focus'));
+      expect(refreshSystemFeatures).not.toHaveBeenCalled();
+      expect(imageProfilesService.listImageProfiles).toHaveBeenCalledTimes(1);
+    });
+
+    it('takes admins to the image providers when there is none', async () => {
+      currentUser.set({ isAdmin: true });
+      aiImageService.getImageGenerationStatus.mockReturnValue(
+        of({ available: false, providers: [] }) as never
+      );
+      await open([]);
+      expect(byTestId('image-gen-setup-providers')!.getAttribute('href')).toBe(
+        '/admin/ai-providers'
+      );
+    });
+
     it("shows the server's reason when improving fails", async () => {
       await open();
       component.prompt.set('Elara');
@@ -595,6 +677,7 @@ describe('ImageGenerationDialogComponent', () => {
       );
       await component.improvePrompt();
       expect(component.error()).toBe('No model is chosen for image prompts.');
+      expect(component.needsTextSetup()).toBe(true);
       expect(component.prompt()).toBe('Elara');
 
       optimizeImagePrompt.mockReturnValueOnce(
@@ -602,6 +685,7 @@ describe('ImageGenerationDialogComponent', () => {
       );
       await component.improvePrompt();
       expect(component.error()).toContain('could not be improved');
+      expect(component.needsTextSetup()).toBe(false);
       expect(component.isImprovingPrompt()).toBe(false);
     });
 
@@ -660,13 +744,18 @@ describe('ImageGenerationDialogComponent', () => {
           { provide: WorldbuildingService, useValue: worldbuildingService },
           { provide: MatSnackBar, useValue: snackBar },
           { provide: Clipboard, useValue: { copy } },
+          provideRouter([]),
+          { provide: UnifiedUserService, useValue: { currentUser } },
           {
             provide: AITextGenerationService,
             useValue: { optimizeImagePrompt },
           },
           {
             provide: SystemConfigService,
-            useValue: { isAiAutoReviewEnabled: canImprove },
+            useValue: {
+              isAiAutoReviewEnabled: canImprove,
+              refreshSystemFeatures,
+            },
           },
         ],
       }).compileComponents();
@@ -1280,13 +1369,18 @@ describe('ImageGenerationDialogComponent', () => {
           { provide: WorldbuildingService, useValue: worldbuildingService },
           { provide: MatSnackBar, useValue: snackBar },
           { provide: Clipboard, useValue: { copy } },
+          provideRouter([]),
+          { provide: UnifiedUserService, useValue: { currentUser } },
           {
             provide: AITextGenerationService,
             useValue: { optimizeImagePrompt },
           },
           {
             provide: SystemConfigService,
-            useValue: { isAiAutoReviewEnabled: canImprove },
+            useValue: {
+              isAiAutoReviewEnabled: canImprove,
+              refreshSystemFeatures,
+            },
           },
         ],
       }).compileComponents();

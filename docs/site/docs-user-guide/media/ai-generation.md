@@ -57,9 +57,11 @@ Depending on the model profile, you may also see **Quality** and **Style** (Open
 Below the prompt you can:
 
 - **Copy prompt** to use it in another image tool.
-- **Improve with AI** to have your server's text model rewrite it as an image prompt. Click **Undo** to get your own text back. The button appears only when your administrator has set up AI text features.
+- **Improve with AI** to have your server's text model rewrite it as an image prompt. Click **Undo** to get your own text back. The button appears only when AI text features are set up on your server.
 
 If there is no model profile yet, you can still write, improve and copy the prompt here. Only **Generate** is missing.
+
+Where a model profile or the text model is missing, the dialog says so. Administrators get a link to the setting, which opens in a new tab; the dialog offers what they set up when they come back to it. Everyone else is told to ask their administrator.
 
 When you go back and select other elements, a prompt you haven't touched changes with them. One you have edited stays as it is.
 
