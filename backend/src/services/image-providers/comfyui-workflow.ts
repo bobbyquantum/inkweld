@@ -84,33 +84,47 @@ export function resolveWorkflow(
 }
 
 function connectInputs(workflow: ComfyWorkflow, nodes: unknown, unset: string[]): ComfyWorkflow {
+  const connected = structuredClone(workflow);
+  const taken = new Set<string>();
+  for (const [role, target] of readMapping(nodes)) {
+    const { id, input, inputs } = findInput(connected, role, target);
+    const key = JSON.stringify([id, input]);
+    if (taken.has(key)) {
+      throw new Error(`The input "${input}" of node ${id} is connected more than once.`);
+    }
+    taken.add(key);
+    if (!unset.includes(role) && !asksFor(inputs[input], role)) inputs[input] = `%${role}%`;
+  }
+  return connected;
+}
+
+/** Every connection of a mapping, as the value's name and where it goes. */
+function readMapping(nodes: unknown): [role: string, target: unknown][] {
   if (typeof nodes !== 'object' || nodes === null || Array.isArray(nodes)) {
     throw new Error("The profile's node mapping is not an object.");
   }
-  const connected = structuredClone(workflow);
-  const taken = new Set<string>();
-  for (const [role, targets] of Object.entries(nodes)) {
+  return Object.entries(nodes).flatMap(([role, targets]) => {
     if (!ROLES.has(role) || !Array.isArray(targets)) {
       throw new Error(`The profile's node mapping has an unknown entry "${role}".`);
     }
-    for (const target of targets as unknown[]) {
-      const [id, input] = Array.isArray(target) ? (target as unknown[]).map(String) : [];
-      const inputs = Object.hasOwn(connected, id) ? connected[id].inputs : undefined;
-      // Setting an input the node doesn't have would change nothing, unnoticed
-      if (!inputs || !Object.hasOwn(inputs, input)) {
-        throw new Error(
-          `"${role}" is connected to the input "${input}" of node ${id}, which the workflow doesn't have.`
-        );
-      }
-      const key = JSON.stringify([id, input]);
-      if (taken.has(key)) {
-        throw new Error(`The input "${input}" of node ${id} is connected more than once.`);
-      }
-      taken.add(key);
-      if (!unset.includes(role) && !asksFor(inputs[input], role)) inputs[input] = `%${role}%`;
-    }
+    return (targets as unknown[]).map((target): [string, unknown] => [role, target]);
+  });
+}
+
+function findInput(
+  workflow: ComfyWorkflow,
+  role: string,
+  target: unknown
+): { id: string; input: string; inputs: Record<string, unknown> } {
+  const [id, input] = Array.isArray(target) ? (target as unknown[]).map(String) : [];
+  const inputs = Object.hasOwn(workflow, id) ? workflow[id].inputs : undefined;
+  // Setting an input the node doesn't have would change nothing, unnoticed
+  if (!inputs || !Object.hasOwn(inputs, input)) {
+    throw new Error(
+      `"${role}" is connected to the input "${input}" of node ${id}, which the workflow doesn't have.`
+    );
   }
-  return connected;
+  return { id, input, inputs };
 }
 
 /** Whether a value has the placeholder for `name`. */

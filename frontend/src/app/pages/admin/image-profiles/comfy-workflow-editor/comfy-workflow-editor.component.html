@@ -113,9 +113,9 @@
       </p>
     }
     @if (serverUnavailable()) {
-      <p class="note" role="status" data-testid="workflow-server-unavailable">
+      <output class="note" data-testid="workflow-server-unavailable">
         {{ 'admin.comfyWorkflow.serverUnavailable' | transloco }}
-      </p>
+      </output>
     }
   }
 </section>

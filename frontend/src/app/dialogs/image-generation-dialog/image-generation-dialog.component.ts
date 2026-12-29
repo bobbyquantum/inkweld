@@ -434,16 +434,19 @@ export class ImageGenerationDialogComponent implements OnInit, OnDestroy {
    * Handles both dimension format (1920x1080) and aspect ratio format (16:9@4K)
    */
   readonly sizeOptions = computed(() => {
+    const sizes = this.selectedProfile()?.supportedSizes ?? [];
+    // A ComfyUI workflow that sets its own size leaves nothing to choose
+    return sizes.length === 1 && sizes[0] === 'auto'
+      ? [{ value: 'auto', label: this.sizeName('auto'), megapixels: '-' }]
+      : this.listedSizes();
+  });
+
+  private readonly listedSizes = computed(() => {
     const profile = this.selectedProfile();
     const custom = this.customSizes();
 
     // Get supported sizes from the profile, or empty array
     const supportedSizes = profile?.supportedSizes ?? [];
-
-    // A ComfyUI workflow that sets its own size leaves nothing to choose
-    if (supportedSizes.length === 1 && supportedSizes[0] === 'auto') {
-      return [{ value: 'auto', label: this.sizeName('auto'), megapixels: '-' }];
-    }
 
     // Build options list
     const options: {

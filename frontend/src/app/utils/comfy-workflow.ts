@@ -47,7 +47,7 @@ const PASSED_ON = {
 /** Nodes whose width and height are not those of the new picture. */
 const OTHER_SIZES = /scale|resize|crop|pad|mask|tile/i;
 
-const MAIN_MODEL_INPUTS = ['unet_name', 'ckpt_name'];
+const MAIN_MODEL_INPUTS = new Set(['unet_name', 'ckpt_name']);
 
 export function isComfyWorkflow(value: unknown): value is ComfyWorkflow {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
@@ -113,7 +113,7 @@ export function modelFileInputs(workflow: ComfyWorkflow): InputRef[] {
 /** The file of the diffusion model or checkpoint, when it is clear which. */
 export function mainModel(workflow: ComfyWorkflow): string | undefined {
   const files = modelFileInputs(workflow)
-    .filter(([, input]) => MAIN_MODEL_INPUTS.includes(input))
+    .filter(([, input]) => MAIN_MODEL_INPUTS.has(input))
     .map(ref => inputValue(workflow, ref) as string);
   return files.length === 1 ? files[0] : undefined;
 }
