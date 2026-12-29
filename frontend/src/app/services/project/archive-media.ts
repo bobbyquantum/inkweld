@@ -15,8 +15,8 @@ export async function resolveMediaType(
   media: Pick<ArchiveMediaFile, 'mimeType' | 'archivePath' | 'filename'>,
   blob: Blob
 ): Promise<string> {
-  const recorded = normalizeType(media.mimeType);
-  if (recorded && recorded !== OCTET_STREAM) return recorded;
+  const recorded = knownMediaType(media.mimeType);
+  if (recorded) return recorded;
 
   const sniffed = (await detectImageType(blob)) ?? (await sniffPdf(blob));
   if (sniffed) return sniffed;
@@ -40,9 +40,10 @@ export function coverTimestamp(mediaId: string): number | null {
   return Number.isSafeInteger(stamp) && stamp > 0 ? stamp : 0;
 }
 
-function normalizeType(type: string | undefined): string | null {
+/** A recorded media type, or null when it says nothing about the file. */
+export function knownMediaType(type: string | undefined): string | null {
   const normalized = type?.split(';')[0].trim().toLowerCase();
-  if (!normalized) return null;
+  if (!normalized || normalized === OCTET_STREAM) return null;
   return normalized === 'image/jpg' ? 'image/jpeg' : normalized;
 }
 

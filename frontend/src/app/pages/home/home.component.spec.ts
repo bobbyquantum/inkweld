@@ -339,7 +339,9 @@ describe('HomeComponent', () => {
             status: () => 'disabled',
             initialize: () => undefined,
             syncNow: vi.fn().mockResolvedValue(undefined),
-            syncProject: vi.fn().mockResolvedValue(true),
+            syncProject: vi
+              .fn()
+              .mockResolvedValue({ isDone: true, failures: [] }),
           },
         },
         provideZonelessChangeDetection(),
@@ -1355,7 +1357,10 @@ describe('HomeComponent', () => {
           const cloudSync = TestBed.inject(CloudSyncEngineService);
           let pulled!: () => void;
           vi.mocked(cloudSync.syncProject).mockReturnValue(
-            new Promise(resolve => (pulled = () => resolve(true)))
+            new Promise(
+              resolve =>
+                (pulled = () => resolve({ isDone: true, failures: [] }))
+            )
           );
 
           let finished = false;

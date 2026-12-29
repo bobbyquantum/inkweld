@@ -242,13 +242,15 @@ export class LocalStorageService {
    * @param blob - The binary data to store
    * @param filename - Optional original filename
    * @param generation - Optional generation metadata for AI-generated images
+   * @param createdAt - When it was added, if that wasn't now
    */
   async saveMedia(
     projectKey: string,
     mediaId: string,
     blob: Blob,
     filename?: string,
-    generation?: GenerationMetadata
+    generation?: GenerationMetadata,
+    createdAt = new Date().toISOString()
   ): Promise<void> {
     if (this.publicContext.active())
       throw new Error('Public project media is read-only');
@@ -260,7 +262,7 @@ export class LocalStorageService {
       blob,
       mimeType: blob.type || 'application/octet-stream',
       size: blob.size,
-      createdAt: new Date().toISOString(),
+      createdAt,
       filename,
       generation,
     };

@@ -33,6 +33,7 @@ describe('LocalProjectDataService', () => {
   let warn: ReturnType<typeof vi.fn>;
   let keepsProjectAt: ReturnType<typeof vi.fn>;
   let hasProjectInContext: ReturnType<typeof vi.fn>;
+  let profileId: string;
 
   /** Stands for one step: notes its name, and what it was called with. */
   function step(name: string) {
@@ -62,6 +63,7 @@ describe('LocalProjectDataService', () => {
     warn = vi.fn();
     keepsProjectAt = vi.fn().mockResolvedValue(false);
     hasProjectInContext = vi.fn().mockResolvedValue(false);
+    profileId = 'profile-1';
 
     TestBed.configureTestingModule({
       providers: [
@@ -80,7 +82,7 @@ describe('LocalProjectDataService', () => {
         {
           provide: StorageContextService,
           useValue: {
-            getActiveConfig: () => ({ id: 'profile-1' }),
+            getActiveConfig: () => ({ id: profileId }),
             deleteProjectDatabases: deleteDatabases,
             forgetProjectInContext: forgetInProfile,
             hasProjectInContext,
@@ -171,6 +173,17 @@ describe('LocalProjectDataService', () => {
 
       expect(steps).toContain('open tabs');
       expect(removeTombstone).not.toHaveBeenCalled();
+    });
+
+    it('stops when another profile becomes active, which may have the address too', async () => {
+      deleteDatabases.mockImplementationOnce(() => {
+        profileId = 'profile-2';
+        return Promise.resolve();
+      });
+
+      await service.removeDeleted('ann', 'novel');
+
+      expect(steps).toEqual(['deactivate', 'close tree', 'close entries']);
     });
 
     it('leaves the record of the deletion to Cloud Sync, which needs it', async () => {

@@ -38,6 +38,7 @@ const meta: Meta<ConnectionStatusComponent> = {
     collapsed: false,
     strap: false,
     lastError: null,
+    incomplete: false,
     isLocalMode: false,
     overQuota: false,
   },
@@ -93,6 +94,20 @@ export const BrowserOnly: Story = { args: { isLocalMode: true } };
 /** The strip at the foot of the project sidebar, shown only when offline. */
 export const SidebarStrip: Story = {
   args: { strap: true, syncState: DocumentSyncState.Local },
+};
+
+/**
+ * The strip when Cloud Sync works but the storage refused some files. The
+ * tooltip names them.
+ */
+export const SidebarStripIncomplete: Story = {
+  args: {
+    strap: true,
+    syncState: DocumentSyncState.Local,
+    incomplete: true,
+    lastError:
+      'Salt Roads: map-of-the-coast.png. The file is too large for your cloud storage.',
+  },
 };
 
 /** The strip when storage is full too, so uploads will wait. */

@@ -1,10 +1,19 @@
 import { HttpClient } from '@angular/common/http';
-import { provideZonelessChangeDetection, signal } from '@angular/core';
+import {
+  provideZonelessChangeDetection,
+  signal,
+  type WritableSignal,
+} from '@angular/core';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { ActivatedRoute, Router } from '@angular/router';
 import { AnnouncementService } from '@services/announcement/announcement.service';
 import { AuthTokenService } from '@services/auth/auth-token.service';
-import { CloudSyncEngineService } from '@services/cloud-sync/cloud-sync-engine.service';
+import {
+  CloudSyncEngineService,
+  type CloudSyncStatus,
+} from '@services/cloud-sync/cloud-sync-engine.service';
+import { type SyncFailures } from '@services/cloud-sync/cloud-sync-failures';
+import { syncFailure } from '@services/cloud-sync/testing/sync-failure';
 import { AppModePolicyService } from '@services/core/app-mode-policy.service';
 import { DialogGatewayService } from '@services/core/dialog-gateway.service';
 import { SetupService } from '@services/core/setup.service';
@@ -31,7 +40,9 @@ describe('UserMenuComponent', () => {
   let userServiceMock: MockedObject<UnifiedUserService>;
   let dialogGatewayMock: MockedObject<DialogGatewayService>;
   let cloudSyncMock: {
-    status: ReturnType<typeof vi.fn>;
+    status: WritableSignal<CloudSyncStatus>;
+    lastError: WritableSignal<string | null>;
+    failures: WritableSignal<SyncFailures>;
     initialize: ReturnType<typeof vi.fn>;
     syncNow: ReturnType<typeof vi.fn>;
   };
@@ -105,7 +116,9 @@ describe('UserMenuComponent', () => {
     } as unknown as MockedObject<DialogGatewayService>;
 
     cloudSyncMock = {
-      status: vi.fn().mockReturnValue('disabled'),
+      status: signal('disabled'),
+      lastError: signal(null),
+      failures: signal(new Map()),
       initialize: vi.fn(),
       syncNow: vi.fn().mockResolvedValue(undefined),
     };
@@ -268,11 +281,11 @@ describe('UserMenuComponent', () => {
   });
 
   describe('cloud sync status', () => {
-    it.each([
+    it.each<[CloudSyncStatus, string, string]>([
       ['syncing', 'Syncing…', 'cloud_sync'],
       ['synced', 'Cloud Sync · up to date', 'cloud_done'],
       ['offline', 'Cloud Sync · offline', 'cloud_off'],
-      ['error', 'Cloud Sync · error', 'cloud_alert'],
+      ['error', 'Cloud Sync · error', 'sync_problem'],
       ['disconnected', 'Cloud Sync · reconnect needed', 'cloud_off'],
       ['idle', 'Cloud Sync', 'cloud_sync'],
       [
@@ -282,12 +295,42 @@ describe('UserMenuComponent', () => {
       ],
     ])('maps engine status %s to the menu line', (status, text, icon) => {
       setupServiceMock.getMode.mockReturnValue('cloud');
-      cloudSyncMock.status.mockReturnValue(status);
+      cloudSyncMock.status.set(status);
 
       const result = component.getConnectionStatus();
 
       expect(result.text).toBe(text);
       expect(result.icon).toBe(icon);
+    });
+
+    it('says what is missing when a sync went on without some files', async () => {
+      const missing = 'Salt Roads: map.png. The file is too large.';
+      setupServiceMock.getMode.mockReturnValue('cloud');
+      cloudSyncMock.status.set('error');
+      cloudSyncMock.lastError.set(missing);
+      cloudSyncMock.failures.set(
+        new Map([['bobby/salt-roads', [syncFailure('file')]]])
+      );
+
+      (fixture.nativeElement as HTMLElement)
+        .querySelector<HTMLElement>('[data-testid="user-menu-button"]')
+        ?.click();
+      await fixture.whenStable();
+
+      const textOf = (testId: string) =>
+        document
+          .querySelector(`[data-testid="${testId}"]`)
+          ?.textContent?.trim();
+      const problem = () => textOf('cloud-sync-problem');
+      expect(textOf('connection-status-line')).toContain(
+        'Cloud Sync · not everything is synced'
+      );
+      expect(problem()).toBe(missing);
+
+      // The next try is running
+      cloudSyncMock.status.set('syncing');
+      await fixture.whenStable();
+      expect(problem()).toBeUndefined();
     });
 
     it('onSyncNow triggers a full pass', () => {

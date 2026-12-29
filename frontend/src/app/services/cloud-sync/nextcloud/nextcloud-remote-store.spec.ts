@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   RemoteAuthError,
   RemoteConflictError,
+  RemoteFileError,
   RemoteFileNotFoundError,
   RemoteRateLimitError,
 } from '../remote-store.interface';
@@ -95,8 +96,8 @@ describe('NextcloudRemoteStore', () => {
       expect(fetchFn).toHaveBeenCalledTimes(1);
     });
 
-    it('maps 401 to RemoteAuthError', async () => {
-      const { store } = createStore([() => new Response('', { status: 401 })]);
+    it.each([401, 403])('maps %i to RemoteAuthError', async status => {
+      const { store } = createStore([() => new Response('', { status })]);
       await expect(store.checkAccess()).rejects.toBeInstanceOf(RemoteAuthError);
     });
 
@@ -273,6 +274,24 @@ describe('NextcloudRemoteStore', () => {
       );
     });
 
+    it('replaces no file that must not exist yet', async () => {
+      const { store, fetchFn } = createStore([
+        (url, init) =>
+          init.method === 'PROPFIND'
+            ? multistatus([{ href: decodePath(url), etag: 'theirs' }])
+            : undefined,
+      ]);
+
+      await expect(
+        store.put('/a.yjs', 'mine', { ifVersion: '' })
+      ).rejects.toBeInstanceOf(RemoteConflictError);
+
+      const methods = (fetchFn.mock.calls as [string, RequestInit][]).map(
+        ([, init]) => init.method
+      );
+      expect(methods).not.toContain('PUT');
+    });
+
     it('creates unknown parent folders up front, then remembers them', async () => {
       let putCount = 0;
       const mkcols: string[] = [];
@@ -402,6 +421,21 @@ describe('NextcloudRemoteStore', () => {
       ).rejects.toBeInstanceOf(RemoteConflictError);
     });
 
+    // An access rule, a read-only folder or a virus scanner answers 403. The
+    // password still works then, and dropping it would end all syncing.
+    it.each([
+      [403, 'forbidden'],
+      [413, 'tooLarge'],
+      [507, 'storageFull'],
+    ])('says that only this file fails: %i', async (status, problem) => {
+      const { store } = createStore([() => new Response('', { status })]);
+
+      const error = await store.put('/map.png', 'x').catch((e: unknown) => e);
+
+      expect(error).toBeInstanceOf(RemoteFileError);
+      expect(error).toMatchObject({ path: '/map.png', problem });
+    });
+
     it('falls back to stat when the response carries no ETag', async () => {
       const { store } = createStore([
         (url, init) => {
@@ -439,7 +473,7 @@ describe('NextcloudRemoteStore', () => {
       await expect(gone.delete('/projects/bob/old')).resolves.toBeUndefined();
 
       const { store: denied } = createStore([
-        () => new Response('', { status: 403 }),
+        () => new Response('', { status: 401 }),
       ]);
       await expect(denied.delete('/projects/bob/old')).rejects.toBeInstanceOf(
         RemoteAuthError

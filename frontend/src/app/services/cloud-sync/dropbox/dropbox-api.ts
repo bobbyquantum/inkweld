@@ -7,6 +7,8 @@
  * relative to `Apps/<app name>/` in the user's Dropbox.
  */
 
+import { type RemoteFileProblem } from '../remote-store.interface';
+
 export const DROPBOX_AUTHORIZE_URL = 'https://www.dropbox.com/oauth2/authorize';
 export const DROPBOX_TOKEN_URL = 'https://api.dropboxapi.com/oauth2/token';
 const API_BASE = 'https://api.dropboxapi.com/2';
@@ -72,6 +74,14 @@ export class DropboxApiError extends Error {
   /** True for a rev mismatch on an "update" write mode */
   get isConflict(): boolean {
     return this.summary.includes('conflict');
+  }
+
+  /** Why Dropbox doesn't take this one file */
+  get fileProblem(): RemoteFileProblem | undefined {
+    if (this.summary.includes('insufficient_space')) return 'storageFull';
+    return this.status === 413 || this.summary.includes('payload_too_large')
+      ? 'tooLarge'
+      : undefined;
   }
 
   /** True when Dropbox is throttling us (429, or a too_many_* error) */
@@ -223,6 +233,17 @@ export function getDropboxCurrentAccount(
   );
 }
 
+/**
+ * The value of the `Dropbox-API-Arg` header. A header can't hold every letter
+ * that a username in the path may have, so Dropbox wants all but ASCII escaped.
+ */
+function headerArg(arg: object): string {
+  return JSON.stringify(arg).replaceAll(/[\u007f-\uffff]/g, unit => {
+    const code = unit.codePointAt(0) ?? 0;
+    return String.raw`\u${code.toString(16).padStart(4, '0')}`;
+  });
+}
+
 /** Download a file; returns bytes plus metadata from the response header */
 export async function dropboxDownload(
   accessToken: string,
@@ -233,7 +254,7 @@ export async function dropboxDownload(
     method: 'POST',
     headers: {
       Authorization: `Bearer ${accessToken}`,
-      'Dropbox-API-Arg': JSON.stringify({ path }),
+      'Dropbox-API-Arg': headerArg({ path }),
     },
   });
   if (!response.ok) await throwForResponse(response, 'files/download');
@@ -243,9 +264,15 @@ export async function dropboxDownload(
   return { metadata, content };
 }
 
+function writeMode(updateRev: string | undefined): string | object {
+  if (updateRev === undefined) return 'overwrite';
+  return updateRev ? { '.tag': 'update', update: updateRev } : 'add';
+}
+
 /**
  * Upload a file (≤150 MB single-shot). `updateRev` switches to Dropbox's
- * "update" write mode which fails on a rev mismatch instead of renaming.
+ * "update" write mode which fails on a rev mismatch instead of renaming. An
+ * empty one switches to "add", which fails if there is another file.
  */
 export async function dropboxUpload(
   accessToken: string,
@@ -254,15 +281,13 @@ export async function dropboxUpload(
   options: { updateRev?: string } = {},
   fetchFn: typeof fetch = fetch
 ): Promise<DropboxFileMetadata> {
-  const mode = options.updateRev
-    ? { '.tag': 'update', update: options.updateRev }
-    : 'overwrite';
+  const mode = writeMode(options.updateRev);
   const response = await fetchFn(`${CONTENT_BASE}/files/upload`, {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${accessToken}`,
       'Content-Type': 'application/octet-stream',
-      'Dropbox-API-Arg': JSON.stringify({
+      'Dropbox-API-Arg': headerArg({
         path,
         mode,
         autorename: false,

@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
-import { coverTimestamp, resolveMediaType } from './archive-media';
+import {
+  coverTimestamp,
+  knownMediaType,
+  resolveMediaType,
+} from './archive-media';
 
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const PDF = new TextEncoder().encode('%PDF-1.7\n');
@@ -42,6 +46,19 @@ describe('resolveMediaType', () => {
     expect(await resolveMediaType(entry('', 'media/a.bin'), blob)).toBe(
       'application/octet-stream'
     );
+  });
+});
+
+describe('knownMediaType', () => {
+  it('is the type in its usual form', () => {
+    expect(knownMediaType('Image/JPG; q=1')).toBe('image/jpeg');
+    expect(knownMediaType('application/pdf')).toBe('application/pdf');
+  });
+
+  it('is null for a type that says nothing', () => {
+    expect(knownMediaType('application/octet-stream')).toBeNull();
+    expect(knownMediaType('')).toBeNull();
+    expect(knownMediaType(undefined)).toBeNull();
   });
 });
 

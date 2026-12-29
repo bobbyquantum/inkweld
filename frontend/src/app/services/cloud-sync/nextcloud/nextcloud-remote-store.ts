@@ -5,6 +5,7 @@ import {
   RemoteAuthError,
   RemoteConflictError,
   type RemoteFile,
+  RemoteFileError,
   type RemoteFileInfo,
   RemoteFileNotFoundError,
   RemoteRateLimitError,
@@ -43,8 +44,8 @@ export class NextcloudUnreachableError extends Error {
  * RemoteStore backed by a folder in the user's Nextcloud via WebDAV.
  *
  * Versions are ETags. Nextcloud honours `If-Match` on PUT, which gives the
- * manifest its optimistic concurrency. Folders are created lazily on the
- * first PUT that fails with 409.
+ * manifest and the documents their optimistic concurrency. Folders are created
+ * lazily on the first PUT that fails with 409.
  */
 export class NextcloudRemoteStore implements RemoteStore {
   /**
@@ -70,7 +71,11 @@ export class NextcloudRemoteStore implements RemoteStore {
     try {
       await davPropfind(creds, buildDavFilesRoot(creds), 0, this.fetchFn);
     } catch (error) {
-      if (error instanceof WebDavError) this.rethrow(error, '/');
+      if (error instanceof WebDavError) {
+        // Not just one file: the password may not use the files at all
+        if (error.fileProblem === 'forbidden') throw new RemoteAuthError();
+        this.rethrow(error, '/');
+      }
       if (error instanceof TypeError) {
         throw new NextcloudUnreachableError(creds.serverUrl);
       }
@@ -200,6 +205,11 @@ export class NextcloudRemoteStore implements RemoteStore {
     const upload = (): Promise<{ etag: string }> =>
       davPut(creds, url, bytes, { ifMatch: options.ifVersion }, this.fetchFn);
     try {
+      // `If-None-Match` would do this in one request, but the CORS rules that
+      // the guide gave for a reverse proxy don't allow that header
+      if (options.ifVersion === '' && (await this.stat(path))) {
+        throw new RemoteConflictError(path);
+      }
       let result: { etag: string };
       // A folder we have not seen yet: create it up front rather than paying
       // for a PUT that is bound to fail first
@@ -290,6 +300,9 @@ export class NextcloudRemoteStore implements RemoteStore {
       }
       if (error.isPreconditionFailed) throw new RemoteConflictError(path);
       if (error.isNotFound) throw new RemoteFileNotFoundError(path);
+      if (error.fileProblem) {
+        throw new RemoteFileError(path, error.fileProblem);
+      }
     }
     throw error;
   }

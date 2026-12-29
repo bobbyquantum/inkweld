@@ -97,6 +97,7 @@
           @defer (on idle) {
             <app-connection-status
               [syncState]="stripSyncState()"
+              [incomplete]="stripIncomplete()"
               [lastError]="stripLastError()"
               [isLocalMode]="stripIsLocalMode()"
               [overQuota]="overQuota()"
@@ -311,6 +312,7 @@
                   @defer (on idle) {
                     <app-connection-status
                       [syncState]="stripSyncState()"
+                      [incomplete]="stripIncomplete()"
                       [lastError]="stripLastError()"
                       [isLocalMode]="stripIsLocalMode()"
                       [overQuota]="overQuota()"
@@ -416,6 +418,7 @@
                 @defer (on idle) {
                   <app-connection-status
                     [syncState]="stripSyncState()"
+                    [incomplete]="stripIncomplete()"
                     [lastError]="stripLastError()"
                     [isLocalMode]="stripIsLocalMode()"
                     [overQuota]="overQuota()"

@@ -72,6 +72,8 @@ import {
   type PublishPlan,
 } from '../../models/publish-plan';
 import { CloudSyncEngineService } from '../../services/cloud-sync/cloud-sync-engine.service';
+import { PROJECT_LIST_KEY } from '../../services/cloud-sync/cloud-sync-failures';
+import { projectKeyOf } from '../../services/cloud-sync/cloud-sync-layout';
 import { CommandRegistryService } from '../../services/core/command-registry.service';
 import { DialogGatewayService } from '../../services/core/dialog-gateway.service';
 import { FindInDocumentService } from '../../services/core/find-in-document.service';
@@ -220,22 +222,41 @@ export class ProjectComponent implements OnInit, OnDestroy, AfterViewInit {
 
   /**
    * What the sync strap shows. In cloud sync mode it follows the cloud
-   * engine: a problem (offline, error, credentials lost, sign-in to renew)
-   * renders as the offline strip with a retry; otherwise the strap stays
-   * hidden.
+   * engine: a problem (offline, error, credentials lost, sign-in to renew,
+   * files of this project that couldn't be synced) renders as the offline
+   * strip with a retry; otherwise the strap stays hidden.
    */
   protected readonly stripSyncState = computed<DocumentSyncState>(() => {
     if (!this.storageContext.isCloudMode()) return this.projectSyncState();
+    const isOffline = this.isCloudSyncDown() || this.stripIncomplete();
+    return isOffline ? DocumentSyncState.Local : DocumentSyncState.Synced;
+  });
+
+  private readonly isCloudSyncDown = computed(() => {
     switch (this.cloudSync.status()) {
       case 'offline':
-      case 'error':
       case 'disconnected':
       case 'paused':
       case 'outdated':
-        return DocumentSyncState.Local;
+        return true;
+      case 'error':
+        // Otherwise only some files failed, perhaps of another project
+        return this.cloudSync.failures().size === 0;
       default:
-        return DocumentSyncState.Synced;
+        return false;
     }
+  });
+
+  /** Cloud Sync works, but not for every file of this project */
+  protected readonly stripIncomplete = computed(() => {
+    const project = this.projectState.project();
+    if (!project || !this.storageContext.isCloudMode()) return false;
+    const failures = this.cloudSync.failures();
+    return (
+      !this.isCloudSyncDown() &&
+      (failures.has(projectKeyOf(project.username, project.slug)) ||
+        failures.has(PROJECT_LIST_KEY))
+    );
   });
 
   /** The strap hides itself in local mode; cloud mode wants it visible */
@@ -250,7 +271,10 @@ export class ProjectComponent implements OnInit, OnDestroy, AfterViewInit {
     if (this.cloudSync.folderOutdated()) {
       return this.transloco.translate('app.cloudSyncOutdatedDetail');
     }
-    return this.cloudSync.lastError();
+    const project = this.projectState.project();
+    return project && this.stripIncomplete()
+      ? this.cloudSync.problemsOf(projectKeyOf(project.username, project.slug))
+      : this.cloudSync.lastError();
   });
 
   /**
@@ -260,10 +284,10 @@ export class ProjectComponent implements OnInit, OnDestroy, AfterViewInit {
    */
   protected readonly overQuota = this.storageUsage.overQuota;
 
-  /** Elements document ID for storage stats hover */
+  /** Elements document ID for storage stats hover. Only a server has them. */
   protected readonly elementsDocId = computed(() => {
     const project = this.projectState.project();
-    if (!project) return null;
+    if (!project || this.storageContext.isCloudMode()) return null;
     return `${project.username}:${project.slug}:elements`;
   });
 

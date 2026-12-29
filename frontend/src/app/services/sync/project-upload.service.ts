@@ -28,6 +28,7 @@ import { firstValueFrom, timeout } from 'rxjs';
 import * as Y from 'yjs';
 
 import { withLock } from '../../utils/with-lock';
+import { describeMissing } from './describe-missing';
 import {
   type DocumentSyncManifest,
   DocumentSyncManifestService,
@@ -56,9 +57,6 @@ const CHECKPOINT_INTERVAL = 30;
  * named: each document can take half a minute to fail.
  */
 const MAX_FAILED_BATCHES = 2;
-
-/** How many missing things a dialog names before it only counts them. */
-const MAX_NAMES = 5;
 
 /**
  * Published books and pages are kept among the media, with 12 characters or
@@ -270,12 +268,9 @@ export class ProjectUploadService {
 
   /** One line for a dialog that names what is missing of a project. */
   describe(title: string, missing: string[]): string {
-    if (missing.length === 0) return this.text('notChecked', { title });
-    const names = missing.slice(0, MAX_NAMES).join(', ');
-    const count = missing.length - MAX_NAMES;
-    return count > 0
-      ? this.text('missingMore', { title, names, count })
-      : this.text('missing', { title, names });
+    return missing.length === 0
+      ? this.text('notChecked', { title })
+      : describeMissing(this.transloco, title, missing);
   }
 
   private async sendParts(

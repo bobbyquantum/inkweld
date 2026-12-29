@@ -1395,6 +1395,23 @@ describe('ProjectService', () => {
       );
     });
 
+    it('asks for each cover at an address of its own', async () => {
+      const coverBlob = new Blob(['test'], { type: 'image/jpeg' });
+      setup.getServerUrl.mockReturnValue('https://ink.example');
+      localStorage.getMedia.mockResolvedValue(null);
+
+      const cover = service.getProjectCover('alice', 'project-1', 'cover-2');
+      await vi.waitFor(() =>
+        httpMock
+          .expectOne(
+            'https://ink.example/api/v1/projects/alice/project-1/cover?v=cover-2'
+          )
+          .flush(coverBlob)
+      );
+
+      expect(await cover).toBe(coverBlob);
+    });
+
     it('neither reads nor writes the cache without a media id', async () => {
       const coverBlob = new Blob(['test'], { type: 'image/jpeg' });
       localStorage.getMedia.mockClear();
@@ -1490,6 +1507,22 @@ describe('ProjectService', () => {
       // Verify error was set with correct code
       expect(service.error()?.code).toBe('PROJECT_NOT_FOUND');
     });
+
+    it.each(['local', 'cloud'] as const)(
+      "clears the project's record in %s mode, which no server does",
+      async mode => {
+        setup.getMode.mockReturnValue(mode);
+
+        await service.deleteProjectCover('alice', 'project-1');
+
+        expect(localProjects.updateProject).toHaveBeenCalledWith(
+          'alice',
+          'project-1',
+          { coverImage: null }
+        );
+        expect(imagesApi.deleteProjectCover).not.toHaveBeenCalled();
+      }
+    );
   });
 
   // uploadProjectCover tests removed - the method uses http.post() directly instead of

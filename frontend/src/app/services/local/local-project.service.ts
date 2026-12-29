@@ -22,6 +22,16 @@ export interface MigratedProjectInfo {
   migratedUsername: string;
 }
 
+/**
+ * The date of a change that is made now. The later date wins in Cloud Sync, and
+ * the last change may come from a device whose clock is ahead of this one, so
+ * the date is always after that of the last change.
+ */
+function dateOfChange(project: Project | null): string {
+  const lastChange = Date.parse(project?.updatedDate ?? '') || 0;
+  return new Date(Math.max(Date.now(), lastChange + 1)).toISOString();
+}
+
 @Injectable({
   providedIn: 'root',
 })
@@ -362,10 +372,9 @@ export class LocalProjectService {
         project.username === username && project.slug === slug;
       const projects = this.changeProjects(current => {
         if (!current.some(isThisProject)) throw new Error('Project not found');
-        const updatedDate = new Date().toISOString();
         return current.map(project =>
           isThisProject(project)
-            ? { ...project, ...updates, updatedDate }
+            ? { ...project, ...updates, updatedDate: dateOfChange(project) }
             : project
         );
       });
@@ -394,14 +403,21 @@ export class LocalProjectService {
 
     try {
       const projectKey = `${username}/${slug}`;
-      this.changeProjects(projects =>
-        projects.filter(p => !(p.username === username && p.slug === slug))
-      );
+      const isThisProject = (project: Project): boolean =>
+        project.username === username && project.slug === slug;
+      let deletedAt = dateOfChange(this.getProject(username, slug));
+      this.changeProjects(projects => {
+        // Another window can have changed it since this one last looked
+        const stored = projects.find(isThisProject);
+        const storedAt = stored ? dateOfChange(stored) : deletedAt;
+        if (storedAt > deletedAt) deletedAt = storedAt;
+        return projects.filter(p => !isThisProject(p));
+      });
 
       // Create a tombstone to prevent this project from being re-uploaded
       // from other offline devices (unless we're deleting due to an existing tombstone)
       if (createTombstone) {
-        void this.projectSyncService.createTombstone(projectKey);
+        void this.projectSyncService.createTombstone(projectKey, deletedAt);
       }
     } finally {
       this.isLoading.set(false);
@@ -430,7 +446,9 @@ export class LocalProjectService {
       ...project,
       username: userProfile.username,
       createdDate: project.createdDate || new Date().toISOString(),
-      updatedDate: new Date().toISOString(),
+      // Kept: a date of now would win over an earlier change or deletion that
+      // Cloud Sync brings later
+      updatedDate: project.updatedDate || new Date().toISOString(),
     }));
 
     // Merge with existing projects, avoiding duplicates

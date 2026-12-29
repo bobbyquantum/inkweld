@@ -35,8 +35,10 @@ export class BookCoverService {
     const isLive = !!this.coverSource.source();
     const failed = isLive && !!this.coverSource.lastError();
 
-    // The stored picture of a live cover stands in for it before any other.
-    const own = [this.projectState.coverMediaId(), project.coverImage];
+    // The stored picture of a live cover stands in for it before any other. An
+    // empty id says that the cover was removed, which the record may not know.
+    const sharedId = this.projectState.coverMediaId();
+    const own = sharedId === '' ? [] : [sharedId, project.coverImage];
     const names = (isLive ? [...own, chosen] : [chosen, ...own]).filter(
       (name): name is string => !!name
     );

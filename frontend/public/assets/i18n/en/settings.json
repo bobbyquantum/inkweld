@@ -262,6 +262,14 @@
     "cloudSynced": "Cloud Sync · up to date",
     "cloudOffline": "Cloud Sync · offline",
     "cloudError": "Cloud Sync · error",
+    "cloudIncomplete": "Cloud Sync · not everything is synced",
+    "cloudProblems": {
+      "tooLarge": "The file is too large for your cloud storage.",
+      "storageFull": "Your cloud storage is full.",
+      "forbidden": "Your cloud storage doesn’t allow it.",
+      "damaged": "The file in your cloud storage is damaged.",
+      "keepsChanging": "Another device keeps changing it."
+    },
     "cloudDisconnected": "Cloud Sync · reconnect needed",
     "cloudPaused": "Cloud Sync · paused, sync now to resume",
     "thisBrowser": "this browser",

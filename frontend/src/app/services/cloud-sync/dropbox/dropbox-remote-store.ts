@@ -5,6 +5,7 @@ import {
   RemoteAuthError,
   RemoteConflictError,
   type RemoteFile,
+  RemoteFileError,
   type RemoteFileInfo,
   RemoteFileNotFoundError,
   RemoteRateLimitError,
@@ -175,6 +176,9 @@ export class DropboxRemoteStore implements RemoteStore {
       if (error.isNotFound) {
         if (options.notFoundAsEmpty) return undefined;
         throw new RemoteFileNotFoundError(path);
+      }
+      if (error.fileProblem) {
+        throw new RemoteFileError(path, error.fileProblem);
       }
     }
     throw error;

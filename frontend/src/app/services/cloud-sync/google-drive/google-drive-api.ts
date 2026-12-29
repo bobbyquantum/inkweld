@@ -86,6 +86,11 @@ export class DriveApiError extends Error {
     return this.status === 401;
   }
 
+  /** The account has no room for this file */
+  get isStorageFull(): boolean {
+    return this.reason === 'storageQuotaExceeded';
+  }
+
   /** Drive is throttling us: 429, or 403 with a rate-limit reason */
   get isRateLimited(): boolean {
     return (

@@ -26,6 +26,20 @@ export class RemoteFileNotFoundError extends Error {
   }
 }
 
+/** What is wrong with one file while the storage itself works */
+export type RemoteFileProblem =
+  'tooLarge' | 'storageFull' | 'forbidden' | 'damaged';
+
+export class RemoteFileError extends Error {
+  constructor(
+    public readonly path: string,
+    public readonly problem: RemoteFileProblem
+  ) {
+    super(`Problem with remote file ${path}: ${problem}`);
+    this.name = 'RemoteFileError';
+  }
+}
+
 /** The provider asked us to slow down; retry after `retryAfterMs` */
 export class RemoteRateLimitError extends Error {
   constructor(public readonly retryAfterMs: number) {
@@ -75,7 +89,8 @@ export interface RemoteStore {
   /**
    * Upload a file, creating parent folders as needed. When `ifVersion` is
    * given the write fails with a conflict if the remote version differs,
-   * enabling optimistic concurrency on the manifest.
+   * enabling optimistic concurrency on the manifest and on documents. An empty
+   * `ifVersion` means that the file must not exist yet.
    */
   put(
     path: string,

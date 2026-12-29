@@ -360,6 +360,21 @@ describe('LocalProjectService', () => {
       ).toThrow('Project not found');
     });
 
+    it('dates a change after the one before, which may come from a faster clock', () => {
+      const [project] = service.projects();
+      mockLocalStorage.getItem.mockReturnValue(
+        JSON.stringify([
+          { ...project, updatedDate: '2999-01-01T00:00:00.000Z' },
+        ])
+      );
+
+      const updated = service.updateProject('testuser', project.slug, {
+        title: 'New',
+      });
+
+      expect(updated.updatedDate).toBe('2999-01-01T00:00:00.001Z');
+    });
+
     it('reloads the project list when the storage-context prefix changes', () => {
       const serverProjects: Project[] = [
         {
@@ -435,7 +450,22 @@ describe('LocalProjectService', () => {
       service.deleteProject('testuser', 'project-1');
 
       expect(mockProjectSyncService.createTombstone).toHaveBeenCalledWith(
-        'testuser/project-1'
+        'testuser/project-1',
+        expect.any(String)
+      );
+    });
+
+    it('dates the deletion after the last change, which may come from a faster clock', () => {
+      service.projects.update(([first, ...rest]) => [
+        { ...first, updatedDate: '2999-01-01T00:00:00.000Z' },
+        ...rest,
+      ]);
+
+      service.deleteProject('testuser', 'project-1');
+
+      expect(mockProjectSyncService.createTombstone).toHaveBeenCalledWith(
+        'testuser/project-1',
+        '2999-01-01T00:00:00.001Z'
       );
     });
 
@@ -506,6 +536,21 @@ describe('LocalProjectService', () => {
 
       expect(storedSlugs()).toEqual(expected);
       expect(slugs(service.projects())).toEqual(expected);
+    });
+
+    it('dates a deletion after a change made in the other tab', () => {
+      store('novel');
+      service.projects.set([project('novel')]);
+      stored = JSON.stringify([
+        { ...project('novel'), updatedDate: '2999-01-01T00:00:00.000Z' },
+      ]);
+
+      service.deleteProject('testuser', 'novel');
+
+      expect(mockProjectSyncService.createTombstone).toHaveBeenCalledWith(
+        'testuser/novel',
+        '2999-01-01T00:00:00.001Z'
+      );
     });
 
     it('does not bring back a book that was deleted there', () => {
@@ -706,6 +751,8 @@ describe('LocalProjectService', () => {
         title: 'Imported Project',
         slug: 'imported-project',
         username: 'testuser', // Should be updated to current user
+        // The date of the change itself: Cloud Sync compares it with others
+        updatedDate: '2023-01-01T00:00:00.000Z',
       });
     });
 

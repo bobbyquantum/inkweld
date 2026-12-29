@@ -15,6 +15,8 @@ import {
 export class InMemoryRemoteStore implements RemoteStore {
   readonly files = new Map<string, { content: Uint8Array; version: number }>();
   readonly log: string[] = [];
+  /** Requests that fail, by their entry in the log, such as `put /a.json` */
+  readonly errors = new Map<string, Error>();
   private counter = 0;
 
   seed(path: string, content: string | Uint8Array): void {
@@ -33,7 +35,10 @@ export class InMemoryRemoteStore implements RemoteStore {
     folderPath: string,
     options: { recursive?: boolean } = {}
   ): Promise<RemoteFileInfo[]> {
-    this.log.push(`list ${folderPath}${options.recursive ? ' -r' : ''}`);
+    const error = this.note(
+      `list ${folderPath}${options.recursive ? ' -r' : ''}`
+    );
+    if (error) return Promise.reject(error);
     const prefix =
       folderPath === '/' ? '/' : `${stripTrailingSlashes(folderPath)}/`;
     const out: RemoteFileInfo[] = [];
@@ -52,7 +57,8 @@ export class InMemoryRemoteStore implements RemoteStore {
   }
 
   get(path: string): Promise<RemoteFile> {
-    this.log.push(`get ${path}`);
+    const error = this.note(`get ${path}`);
+    if (error) return Promise.reject(error);
     const file = this.files.get(path);
     if (!file) return Promise.reject(new RemoteFileNotFoundError(path));
     return Promise.resolve({ ...this.info(path, file), content: file.content });
@@ -63,7 +69,8 @@ export class InMemoryRemoteStore implements RemoteStore {
     content: Uint8Array | string,
     options: { ifVersion?: string } = {}
   ): Promise<RemoteFileInfo> {
-    this.log.push(`put ${path}`);
+    const error = this.note(`put ${path}`);
+    if (error) return Promise.reject(error);
     const existing = this.files.get(path);
     if (
       options.ifVersion !== undefined &&
@@ -77,11 +84,17 @@ export class InMemoryRemoteStore implements RemoteStore {
   }
 
   delete(path: string): Promise<void> {
-    this.log.push(`delete ${path}`);
+    const error = this.note(`delete ${path}`);
+    if (error) return Promise.reject(error);
     for (const key of Array.from(this.files.keys())) {
       if (key === path || key.startsWith(`${path}/`)) this.files.delete(key);
     }
     return Promise.resolve();
+  }
+
+  private note(request: string): Error | undefined {
+    this.log.push(request);
+    return this.errors.get(request);
   }
 
   private info(

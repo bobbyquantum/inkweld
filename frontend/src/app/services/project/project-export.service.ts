@@ -1,9 +1,9 @@
+import { HttpClient } from '@angular/common/http';
 import { inject, Injectable, signal } from '@angular/core';
 import { forEachSequential } from '@inkweld/async';
 import {
   type Element,
   ElementType,
-  ImagesService,
   type Project,
   SnapshotsService,
 } from '@inkweld/index';
@@ -11,6 +11,7 @@ import { canvasMetadataKey, parseCanvasId } from '@models/canvas-edit';
 import { type ElementAppearance } from '@models/element-appearance';
 import JSZip from '@progress/jszip-esm';
 import { mediaExtension } from '@utils/media-extension';
+import { projectCoverUrl } from '@utils/project-cover-url';
 import { readProseTabs } from '@utils/prose-tabs';
 import { firstValueFrom } from 'rxjs';
 
@@ -29,6 +30,7 @@ import {
   ProjectArchiveErrorType,
 } from '../../models/project-archive';
 import { LoggerService } from '../core/logger.service';
+import { SetupService } from '../core/setup.service';
 import { LocalProjectElementsService } from '../local/local-project-elements.service';
 import { LocalSnapshotService } from '../local/local-snapshot.service';
 import { LocalStorageService } from '../local/local-storage.service';
@@ -122,7 +124,8 @@ export class ProjectExportService {
   private readonly localSnapshots = inject(LocalSnapshotService);
   private readonly syncFactory = inject(ElementSyncProviderFactory);
   private readonly documentRefresh = inject(DocumentRefreshService);
-  private readonly imagesService = inject(ImagesService);
+  private readonly http = inject(HttpClient);
+  private readonly setupService = inject(SetupService);
   private readonly mediaSync = inject(MediaSyncService);
   private readonly snapshotsApi = inject(SnapshotsService);
 
@@ -392,7 +395,8 @@ export class ProjectExportService {
 
     const hasCover = await this.localStorage.hasMedia(projectKey, coverMediaId);
 
-    if (!hasCover) {
+    const serverUrl = this.setupService.getServerUrl();
+    if (!hasCover && serverUrl) {
       this.updateProgress(
         ExportPhase.DownloadingMedia,
         27,
@@ -401,7 +405,15 @@ export class ProjectExportService {
       try {
         // Download cover from server
         const coverBlob = await firstValueFrom(
-          this.imagesService.getProjectCover(project.username, project.slug)
+          this.http.get(
+            projectCoverUrl(
+              serverUrl,
+              project.username,
+              project.slug,
+              coverMediaId
+            ),
+            { responseType: 'blob', withCredentials: true }
+          )
         );
         if (coverBlob) {
           await this.localStorage.saveMedia(

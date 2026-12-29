@@ -5,6 +5,7 @@ import {
   basicAuthHeader,
   buildDavFilesRoot,
   buildDavUrl,
+  davGet,
   davMkcol,
   davPropfind,
   davPut,
@@ -130,6 +131,14 @@ describe('webdav-api', () => {
       expect(normalizeEtag(' abc ')).toBe('abc');
       expect(normalizeEtag(null)).toBe('');
     });
+
+    it('strips what a web server adds when it compresses an answer', () => {
+      expect(normalizeEtag('"abc-gzip"')).toBe('abc');
+      expect(normalizeEtag('W/"abc-zstd"')).toBe('abc');
+      expect(normalizeEtag('"abc-br"')).toBe('abc');
+      // Object storage numbers the parts of a large file like this.
+      expect(normalizeEtag('"abc-2"')).toBe('abc-2');
+    });
   });
 
   describe('parseMultistatus', () => {
@@ -206,6 +215,27 @@ describe('webdav-api', () => {
       expect((error as WebDavError).status).toBe(429);
       expect((error as WebDavError).isRateLimited).toBe(true);
       expect((error as WebDavError).retryAfterSeconds).toBe(7);
+    });
+
+    it('GET never takes the copy that the browser kept', async () => {
+      const fetchFn = vi.fn().mockResolvedValue(
+        new Response(new Uint8Array([1, 2]), {
+          headers: { ETag: '"abc-gzip"' },
+        })
+      );
+
+      const file = await davGet(
+        creds,
+        buildDavUrl(creds, '/manifest.json'),
+        fetchFn
+      );
+
+      expect(file).toMatchObject({
+        content: new Uint8Array([1, 2]),
+        etag: 'abc',
+      });
+      const [, init] = fetchFn.mock.calls[0] as [string, RequestInit];
+      expect(init.cache).toBe('no-store');
     });
 
     it('PUT quotes If-Match and prefers OC-ETag from the response', async () => {
