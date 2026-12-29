@@ -314,41 +314,49 @@
       <mat-hint>{{ 'admin.imageProfile.sortOrderHint' | transloco }}</mat-hint>
     </mat-form-field>
 
-    <div class="model-config-section">
-      <button mat-button type="button" (click)="toggleModelConfig()">
-        <mat-icon>{{
-          showModelConfig() ? 'expand_less' : 'expand_more'
-        }}</mat-icon>
-        {{ 'admin.imageProfile.advancedConfig' | transloco }}
-      </button>
+    <!-- A ComfyUI workflow has its options in it: any here would do nothing -->
+    @if (!isComfyUiProvider()) {
+      <div class="model-config-section">
+        <button
+          mat-button
+          type="button"
+          data-testid="toggle-model-config"
+          (click)="toggleModelConfig()">
+          <mat-icon>{{
+            showModelConfig() ? 'expand_less' : 'expand_more'
+          }}</mat-icon>
+          {{ 'admin.imageProfile.advancedConfig' | transloco }}
+        </button>
 
-      @if (showModelConfig()) {
-        <mat-form-field appearance="outline" class="full-width">
-          <mat-label>{{
-            'admin.imageProfile.modelConfigLabel' | transloco
-          }}</mat-label>
-          <textarea
-            matInput
-            [formField]="form.modelConfigJson"
-            rows="6"
-            placeholder='{"quality": "hd", "style": "vivid"}'
-            id="image-profile-model-config-input"
-            [attr.aria-label]="
-              'admin.imageProfile.modelConfigAria' | transloco
-            "></textarea>
-          <mat-hint>{{
-            'admin.imageProfile.modelConfigHint' | transloco
-          }}</mat-hint>
-          @if (
-            form.modelConfigJson().touched() && form.modelConfigJson().invalid()
-          ) {
-            <mat-error data-testid="model-config-error">{{
-              form.modelConfigJson().errors()[0]?.message
-            }}</mat-error>
-          }
-        </mat-form-field>
-      }
-    </div>
+        @if (showModelConfig()) {
+          <mat-form-field appearance="outline" class="full-width">
+            <mat-label>{{
+              'admin.imageProfile.modelConfigLabel' | transloco
+            }}</mat-label>
+            <textarea
+              matInput
+              [formField]="form.modelConfigJson"
+              rows="6"
+              placeholder='{"quality": "hd", "style": "vivid"}'
+              id="image-profile-model-config-input"
+              [attr.aria-label]="
+                'admin.imageProfile.modelConfigAria' | transloco
+              "></textarea>
+            <mat-hint>{{
+              'admin.imageProfile.modelConfigHint' | transloco
+            }}</mat-hint>
+            @if (
+              form.modelConfigJson().touched() &&
+              form.modelConfigJson().invalid()
+            ) {
+              <mat-error data-testid="model-config-error">{{
+                form.modelConfigJson().errors()[0]?.message
+              }}</mat-error>
+            }
+          </mat-form-field>
+        }
+      </div>
+    }
   </div>
 </mat-dialog-content>
 

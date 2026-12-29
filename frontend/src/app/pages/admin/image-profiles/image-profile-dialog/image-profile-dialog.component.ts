@@ -562,6 +562,8 @@ export class ImageProfileDialogComponent {
     }));
     this.workflow.set(null);
     this.nodes.set({});
+    // Hidden for ComfyUI, where a mistake in it would block saving unseen
+    if (this.isComfyUiProvider()) this.form.modelConfigJson().value.set('');
 
     // For OpenAI, set available models immediately (hardcoded)
     // All OpenAI image models support image input

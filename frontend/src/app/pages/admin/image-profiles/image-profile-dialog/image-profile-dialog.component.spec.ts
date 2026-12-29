@@ -740,9 +740,12 @@ describe('ImageProfileDialogComponent', () => {
 
     it('needs a workflow with the prompt connected for ComfyUI', async () => {
       await createComponent({ mode: 'create', providers: mockProviders });
+      // Options that ComfyUI doesn't have must not block it out of sight
+      component.form.modelConfigJson().value.set('{');
       choose('comfyui');
       expect(byTestId('profile-workflow-editor')).toBeTruthy();
       expect(byTestId('profile-model-id-input')).toBeNull();
+      expect(byTestId('toggle-model-config')).toBeNull();
       expect(component.canSubmit()).toBe(false);
 
       component.workflow.set(WORKFLOW);
@@ -759,13 +762,12 @@ describe('ImageProfileDialogComponent', () => {
       const nodes = detectMapping(IMAGE_EDIT_WORKFLOW);
       component.workflow.set(IMAGE_EDIT_WORKFLOW);
       component.nodes.set(nodes);
-      component.form.modelConfigJson().value.set('{"note": 8}');
       component.onSubmit();
 
       expect(mockDialogRef.close).toHaveBeenCalledWith(
         expect.objectContaining({
           modelId: 'qwen_image_2.1_turbo_int8_convrot.safetensors',
-          modelConfig: { note: 8, workflow: IMAGE_EDIT_WORKFLOW, nodes },
+          modelConfig: { workflow: IMAGE_EDIT_WORKFLOW, nodes },
           supportsImageInput: true,
           supportedSizes: ['auto'],
           defaultSize: 'auto',
