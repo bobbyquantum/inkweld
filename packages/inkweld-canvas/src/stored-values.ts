@@ -4,7 +4,8 @@
  * Anyone who can edit a project can store any value, through the sync
  * connection or with an archive, whatever the model says. Numbers go into
  * calculations and into an exported SVG as they are, where text in place of one
- * could be a script. So a field that is a number in the model is one here too.
+ * could be a script. So a field that is a number in the model is one here too,
+ * and so are the words that are measured and drawn.
  */
 
 import { isRecord } from './agent-fields';
@@ -67,6 +68,12 @@ const COLORS: ReadonlySet<string> = new Set<FieldsOf<StoredEntry, string>>([
   'color',
 ]);
 
+/** The words that a canvas shows. An archive can hold a pin that has none. */
+const WORDS: ReadonlyMap<unknown, FieldsOf<StoredEntry, string>> = new Map([
+  ['pin', 'label'],
+  ['text', 'text'],
+]);
+
 const isNumber = (value: unknown): boolean =>
   typeof value === 'number' && Number.isFinite(value);
 
@@ -96,7 +103,11 @@ function readFields(stored: Record<string, unknown>): Record<string, unknown> {
 export function readStoredEntry<T extends StoredEntry>(
   stored: unknown,
 ): T | null {
-  return isRecord(stored) ? (readFields(stored) as unknown as T) : null;
+  if (!isRecord(stored)) return null;
+  const entry = readFields(stored);
+  const words = WORDS.get(entry['type']);
+  if (words && typeof entry[words] !== 'string') entry[words] = '';
+  return entry as unknown as T;
 }
 
 /** A stored list of them, without the entries that are none. */

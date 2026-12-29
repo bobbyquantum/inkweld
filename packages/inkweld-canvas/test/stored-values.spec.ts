@@ -163,6 +163,19 @@ describe('readStoredEntry', () => {
     expect(readStoredEntry(stored)).toEqual({ x: 0, points: [] });
   });
 
+  it('has words where a canvas shows some', () => {
+    const read = (stored: object) => readStoredEntry<CanvasObject>(stored);
+    for (const broken of [undefined, null, 42, { a: 1 }]) {
+      expect(read({ type: 'pin', label: broken })).toMatchObject({ label: '' });
+      expect(read({ type: 'text', text: broken })).toMatchObject({ text: '' });
+    }
+    expect(read({ type: 'pin' })).toMatchObject({ label: '' });
+    expect(read({ type: 'pin', label: 'Town' })).toMatchObject({
+      label: 'Town',
+    });
+    expect(read({ type: 'shape' })).toEqual({ type: 'shape' });
+  });
+
   it('takes a colour called none for no colour, as an SVG does', () => {
     const shadow = { color: 'none', blur: 1, offsetX: 0, offsetY: 0 };
     const stored = { name: 'none', fill: 'none', stroke: 'none', shadow };
