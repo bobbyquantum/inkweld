@@ -139,6 +139,38 @@ test.describe('Comments — Local Mode', () => {
     });
   });
 
+  test('a comment goes along with its text, but not to other programs', async ({
+    localPage: page,
+    context,
+  }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await openEditorInProject(page, 'comment-copy');
+    await addCommentViaShortcut(page, 'About my divorce');
+    const highlight = page.getByTestId('comment-highlight');
+    await highlight.first().click({ clickCount: 3 });
+    await pressShortcut(page, 'x');
+    await expect(highlight).toHaveCount(0);
+
+    // What every program gets that the text is pasted into
+    const html = page.evaluate(
+      () =>
+        new Promise<string>(resolve =>
+          document.addEventListener(
+            'paste',
+            ({ clipboardData }) => resolve(clipboardData!.getData('text/html')),
+            { capture: true, once: true }
+          )
+        )
+    );
+    await pressShortcut(page, 'v');
+
+    expect(await html).not.toContain('divorce');
+    await highlight.first().click();
+    await expect(page.getByTestId('comment-popover')).toContainText(
+      'About my divorce'
+    );
+  });
+
   test('comment panel and replies: empty state, listing, reply in popover and panel', async ({
     localPage: page,
   }) => {

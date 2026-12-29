@@ -31,7 +31,7 @@ export {
   serializeYjsFragmentToXml,
   serializeYjsNodeToXml,
 } from './serializer';
-export { xmlContentToText } from './text';
+export { speechExtensionLabel, xmlContentToText } from './text';
 export {
   SECTION_OPERATIONS,
   describeSection,

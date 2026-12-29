@@ -16,6 +16,7 @@ import {
   PARENTHETICAL_NODE_NAME,
   SPEECH_NODE_NAME,
 } from '@inkweld/prosemirror/schema';
+import { speechExtensionLabel } from '@inkweld/prosemirror/xml';
 
 /** ProseMirror JSON as returned by `DocumentService.getDocumentContent`. */
 interface JsonNode {
@@ -29,11 +30,6 @@ interface JsonNode {
 
 /** Look up a linked speaker's current name (e.g. after a rename). */
 export type SpeakerNameResolver = (elementId: string) => string | undefined;
-
-const EXTENSION_LABELS: Record<string, string> = {
-  os: ' (O.S.)',
-  vo: ' (V.O.)',
-};
 
 function isNode(value: unknown): value is JsonNode {
   return !!value && typeof value === 'object' && !Array.isArray(value);
@@ -97,10 +93,7 @@ function speechToParagraph(
   const stored =
     typeof attrs['speakerName'] === 'string' ? attrs['speakerName'] : '';
   const name = (id && resolveName?.(id)) || stored.trim() || 'Unknown';
-  const extension =
-    EXTENSION_LABELS[
-      typeof attrs['extension'] === 'string' ? attrs['extension'] : ''
-    ] ?? '';
+  const extension = speechExtensionLabel(attrs['extension']);
 
   const content: JsonNode[] = [text(`${name}${extension}:`, 'strong')];
   for (const child of speech.content ?? []) {

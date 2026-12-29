@@ -1413,7 +1413,10 @@ export class DocumentService {
     const getProjectKey = () => this.getProjectKey();
     plugins.push(
       createImagePastePlugin(this.pasteService, getProjectKey),
-      createCopyPlugin(view.state.schema, getProjectKey),
+      createCopyPlugin(view.state.schema, {
+        projectKey: getProjectKey,
+        speakerName: speaker => this.conversationService.speakerName(speaker),
+      }),
       createClipboardPlugin(),
       createPasteColorPlugin(),
       createOpenLinkPlugin()

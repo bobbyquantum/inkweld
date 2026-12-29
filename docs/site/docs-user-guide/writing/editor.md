@@ -251,6 +251,14 @@ Text from Word, Google Docs, a web page, a mail or a chat arrives as you saw it 
 
 Text that you copy from another of your projects brings its images along too.
 
+### Copying to Other Programs
+
+A text that you copy reads in a mail, a chat or a word processor as it does in Inkweld:
+
+- The names that you [mention](../worldbuilding/element-references) are part of it, and so are line breaks.
+- Every line of a [conversation](#conversations) begins with the name of the person who speaks.
+- [Comments](../collaboration/comments) and the suggestions of the [AI review](./ai-review) stay in Inkweld. They are there again when you paste the text into another chapter.
+
 ## Find and Replace
 
 Use **Find and Replace** to locate and optionally replace text within the current document.

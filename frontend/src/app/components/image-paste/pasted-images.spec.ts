@@ -77,7 +77,10 @@ describe('images in what is pasted', () => {
         selection: Selection.atEnd(doc),
         plugins: [
           createImagePastePlugin(host, () => project),
-          createCopyPlugin(extendedSchema, () => project),
+          createCopyPlugin(extendedSchema, {
+            projectKey: () => project,
+            speakerName: ({ name }) => name,
+          }),
           createClipboardPlugin(),
         ],
       }),
