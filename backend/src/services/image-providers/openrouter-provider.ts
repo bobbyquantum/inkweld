@@ -165,12 +165,10 @@ export class OpenRouterImageProvider extends BaseImageProvider {
     const timeoutId = setTimeout(() => controller.abort(), TIME_LIMIT_MS);
     const ask = <T>(path: string, body: object) => this.ask<T>(path, body, controller.signal);
     try {
-      if (imageApiModels.has(model)) {
-        return await this.askImageApi(ask, request, prompt, references);
-      }
-      return await this.askChat(ask, request, prompt, references).catch((refusal: unknown) =>
-        this.askElsewhere(refusal, () => this.askImageApi(ask, request, prompt, references))
-      );
+      const askImageApi = () => this.askImageApi(ask, request, prompt, references);
+      if (imageApiModels.has(model)) return await askImageApi();
+      const afterRefusal = (refusal: unknown) => this.askElsewhere(refusal, askImageApi);
+      return await this.askChat(ask, request, prompt, references).catch(afterRefusal);
     } catch (error: unknown) {
       throw this.wrapError(error);
     } finally {

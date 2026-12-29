@@ -36,5 +36,5 @@ export async function generateBatch(
 
 /** One request for each image, for services that make one at a time. */
 export function oneByOne(count = 1): number[] {
-  return Array<number>(count).fill(1);
+  return new Array<number>(count).fill(1);
 }

@@ -432,17 +432,17 @@ function recordGeneration(
 }
 
 /** How to answer a generation that could not start. */
-function describeFailure(error: unknown): { error: string; status: 400 | 503 } {
+function describeFailure(error: unknown): { message: string; status: 400 | 503 } {
   // Access-control failures are the caller's problem, not a provider
   // outage: let the error handler map them to 404 instead of a 503.
   if (error instanceof NotFoundError) throw error;
 
   const err = error instanceof Error ? error : new Error(String(error));
-  if (err.name === 'ZodError') return { error: 'Invalid request body', status: 400 };
-  if (err instanceof BadRequestError) return { error: err.message, status: 400 };
+  if (err.name === 'ZodError') return { message: 'Invalid request body', status: 400 };
+  if (err instanceof BadRequestError) return { message: err.message, status: 400 };
 
   aiImageLog.error('Error in a generate endpoint:', err);
-  return { error: err.message || 'Failed to generate image', status: 503 };
+  return { message: err.message || 'Failed to generate image', status: 503 };
 }
 
 aiImageRoutes.openapi(generateRoute, async (c) => {
@@ -467,9 +467,9 @@ aiImageRoutes.openapi(generateRoute, async (c) => {
     await recordGeneration(c, generation, result);
 
     return c.json(result, 200);
-  } catch (failure: unknown) {
-    const { error, status } = describeFailure(failure);
-    return c.json({ error }, status);
+  } catch (error: unknown) {
+    const { message, status } = describeFailure(error);
+    return c.json({ error: message }, status);
   }
 });
 
@@ -706,9 +706,9 @@ aiImageRoutes.post('/generate-stream', async (c) => {
         },
       }
     );
-  } catch (failure: unknown) {
-    const { error, status } = describeFailure(failure);
-    return c.json({ error }, status);
+  } catch (error: unknown) {
+    const { message, status } = describeFailure(error);
+    return c.json({ error: message }, status);
   }
 });
 

@@ -3,6 +3,7 @@ import {
   Component,
   computed,
   inject,
+  type OnInit,
   signal,
 } from '@angular/core';
 import {
@@ -128,7 +129,7 @@ function sizeFields(
 > {
   return {
     supportedSizes: [...sizes],
-    defaultSizeRow: sizes.findIndex(size => size === defaultSize),
+    defaultSizeRow: defaultSize === null ? -1 : sizes.indexOf(defaultSize),
     unlistedDefaultSize: sizes.length > 0 ? null : defaultSize,
   };
 }
@@ -232,7 +233,7 @@ function splitModelConfig(
   changeDetection: ChangeDetectionStrategy.Eager,
   styleUrl: './image-profile-dialog.component.scss',
 })
-export class ImageProfileDialogComponent {
+export class ImageProfileDialogComponent implements OnInit {
   private readonly dialogRef = inject(
     MatDialogRef<ImageProfileDialogComponent>
   );
@@ -420,7 +421,7 @@ export class ImageProfileDialogComponent {
     return this.model().provider === 'comfyui';
   }
 
-  constructor() {
+  ngOnInit(): void {
     if (this.model().modelConfigJson) {
       this.showModelConfig.set(true);
     }

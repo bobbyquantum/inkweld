@@ -3,6 +3,7 @@ import {
   Component,
   computed,
   inject,
+  type OnInit,
   output,
   signal,
 } from '@angular/core';
@@ -38,7 +39,7 @@ import { firstValueFrom } from 'rxjs';
   changeDetection: ChangeDetectionStrategy.OnPush,
   styleUrl: './general-settings.component.scss',
 })
-export class GeneralSettingsComponent {
+export class GeneralSettingsComponent implements OnInit {
   private readonly tutorialService = inject(TutorialService);
   private readonly settingsService = inject(SettingsService);
   private readonly storageContext = inject(StorageContextService);
@@ -57,7 +58,7 @@ export class GeneralSettingsComponent {
     this.settingsService.aiAllowed() ? [] : this.connectedApps()
   );
 
-  constructor() {
+  ngOnInit(): void {
     void this.loadConnectedApps();
   }
 
