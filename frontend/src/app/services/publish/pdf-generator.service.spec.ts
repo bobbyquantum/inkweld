@@ -1341,6 +1341,82 @@ ISBN: 978\-3`
       );
     });
 
+    describe('a word that may be too wide for its field', () => {
+      const keeper = 'Lighthouse keeper';
+      const station = 'Lighthousekeepersstation';
+
+      /** What the markup says about the only field of a sheet. */
+      async function cellOf(
+        label: string,
+        displayValue: string,
+        span: number,
+        columns: 1 | 2
+      ): Promise<string | undefined> {
+        const renderer = (
+          service as unknown as {
+            worldbuildingRenderer: WorldbuildingPublishRendererService;
+          }
+        ).worldbuildingRenderer;
+        const field = { key: 'x', label, displayValue, type: 'text', span };
+        vi.spyOn(renderer, 'renderItem').mockResolvedValue([
+          {
+            elementId: 'pc-1',
+            title: 'Mara',
+            layout: 'card',
+            tabs: [
+              {
+                key: 'work',
+                label: 'Work',
+                fields: [{ ...field, rawValue: displayValue }],
+              },
+            ],
+          },
+        ]);
+        const styles = createDefaultPublishStyles();
+        styles.page.columns = columns;
+        const markup = await compiledMarkup({
+          ...mockPlan,
+          styles,
+          items: [
+            {
+              id: 'wb-1',
+              type: PublishPlanItemType.Worldbuilding,
+              categories: [],
+              format: 'inline',
+              title: '',
+            },
+          ],
+        });
+        return /\[#wb-cell\(.*\)\]/.exec(markup)?.[0];
+      }
+
+      it.each([
+        ['its value in a quarter of the page', 'Job', keeper, 3, 1],
+        ['its label', 'Responsibilities', 'None', 3, 1],
+        ['one that has only a column of the page', 'Job', station, 12, 2],
+      ] as const)(
+        'is split: %s',
+        async (_case, label, value, span, columns) => {
+          expect(await cellOf(label, value, span, columns)).toBe(
+            `[#wb-cell([${label}], [${value}], split: true)]`
+          );
+        }
+      );
+
+      it.each([
+        ['words that are short enough', 'Job', 'Runs the inn', 3, 1],
+        ['the same word in half of the page', 'Job', keeper, 6, 1],
+        ['a long word with the whole page', 'Job', station, 12, 1],
+      ] as const)(
+        'is not looked for, which takes time: %s',
+        async (_case, label, value, span, columns) => {
+          expect(await cellOf(label, value, span, columns)).toBe(
+            `[#wb-cell([${label}], [${value}])]`
+          );
+        }
+      );
+    });
+
     it('sets long-text lines as paragraphs, bullets and stat-block entries', async () => {
       const renderer = (
         service as unknown as {

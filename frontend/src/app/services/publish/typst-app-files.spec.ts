@@ -1,8 +1,13 @@
 import { readFileSync } from 'node:fs';
 
+import { TestBed } from '@angular/core/testing';
+import { createDefaultPublishStyles } from '@models/publish-style';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { type DocumentNode } from './document-node';
+import { PublishTypstEmitterService } from './publish-typst-emitter.service';
 import { typesetWithAppFiles } from './typst-app-files';
+import { typstDocument } from './typst-document';
 import { typstFonts } from './typst-fonts';
 import { type BookOfPages, pageDrawer } from './typst-pages';
 import type { TypstFormat } from './typst-typesetter';
@@ -17,10 +22,10 @@ const PICTURE =
   '<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"/>';
 
 /** Sets a text in which the picture can stand. */
-const typeset = (text: string, format: TypstFormat = 'pdf') =>
+const typeset = (text: string, format: TypstFormat = 'pdf', rules = RULES) =>
   typesetWithAppFiles({
     book: {
-      rules: RULES,
+      rules,
       text,
       pictures: new Map([
         ['/images/img-1.svg', new TextEncoder().encode(PICTURE)],
@@ -58,6 +63,20 @@ describe('Typst', () => {
   });
 
   afterEach(() => vi.unstubAllGlobals());
+
+  /** Sets a text, and opens it to look at its pages. */
+  async function open(text: string, rules?: string) {
+    const { content } = await typeset(text, 'pages', rules);
+    const ask = pageDrawer();
+    const book = (await ask({ file: content, appUrl: APP })) as BookOfPages;
+    const draw = (page: number) => ask({ page }) as Promise<string>;
+    return { ...book, draw };
+  }
+
+  const parse = (svg: string) => {
+    const { body } = new DOMParser().parseFromString(svg, 'text/html');
+    return body.firstElementChild!;
+  };
 
   it('says so if the program can not be had', async () => {
     files.delete(moduleOf('web-compiler').address);
@@ -101,20 +120,132 @@ describe('Typst', () => {
     });
   });
 
-  describe('drawing pages', () => {
-    /** Sets a text, and opens it to look at its pages. */
-    async function open(text: string) {
-      const { content } = await typeset(text, 'pages');
-      const ask = pageDrawer();
-      const book = (await ask({ file: content, appUrl: APP })) as BookOfPages;
-      const draw = (page: number) => ask({ page }) as Promise<string>;
-      return { ...book, draw };
+  describe('the rules of a book', () => {
+    let rules: string;
+
+    beforeEach(() => {
+      const styles = createDefaultPublishStyles();
+      const emitter = TestBed.inject(PublishTypstEmitterService);
+      rules = [
+        emitter.emitPreamble(styles, 'ltr'),
+        '#set page(width: 10cm, height: 10cm, margin: 1cm, header: none)',
+        `#set text(font: ${typstFonts('Lato')}, size: 11pt, lang: "en")`,
+        '#set par(justify: false)',
+        '',
+      ].join('\n');
+    });
+
+    /** Lets Typst measure. It refuses the markup if something isn't so. */
+    async function check(condition: string) {
+      const file = typeset(`#context assert(${condition})`, 'pdf', rules);
+      await expect(file).resolves.toBeDefined();
     }
 
-    const parse = (svg: string) => {
-      const { body } = new DOMParser().parseFromString(svg, 'text/html');
-      return body.firstElementChild!;
-    };
+    it.each([
+      ['a name without syllables', 'Bartholomew'],
+      ['a word with syllables', 'uncharacteristically'],
+      ['a code', 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123'],
+      ['an address', 'bartholomew\\@example.org'],
+    ])('keep %s within a narrow column', async (_case, word) => {
+      // What is measured is never wider than the width that is given.
+      const width = (text: string) => `measure(width: 54pt, ${text}).width`;
+
+      await check(`${width(`[${word}]`)} == 54pt`);
+      await check(`${width(`split-wide-words(48pt, [${word}])`)} < 54pt`);
+    });
+
+    it('put a word that reaches out of its column a little on a line of its own', async () => {
+      const height = (text: string) =>
+        `measure(width: 44pt, split-wide-words(44pt, ${text})).height`;
+      const justified = 'par(justify: true)[his strengths]';
+
+      await check('measure([strengths]).width > 44pt');
+      await check('measure([strengths]).width < 50pt');
+      await check(`${height(justified)} > ${height('[his]')}`);
+    });
+
+    it('split a word in a column that is narrower than its padding', async () => {
+      await check(
+        'measure(split-wide-words(-8pt, [fish])).height > 3 * measure([f]).height'
+      );
+    });
+
+    it('split the words of a narrow field if the sheet asks for it', async () => {
+      const height = (more: string) =>
+        `measure(width: 48pt, wb-cell([Name], [Bartholomew]${more})).height`;
+
+      await check(`${height(', split: true')} > ${height('')}`);
+    });
+
+    it('split no word that fits', async () => {
+      const text = '[They set out at dawn, *all four* of them.]';
+
+      await check(
+        `measure(split-wide-words(48pt, ${text})) == measure(${text})`
+      );
+    });
+
+    describe('for a table', () => {
+      const row = (type: string, ...texts: string[]): DocumentNode => ({
+        type: 'table_row',
+        content: texts.map(text => ({
+          type,
+          content: [{ type: 'paragraph', content: [{ type: 'text', text }] }],
+        })),
+      });
+
+      /** The text of every page with a table. */
+      async function pagesOf(...rows: DocumentNode[]): Promise<string[]> {
+        const table = { type: 'table', content: rows };
+        const { sizes, draw } = await open(
+          typstDocument([table], () => undefined),
+          rules
+        );
+        const pages = await Promise.all(sizes.map((_, page) => draw(page)));
+        return pages.map(page => parse(page).textContent);
+      }
+
+      it('print its head on every page that it runs over', async () => {
+        const rows = Array.from({ length: 30 }, (_, n) =>
+          row('table_cell', `Person ${n}`, 'Hamburg')
+        );
+
+        const pages = await pagesOf(
+          row('table_header', 'Name', 'Home'),
+          ...rows
+        );
+
+        expect(pages.length).toBeGreaterThan(2);
+        expect(pages.map(text => text.slice(0, 14))).toEqual(
+          pages.map(() => 'NameHomePerson')
+        );
+      });
+
+      it('leave out nothing of a head that is higher than a page', async () => {
+        const pages = await pagesOf(
+          row('table_header', `Begin ${'word '.repeat(700)}end`, 'Home'),
+          row('table_cell', 'Mara', 'Hamburg')
+        );
+
+        const text = pages.join('');
+        expect(pages.length).toBeGreaterThan(2);
+        expect(text.match(/word|end/g)).toHaveLength(701);
+        expect(text).toContain('MaraHamburg');
+      });
+
+      it('split a word that is wider than its cell', async () => {
+        const words = ['Bartholomew', 'Occupation', 'Characteristics'];
+        const [text] = await pagesOf(
+          row('table_header', ...words, ...words, 'Age')
+        );
+
+        expect(text).toContain('Bar-tho-lom-ew');
+        expect(text).toContain('Oc\u00adcu\u00adpa\u00adtion');
+      });
+    });
+  });
+
+  describe('drawing pages', () => {
     const idsIn = (svg: string) =>
       Array.from(parse(svg).querySelectorAll('[id]'), ({ id }) => id);
 

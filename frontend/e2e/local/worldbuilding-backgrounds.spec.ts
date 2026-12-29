@@ -96,24 +96,39 @@ async function setGradientStopColor(
 }
 
 function hexToRgb(hex: string): string {
-  const h = hex.replace('#', '');
-  const r = Number.parseInt(h.slice(0, 2), 16);
-  const g = Number.parseInt(h.slice(2, 4), 16);
-  const b = Number.parseInt(h.slice(4, 6), 16);
-  return `rgb(${r}, ${g}, ${b})`;
+  return `rgb(${channels(hex).join(', ')})`;
+}
+
+/** The letters of the labels on a sheet, in the light theme. */
+const LABELS = '#3f484a';
+
+function channels(hex: string): number[] {
+  return [1, 3, 5].map(i => Number.parseInt(hex.slice(i, i + 2), 16));
+}
+
+/** How bright a colour is to the eye, by the rules of WCAG. */
+function luminance(hex: string): number {
+  const [r, g, b] = channels(hex).map(channel => {
+    const c = channel / 255;
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
 
 /**
  * The colour the app actually applies in auto mode (default intensity 25) for
- * the light theme: the chosen colour lightened by (0.25^2 = 0.0625) toward white.
+ * the light theme: the chosen colour lightened by (0.25^2 = 0.0625) toward
+ * white, and on in steps of 0.01 until the labels can be read on it.
  */
 function autoAppliedColour(hex: string): string {
-  const c = (i: number) =>
-    Number.parseInt(hex.replace('#', '').slice(i, i + 2), 16);
-  const mix = (v: number) =>
-    Math.max(0, Math.min(255, Math.round(v + (255 - v) * 0.0625)));
-  const toHex = (n: number) => n.toString(16).padStart(2, '0');
-  return `#${toHex(mix(c(0)))}${toHex(mix(c(2)))}${toHex(mix(c(4)))}`;
+  for (let share = 0.0625; ; share += 0.01) {
+    const mixed = `#${channels(hex)
+      .map(v => Math.round(v + (255 - v) * share))
+      .map(v => v.toString(16).padStart(2, '0'))
+      .join('')}`;
+    const contrast = (luminance(mixed) + 0.05) / (luminance(LABELS) + 0.05);
+    if (contrast >= 4.5) return mixed;
+  }
 }
 
 function sidenavBgColor(page: Page): Promise<string> {
@@ -185,7 +200,7 @@ test.describe('Worldbuilding Custom Backgrounds', () => {
       const menuColour = page.getByTestId('appearance-menu');
       const chosen = await setColour(page, menuColour);
       menuChosenColour = chosen;
-      // Auto mode lightens the chosen colour (default intensity 25) in light theme.
+      // Auto mode lightens the chosen colour in light theme.
       const applied = autoAppliedColour(chosen);
 
       await expect(sidenav).toHaveClass(/has-custom-background/);

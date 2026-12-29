@@ -74,46 +74,21 @@ describe('AppearanceService', () => {
     vi.unstubAllGlobals();
   });
 
-  it('should resolve a solid colour in auto mode', () => {
-    // Default theme is light, so an auto colour is lightened. Default
-    // intensity 25 maps through a power curve to 0.0625.
+  it('should lighten an auto colour in light theme', () => {
     const result = service.resolveRegion(
-      { type: 'color', mode: 'auto', value: '#ff0000' },
+      { type: 'color', mode: 'auto', value: '#ffcccc' },
       'menu'
     );
-    expect(result).toEqual({ type: 'color', background: '#ff1010' });
+    expect(result).toEqual({ type: 'color', background: '#ffcfcf' });
   });
 
   it('should darken an auto colour in dark theme', () => {
     themeSubject.next('dark-theme');
     const result = service.resolveRegion(
-      { type: 'color', mode: 'auto', value: '#ff0000' },
+      { type: 'color', mode: 'auto', value: '#330000' },
       'menu'
     );
-    expect(result?.type).toBe('color');
-    expect(result?.background).toBe('#ef0000');
-  });
-
-  it('should honour the auto intensity slider', () => {
-    themeSubject.next('light-theme');
-    // Intensity 50 => 0.5^2 = 0.25 lighten.
-    const half = service.resolveRegion(
-      { type: 'color', mode: 'auto', value: '#ff0000', intensity: 50 },
-      'menu'
-    );
-    expect(half?.background).toBe('#ff4040');
-    // Intensity 100 => 1.0 lighten (white).
-    const full = service.resolveRegion(
-      { type: 'color', mode: 'auto', value: '#ff0000', intensity: 100 },
-      'menu'
-    );
-    expect(full?.background).toBe('#ffffff');
-    // Intensity 0 => unchanged.
-    const none = service.resolveRegion(
-      { type: 'color', mode: 'auto', value: '#ff0000', intensity: 0 },
-      'menu'
-    );
-    expect(none?.background).toBe('#ff0000');
+    expect(result).toEqual({ type: 'color', background: '#300000' });
   });
 
   it('should resolve a manual gradient unchanged', () => {
@@ -132,30 +107,21 @@ describe('AppearanceService', () => {
     });
   });
 
-  it('should lighten an auto gradient in light theme', () => {
-    themeSubject.next('light-theme');
-    const result = service.resolveRegion(
-      {
-        type: 'gradient',
-        mode: 'auto',
-        value: 'linear-gradient(#ff0000, #0000ff)',
-      },
-      'content'
-    );
-    expect(result?.background).toBe('linear-gradient(#ff1010, #1010ff)');
-  });
+  it('should adjust an auto gradient to the theme', () => {
+    const gradient: BackgroundSetting = {
+      type: 'gradient',
+      mode: 'auto',
+      value: 'linear-gradient(#ffcccc, #330000)',
+    };
 
-  it('should darken an auto gradient in dark theme', () => {
-    themeSubject.next('dark-theme');
-    const result = service.resolveRegion(
-      {
-        type: 'gradient',
-        mode: 'auto',
-        value: 'linear-gradient(#ff0000, #0000ff)',
-      },
-      'content'
+    themeSubject.next('light-theme');
+    expect(service.resolveRegion(gradient, 'content')?.background).toBe(
+      'linear-gradient(#ffcfcf, #c0b1b1)'
     );
-    expect(result?.background).toBe('linear-gradient(#ef0000, #0000ef)');
+    themeSubject.next('dark-theme');
+    expect(service.resolveRegion(gradient, 'content')?.background).toBe(
+      'linear-gradient(#604d4d, #300000)'
+    );
   });
 
   it('should return null for empty setting', () => {

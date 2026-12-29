@@ -19,9 +19,7 @@ export function normalizeHex(input: string): string | null {
  * Lighten or darken a hex colour by a fixed amount.
  *
  * `amount` is a signed fraction of the way toward white (positive) or black
- * (negative). Used by auto-mode backgrounds so a single chosen colour stays
- * legible in both themes: lightened in light mode, darkened in dark mode.
- * Returns `null` for invalid input.
+ * (negative). Returns `null` for invalid input.
  */
 export function adjustHex(input: string, amount: number): string | null {
   const hex = normalizeHex(input);
@@ -37,20 +35,34 @@ export function adjustHex(input: string, amount: number): string | null {
 }
 
 /**
- * Adjust every hex colour stop in a CSS `linear-gradient(...)` string by the
- * given amount (see {@link adjustHex}). Non-hex colours (rgb/hsl/named) are
- * left untouched. Returns the original string when it is not a linear
- * gradient or contains no hex stops.
+ * Change every hex colour stop in a CSS `linear-gradient(...)` string. Non-hex
+ * colours (rgb/hsl/named) are left untouched. Returns the original string when
+ * it is not a linear gradient or contains no hex stops.
  */
-export function adjustGradient(input: string, amount: number): string {
+export function mapGradientColors(
+  input: string,
+  change: (color: string) => string
+): string {
   const trimmed = input.trim();
   if (!/^linear-gradient\(/i.test(trimmed) || !trimmed.endsWith(')')) {
     return input;
   }
-  return trimmed.replace(/#[0-9a-f]{3,8}\b/gi, match => {
-    const adjusted = adjustHex(match, amount);
-    return adjusted ?? match;
-  });
+  return trimmed.replaceAll(/#[0-9a-f]{3,8}\b/gi, change);
+}
+
+/** How bright a `#rrggbb` colour is to the eye: 0 for black, 1 for white. */
+function luminance(hex: string): number {
+  const linear = (i: number) => {
+    const c = Number.parseInt(hex.slice(i, i + 2), 16) / 255;
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * linear(1) + 0.7152 * linear(3) + 0.0722 * linear(5);
+}
+
+/** The WCAG contrast ratio of two `#rrggbb` colours, from 1 to 21. */
+export function contrastRatio(one: string, other: string): number {
+  const [a, b] = [luminance(one) + 0.05, luminance(other) + 0.05];
+  return Math.max(a, b) / Math.min(a, b);
 }
 
 /**
@@ -85,12 +97,6 @@ export function cssColorToHex(input: string): string | null {
 export function contrastText(background: string): '#000000' | '#ffffff' {
   const hex = cssColorToHex(background ?? '');
   if (!hex) return '#000000';
-  const linear = (i: number) => {
-    const c = Number.parseInt(hex.slice(i, i + 2), 16) / 255;
-    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-  };
-  const luminance =
-    0.2126 * linear(1) + 0.7152 * linear(3) + 0.0722 * linear(5);
   // Where (1 + 0.05) / (L + 0.05) equals (L + 0.05) / (0 + 0.05)
-  return luminance > 0.179 ? '#000000' : '#ffffff';
+  return luminance(hex) > 0.179 ? '#000000' : '#ffffff';
 }

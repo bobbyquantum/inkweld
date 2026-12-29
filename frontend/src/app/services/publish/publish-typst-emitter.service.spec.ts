@@ -421,6 +421,50 @@ describe('PublishTypstEmitterService', () => {
       expect(rule('#set list(marker')).toBe('#set list(marker: ([•], [–]))');
     });
 
+    it('repeats the head of a table that runs over a page', () => {
+      const table = rule('#let doc-table(');
+
+      expect(table).toContain('above: 11pt + 0.5em, below: 11pt + 0.5em');
+      expect(table).toContain('if repeats { (table.header(..head),) }');
+    });
+
+    it('does not repeat a head that may have no room on a page', () => {
+      // What it has no room for would be missing from the book.
+      const table = rule('#let doc-table(');
+
+      expect(table).toContain('table(columns: (1fr,) * columns, ..head)');
+      expect(table).toContain(
+        'measure(width: size.width, narrow).height < size.height / 3'
+      );
+    });
+
+    it('splits a word that is wider than its cell, which would run into the next', () => {
+      expect(rule('#show table.cell:')).toBe(
+        '#show table.cell: cell => layout(size => split-wide-words(size.width - 12pt, cell))'
+      );
+
+      const split = rule('#let split-wide-words(');
+      expect(split).toContain('if needed <= room { return word }');
+      expect(split).toContain('text(hyphenate: hyphen != "", word)');
+      // One without syllables: a name, a code, a word of another language.
+      expect(split).toContain('parts.join(hyphen + linebreak())');
+    });
+
+    it('changes no code or address by a hyphen', () => {
+      expect(rule('#let split-wide-words(')).toContain(
+        'if word.text.contains(code-signs()) { "" } else { "-" }'
+      );
+      expect(rule('#let code-signs()')).toContain(
+        String.raw`regex("[\\d@/_]")`
+      );
+    });
+
+    it('leaves Arabic words whole, whose letters are joined', () => {
+      expect(rule('#let long-words(')).toContain(
+        String.raw`"[^\\s\\p{Arabic}]{"`
+      );
+    });
+
     it('stretches no lines in the narrow cells of a table', () => {
       expect(emit()).toContain(
         '#show table: set par(justify: false, first-line-indent: 0pt)'
@@ -584,7 +628,10 @@ describe('PublishTypstEmitterService', () => {
 
       expect(entry).toContain('(title, body, fill: none, bg-image: none) = {');
       // A panel (fill or image) is padded; a plain entry is not.
-      expect(entry).toContain('inset: if panel { pad } else { 0pt }');
+      expect(entry).toContain('fill: fill, inset: pad, radius: 4pt, entry)');
+      expect(entry).toContain(
+        '} else if fill != none { panel(fill) } else { entry })'
+      );
       expect(entry).not.toContain('stroke:');
     });
 
@@ -592,11 +639,16 @@ describe('PublishTypstEmitterService', () => {
       const entry = rule('#let wb-entry(');
 
       expect(entry).toContain(
-        'place(image(bg-image, width: size.width, height: h, fit: "cover"))'
+        'place(image(bg-image, width: size.width, height: height, fit: "cover"))'
       );
       expect(entry).toContain('fill: white.transparentize(22%)');
-      // It would cut off an entry that is longer than a page.
-      expect(entry).toContain('if h > size.height { return inner }');
+    });
+
+    it('have their picture on every page that they are too long for', () => {
+      // A block that can't be split would cut them off.
+      expect(rule('#let wb-entry(')).toMatch(
+        /if height > size\.height {\n +panel\(tiling\(size: \(size\.width, size\.height\), veiled\(size\.height\)\)\)\n +} else {\n +block\(breakable: false/
+      );
     });
 
     it.each([
@@ -620,15 +672,25 @@ describe('PublishTypstEmitterService', () => {
       expect(rule('#let wb-fields(')).toContain('grid(columns: (1fr,) * 12, ');
     });
 
-    it('keep a label with its value, set in two styles', () => {
+    it('keep a label with the first lines of its value, set in two styles', () => {
       const cell = rule('#let wb-cell(', styles => {
         styles.worldbuilding.fieldLabel = { transform: 'uppercase' };
         styles.worldbuilding.fieldValue = { style: 'italic' };
       });
 
-      expect(cell).toContain('breakable: false');
+      // A value that can't be split would run off the page.
+      expect(cell).not.toContain('breakable: false');
       expect(cell).toMatch(
-        /upper\(label\) }\)\n.*style: "italic".*; value }\)/
+        /block\(width: 100%, sticky: true, .*upper\(label\) }\)\n.*style: "italic".*; value }\)/
+      );
+    });
+
+    it('split the wide words of a narrow field when they are asked to', () => {
+      const cell = rule('#let wb-cell(');
+
+      expect(cell).toContain('#let wb-cell(label, value, split: false) = {');
+      expect(cell).toContain(
+        'layout(size => cell(split-wide-words(size.width, label), split-wide-words(size.width, value)))'
       );
     });
   });

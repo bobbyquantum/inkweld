@@ -439,13 +439,66 @@ describe('typstDocument', () => {
       );
     /** The cells of a table, one below the other, and before them its width. */
     const grid = (columns: number, ...cells: string[]) =>
-      `#table(\n  columns: ${columns},\n  stroke: 0.5pt + gray,\n  inset: 6pt,\n  ` +
-      `${cells.join(',\n  ')},\n)`;
+      `#doc-table(\n  ${[columns, ...cells].join(',\n  ')},\n)`;
+    /** The cells that come again on every page. */
+    const head = (...cells: string[]) =>
+      `head: (${cells.map(cell => `\n    ${cell},`).join('')}\n  )`;
 
     it('prints the names of the columns in bold', () => {
       expect(
         table([header('Name'), header('')], [cell('Ada'), cell('41')])
-      ).toBe(grid(2, '[#strong[Name]]', '[]', '[Ada]', '[41]'));
+      ).toBe(grid(2, head('[#strong[Name]]', '[]'), '[Ada]', '[41]'));
+    });
+
+    it('takes every row of names at the top for the head', () => {
+      expect(
+        table(
+          [header('Name', { rowspan: 2 }), header('Home', { colspan: 2 })],
+          [header('Town'), header('Street')],
+          [header('Ada'), cell('London'), cell('Mews')]
+        )
+      ).toBe(
+        grid(
+          3,
+          head(
+            'table.cell(rowspan: 2)[#strong[Name]]',
+            'table.cell(colspan: 2)[#strong[Home]]',
+            '[#strong[Town]]',
+            '[#strong[Street]]'
+          ),
+          '[#strong[Ada]]',
+          '[London]',
+          '[Mews]'
+        )
+      );
+    });
+
+    it.each<[string, DocumentNode[][]]>([
+      ['a column of names', [[header('Name'), cell('Ada')]]],
+      ['nothing but names', [[header('Ada')], [header('Ben')]]],
+      ['a row without cells', [[], [cell('a')]]],
+      [
+        'a name that stands beside the rows below',
+        [[header('A', { rowspan: 2 }), header('B')], [cell('c')], [cell('d')]],
+      ],
+    ])('makes no head of %s', (_, rows) => {
+      expect(table(...rows)).not.toContain('head:');
+    });
+
+    it('prints every row of a table that holds nothing but names', () => {
+      expect(table([header('Ada')], [header('Ben')])).toBe(
+        grid(1, '[#strong[Ada]]', '[#strong[Ben]]')
+      );
+    });
+
+    it('ends the head above a name that reaches into the rows below', () => {
+      expect(
+        table(
+          [header('A'), header('B')],
+          [header('C', { rowspan: 2 }), header('D')],
+          [cell('e')]
+        )
+      ).toContain(head('[#strong[A]]', '[#strong[B]]'));
     });
 
     it('keeps paragraphs, lists and the side of a cell', () => {

@@ -78,16 +78,14 @@ describe('printBackground', () => {
     expect(printBackground({ type: 'color', mode: 'auto' })).toBeNull();
   });
 
-  it('lightens an auto colour as the editor does in the light theme', () => {
-    // Intensity 50 lightens by 0.25 of the way to white.
+  it('shows an auto colour as the light theme does', () => {
     expect(
-      printBackground({
-        type: 'color',
-        mode: 'auto',
-        value: '#000000',
-        intensity: 50,
-      })
-    ).toEqual({ type: 'color', color: '#404040' });
+      printBackground({ type: 'color', mode: 'auto', value: '#ffcccc' })
+    ).toEqual({ type: 'color', color: '#ffcfcf' });
+    // Dark letters could not be read on the colour itself.
+    expect(
+      printBackground({ type: 'color', mode: 'auto', value: '#1c0606' })
+    ).toEqual({ type: 'color', color: '#b9b2b2' });
   });
 
   it('uses the light value of a manual setting unchanged', () => {
@@ -101,17 +99,32 @@ describe('printBackground', () => {
     ).toEqual({ type: 'color', color: '#f4ecd8' });
   });
 
-  it('lightens the stops of an auto gradient and passes images through', () => {
-    const gradient = printBackground({
+  it('prints nothing that is only meant for the dark theme', () => {
+    expect(
+      printBackground({ type: 'color', mode: 'manual', dark: '#222222' })
+    ).toBeNull();
+  });
+
+  it('refuses a colour that is not a hex colour', () => {
+    expect(
+      printBackground({ type: 'color', mode: 'manual', light: 'red) evil(' })
+    ).toBeNull();
+  });
+
+  it('shows the stops of an auto gradient as the light theme does', () => {
+    expect(
+      printBackground({
+        type: 'gradient',
+        mode: 'auto',
+        value: 'linear-gradient(180deg, #1c0606 0%, #ffffff 100%)',
+      })
+    ).toEqual({
       type: 'gradient',
-      mode: 'auto',
-      value: 'linear-gradient(180deg, #000000 0%, #000000 100%)',
-      intensity: 0,
+      css: 'linear-gradient(180deg, #b9b2b2 0%, #ffffff 100%)',
     });
-    expect(gradient).toEqual({
-      type: 'gradient',
-      css: 'linear-gradient(180deg, #000000 0%, #000000 100%)',
-    });
+  });
+
+  it('passes images through', () => {
     expect(
       printBackground({ type: 'image', mode: 'auto', value: 'media://x.png' })
     ).toEqual({ type: 'image', src: 'media://x.png' });

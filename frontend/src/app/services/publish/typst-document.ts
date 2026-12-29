@@ -424,14 +424,37 @@ function table(node: DocumentNode, around: Surroundings): string {
     (node.content ?? []).map(row => row.content ?? [])
   );
   if (columns === 0) return '';
-  const cells = rows.flatMap(({ cells: placed, used }) => [
+  const cells = rows.map(({ cells: placed, used }) => [
     ...placed.map(cell => cellMarkup(cell, { ...around, inTable: true })),
     ...Array.from({ length: columns - used }, () => '[]'),
   ]);
-  return (
-    `#table(\n  columns: ${columns},\n  stroke: 0.5pt + gray,\n  inset: 6pt,\n  ` +
-    `${cells.join(',\n  ')},\n)`
+  const split = headRows(rows);
+  // The comma after each makes a list of a single one.
+  const head = cells
+    .slice(0, split)
+    .flat()
+    .map(cell => `${cell},`);
+  return `#doc-table(\n  ${[
+    `${columns}`,
+    ...(split > 0 ? [`head: (\n    ${head.join('\n    ')}\n  )`] : []),
+    ...cells.slice(split).flat(),
+  ].join(',\n  ')},\n)`;
+}
+
+/**
+ * How many rows make the head of a table: those at the top that hold nothing
+ * but header cells, unless one of these reaches into the rows below. A table
+ * with no other rows has no head.
+ */
+function headRows(rows: readonly TableRow[]): number {
+  const isHeader = ({ node }: PlacedCell) => node.type === 'table_header';
+  let count = rows.findIndex(
+    ({ cells, used }) => used === 0 || !cells.every(isHeader)
   );
+  const reachesOut = ({ cells }: TableRow, row: number) =>
+    cells.some(({ rowspan }) => row + rowspan > count);
+  while (count > 0 && rows.slice(0, count).some(reachesOut)) count--;
+  return Math.max(count, 0);
 }
 
 interface PlacedCell {

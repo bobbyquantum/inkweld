@@ -102,6 +102,13 @@ defines the functions that the writers call (`doc-heading-N`, `doc-aligned`,
 - Documents can be broken: a merged cell may reach over the edge of its table,
   and a block may be of a kind that isn't known here. Give each a form that
   Typst accepts, and leave no text out.
+- Typst prints a word that is wider than its column over the next column. The
+  cells of a table split such words by a rule. Other narrow text goes through
+  `split-wide-words`. It looks for them with a pattern that a function gives:
+  Typst runs a function once for the same arguments, and making the pattern anew
+  for each cell took most of the time.
+- Typst never splits the header row of a table and drops what the page has no
+  room for, so `doc-table` prints a high one like the other rows.
 
 ### The program and its fonts
 
@@ -122,7 +129,8 @@ defines the functions that the writers call (`doc-heading-N`, `doc-aligned`,
   They are TTF files, because Typst can't read woff2.
 - In a test, provide `createTypstMock()` (`src/testing/typst.mock.ts`) for
   `TypstService` and look at its `book()`. `createOpenBook()` is a book to look
-  at. Only `typst-app-files.spec.ts` runs the program itself.
+  at. Only `typst-app-files.spec.ts` runs the program itself. A few milliseconds
+  are enough there to see what a rule of the emitter does on paper.
 
 ## Images
 

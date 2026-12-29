@@ -29,6 +29,8 @@ Print-ready document typeset with Typst, running in your browser. Suitable for p
 
 The table of contents lists each chapter by its title: the heading that the chapter begins with, or else the one that the plan prints above it, or else its name. Titles and headings are marked as such in the file, so its bookmarks lead to every chapter and a screen reader can go from one heading to the next.
 
+The header row of a table stays with the row below it and is printed again on every page that the table runs over. A word that is wider than its column is split.
+
 Text in other alphabets and scripts is printed too, among them Greek, Cyrillic, Arabic, Hebrew, Devanagari, Thai, Chinese, Japanese and Korean, as well as symbols and emoji, which are in black and white. If the font that you chose doesn't have a letter, it comes from another font that Inkweld brings along. Chinese, Japanese and Korean write some characters differently, so give a book in one of them its **Language** in the plan (`zh-Hans`, `zh-Hant`, `ja` or `ko`). If no font has a character, a box stands in its place, and the dialog names it after publishing.
 
 A PDF can have about 1,900 pages. Split a longer book into two plans, or publish it as an EPUB.

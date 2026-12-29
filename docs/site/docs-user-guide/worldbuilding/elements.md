@@ -447,8 +447,8 @@ For each region you can:
 - Switch on **Custom** to give it its own background.
 - Choose a **type**: solid colour, gradient, or an image from your media library.
 - Choose a **theme mode**:
-  - **Auto** — a single value that the editor adjusts for the active light/dark theme (images are automatically brightened or darkened so overlaid text stays readable).
-  - **Manual** — separate values for the light theme and the dark theme.
+  - **Auto** — a single value that the editor adjusts for the active light/dark theme. A colour or gradient is lightened in the light theme and darkened in the dark theme, at least until the text on it can be read. Images are brightened or darkened. **Intensity** makes the change stronger.
+  - **Manual** — separate values for the light theme and the dark theme, shown as you chose them.
 
 <img src="/img/features/worldbuilding-backgrounds/worldbuilding-background-menu-solid.png" alt="Solid colour menu background" loading="lazy" />
 
@@ -463,6 +463,8 @@ _A gradient applied to the content area._
 _Both regions use custom backgrounds in dark mode._
 
 Backgrounds are stored with the element and sync to collaborators in real time, like the rest of the identity data.
+
+A published PDF, web page or website shows an element on the background that its content area has in the light theme.
 
 ### Schema Tab Fields
 

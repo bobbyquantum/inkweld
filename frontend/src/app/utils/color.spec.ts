@@ -1,10 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import {
-  adjustGradient,
   adjustHex,
+  contrastRatio,
   contrastText,
   cssColorToHex,
+  mapGradientColors,
   normalizeHex,
 } from './color';
 
@@ -49,22 +50,33 @@ describe('color utils', () => {
     });
   });
 
-  describe('adjustGradient', () => {
-    it('should adjust every hex stop', () => {
-      expect(adjustGradient('linear-gradient(#ff0000, #0000ff)', 0.25)).toBe(
-        'linear-gradient(#ff4040, #4040ff)'
-      );
+  describe('mapGradientColors', () => {
+    const lighter = (color: string) => adjustHex(color, 0.25) ?? '';
+
+    it('changes every hex stop', () => {
+      expect(
+        mapGradientColors('linear-gradient(#ff0000, #0000ff)', lighter)
+      ).toBe('linear-gradient(#ff4040, #4040ff)');
     });
 
-    it('should leave non-hex colours untouched', () => {
+    it('leaves non-hex colours untouched', () => {
       expect(
-        adjustGradient('linear-gradient(rgb(255,0,0), #0000ff)', 0.25)
+        mapGradientColors('linear-gradient(rgb(255,0,0), #0000ff)', lighter)
       ).toBe('linear-gradient(rgb(255,0,0), #4040ff)');
     });
 
-    it('should return the input unchanged for a non-gradient', () => {
-      expect(adjustGradient('#ff0000', 0.25)).toBe('#ff0000');
+    it('returns the input unchanged for a non-gradient', () => {
+      expect(mapGradientColors('#ff0000', lighter)).toBe('#ff0000');
     });
+  });
+
+  it.each([
+    ['#000000', '#ffffff', 21],
+    ['#ffffff', '#767676', 4.54],
+    ['#767676', '#ffffff', 4.54],
+    ['#ff0000', '#ff0000', 1],
+  ])('tells how much %s and %s differ', (one, other, ratio) => {
+    expect(contrastRatio(one, other)).toBeCloseTo(ratio, 2);
   });
 });
 

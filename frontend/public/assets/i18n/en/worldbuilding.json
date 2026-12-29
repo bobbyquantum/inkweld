@@ -102,7 +102,7 @@
     "modeAuto": "Auto (adjusts with app theme)",
     "modeManual": "Manual (light / dark)",
     "autoAdjust": "Auto adjust",
-    "autoAdjustHint": "Lighten in light theme, darken in dark theme.",
+    "autoAdjustHint": "Lighten in light theme, darken in dark theme, at least until the text can be read.",
     "intensity": "Intensity",
     "light": "Light",
     "dark": "Dark",

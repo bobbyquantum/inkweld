@@ -151,6 +151,15 @@ interface Placement {
   isChapter: boolean;
 }
 
+/** How many letters any page has room for in a line, however large they are. */
+const LETTERS_IN_LINE = 36;
+
+/** Whether a word may be too wide for a share of the page's width. */
+function hasWideWord(markup: string, share: number): boolean {
+  const room = LETTERS_IN_LINE * share;
+  return markup.split(/\s+/).some(word => word.length > room);
+}
+
 /** The headings in a tab come next to that of the tab, the third level. */
 const TAB_OUTLINE_SHIFT = 3 - TAB_HEADING_LEVEL;
 
@@ -576,8 +585,12 @@ export class PdfGeneratorService {
       if (start > 0) cells.push(`grid.cell(colspan: ${start})[]`);
       const label = this.lineTypst(f.label, ctx);
       const value = this.fieldValueTypst(f, ctx);
+      const share = spans[index] / (ctx.twoColumns ? 24 : 12);
+      const split = hasWideWord(`${label} ${value}`, share)
+        ? ', split: true'
+        : '';
       cells.push(
-        `grid.cell(colspan: ${spans[index]})[#wb-cell([${label}], [${value}])]`
+        `grid.cell(colspan: ${spans[index]})[#wb-cell([${label}], [${value}]${split})]`
       );
     }
     return `#wb-fields(${cells.join(', ')})`;

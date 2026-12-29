@@ -1119,7 +1119,7 @@ describe('HtmlSiteGeneratorService', () => {
 
       expect(page).toContain(
         // Auto mode is lightened as in the editor's light theme.
-        'style="--ink-wb-bg: linear-gradient(135deg, #303040 0%, #505060 100%);"'
+        'style="--ink-wb-bg: linear-gradient(135deg, #b4b4ba 0%, #b3b3ba 100%);"'
       );
       expect(page).toContain(
         `<span class="ink-wb-icon" aria-hidden="true">${fakeSvg('person')}</span>`
