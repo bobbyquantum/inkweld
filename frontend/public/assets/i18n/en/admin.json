@@ -454,6 +454,7 @@
       "timeout": "{{provider}} gave no answer within 10 seconds. Check that it is running and that no firewall is in the way.",
       "keyNeeded": "The server refused the request (error {{status}}). It, or something in front of it, may want a key.",
       "keyRefused": "{{provider}} refused the key (error {{status}}).",
+      "keyRefusedWorkersai": "Cloudflare refused this token for this account (error {{status}}). Check both, and that the token may use Workers AI.",
       "wrongService": "Something answers there, but not as {{provider}}. Check the address.",
       "wrongServiceOpenai": "Something answers there, but without a list of models. The address usually ends with /v1, for Open WebUI with /api/v1.",
       "wrongServiceStableDiffusion": "Something answers there, but not the API of a Stable Diffusion WebUI. The WebUI has to be started with --api.",

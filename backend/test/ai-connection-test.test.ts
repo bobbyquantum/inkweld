@@ -164,6 +164,15 @@ describe('AI provider connection test', () => {
     expect(asked().headers.get(header)).toBe(value);
   });
 
+  it('knows how Cloudflare refuses a token and an account', async () => {
+    const settings = { apiKey: 'k', accountId: 'acc' };
+    answerAll(() => Response.json({ errors: [{ code: 9106 }] }, { status: 400 }));
+    expect(await run('workersai', settings)).toMatchObject({ problem: 'keyRefused' });
+
+    answerAll(() => Response.json({ errors: [{ code: 7003 }] }, { status: 404 }));
+    expect(await run('workersai', settings)).toMatchObject({ problem: 'wrongService' });
+  });
+
   describe('on Cloudflare Workers', () => {
     const refuse = (status: number, code: number) =>
       answerAll(() => new Response(`error code: ${code}`, { status }));

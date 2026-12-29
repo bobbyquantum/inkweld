@@ -539,6 +539,17 @@ describe('AdminAiProvidersComponent', () => {
       expect(said('openai')).toContain('for Open WebUI with /api/v1');
     });
 
+    it('should name both the token and the account of Workers AI', async () => {
+      await show('falai', { ...ready, id: 'workersai' });
+      answer({
+        ok: false,
+        problem: ProviderConnectionTestProblem.KeyRefused,
+        status: 401,
+      });
+      await click('workersai', 'test-workersai');
+      expect(said('workersai')).toContain('this token for this account');
+    });
+
     it('should not speak of an address that nobody entered', async () => {
       await show('openai', { missing: [] });
       answer({ ok: false, problem: ProviderConnectionTestProblem.Unreachable });

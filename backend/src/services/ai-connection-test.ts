@@ -48,6 +48,8 @@ interface Probe {
   headers?: Record<string, string>;
   /** Whether an answer is one that only this API gives */
   isExpected: (answer: unknown) => boolean;
+  /** A status besides 401 and 403 that means a wrong key */
+  keyStatus?: number;
 }
 
 const bearer = (key: string | undefined): Record<string, string> =>
@@ -101,6 +103,8 @@ const PROBES: Record<string, (settings: ProviderSettings) => Probe> = {
     url: `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(accountId)}/ai/models/search?per_page=1`,
     headers: bearer(apiKey),
     isExpected: isObject,
+    // For what doesn't have the form of a token
+    keyStatus: 400,
   }),
 };
 
@@ -136,8 +140,8 @@ function cloudflareProblem(url: URL, status: number, body: string): ConnectionPr
   return status === 530 && body.includes('1016') ? 'nameFromCloudflare' : undefined;
 }
 
-function refusal(status: number, hasKey: boolean): ConnectionTest {
-  if (status === 401 || status === 403) {
+function refusal(status: number, hasKey: boolean, keyStatus?: number): ConnectionTest {
+  if ([401, 403, keyStatus].includes(status)) {
     return failed(hasKey ? 'keyRefused' : 'keyNeeded', status);
   }
   return failed(status === 404 || status === 405 ? 'wrongService' : 'errorStatus', status);
@@ -166,7 +170,7 @@ async function runProbe(probe: Probe, hasKey: boolean): Promise<ConnectionTest> 
       return probe.isExpected(readJson(body)) ? { ok: true } : failed('wrongService');
 
     const problem = cloudflareProblem(url, status, body);
-    return problem ? failed(problem, status) : refusal(status, hasKey);
+    return problem ? failed(problem, status) : refusal(status, hasKey, probe.keyStatus);
   } catch (error) {
     if (error instanceof Error && error.name === 'TimeoutError') return failed('timeout');
     testLog.warn('No connection', { host: url.host, error: String(error) });

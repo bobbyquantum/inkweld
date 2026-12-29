@@ -371,6 +371,12 @@ export class AdminAiProvidersComponent implements OnInit {
     if (problem === ProviderConnectionTestProblem.WrongService) {
       text = WRONG_SERVICE[id] ?? text;
     } else if (
+      problem === ProviderConnectionTestProblem.KeyRefused &&
+      id === 'workersai'
+    ) {
+      // Cloudflare gives the same answer for the account of somebody else.
+      text = `${PROBLEM}keyRefusedWorkersai`;
+    } else if (
       problem === ProviderConnectionTestProblem.Unreachable &&
       !(requiresEndpoint && hasEndpoint)
     ) {
