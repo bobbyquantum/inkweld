@@ -18,6 +18,7 @@ import {
   type CanvasTool,
   createDefaultCanvasConfig,
   createDefaultToolSettings,
+  firstCanvasLayer,
 } from '@models/canvas.model';
 import { tabCanvasId } from '@models/canvas-edit';
 import {
@@ -114,6 +115,7 @@ describe('CanvasTabComponent', () => {
 
   const mockCanvasService = {
     activeConfig: signal<CanvasConfig | null>(defaultConfig),
+    loadCount: signal(0),
     loadConfig: vi.fn(() => defaultConfig),
     saveConfig: vi.fn(),
     addLayer: vi.fn(() => 'new-layer-id'),
@@ -2545,6 +2547,20 @@ describe('CanvasTabComponent', () => {
       show(towns, map, rivers);
       expect(active()).toBe('rivers');
       expect(component['checkActiveLayerEditable']()).toBe(true);
+    });
+
+    it('is chosen anew when the stored canvas has the same first layer', () => {
+      const first = firstCanvasLayer();
+      show(first);
+      expect(active()).toBe(first.id);
+
+      mockCanvasService.loadCount.update(count => count + 1);
+      show({ ...first, locked: true }, rivers);
+      expect(active()).toBe('rivers');
+
+      // Locked by hand, it stays the current one.
+      show({ ...first, locked: true }, { ...rivers, locked: true });
+      expect(active()).toBe('rivers');
     });
 
     it('stays when another layer is deleted', async () => {

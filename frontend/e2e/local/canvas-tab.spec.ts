@@ -30,6 +30,7 @@ import {
   DEMO_ASSETS,
   getDemoAssetPath,
   openProjectFromGrid,
+  waitForIndexedDBStable,
 } from '../common/test-helpers';
 import { expect, test } from './fixtures';
 // ─────────────────────────────────────────────────────────────────────────────
@@ -979,6 +980,11 @@ test.describe('Canvas Tab', () => {
       await page.getByTestId('element-README').click();
       await expect(layers).toHaveCount(0);
       await page.getByTestId('element-My Canvas').click();
+      await expect(layers.nth(1)).toHaveClass(/active/);
+
+      // Then the tab is there before the canvas is.
+      await waitForIndexedDBStable(page);
+      await page.reload();
       await expect(layers.nth(1)).toHaveClass(/active/);
     });
 

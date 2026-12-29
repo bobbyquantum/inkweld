@@ -382,9 +382,22 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
   private dragHandled = false;
 
   /** Currently active layer ID */
-  protected readonly activeLayerId = linkedSignal<CanvasLayer[], string>({
-    source: () => this.sortedLayers(),
-    computation: currentLayerId,
+  protected readonly activeLayerId = linkedSignal<
+    { layers: CanvasLayer[]; load: number },
+    string
+  >({
+    source: () => ({
+      layers: this.sortedLayers(),
+      load: this.canvasService.loadCount(),
+    }),
+    // What was current before the canvas was there isn't a choice.
+    computation: ({ layers, load }, former) =>
+      former?.source.load === load
+        ? currentLayerId(layers, {
+            source: former.source.layers,
+            value: former.value,
+          })
+        : currentLayerId(layers),
   });
 
   /** Currently selected object ID */

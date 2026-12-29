@@ -478,6 +478,26 @@ describe('CanvasService', () => {
       expect(service.activeConfig()!.objects.map(o => o.id)).toEqual(['late']);
     });
 
+    it('says when a stored canvas takes the place of the empty one', () => {
+      mockElements.set([]);
+      service.loadConfig('canvas-1');
+      const before = service.loadCount();
+
+      mockElements.set([makeElement({ id: 'canvas-1' })]);
+      TestBed.flushEffects();
+      expect(service.loadCount()).toBe(before + 1);
+
+      const contents = { layers: [layer('Rivers')], objects: [] };
+      canvasStream('canvas-1').next(contents);
+      expect(service.loadCount()).toBe(before + 2);
+      // From here on it is only somebody else's change.
+      canvasStream('canvas-1').next({
+        ...contents,
+        objects: [makeTextObject()],
+      });
+      expect(service.loadCount()).toBe(before + 2);
+    });
+
     it('stores an imported canvas with its first change, not by showing it', () => {
       mockElements.set([
         makeElement({

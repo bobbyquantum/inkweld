@@ -144,6 +144,13 @@ export class CanvasService {
   /** Whether the bound canvas's contents have been read yet. */
   private contentsLoaded = false;
 
+  /**
+   * Goes up when a stored canvas takes the place of the empty one that stands
+   * in for it. Both can have a layer with the same id.
+   */
+  private readonly loadCountSignal = signal(0);
+  readonly loadCount = this.loadCountSignal.asReadonly();
+
   // ─────────────────────────────────────────────────────────────────────────
   // Undo / redo
   // ─────────────────────────────────────────────────────────────────────────
@@ -284,6 +291,7 @@ export class CanvasService {
         ? synced
         : null;
     this.lastSyncedContents = stored;
+    this.loadCountSignal.update(count => count + 1);
     this.activeConfigSignal.set(
       this.toConfig(canvasId, stored ?? this.readUnstoredContents(canvasId))
     );
@@ -325,6 +333,9 @@ export class CanvasService {
     if (this.boundCanvasId !== canvasId) return;
 
     this.contentsLoaded = true;
+    if (!this.lastSyncedContents) {
+      this.loadCountSignal.update(count => count + 1);
+    }
     this.lastSyncedContents = contents;
     this.activeConfigSignal.set(this.toConfig(canvasId, contents));
 
