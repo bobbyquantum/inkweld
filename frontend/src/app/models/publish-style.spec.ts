@@ -2,14 +2,13 @@ import { describe, expect, it } from 'vitest';
 
 import { PUBLISH_FONT_TOKENS, type PublishFontToken } from './publish-style';
 
-// Bundled font families that ship under /assets/fonts/ in two formats:
-//   - woff2 for browser CSS (copied by angular.json from @fontsource/*)
-//   - ttf   for the Typst WASM compiler (downloaded by
-//           scripts/fetch-publish-fonts.mjs during `bun install`)
-// Keep this list in lockstep with `BUNDLED_TYPST_FONT_URLS` in
-// `pdf-generator.service.ts` and the @font-face rules in
-// `src/themes/_bundled-fonts.scss`. A drift here means PDF output (Typst)
-// or screen rendering (CSS) will silently fall back to a system font.
+// The families that a style can choose. They ship under /assets/fonts/ in two
+// formats:
+//   - woff2 for the screen (copied by angular.json from @fontsource/*, declared
+//     in `src/themes/_bundled-fonts.scss`)
+//   - ttf   for PDFs (downloaded by `scripts/fetch-publish-fonts.mjs`, listed in
+//     `scripts/publish-fonts.json`)
+// A family that one of the two lacks would be replaced without a word.
 const BUNDLED_FAMILIES = [
   'EB Garamond',
   'Source Serif 4',

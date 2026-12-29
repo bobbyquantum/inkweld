@@ -103,7 +103,8 @@ describe('PublishPreviewComponent', () => {
     await component.generatePreview();
     fixture.detectChanges();
     expect(mockPdfGenerator.renderSvgPreview).toHaveBeenCalledWith(
-      component.plan
+      component.plan,
+      expect.any(AbortSignal)
     );
     expect(component['svgContent']()).toBeTruthy();
   });
@@ -311,6 +312,47 @@ describe('PublishPreviewComponent', () => {
 
     expect(component['stats']()?.words).toBe(2);
     expect(component['loading']()).toBe(false);
+  });
+
+  describe('a PDF that nobody waits for any more', () => {
+    let signals: AbortSignal[];
+
+    beforeEach(() => {
+      signals = [];
+      component.plan = { ...mockPlan, format: PublishFormat.PDF_SIMPLE };
+      (mockPdfGenerator.renderSvgPreview as Mock).mockImplementation(
+        (_, signal: AbortSignal) => {
+          signals.push(signal);
+          return new Promise((_, reject) => {
+            signal.addEventListener('abort', () =>
+              reject(signal.reason as Error)
+            );
+          });
+        }
+      );
+    });
+
+    it('is stopped by a newer preview', async () => {
+      const first = component.generatePreview();
+      const second = component.generatePreview();
+      await first;
+
+      expect(signals.map(({ aborted }) => aborted)).toEqual([true, false]);
+      expect(component['loading']()).toBe(true);
+      expect(component['error']()).toBeNull();
+      fixture.destroy();
+      await second;
+    });
+
+    it('is stopped when the preview is closed', async () => {
+      const preview = component.generatePreview();
+
+      fixture.destroy();
+      await preview;
+
+      expect(signals[0].aborted).toBe(true);
+      expect(component['error']()).toBeNull();
+    });
   });
 });
 

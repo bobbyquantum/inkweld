@@ -207,7 +207,14 @@ export function guessMimeType(path: string): string {
   return mimeTypes[ext || ''] || 'application/octet-stream';
 }
 
-const WASM_MAGIC = [0x00, 0x61, 0x73, 0x6d]; // "\0asm"
+/**
+ * How the files begin that `frontend/scripts/compress-wasm.js` replaces with
+ * their Brotli-compressed bytes, by file ending.
+ */
+const COMPRESSED_ASSETS: Readonly<Record<string, readonly number[]>> = {
+  wasm: [0x00, 0x61, 0x73, 0x6d], // "\0asm"
+  ttf: [0x00, 0x01, 0x00, 0x00],
+};
 
 /** The part of Blob / BunFile this needs (the backend tsconfig's Blob type lacks slice). */
 interface SliceableFile {
@@ -215,19 +222,23 @@ interface SliceableFile {
 }
 
 /**
- * The Content-Encoding a `.wasm` asset needs. `frontend/scripts/compress-wasm.js`
- * replaces every WASM file with its Brotli-compressed bytes (Cloudflare Pages
- * has a 25 MB file limit), but builds that skip the script ship plain WASM.
- * Real WebAssembly always starts with the `\0asm` magic number, so anything
- * else is the compressed copy.
+ * The Content-Encoding an asset needs. `frontend/scripts/compress-wasm.js`
+ * replaces every WASM file (Cloudflare Pages has a 25 MB file limit) and every
+ * font for PDFs with its Brotli-compressed bytes, but builds that skip the
+ * script ship them as they are. Such a file always starts with the same four
+ * bytes, so anything else is the compressed copy.
  */
-export async function wasmContentEncoding(file: Blob | SliceableFile): Promise<'br' | undefined> {
+export async function assetContentEncoding(
+  relativePath: string,
+  file: Blob | SliceableFile
+): Promise<'br' | undefined> {
+  const start = COMPRESSED_ASSETS[relativePath.split('.').pop() ?? ''];
+  if (!start) return undefined;
   // Every Blob has slice() at runtime; the narrowing is only for the typing.
   const sliceable = file as SliceableFile;
-  const head = new Uint8Array(await sliceable.slice(0, WASM_MAGIC.length).arrayBuffer());
-  const isPlainWasm =
-    head.length === WASM_MAGIC.length && WASM_MAGIC.every((byte, i) => head[i] === byte);
-  return isPlainWasm ? undefined : 'br';
+  const head = new Uint8Array(await sliceable.slice(0, start.length).arrayBuffer());
+  const isPlain = head.length === start.length && start.every((byte, i) => head[i] === byte);
+  return isPlain ? undefined : 'br';
 }
 
 /**
@@ -284,10 +295,10 @@ export function acceptsBrotli(acceptEncoding: string | undefined): boolean {
 }
 
 /**
- * The response with an asset. A WASM file that the build replaced with its
- * compressed bytes is decompressed for a browser that doesn't accept Brotli.
- * Chromium refuses it otherwise, and then nobody can make a PDF on a server that
- * is reached over plain http, such as one in a home network.
+ * The response with an asset. A file that the build replaced with its compressed
+ * bytes is decompressed for a browser that doesn't accept Brotli. Chromium
+ * refuses it otherwise, and then nobody can make a PDF on a server that is
+ * reached over plain http, such as one in a home network.
  */
 export async function assetResponse(
   relativePath: string,
@@ -295,7 +306,7 @@ export async function assetResponse(
   file: Blob,
   acceptEncoding: string | undefined
 ): Promise<Response> {
-  const encoding = relativePath.endsWith('.wasm') ? await wasmContentEncoding(file) : undefined;
+  const encoding = await assetContentEncoding(relativePath, file);
   if (encoding && !acceptsBrotli(acceptEncoding)) {
     return new Response(await decompress(await file.arrayBuffer()), {
       headers: buildAssetHeaders(contentType, relativePath),

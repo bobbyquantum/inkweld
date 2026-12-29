@@ -81,6 +81,23 @@ defines the functions that the writers call (`doc-heading-N`, `doc-aligned`,
   and a block may be of a kind that isn't known here. Give each a form that
   Typst accepts, and leave no text out.
 
+### The program and its fonts
+
+- `TypstService` has every book set in a worker of its own, which ends with the
+  book: the memory of Typst never shrinks, and after a crash it can't be used
+  again. What `typst.worker.ts` imports can't use the DOM or `inject()`.
+- The markup asks for a font as `fonts("Lato")` (`typstFonts`). `chooseFonts`
+  (`typst-fonts.ts`) defines that function for each book: it looks at the text,
+  loads the fonts that it needs, and lists for each family who draws the letters
+  that it lacks. Left alone, Typst takes any loaded font that has a letter, such
+  as Arabic letters out of a font for formulas.
+- The fonts are listed in `scripts/publish-fonts.json`, with their addresses and
+  digests. Installing downloads them, and a build doesn't start without them.
+  They are TTF files, because Typst can't read woff2.
+- In a test, provide `createTypstMock()` (`src/testing/typst.mock.ts`) for
+  `TypstService` and look at its `book()`. Only `typst-app-files.spec.ts` runs
+  the program itself.
+
 ## Images
 
 A photo carries what the camera wrote in it, such as where it was taken, and an

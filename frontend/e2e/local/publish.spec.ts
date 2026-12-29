@@ -12,6 +12,8 @@
  * - Test B: drag-and-drop from the project tree (a folder + two documents)
  * - Test C: add everything lists a top-level folder as one item
  * - Tests D and E: PDFs of partly marked words, and of every kind of block
+ * - Test F: a PDF in several alphabets
+ * - Test G: no PDF without the typesetter, and one once it is there
  */
 import { type Page } from '@playwright/test';
 
@@ -509,5 +511,61 @@ test.describe('Local Publishing Workflow', () => {
     await expect(prose.locator('th[colspan="2"]')).toHaveText('Name');
 
     await makePdfOfEverything(page);
+  });
+
+  // ───────────────────────────────────────────────────────────────────────────
+  // Test F: other alphabets
+  // ───────────────────────────────────────────────────────────────────────────
+
+  test('loads the fonts that a PDF needs, and names the signs that none has', async ({
+    localPageWithProject: page,
+  }) => {
+    await openProjectFromGrid(page);
+    await page.waitForURL(/\/.+\/.+/);
+    await createDocumentElement(page, 'Greetings');
+    const prose = page.getByTestId('document-editor').locator('.ProseMirror');
+    await prose.click();
+    await page.keyboard.insertText('مرحبا, こんにちは, καλημέρα 𒀀');
+    await expect(prose).toContainText('καλημέρα');
+    const fonts: string[] = [];
+    page.on('request', request => {
+      const font = /\/assets\/fonts\/(.+)\.ttf$/.exec(request.url());
+      if (font) fonts.push(font[1]);
+    });
+
+    await makePdfOfEverything(page);
+
+    expect(fonts).toContain('noto-naskh-arabic-400-normal');
+    expect(fonts).toContain('noto-serif-jp-400-normal');
+    // Each of them is a few megabytes, so nobody gets one for nothing
+    expect(fonts).not.toContain('noto-serif-kr-400-normal');
+    expect(fonts).not.toContain('noto-emoji-400-normal');
+    await expect(page.getByTestId('publish-warnings')).toContainText(
+      'No font has these characters, so boxes stand in their place: 𒀀'
+    );
+  });
+
+  // ───────────────────────────────────────────────────────────────────────────
+  // Test G: a PDF that can't be made, and the next one
+  // ───────────────────────────────────────────────────────────────────────────
+
+  test('says why it has no PDF, and makes one once it can', async ({
+    localPageWithProject: page,
+  }) => {
+    const typesetter = '**/typst_ts_web_compiler_bg.wasm*';
+    await openProjectFromGrid(page);
+    await page.waitForURL(/\/.+\/.+/);
+    await createDocumentElement(page, 'Patience');
+
+    await page.route(typesetter, route => route.abort('failed'));
+    await expect(makePdfOfEverything(page)).rejects.toThrow(
+      "The part of Inkweld that makes PDFs couldn't be loaded."
+    );
+    await page.unroute(typesetter);
+    await page.getByRole('button', { name: 'Dismiss' }).click();
+    await expect(page.locator('.mat-mdc-snack-bar-label')).toHaveCount(0);
+
+    await generatePublication(page);
+    await expect(page.getByTestId('filename')).toContainText('.pdf');
   });
 });

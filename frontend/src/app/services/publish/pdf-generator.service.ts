@@ -3,7 +3,6 @@ import { forEachSequential } from '@inkweld/async';
 import { type Element, ElementType } from '@inkweld/index';
 import { TranslocoService } from '@jsverse/transloco';
 import { isPublishableByDefault } from '@models/scene-metadata';
-import { $typst, TypstSnippet } from '@myriaddreamin/typst.ts/contrib/snippet';
 import { trimHyphens } from '@utils/string-utils';
 import { isWorldbuildingType } from '@utils/worldbuilding.utils';
 import { BehaviorSubject, type Observable, Subject } from 'rxjs';
@@ -56,10 +55,16 @@ import {
   typesetPlan,
   typographyLanguageFor,
 } from './typography';
+import { TypstService } from './typst.service';
 import { typstDocument } from './typst-document';
 import { typstPicture } from './typst-picture';
 import { numberOr, typstColor } from './typst-style';
 import { escapeTypst, typstString } from './typst-text';
+import {
+  type TypesetBook,
+  TypesettingError,
+  type TypstBook,
+} from './typst-typesetter';
 import {
   type RenderedWorldbuildingEntry,
   type RenderedWorldbuildingField,
@@ -98,53 +103,40 @@ export interface PdfResult {
   error?: string;
 }
 
-/**
- * How long the font downloads may stand still before going without the rest.
- * They share the connection: on a slow one each can take a minute, and some
- * don't start until others are done.
- */
-const FONT_STALL_MS = 10_000;
+/** How many signs without a font are named in the warning about them. */
+const NAMED_SIGNS = 10;
 
 /**
- * Letters the bundled fonts don't have: anything past Western European, but
- * for a few that they do.
+ * Where the cover is for Typst. It has no file ending: Typst would go by that,
+ * and a cover can be a PNG or a JPEG.
  */
-const EXTRA_FONT_LETTER = /(?![ıŒœŌōŪū\u0080-\u00FF])[^\P{L}\p{ASCII}]/u;
+const COVER_PATH = '/cover';
 
-/**
- * Internal context for PDF generation state
- */
-/**
- * Where the cover image is mapped for Typst. Absolute, like every image
- * path: typst.ts compiles `mainContent` from a file in `/tmp`, so a relative
- * path would resolve under `/tmp` and never find the shadow file. It has no
- * file ending: Typst would go by that, and a cover can be a PNG or a JPEG.
- */
-const COVER_SHADOW_PATH = '/cover';
-
-/** Read a response to its end, reporting every piece that arrives. */
-function readAll(
-  response: Response,
-  onProgress: () => void
-): Promise<ArrayBuffer> {
-  const reporter = new TransformStream<Uint8Array, Uint8Array>({
-    transform: (piece, controller) => {
-      onProgress();
-      controller.enqueue(piece);
-    },
-  });
-  return new Response(response.body?.pipeThrough(reporter)).arrayBuffer();
-}
-
+/** A book in the making. A preview can be drawn while a file is generated. */
 interface PdfContext {
+  /** The rules of the book, which come before its text. */
+  rules: string;
   markup: string;
   options: PublishOptions;
+  /** Says when nobody waits for the book any more. */
+  signal: AbortSignal;
+  /** Tells somebody how far the work is. */
+  report: (progress: Partial<PdfProgress>) => void;
+  /** Language to typeset quotes/dashes for, or null to leave text as typed. */
+  typography: string | null;
   wordCount: number;
   chapterCount: number;
   /** The page style asks for two text columns. */
   twoColumns: boolean;
   /** Things left out of the book, shown to the user after publishing. */
   warnings: string[];
+  /** Whether there is a cover, at {@link COVER_PATH}. */
+  hasCover: boolean;
+  images: PdfImageAssets;
+  /** The images that were loaded, for the synchronous markup writers. */
+  resolvedImages: Map<string, PdfImageAsset>;
+  /** The files of the cover and the images, by their path in the markup. */
+  pictures: Map<string, Uint8Array>;
 }
 
 /** How a document stands in the book. */
@@ -159,62 +151,6 @@ interface Placement {
 
 /** The headings in a tab come next to that of the tab, the third level. */
 const TAB_OUTLINE_SHIFT = 3 - TAB_HEADING_LEVEL;
-
-/**
- * URLs of bundled font files preloaded into the Typst WASM compiler.
- *
- * **Format must be TTF/OTF.** The WASM compiler parses fonts via
- * `ttf-parser`, which rejects woff/woff2 silently — Typst then falls
- * back to its default Libertinus Serif and font-preset switching has no
- * visible effect. The `@fontsource/*` packages we use for browser CSS
- * only ship woff/woff2, so TTFs are downloaded by
- * `frontend/scripts/fetch-publish-fonts.mjs` during `bun install` and
- * placed in `frontend/public/assets/fonts/` (gitignored). Angular serves
- * `public/` as static assets, so they are reachable at the URLs below.
- *
- * Typst resolves the `font:` argument by matching the family name
- * embedded in the font file, so the URL list itself just needs to cover
- * every variant (regular / italic / bold / bold-italic) we want
- * available in PDF output without weight-synthesis or italic-faux
- * artefacts.
- *
- * Exported for testing — `publish-style.spec.ts` and the spec for this
- * service assert every URL points at a bundled family present in
- * `PUBLISH_FONT_TOKENS` and that the list contains exactly 4 variants
- * per family.
- */
-export const BUNDLED_TYPST_FONT_URLS: readonly string[] = [
-  // EB Garamond (serifBook)
-  'assets/fonts/eb-garamond-latin-400-normal.ttf',
-  'assets/fonts/eb-garamond-latin-400-italic.ttf',
-  'assets/fonts/eb-garamond-latin-700-normal.ttf',
-  'assets/fonts/eb-garamond-latin-700-italic.ttf',
-  // Source Serif 4 (serifClassic)
-  'assets/fonts/source-serif-4-latin-400-normal.ttf',
-  'assets/fonts/source-serif-4-latin-400-italic.ttf',
-  'assets/fonts/source-serif-4-latin-700-normal.ttf',
-  'assets/fonts/source-serif-4-latin-700-italic.ttf',
-  // Source Sans 3 (sansClean)
-  'assets/fonts/source-sans-3-latin-400-normal.ttf',
-  'assets/fonts/source-sans-3-latin-400-italic.ttf',
-  'assets/fonts/source-sans-3-latin-700-normal.ttf',
-  'assets/fonts/source-sans-3-latin-700-italic.ttf',
-  // Lato (sansHumanist)
-  'assets/fonts/lato-latin-400-normal.ttf',
-  'assets/fonts/lato-latin-400-italic.ttf',
-  'assets/fonts/lato-latin-700-normal.ttf',
-  'assets/fonts/lato-latin-700-italic.ttf',
-  // Source Code Pro (mono)
-  'assets/fonts/source-code-pro-latin-400-normal.ttf',
-  'assets/fonts/source-code-pro-latin-400-italic.ttf',
-  'assets/fonts/source-code-pro-latin-700-normal.ttf',
-  'assets/fonts/source-code-pro-latin-700-italic.ttf',
-  // Courier Prime (serifManuscript)
-  'assets/fonts/courier-prime-latin-400-normal.ttf',
-  'assets/fonts/courier-prime-latin-400-italic.ttf',
-  'assets/fonts/courier-prime-latin-700-normal.ttf',
-  'assets/fonts/courier-prime-latin-700-italic.ttf',
-];
 
 /**
  * PDF Generator Service using Typst
@@ -236,14 +172,7 @@ export class PdfGeneratorService {
   private readonly worldbuildingRenderer = inject(
     WorldbuildingPublishRendererService
   );
-
-  /** Whether this run has a cover, mapped at {@link COVER_SHADOW_PATH}. */
-  private hasCover = false;
-
-  /** Images registered with Typst for the current run. */
-  private imageAssets: PdfImageAssets | null = null;
-  /** Registered images by source, for the synchronous markup writers. */
-  private readonly resolvedImages = new Map<string, PdfImageAsset>();
+  private readonly typst = inject(TypstService);
 
   private readonly progressSubject = new BehaviorSubject<PdfProgress>({
     phase: PdfPhase.Idle,
@@ -254,245 +183,164 @@ export class PdfGeneratorService {
   });
 
   private readonly completeSubject = new Subject<PdfResult>();
-  private isCancelled = false;
-  private isInitialized = false;
+  /** Cancels the file that is being generated. */
+  private generation = new AbortController();
 
   readonly progress$: Observable<PdfProgress> =
     this.progressSubject.asObservable();
   readonly complete$: Observable<PdfResult> =
     this.completeSubject.asObservable();
 
-  private initTypst(): void {
-    if (this.isInitialized) return;
-
-    try {
-      // Use local WASM modules for offline capability
-      $typst.setCompilerInitOptions({
-        getModule: () => 'assets/wasm/typst_ts_web_compiler_bg.wasm',
-      });
-      $typst.setRendererInitOptions({
-        getModule: () => 'assets/wasm/typst_ts_renderer_bg.wasm',
-      });
-      // Preload bundled fonts so the PDF compiler can resolve every family
-      // listed in PUBLISH_FONT_TOKENS without requiring network access.
-      // Files are copied to /assets/fonts/ at build time (see angular.json).
-      // The PWA service worker prefetches them like any other asset, so
-      // subsequent visits and offline use both work.
-      $typst.use(
-        // Typst's own fonts cover scripts the bundled Latin files don't, but
-        // come from a CDN. They are a bonus: without this the compiler loads
-        // them itself and fails when offline or when the CDN is blocked.
-        // The fetcher is used for the bundled fonts below as well.
-        TypstSnippet.preloadFontAssets({
-          assets: ['text'],
-          fetcher: input => this.fetchFont(input),
-        }),
-        TypstSnippet.preloadFonts([...BUNDLED_TYPST_FONT_URLS])
-      );
-      this.isInitialized = true;
-    } catch (error: unknown) {
-      const errorMessage =
-        error instanceof Error ? error.message : String(error);
-      if (errorMessage.includes('initialized')) {
-        this.isInitialized = true;
-        return;
-      }
-      this.logger.error('PdfGenerator', 'Failed to initialize Typst', error);
-      throw error;
-    }
-  }
-
-  /** Font files that arrived, and those that did not. */
-  private readonly fonts = { loaded: 0, missing: 0 };
-
-  /** When a piece of any font last arrived. */
-  private lastFontProgress = 0;
-
-  /** Fetch a font for the compiler, or an empty file when it can't be had. */
-  private async fetchFont(input: string | URL | Request): Promise<Response> {
-    const stalled = new AbortController();
-    const onProgress = (): void => {
-      this.lastFontProgress = Date.now();
-    };
-    onProgress();
-    const watch = setInterval(() => {
-      if (Date.now() - this.lastFontProgress >= FONT_STALL_MS) stalled.abort();
-    }, 1000);
-    try {
-      const response = await fetch(input, { signal: stalled.signal });
-      // A server may answer a missing file with the app's own page.
-      const type = response.headers.get('content-type') ?? '';
-      if (response.ok && !type.startsWith('text/html')) {
-        // Read it here: a font that breaks off part-way did not arrive.
-        const font = await readAll(response, onProgress);
-        this.fonts.loaded++;
-        return new Response(font);
-      }
-    } catch {
-      // Offline or blocked; the other fonts may be enough.
-    } finally {
-      clearInterval(watch);
-    }
-    this.fonts.missing++;
-    return new Response(new Uint8Array());
-  }
-
-  /** The compiler sets a book without any fonts as blank pages. */
-  private assertFontsLoaded(): void {
-    if (this.fonts.missing > 0 && this.fonts.loaded === 0) {
-      throw new Error(
-        'No fonts could be loaded, so the PDF would have no text. Check your connection, then reload the page.'
-      );
-    }
-  }
-
   cancel(): void {
-    this.isCancelled = true;
+    this.generation.abort();
     this.updateProgress({
       phase: PdfPhase.Idle,
       message: 'Generation cancelled',
     });
   }
 
-  /** Language to typeset quotes/dashes for, or null to leave text as typed. */
-  private typography: string | null = null;
-
   async generatePdf(sourcePlan: PublishPlan): Promise<PdfResult> {
     const plan = typesetPlan(sourcePlan);
-    this.isCancelled = false;
-    this.hasCover = false;
-    this.resetImages();
-    this.typography = typographyLanguageFor(plan);
-    const startTime = Date.now();
-    const result: PdfResult = {
-      success: false,
-      warnings: [],
-    };
+    this.generation = new AbortController();
+    const ctx = this.createContext(plan, this.generation.signal, progress =>
+      this.updateProgress(progress)
+    );
+    const result: PdfResult = { success: false, warnings: ctx.warnings };
 
     try {
-      this.updateProgress({
-        phase: PdfPhase.Initializing,
-        overallProgress: 5,
-        message: 'Initializing Typst...',
-        totalItems: plan.items.length,
-        completedItems: 0,
-      });
-
-      this.initTypst();
-
-      // Load cover image if enabled
-      if (plan.options.includeCover) {
-        await this.loadCoverImage(result.warnings);
-      }
-
-      this.updateProgress({
-        phase: PdfPhase.GeneratingPdf,
-        overallProgress: 10,
-        message: 'Processing content...',
-      });
-
-      const ctx = this.createContext(plan);
-
-      // Process content into Typst markup
-      await this.processContent(plan, ctx, result);
-
-      if (this.isCancelled) {
-        result.error = 'Generation cancelled';
-        this.completeSubject.next(result);
-        return result;
-      }
-
-      this.updateProgress({
-        phase: PdfPhase.GeneratingPdf,
-        overallProgress: 80,
-        message: 'Compiling PDF...',
-      });
-
-      // Compile to PDF
-      this.logger.debug(
-        'PdfGenerator',
-        'Compiling Typst markup:\n' + ctx.markup
-      );
-      const pdfData = await $typst.pdf({ mainContent: ctx.markup });
-      if (this.isCancelled) {
-        result.error = 'Generation cancelled';
-        this.completeSubject.next(result);
-        return result;
-      }
-      this.assertFontsLoaded();
-      if (this.fonts.missing > 0 && EXTRA_FONT_LETTER.test(ctx.markup)) {
-        result.warnings.push(
-          this.transloco.translate('publish.complete.missingFonts')
-        );
-      }
-      if (!pdfData) {
-        throw new Error('Typst compilation failed to produce PDF data');
-      }
-      this.logger.debug(
-        'PdfGenerator',
-        `PDF compiled successfully, size: ${pdfData.length}`
-      );
-
-      const blob = new Blob([new Uint8Array(pdfData)], {
-        type: 'application/pdf',
-      });
-
-      result.success = true;
-      result.file = blob;
-      result.filename = this.generateFilename(plan.metadata.title);
-      result.stats = {
-        wordCount: ctx.wordCount,
-        chapterCount: ctx.chapterCount,
-        documentCount: plan.items.filter(
-          i => i.type === PublishPlanItemType.Element
-        ).length,
-        fileSize: blob.size,
-        generationTimeMs: Date.now() - startTime,
-      };
-
-      this.updateProgress({
-        phase: PdfPhase.Complete,
-        overallProgress: 100,
-        message: `PDF generated: ${this.formatFileSize(blob.size)}`,
-      });
-
-      this.completeSubject.next(result);
-      return result;
+      await this.makeFile(plan, ctx, result);
     } catch (error: unknown) {
-      console.error('PDF Generation Error:', error);
-      if (error instanceof Error && error.stack) {
-        console.error('Error Stack:', error.stack);
+      if (ctx.signal.aborted) {
+        result.error = 'Generation cancelled';
+      } else {
+        this.logger.error('PdfGenerator', 'Generation failed', error);
+        result.error = this.explain(error);
+        ctx.report({ phase: PdfPhase.Error, message: result.error });
       }
-      this.logger.error('PdfGenerator', 'Generation failed', error);
-      result.error = error instanceof Error ? error.message : String(error);
+    }
+    this.completeSubject.next(result);
+    return result;
+  }
 
-      this.updateProgress({
-        phase: PdfPhase.Error,
-        message: result.error,
-      });
+  private async makeFile(
+    plan: PublishPlan,
+    ctx: PdfContext,
+    result: PdfResult
+  ): Promise<void> {
+    const startTime = Date.now();
+    ctx.report({
+      phase: PdfPhase.Initializing,
+      overallProgress: 5,
+      message: 'Processing content...',
+      totalItems: plan.items.length,
+      completedItems: 0,
+    });
+    await this.processContent(plan, ctx);
 
-      this.completeSubject.next(result);
-      return result;
+    ctx.report({
+      phase: PdfPhase.GeneratingPdf,
+      overallProgress: 80,
+      message: 'Compiling PDF...',
+    });
+    const book = await this.typst.typeset(
+      this.bookOf(plan, ctx),
+      'pdf',
+      ctx.signal
+    );
+    this.warnAboutMissingSigns(book, ctx.warnings);
+
+    result.success = true;
+    result.file = new Blob([new Uint8Array(book.content)], {
+      type: 'application/pdf',
+    });
+    result.filename = this.generateFilename(plan.metadata.title);
+    result.stats = {
+      wordCount: ctx.wordCount,
+      chapterCount: ctx.chapterCount,
+      documentCount: plan.items.filter(
+        i => i.type === PublishPlanItemType.Element
+      ).length,
+      fileSize: result.file.size,
+      generationTimeMs: Date.now() - startTime,
+    };
+    ctx.report({
+      phase: PdfPhase.Complete,
+      overallProgress: 100,
+      message: `PDF generated: ${this.formatFileSize(result.file.size)}`,
+    });
+  }
+
+  private bookOf(plan: PublishPlan, ctx: PdfContext): TypstBook {
+    this.logger.debug(
+      'PdfGenerator',
+      'Compiling Typst markup:\n' + ctx.rules + ctx.markup
+    );
+    return {
+      rules: ctx.rules,
+      text: ctx.markup,
+      language: plan.metadata.language,
+      pictures: ctx.pictures,
+    };
+  }
+
+  private warnAboutMissingSigns(
+    { missingFonts, missingSigns }: TypesetBook,
+    warnings: string[]
+  ): void {
+    if (missingFonts.length > 0) {
+      warnings.push(
+        this.transloco.translate('publish.complete.missingFonts', {
+          fonts: missingFonts.join(', '),
+        })
+      );
+    }
+    if (missingSigns.length > 0) {
+      const named = missingSigns.slice(0, NAMED_SIGNS).join(' ');
+      const more = missingSigns.length > NAMED_SIGNS ? ' …' : '';
+      warnings.push(
+        this.transloco.translate('publish.complete.missingSigns', {
+          signs: named + more,
+        })
+      );
     }
   }
 
-  private createContext(plan: PublishPlan): PdfContext {
+  /** Why there is no book, in words for the person who waits for it. */
+  private explain(error: unknown): string {
+    if (!(error instanceof TypesettingError)) {
+      return error instanceof Error ? error.message : String(error);
+    }
+    const { failure, message, pages } = error;
+    return this.transloco.translate(`publish.complete.failed.${failure}`, {
+      reason: message,
+      pages,
+    });
+  }
+
+  private createContext(
+    plan: PublishPlan,
+    signal: AbortSignal,
+    report: PdfContext['report']
+  ): PdfContext {
+    const pictures = new Map<string, Uint8Array>();
     return {
-      markup: this.getTypstTemplate(plan),
+      rules:
+        this.typstEmitter.emitDocumentInfo(plan.metadata) +
+        this.typstEmitter.emitPreamble(plan.styles),
+      markup: '',
       options: plan.options,
+      signal,
+      report,
+      typography: typographyLanguageFor(plan),
       wordCount: 0,
       chapterCount: 0,
       twoColumns: this.styleResolver.resolvePage(plan.styles).columns === 2,
       warnings: [],
+      hasCover: false,
+      images: this.createImageAssets(pictures),
+      resolvedImages: new Map(),
+      pictures,
     };
-  }
-
-  /** The rules and functions of the book, which come before its text. */
-  private getTypstTemplate(plan: PublishPlan): string {
-    return (
-      this.typstEmitter.emitDocumentInfo(plan.metadata) +
-      this.typstEmitter.emitPreamble(plan.styles)
-    );
   }
 
   private updateProgress(updates: Partial<PdfProgress>): void {
@@ -500,33 +348,33 @@ export class PdfGeneratorService {
     this.progressSubject.next({ ...current, ...updates });
   }
 
-  private async loadCoverImage(warnings: string[]): Promise<void> {
-    let bytes: ArrayBuffer | undefined;
+  private async loadCoverImage(ctx: PdfContext): Promise<void> {
     try {
-      const cover = await this.bookCover.load(warnings);
-      bytes = await cover?.arrayBuffer();
+      const cover = await this.bookCover.load(ctx.warnings);
+      if (!cover) return;
+      ctx.pictures.set(COVER_PATH, new Uint8Array(await cover.arrayBuffer()));
+      ctx.hasCover = true;
     } catch (error) {
       this.logger.warn('PdfGenerator', 'Failed to load cover image', error);
     }
-    if (!bytes) return;
-    await $typst.mapShadow(COVER_SHADOW_PATH, new Uint8Array(bytes));
-    this.hasCover = true;
   }
 
   private async processContent(
     plan: PublishPlan,
-    ctx: PdfContext,
-    result: PdfResult
+    ctx: PdfContext
   ): Promise<void> {
+    if (plan.options.includeCover) await this.loadCoverImage(ctx);
+
     const elements = typesetElements(
       this.projectStateService.elements(),
-      this.typography
+      ctx.typography
     );
     let chapterNumber = 0;
     let processedCount = 0;
 
-    this.updateProgress({
+    ctx.report({
       phase: PdfPhase.ProcessingContent,
+      overallProgress: 10,
       message: `Processing content (0/${plan.items.length})...`,
     });
 
@@ -535,9 +383,8 @@ export class PdfGeneratorService {
     // Sequential: the Typst markup is built in plan order and chapter numbers
     // depend on the items before them.
     await forEachSequential(plan.items, async item => {
-      if (this.isCancelled) return;
-
-      this.updateProgress({
+      ctx.signal.throwIfAborted();
+      ctx.report({
         detail: `Processing item ${processedCount + 1}...`,
         completedItems: processedCount,
       });
@@ -552,18 +399,18 @@ export class PdfGeneratorService {
       } catch (error) {
         const errorMsg =
           error instanceof Error ? error.message : 'Unknown error';
-        result.warnings.push(`Error processing item: ${errorMsg}`);
+        ctx.warnings.push(`Error processing item: ${errorMsg}`);
         this.logger.warn('PdfGenerator', `Error processing item`, error);
       }
 
       processedCount++;
       const progress = 10 + (processedCount / plan.items.length) * 60;
-      this.updateProgress({
+      ctx.report({
         overallProgress: Math.round(progress),
         message: `Processing content (${processedCount}/${plan.items.length})...`,
       });
     });
-    result.warnings.push(...ctx.warnings);
+    ctx.signal.throwIfAborted();
   }
 
   private async processItem(
@@ -630,7 +477,7 @@ export class PdfGeneratorService {
   ): Promise<void> {
     const entries = typesetEntries(
       await this.worldbuildingRenderer.renderItem(item, elements),
-      this.typography
+      ctx.typography
     );
     if (entries.length === 0) return;
     await this.registerImages(
@@ -641,7 +488,8 @@ export class PdfGeneratorService {
           background?.type === 'image' ? background.src : undefined,
           ...entry.tabs.map(tab => tab.canvasImage),
         ];
-      })
+      }),
+      ctx
     );
     if (item.title) {
       ctx.markup += `#pagebreak(weak: true)\n`;
@@ -660,10 +508,10 @@ export class PdfGeneratorService {
     const parts: string[] = [];
     const titleArg = `[${escapeTypst(entry.title)}]`;
     const body: string[] = [];
-    // The identity image was registered with Typst in processWorldbuilding;
-    // one that failed to load is simply left out.
+    // The identity image was registered in processWorldbuilding; one that
+    // failed to load is simply left out.
     const image = entry.imageRef
-      ? this.resolvedImages.get(entry.imageRef)
+      ? ctx.resolvedImages.get(entry.imageRef)
       : undefined;
     const description = entry.description
       ? `#emph[${escapeTypst(entry.description)}]`
@@ -678,7 +526,7 @@ export class PdfGeneratorService {
       const tabBody = await this.renderWorldbuildingTabTypst(entry, tab, ctx);
       body.push(`#wb-tab([${escapeTypst(tab.label)}], [\n${tabBody}\n])`);
     });
-    const fillArg = this.entryBackgroundArgs(entry);
+    const fillArg = this.entryBackgroundArgs(entry, ctx);
     parts.push(
       `#wb-entry(${titleArg}, [\n${body.join('\n')}\n]${fillArg})\n\n`
     );
@@ -696,15 +544,15 @@ export class PdfGeneratorService {
         tab.proseDocumentId,
         {
           name: `${entry.title}: ${tab.label}`,
-          typography: this.typography,
+          typography: ctx.typography,
           headingLevel: TAB_HEADING_LEVEL + 1,
           warnings: ctx.warnings,
         },
-        content => this.documentMarkup(content, TAB_OUTLINE_SHIFT)
+        content => this.documentMarkup(content, ctx, TAB_OUTLINE_SHIFT)
       );
     }
     if (tab.canvasImage) {
-      const canvas = this.resolvedImages.get(tab.canvasImage);
+      const canvas = ctx.resolvedImages.get(tab.canvasImage);
       return canvas
         ? typstPicture(canvas, { alt: `${entry.title}: ${tab.label}` })
         : '';
@@ -727,7 +575,10 @@ export class PdfGeneratorService {
    * Extra `wb-entry` arguments for an entry's authored content background:
    * a colour or gradient fill, or an image. Empty when it has none.
    */
-  private entryBackgroundArgs(entry: RenderedWorldbuildingEntry): string {
+  private entryBackgroundArgs(
+    entry: RenderedWorldbuildingEntry,
+    ctx: PdfContext
+  ): string {
     const background = printBackground(entry.appearance?.content);
     if (!background) return '';
     if (background.type === 'color') {
@@ -739,7 +590,7 @@ export class PdfGeneratorService {
     }
     // An image is drawn behind the entry under a light veil, like the
     // editor's auto-adjusted image, so the text stays readable.
-    const image = this.resolvedImages.get(background.src);
+    const image = ctx.resolvedImages.get(background.src);
     return image ? `, bg-image: ${typstString(image.path)}` : '';
   }
 
@@ -824,7 +675,7 @@ export class PdfGeneratorService {
 
       // Sequential: markup is appended in reading order.
       await forEachSequential(children, async child => {
-        if (this.isCancelled) return;
+        if (ctx.signal.aborted) return;
         if (
           child.type === ElementType.Item &&
           isPublishableByDefault(child.metadata)
@@ -942,17 +793,17 @@ export class PdfGeneratorService {
    * whether or not the plan has a title page.
    */
   private generateFullBleedCover(ctx: PdfContext): void {
-    if (!this.hasCover || !ctx.options.coverFullBleed) return;
+    if (!ctx.hasCover || !ctx.options.coverFullBleed) return;
     ctx.markup += `#page(margin: 0pt, columns: 1, header: none, footer: none)[#image(${typstString(
-      COVER_SHADOW_PATH
+      COVER_PATH
     )}, width: 100%, height: 100%, fit: "cover")]\n\n`;
   }
 
   private generateTitlePage(metadata: PublishMetadata, ctx: PdfContext): void {
-    const showsCover = this.hasCover && !ctx.options.coverFullBleed;
+    const showsCover = ctx.hasCover && !ctx.options.coverFullBleed;
     const lines = [
       ...(showsCover
-        ? [`#image(${typstString(COVER_SHADOW_PATH)}, width: 60%)`, '#v(2em)']
+        ? [`#image(${typstString(COVER_PATH)}, width: 60%)`, '#v(2em)']
         : ['#v(4em)']),
       `#text(size: 28pt, weight: "bold")[${escapeTypst(metadata.title)}]`,
       ...(metadata.subtitle
@@ -1011,13 +862,15 @@ export class PdfGeneratorService {
     let ownTitle = '';
     const text = await this.documentText.print(
       elementId,
-      { name, typography: this.typography, warnings: ctx.warnings },
+      { name, typography: ctx.typography, warnings: ctx.warnings },
       content => {
         const opening = content.find(node => plainTextOf(node) !== '');
-        if (opening?.type !== 'heading') return this.documentMarkup(content);
+        if (opening?.type !== 'heading') {
+          return this.documentMarkup(content, ctx);
+        }
         ownTitle = plainTextOf(opening);
         const level = Math.trunc(Number(opening.attrs?.['level'])) || 1;
-        return this.documentMarkup(content, 1 - level);
+        return this.documentMarkup(content, ctx, 1 - level);
       }
     );
     const heading = isChapter ? headingOver(text, title, name) : title;
@@ -1034,12 +887,13 @@ export class PdfGeneratorService {
 
   private async documentMarkup(
     content: DocumentNode[],
+    ctx: PdfContext,
     outlineShift?: number
   ): Promise<string> {
-    await this.registerImages(collectImageSources(content));
+    await this.registerImages(collectImageSources(content), ctx);
     return typstDocument(
       keepEmptyLines(content),
-      src => this.resolvedImages.get(src),
+      src => ctx.resolvedImages.get(src),
       outlineShift
     );
   }
@@ -1060,37 +914,34 @@ export class PdfGeneratorService {
     );
   }
 
-  /** Start a run with no images registered. */
-  private resetImages(): void {
-    this.resolvedImages.clear();
-    this.imageAssets = new PdfImageAssets(
+  /** @param pictures Gets the file of every image that is loaded. */
+  private createImageAssets(pictures: Map<string, Uint8Array>): PdfImageAssets {
+    return new PdfImageAssets(
       async mediaId => {
         const project = this.projectStateService.project();
         if (!project) return null;
         const projectKey = `${project.username}/${project.slug}`;
         return (await this.localStorage.getMedia(projectKey, mediaId)) ?? null;
       },
-      async (path, bytes) => {
-        await $typst.mapShadow(path, bytes);
+      (path, bytes) => {
+        pictures.set(path, bytes);
       }
     );
   }
 
   /**
-   * Load the given image sources and register them with Typst, so the
-   * (synchronous) markup writers can refer to them. Sources that cannot be
-   * loaded are skipped.
+   * Load the given image sources, so the (synchronous) markup writers can
+   * refer to them. Sources that cannot be loaded are skipped.
    */
   private async registerImages(
-    sources: readonly (string | undefined)[]
+    sources: readonly (string | undefined)[],
+    { images, resolvedImages }: PdfContext
   ): Promise<void> {
-    const assets = this.imageAssets;
-    if (!assets) return;
     const unique = [...new Set(sources.filter((s): s is string => !!s))];
     await Promise.all(
       unique.map(async src => {
-        const asset = await assets.register(src);
-        if (asset) this.resolvedImages.set(src, asset);
+        const asset = await images.register(src);
+        if (asset) resolvedImages.set(src, asset);
       })
     );
   }
@@ -1172,28 +1023,26 @@ export class PdfGeneratorService {
   }
 
   /**
-   * Render a preview of the plan as inline SVG using Typst WASM.
-   * Returns an SVG markup string suitable for direct DOM injection.
+   * Render a preview of the plan as inline SVG. Returns an SVG markup string
+   * suitable for direct DOM injection.
+   *
+   * @param signal Stops the work. The promise is then rejected with its reason.
    */
-  async renderSvgPreview(sourcePlan: PublishPlan): Promise<string> {
+  async renderSvgPreview(
+    sourcePlan: PublishPlan,
+    signal: AbortSignal
+  ): Promise<string> {
     const plan = typesetPlan(sourcePlan);
-    this.typography = typographyLanguageFor(plan);
-    this.isCancelled = false;
-    this.initTypst();
-    this.hasCover = false;
-    this.resetImages();
-
-    const result: PdfResult = { success: false, warnings: [] };
-    if (plan.options.includeCover) {
-      await this.loadCoverImage(result.warnings);
+    // The progress belongs to the file that may be generated at the same time.
+    const ctx = this.createContext(plan, signal, () => undefined);
+    try {
+      await this.processContent(plan, ctx);
+      const book = this.bookOf(plan, ctx);
+      return (await this.typst.typeset(book, 'svg', signal)).content;
+    } catch (error) {
+      signal.throwIfAborted();
+      throw new Error(this.explain(error), { cause: error });
     }
-
-    const ctx = this.createContext(plan);
-    await this.processContent(plan, ctx, result);
-
-    const svg = await $typst.svg({ mainContent: ctx.markup });
-    this.assertFontsLoaded();
-    return svg;
   }
 
   private generateFilename(title: string): string {

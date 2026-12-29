@@ -19,13 +19,6 @@ import { provideZonelessChangeDetection, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { type Element, ElementType, type Project } from '@inkweld/index';
 import { createDefaultPublishStyles } from '@models/publish-style';
-// Import $typst from BOTH the bare module and the /contrib/snippet sub-path so
-// we can defensively re-patch the same surfaces pdf-generator.service.spec.ts
-// patches. Under `isolate: false` the shared module cache occasionally hands
-// us a non-mocked $typst.pdf, which causes a hard "Typst compilation failed
-// to produce PDF data" error in PdfGeneratorService.
-import { $typst } from '@myriaddreamin/typst.ts';
-import { $typst as $typstSnippet } from '@myriaddreamin/typst.ts/contrib/snippet';
 import { CoverSourceService } from '@services/project/cover-source.service';
 import { base64ToBlob } from '@utils/base64-utils';
 import JSZip from 'jszip';
@@ -33,6 +26,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createCoverSourceMock } from '../../../testing/cover-source.mock';
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
+import { createTypstMock } from '../../../testing/typst.mock';
 import {
   ChapterNumbering,
   PublishFormat,
@@ -49,6 +43,7 @@ import { EpubGeneratorService } from './epub-generator.service';
 import { HtmlGeneratorService } from './html-generator.service';
 import { MarkdownGeneratorService } from './markdown-generator.service';
 import { PdfGeneratorService } from './pdf-generator.service';
+import { TypstService } from './typst.service';
 import {
   type RenderedWorldbuildingEntry,
   WorldbuildingPublishRendererService,
@@ -346,13 +341,6 @@ function configure(extra: unknown[] = []) {
     ],
   });
   return mocks;
-}
-
-/** The markup of a PDF, from the logger: the $typst mock is not reliable. */
-function typstMarkup(mocks: ReturnType<typeof makeMocks>): string {
-  return (mocks.logger.debug.mock.calls as unknown[][])
-    .map(args => String(args[1]))
-    .find(message => message.startsWith('Compiling Typst markup:'))!;
 }
 
 // ---------------------------------------------------------------------------
@@ -823,33 +811,15 @@ describe('EpubGeneratorService – worldbuilding paths', () => {
 
 describe('PdfGeneratorService – worldbuilding + chapter numbering', () => {
   let mocks: ReturnType<typeof makeMocks>;
+  let typst: ReturnType<typeof createTypstMock>;
   let service: PdfGeneratorService;
 
   beforeEach(() => {
-    // Re-patch $typst on both module surfaces — see import-block comment.
-    const setupCompiler = vi.fn().mockReturnValue(undefined);
-    const setupRenderer = vi.fn().mockReturnValue(undefined);
-    const pdfFn = vi.fn().mockResolvedValue(new Uint8Array([1, 2, 3]));
-    const mapShadowFn = vi.fn().mockResolvedValue(undefined);
-    const svgFn = vi.fn().mockResolvedValue('<svg></svg>');
-    const useFn = vi.fn().mockReturnValue(undefined);
-    for (const target of [$typst, $typstSnippet] as any[]) {
-      target.setCompilerInitOptions = setupCompiler;
-      target.setRendererInitOptions = setupRenderer;
-      target.pdf = pdfFn;
-      target.mapShadow = mapShadowFn;
-      target.svg = svgFn;
-      target.use = useFn;
-    }
-    // Stub fetch so any data/asset fetches in the service succeed.
-    vi.stubGlobal(
-      'fetch',
-      vi.fn().mockResolvedValue({
-        ok: true,
-        arrayBuffer: () => Promise.resolve(new ArrayBuffer(0)),
-      })
-    );
-    mocks = configure([PdfGeneratorService]);
+    typst = createTypstMock();
+    mocks = configure([
+      PdfGeneratorService,
+      { provide: TypstService, useValue: typst },
+    ]);
     service = TestBed.inject(PdfGeneratorService);
   });
 
@@ -871,17 +841,18 @@ describe('PdfGeneratorService – worldbuilding + chapter numbering', () => {
   it('renders prose and canvas tabs below their headings', async () => {
     serveTabs(mocks);
     // The canvas arrives as a data URL, which is read with fetch.
-    vi.mocked(fetch).mockResolvedValue({
-      ok: true,
-      arrayBuffer: () => Promise.resolve(new ArrayBuffer(0)),
-      blob: () => Promise.resolve(base64ToBlob(PIXEL_PNG)),
-    } as Response);
+    vi.stubGlobal('fetch', () =>
+      Promise.resolve({
+        ok: true,
+        blob: () => Promise.resolve(base64ToBlob(PIXEL_PNG)),
+      })
+    );
 
     const result = await service.generatePdf(
       wbItemPlan(PublishFormat.PDF_SIMPLE)
     );
     expect(result.success).toBe(true);
-    const tabs = typstMarkup(mocks).split('#wb-tab(').slice(1);
+    const tabs = typst.book().text.split('#wb-tab(').slice(1);
 
     expect(tabs).toHaveLength(3);
     expect(tabs[0]).toContain('#wb-fields(');
@@ -897,7 +868,7 @@ describe('PdfGeneratorService – worldbuilding + chapter numbering', () => {
     mocks.wbRenderer.renderItem.mockResolvedValue([QUOTES_ENTRY]);
 
     await service.generatePdf(wbItemPlan(PublishFormat.PDF_SIMPLE));
-    const markup = typstMarkup(mocks);
+    const markup = typst.book().text;
 
     expect(markup).toContain('“Never,” said Ada.');
     expect(markup).toContain('Ada’s basics');

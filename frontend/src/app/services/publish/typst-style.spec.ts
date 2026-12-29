@@ -40,10 +40,10 @@ describe('the styles of a plan in Typst', () => {
   });
 
   it.each([
-    ['serifBook', '("EB Garamond",)'],
-    ['mono', '("Source Code Pro",)'],
-    [undefined, '("Source Serif 4",)'],
-    ['no such font', '("Source Serif 4",)'],
+    ['serifBook', 'fonts("EB Garamond")'],
+    ['mono', 'fonts("Source Code Pro")'],
+    [undefined, 'fonts("Source Serif 4")'],
+    ['no such font', 'fonts("Source Serif 4")'],
   ])('sets the font %s in %s', (token, expected) => {
     expect(typstFont(token as TextStyle['font'])).toBe(expected);
   });
@@ -87,7 +87,7 @@ describe('the styles of a plan in Typst', () => {
         color: '#123456',
         letterSpacing: 0.1,
       },
-      'font: ("Source Sans 3",), size: 11pt, weight: "semibold", style: "italic", fill: rgb("#123456"), tracking: 0.1em',
+      'font: fonts("Source Sans 3"), size: 11pt, weight: "semibold", style: "italic", fill: rgb("#123456"), tracking: 0.1em',
     ],
     // What a style doesn't say, its text takes from the text around it. What it
     // does say, counts also within a bold or an italic one.

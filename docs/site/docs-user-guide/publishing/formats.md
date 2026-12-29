@@ -29,6 +29,10 @@ Print-ready document typeset with Typst, running in your browser. Suitable for p
 
 The table of contents lists each chapter by its title: the heading that the chapter begins with, or else the one that the plan prints above it, or else its name. Titles and headings are marked as such in the file, so its bookmarks lead to every chapter and a screen reader can go from one heading to the next.
 
+Text in other alphabets and scripts is printed too, among them Greek, Cyrillic, Arabic, Hebrew, Devanagari, Thai, Chinese, Japanese and Korean, as well as symbols and emoji, which are in black and white. If the font that you chose doesn't have a letter, it comes from another font that Inkweld brings along. Chinese, Japanese and Korean write some characters differently, so give a book in one of them its **Language** in the plan (`zh-Hans`, `zh-Hant`, `ja` or `ko`). If no font has a character, a box stands in its place, and the dialog names it after publishing.
+
+A PDF can have about 1,900 pages. Split a longer book into two plans, or publish it as an EPUB.
+
 ### HTML
 
 Single-file web output (shown in the format picker as **HTML (Single Page)**). Viewable in any browser. Includes embedded styling.
@@ -91,7 +95,7 @@ A small image, such as an ornament, stays in its line of text. A larger one stan
 Exports are generated entirely in your browser:
 
 - If you own the project and are connected to a server, the finished file is also uploaded there (private until you share it)
-- Works offline in every format, if the content is already on this device
+- Works offline in every format, if the content is already on this device. For PDFs, make one while you are connected first: Inkweld then downloads the program for it and the fonts that the book needs, and keeps them
 - Fast processing
 - Privacy preserved
 

@@ -6,9 +6,10 @@
  * rather than twenty-four.
  *
  * The result is committed, because the Worker and the binary have to be able to
- * build without the frontend. Run this only when the fonts change: it needs
- * `frontend/public/assets/fonts`, which `bun install` fetches, and it checks each
- * face against `frontend/scripts/font-digests.json`.
+ * build without a download. Run this only when the fonts change. It downloads
+ * them from the addresses in `canvas-fonts.json` and checks each against its
+ * digest there. These are the Latin files of Google Fonts, not those that the
+ * app has for PDFs: they are larger, and a Worker may not be.
  *
  * Usage: bun run scripts/build-canvas-font-pack.ts
  */
@@ -19,13 +20,15 @@ import { join } from 'node:path';
 import { CANVAS_BUNDLED_FONTS } from '@inkweld/canvas';
 import type { FontPackEntry } from '../src/services/canvas-render/font-set';
 
-const FONT_DIR = join(import.meta.dir, '../../frontend/public/assets/fonts');
-const DIGESTS = join(import.meta.dir, '../../frontend/scripts/font-digests.json');
+const SOURCES = join(import.meta.dir, 'canvas-fonts.json');
 const OUTPUT = join(import.meta.dir, '../assets/canvas-fonts.pack.bin');
 
 const slug = (family: string): string => family.toLowerCase().replaceAll(' ', '-');
 
-const digests = JSON.parse(await readFile(DIGESTS, 'utf8')) as Record<string, string>;
+const sources = JSON.parse(await readFile(SOURCES, 'utf8')) as Record<
+  string,
+  { url: string; sha256: string }
+>;
 
 const faces = CANVAS_BUNDLED_FONTS.flatMap((family) =>
   [
@@ -39,9 +42,12 @@ const faces = CANVAS_BUNDLED_FONTS.flatMap((family) =>
 const files = await Promise.all(
   faces.map(async ({ family, weight, style }) => {
     const name = `${slug(family)}-latin-${weight}-${style}.ttf`;
-    const bytes = new Uint8Array(await readFile(join(FONT_DIR, name)));
+    const { url, sha256 } = sources[name];
+    const response = await fetch(url);
+    if (!response.ok) throw new Error(`${name}: HTTP ${response.status}`);
+    const bytes = new Uint8Array(await response.arrayBuffer());
     const digest = createHash('sha256').update(bytes).digest('hex');
-    if (digest !== digests[name]) throw new Error(`${name} does not match its pinned digest`);
+    if (digest !== sha256) throw new Error(`${name} does not match its pinned digest`);
     return bytes;
   })
 );

@@ -236,8 +236,8 @@ Docs: `docs/site/docs/developer/mcp-oauth.md`.
 - **`resvg` and its render result must be `free()`d.** WebAssembly memory is not
   garbage collected.
 - **Rebuild the font pack** with `bun scripts/build-canvas-font-pack.ts` after
-  changing `CANVAS_BUNDLED_FONTS` or the font files. It checks the files against
-  `frontend/scripts/font-digests.json`.
+  changing `CANVAS_BUNDLED_FONTS` or the addresses and digests of the font files
+  in `backend/scripts/canvas-fonts.json`.
 - **Never fetch an image from a URL stored in a canvas**, and check a stored
   `media:` reference with `isMediaReference` before using it as a filename:
   anyone with edit access can store any value, through the sync socket as well.

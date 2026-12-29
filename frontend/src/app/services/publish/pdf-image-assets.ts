@@ -2,14 +2,9 @@ import { mediaIdFromSrc } from './html-generator.service';
 import { imageForReaders } from './publish-image';
 import { shrinkImageToJpeg } from './publish-image-shrink';
 
-/** An image registered with the Typst compiler for one PDF run. */
+/** An image of one book. */
 export interface PdfImageAsset {
-  /**
-   * Absolute virtual path the Typst markup refers to (`#image("…")`).
-   * It must be absolute: typst.ts compiles `mainContent` from a file in
-   * `/tmp`, so a relative path would resolve under `/tmp` and miss the
-   * shadow file.
-   */
+  /** Where it is for Typst: the path in the markup (`#image("…")`). */
   path: string;
   /** Size in pixels, when known. */
   width?: number;
@@ -91,10 +86,9 @@ function svgPixels(root: string, name: 'width' | 'height'): number | undefined {
 }
 
 /**
- * Registers the images a PDF needs with the Typst compiler. Each distinct
- * source is loaded and mapped once per run, and markup refers to the
- * returned virtual path. A source that cannot be loaded resolves to null
- * and is left out of the PDF rather than failing compilation.
+ * Collects the images a PDF needs. Each distinct source is loaded once, and
+ * markup refers to the returned path. A source that cannot be loaded resolves
+ * to null and is left out of the PDF rather than failing compilation.
  */
 export class PdfImageAssets {
   private readonly assets = new Map<string, Promise<PdfImageAsset | null>>();
@@ -103,11 +97,8 @@ export class PdfImageAssets {
   constructor(
     /** Load a project media file by id. */
     private readonly loadMedia: (mediaId: string) => Promise<Blob | null>,
-    /** Make bytes available to the Typst compiler at a virtual path. */
-    private readonly mapShadow: (
-      path: string,
-      bytes: Uint8Array
-    ) => Promise<void>,
+    /** Takes the file of an image, which Typst finds at the path. */
+    private readonly addFile: (path: string, bytes: Uint8Array) => void,
     /** Turn a blob into bytes Typst can decode. */
     private readonly prepare: (
       blob: Blob
@@ -133,7 +124,7 @@ export class PdfImageAssets {
       if (!image) return null;
       this.counter += 1;
       const path = `/images/img-${this.counter}.${image.ext}`;
-      await this.mapShadow(path, image.bytes);
+      this.addFile(path, image.bytes);
       return { path, width: image.width, height: image.height };
     } catch {
       return null;

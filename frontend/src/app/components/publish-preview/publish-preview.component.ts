@@ -123,8 +123,8 @@ export class PublishPreviewComponent
   ];
 
   private currentBlobUrl: string | null = null;
-  /** Ignore results from a render that was superseded by a newer one. */
-  private renderToken = 0;
+  /** Cancels the preview in the making, once a newer one or nobody wants it. */
+  private rendering = new AbortController();
 
   ngAfterViewInit(): void {
     if (this.autoLoad && !this.hasPreview() && !this.loading()) {
@@ -147,6 +147,7 @@ export class PublishPreviewComponent
   }
 
   ngOnDestroy(): void {
+    this.rendering.abort();
     this.cleanupBlobUrl();
   }
 
@@ -172,7 +173,9 @@ export class PublishPreviewComponent
   }
 
   async generatePreview(): Promise<void> {
-    const token = ++this.renderToken;
+    this.rendering.abort();
+    this.rendering = new AbortController();
+    const { signal } = this.rendering;
     this.loading.set(true);
     this.error.set(null);
     this.refreshRequested.emit();
@@ -180,28 +183,26 @@ export class PublishPreviewComponent
     try {
       switch (this.plan.format) {
         case PublishFormat.PDF_SIMPLE:
-          await this.generatePdfPreview(token);
+          await this.generatePdfPreview(signal);
           break;
         case PublishFormat.HTML:
         case PublishFormat.HTML_SITE:
         case PublishFormat.EPUB:
-          await this.generateHtmlPreview(token);
+          await this.generateHtmlPreview(signal);
           break;
         case PublishFormat.MARKDOWN:
-          await this.generateMarkdownPreview(token);
+          await this.generateMarkdownPreview(signal);
           break;
       }
-      if (token !== this.renderToken) return;
+      if (signal.aborted) return;
       this.hasPreview.set(true);
     } catch (e) {
-      if (token !== this.renderToken) return;
+      if (signal.aborted) return;
       this.error.set(
         e instanceof Error ? e.message : 'Preview generation failed'
       );
     } finally {
-      if (token === this.renderToken) {
-        this.loading.set(false);
-      }
+      if (!signal.aborted) this.loading.set(false);
     }
   }
 
@@ -216,9 +217,9 @@ export class PublishPreviewComponent
     );
   }
 
-  private async generatePdfPreview(token: number): Promise<void> {
-    const svg = await this.pdfGenerator.renderSvgPreview(this.plan);
-    if (token !== this.renderToken) return;
+  private async generatePdfPreview(signal: AbortSignal): Promise<void> {
+    const svg = await this.pdfGenerator.renderSvgPreview(this.plan, signal);
+    if (signal.aborted) return;
     this.cleanupBlobUrl();
     // SECURITY: SVG is generated internally by the Typst WASM compiler from
     // trusted plan data — it does not contain user-supplied HTML/script content.
@@ -228,9 +229,9 @@ export class PublishPreviewComponent
     this.stats.set({ words: null, pages: countSvgPages(svg) });
   }
 
-  private async generateHtmlPreview(token: number): Promise<void> {
+  private async generateHtmlPreview(signal: AbortSignal): Promise<void> {
     const result = await this.htmlGenerator.generateHtml(this.plan);
-    if (token !== this.renderToken) return;
+    if (signal.aborted) return;
     if (!result.success || !result.file) {
       throw new Error(result.error || 'HTML generation failed');
     }
@@ -245,14 +246,14 @@ export class PublishPreviewComponent
     this.stats.set(statsFromResult(result.stats));
   }
 
-  private async generateMarkdownPreview(token: number): Promise<void> {
+  private async generateMarkdownPreview(signal: AbortSignal): Promise<void> {
     const result = await this.markdownGenerator.generateMarkdown(this.plan);
-    if (token !== this.renderToken) return;
+    if (signal.aborted) return;
     if (!result.success || !result.file) {
       throw new Error(result.error || 'Markdown generation failed');
     }
     const text = await result.file.text();
-    if (token !== this.renderToken) return;
+    if (signal.aborted) return;
     this.cleanupBlobUrl();
     this.markdownText.set(text);
     this.svgContent.set(null);

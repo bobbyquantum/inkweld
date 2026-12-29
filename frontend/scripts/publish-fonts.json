@@ -1,0 +1,546 @@
+{
+  "EB Garamond": {
+    "copyright": "Copyright 2017 The EB Garamond Project Authors (https://github.com/octaviopardo/EBGaramond12)",
+    "files": {
+      "eb-garamond-400-normal.ttf": {
+        "url": "https://fonts.gstatic.com/s/ebgaramond/v33/SlGDmQSNjdsmc35JDF1K5E55YMjF_7DPuGi-6_RUAw.ttf",
+        "sha256": "934aa932b4bc1a75d883f7c3d4d5bbc8278e5e7fcc96d5440bbffd61050cf958"
+      },
+      "eb-garamond-400-italic.ttf": {
+        "url": "https://fonts.gstatic.com/s/ebgaramond/v33/SlGFmQSNjdsmc35JDF1K5GRwUjcdlttVFm-rI7e8QI96.ttf",
+        "sha256": "9d2ca86044b885d085059c7e3bed21d6e31456a81a47761e7ade8cd390ebe71d"
+      },
+      "eb-garamond-700-normal.ttf": {
+        "url": "https://fonts.gstatic.com/s/ebgaramond/v33/SlGDmQSNjdsmc35JDF1K5E55YMjF_7DPuGi-DPNUAw.ttf",
+        "sha256": "40b4eb8a3c92f651728bc285ac3acacec1005ef5436cf33a337ab5ffe86daf29"
+      },
+      "eb-garamond-700-italic.ttf": {
+        "url": "https://fonts.gstatic.com/s/ebgaramond/v33/SlGFmQSNjdsmc35JDF1K5GRwUjcdlttVFm-rI7dbR496.ttf",
+        "sha256": "0091630894dabe073cfaecc65c10425d9e74dbf242943ea11f1c3cb533695dff"
+      }
+    }
+  },
+  "Source Serif 4": {
+    "copyright": "(c) 2014 - 2021 Adobe Systems Incorporated (http://www.adobe.com/), with Reserved Font Name 'Source'.",
+    "files": {
+      "source-serif-4-400-normal.ttf": {
+        "url": "https://fonts.gstatic.com/s/sourceserif4/v15/vEFy2_tTDB4M7-auWDN0ahZJW3IX2ih5nk3AucvUHf6OAVIJmeUDygwjihdqrhw.ttf",
+        "sha256": "f01900495012279f1e95d721c59363395eeffb79ef806eaa4dfa8bd923ccec0b"
+      },
+      "source-serif-4-400-italic.ttf": {
+        "url": "https://fonts.gstatic.com/s/sourceserif4/v15/vEF02_tTDB4M7-auWDN0ahZJW1ge6NmXpVAHV83Bfb_US2D2QYxoUKIkn98pRl9dCw.ttf",
+        "sha256": "eb04ae6974781ab7145f7ea57838bf0248b6fc0280a5a5e803c1b56f687e7621"
+      },
+      "source-serif-4-700-normal.ttf": {
+        "url": "https://fonts.gstatic.com/s/sourceserif4/v15/vEFy2_tTDB4M7-auWDN0ahZJW3IX2ih5nk3AucvUHf6OAVIJmeUDygwjivBtrhw.ttf",
+        "sha256": "0efc0b44578e439999fc8654670925d7abc22d17b557588487acd673ff07c068"
+      },
+      "source-serif-4-700-italic.ttf": {
+        "url": "https://fonts.gstatic.com/s/sourceserif4/v15/vEF02_tTDB4M7-auWDN0ahZJW1ge6NmXpVAHV83Bfb_US2D2QYxoUKIkn98poVhdCw.ttf",
+        "sha256": "c1ad73c368fd9ae22df53fbd75ee3b81d9900885a607491586fe182584b03a13"
+      }
+    }
+  },
+  "Source Sans 3": {
+    "copyright": "(c) 2023 Adobe (http://www.adobe.com/), with Reserved Font Name 'Source'",
+    "files": {
+      "source-sans-3-400-normal.ttf": {
+        "url": "https://fonts.gstatic.com/s/sourcesans3/v20/nwpBtKy2OAdR1K-IwhWudF-R9QMylBJAV3Bo8Ky461EN.ttf",
+        "sha256": "20ab9752bd19a373dba627393b6c142e6cf8fc2f219119a8e0cb1442ef679ec5"
+      },
+      "source-sans-3-400-italic.ttf": {
+        "url": "https://fonts.gstatic.com/s/sourcesans3/v20/nwpDtKy2OAdR1K-IwhWudF-R3woAa8opPOrG97lwqLlO9C4.ttf",
+        "sha256": "4c51c2a49d1bd7046376443c1577b76f251944a6366f5f7918a8377e20e50c1f"
+      },
+      "source-sans-3-700-normal.ttf": {
+        "url": "https://fonts.gstatic.com/s/sourcesans3/v20/nwpBtKy2OAdR1K-IwhWudF-R9QMylBJAV3Bo8Kxf7FEN.ttf",
+        "sha256": "83a72786970a93a8c48eaead886c995676d512c0ee7164138f8ea76ea847d75c"
+      },
+      "source-sans-3-700-italic.ttf": {
+        "url": "https://fonts.gstatic.com/s/sourcesans3/v20/nwpDtKy2OAdR1K-IwhWudF-R3woAa8opPOrG97lwqF5J9C4.ttf",
+        "sha256": "3d685c1b7bc3660ab9d92a6e0c04cdf8605065f09c46617fe078b8f1c260d5f3"
+      }
+    }
+  },
+  "Lato": {
+    "copyright": "Copyright (c) 2010-2011 by tyPoland Lukasz Dziedzic with Reserved Font Name \"Lato\".",
+    "files": {
+      "lato-400-normal.ttf": {
+        "url": "https://fonts.gstatic.com/s/lato/v25/S6uyw4BMUTPHjxAwWw.ttf",
+        "sha256": "2c97398131b4d0524e7799ac79d2a23d8cdf39d0a4c26af7833cc6284f417db7"
+      },
+      "lato-400-italic.ttf": {
+        "url": "https://fonts.gstatic.com/s/lato/v25/S6u8w4BMUTPHjxsAUi-v.ttf",
+        "sha256": "e8dabba26c7c474f442aed1f1a810312ea9236385d8df55c667ac90a1e1f994d"
+      },
+      "lato-700-normal.ttf": {
+        "url": "https://fonts.gstatic.com/s/lato/v25/S6u9w4BMUTPHh6UVSwaPHA.ttf",
+        "sha256": "22f6c02ba4d7619cf2602147f7fa79e67ac6d283b14dab08f678d99295865566"
+      },
+      "lato-700-italic.ttf": {
+        "url": "https://fonts.gstatic.com/s/lato/v25/S6u_w4BMUTPHjxsI5wq_FQfo.ttf",
+        "sha256": "55bfd6c50f94187065c8c9003fe6ed3e660db04b355f9d9ddb3cf0437cdf0c53"
+      }
+    }
+  },
+  "Source Code Pro": {
+    "copyright": "(c) 2023 Adobe (http://www.adobe.com/), with Reserved Font Name 'Source'",
+    "files": {
+      "source-code-pro-400-normal.ttf": {
+        "url": "https://fonts.gstatic.com/s/sourcecodepro/v32/HI_diYsKILxRpg3hIP6sJ7fM7PqPMcMnZFqUwX28DMyQhM4.ttf",
+        "sha256": "66a11c481af5bdcdb91a72282bdb0b9bb5992208a72d89e1dd393e5e8255c7a2"
+      },
+      "source-code-pro-400-italic.ttf": {
+        "url": "https://fonts.gstatic.com/s/sourcecodepro/v32/HI_jiYsKILxRpg3hIP6sJ7fM7PqlOPHYvDP_W9O7GQTTbI1rSQ.ttf",
+        "sha256": "ccb7013cde3e3391663e4bb385dfd7019ff2f27486639e7604d905fea79664f6"
+      },
+      "source-code-pro-700-normal.ttf": {
+        "url": "https://fonts.gstatic.com/s/sourcecodepro/v32/HI_diYsKILxRpg3hIP6sJ7fM7PqPMcMnZFqUwX28DCuXhM4.ttf",
+        "sha256": "9caf5a028723b6bf7a23a8eff5da13aadbc44b7c18be4320a89fbd30b3f2df25"
+      },
+      "source-code-pro-700-italic.ttf": {
+        "url": "https://fonts.gstatic.com/s/sourcecodepro/v32/HI_jiYsKILxRpg3hIP6sJ7fM7PqlOPHYvDP_W9O7GQTTi4prSQ.ttf",
+        "sha256": "d408b0017035dde7d849723c1c510ddfdf5f0c54a069cc02d35fc4853dd1635f"
+      }
+    }
+  },
+  "Courier Prime": {
+    "copyright": "Copyright 2015 The Courier Prime Project Authors (https://github.com/quoteunquoteapps/CourierPrime).",
+    "files": {
+      "courier-prime-400-normal.ttf": {
+        "url": "https://fonts.gstatic.com/s/courierprime/v11/u-450q2lgwslOqpF_6gQ8kELaw9pXw.ttf",
+        "sha256": "d0948610a7107a17cb7c6f2b6a7c554da13102fc4a33537073e45134c13e2044"
+      },
+      "courier-prime-400-italic.ttf": {
+        "url": "https://fonts.gstatic.com/s/courierprime/v11/u-4n0q2lgwslOqpF_6gQ8kELawRZVsf_.ttf",
+        "sha256": "458681d620d61b4460556f68b422f349da594bda1d5f1309bfcaa03579f253d8"
+      },
+      "courier-prime-700-normal.ttf": {
+        "url": "https://fonts.gstatic.com/s/courierprime/v11/u-4k0q2lgwslOqpF_6gQ8kELY7pMT-7frg.ttf",
+        "sha256": "0f50912b0f0a58810cd8d72042821e1bcc395931bc8f5c1c35912cd39bd5928c"
+      },
+      "courier-prime-700-italic.ttf": {
+        "url": "https://fonts.gstatic.com/s/courierprime/v11/u-4i0q2lgwslOqpF_6gQ8kELawRR4-Lvp9np.ttf",
+        "sha256": "eff1a71414b0172256a75f7ca2e3505f57c2c479905a83254c32b88806c03fe5"
+      }
+    }
+  },
+  "Carlito": {
+    "copyright": "Copyright 2013 The Carlito Project Authors (https://github.com/googlefonts/carlito), with Reserved Font Name \"Carlito\"",
+    "files": {
+      "carlito-400-normal.ttf": {
+        "url": "https://fonts.gstatic.com/s/carlito/v4/3Jn9SDPw3m-pk039PDA.ttf",
+        "sha256": "e28ce5d2a68adeace3985b208ff55149b3c8631489c3e01c7fd1035dbe1ea6fb"
+      },
+      "carlito-400-italic.ttf": {
+        "url": "https://fonts.gstatic.com/s/carlito/v4/3Jn_SDPw3m-pk039DDKBSQ.ttf",
+        "sha256": "066d57dc82871462072af8b745a1c614502a0bf07eb9dfd278705ee90a8c4162"
+      },
+      "carlito-700-normal.ttf": {
+        "url": "https://fonts.gstatic.com/s/carlito/v4/3Jn4SDPw3m-pk039BIykaX0.ttf",
+        "sha256": "e8cbd1c09aba159b46df561b5231b50194d3f25d2bd149132a7fd769f72f7922"
+      },
+      "carlito-700-italic.ttf": {
+        "url": "https://fonts.gstatic.com/s/carlito/v4/3Jn6SDPw3m-pk039DDK59XglVg.ttf",
+        "sha256": "e410c1da2a522752917b8d4129ca06e2041382af472839b0e7f36bae7f9fc1b0"
+      }
+    }
+  },
+  "Noto Serif": {
+    "copyright": "Copyright 2022 The Noto Project Authors (https://github.com/notofonts/latin-greek-cyrillic)",
+    "files": {
+      "noto-serif-400-normal.ttf": {
+        "url": "https://fonts.gstatic.com/s/notoserif/v33/ga6iaw1J5X9T9RW6j9bNVls-hfgvz8JcMofYTa32J4wsL2JAlAhZqFCjwA.ttf",
+        "sha256": "5473d2e43bdd018ee124a4addba8091fd0a29894b121cbb741023af6549662b6"
+      },
+      "noto-serif-400-italic.ttf": {
+        "url": "https://fonts.gstatic.com/s/notoserif/v33/ga6saw1J5X9T9RW6j9bNfFIMZhhWnFTyNZIQD1-_FXP0RgnaOg9MYBNLg8cP.ttf",
+        "sha256": "f06cb5f088620048826b520a145b0410065bfef099113c4e8898b3fab48d506d"
+      },
+      "noto-serif-700-normal.ttf": {
+        "url": "https://fonts.gstatic.com/s/notoserif/v33/ga6iaw1J5X9T9RW6j9bNVls-hfgvz8JcMofYTa32J4wsL2JAlAhZT1ejwA.ttf",
+        "sha256": "0fb67e6eecf823169409867bdda4fe1b91d6ff1adee5288f233cba0d42dc4734"
+      },
+      "noto-serif-700-italic.ttf": {
+        "url": "https://fonts.gstatic.com/s/notoserif/v33/ga6saw1J5X9T9RW6j9bNfFIMZhhWnFTyNZIQD1-_FXP0RgnaOg9MYBOshMcP.ttf",
+        "sha256": "e8f4212d591d4075bfb39422937bb71b2d893a59f87606503b789f7e3d23bd7f"
+      }
+    }
+  },
+  "Noto Naskh Arabic": {
+    "copyright": "Copyright 2022 The Noto Project Authors (https://github.com/notofonts/arabic)",
+    "files": {
+      "noto-naskh-arabic-400-normal.ttf": {
+        "url": "https://fonts.gstatic.com/s/notonaskharabic/v44/RrQ5bpV-9Dd1b1OAGA6M9PkyDuVBePeKNaxcsss0Y7bwvc5Urqc3.ttf",
+        "sha256": "5fd871df7f385663917fd645f4bf762b49173d024cc5c0a8d348842ccb05c6ba"
+      },
+      "noto-naskh-arabic-700-normal.ttf": {
+        "url": "https://fonts.gstatic.com/s/notonaskharabic/v44/RrQ5bpV-9Dd1b1OAGA6M9PkyDuVBePeKNaxcsss0Y7bwWslUrqc3.ttf",
+        "sha256": "6585c9938692111496bed852926a3dc531f7bd50c5fae44dc2b025c629c20376"
+      }
+    }
+  },
+  "Noto Serif Hebrew": {
+    "copyright": "Copyright 2022 The Noto Project Authors (https://github.com/notofonts/hebrew)",
+    "files": {
+      "noto-serif-hebrew-400-normal.ttf": {
+        "url": "https://fonts.gstatic.com/s/notoserifhebrew/v30/k3k0o9MMPvpLmixYH7euCwmkS9DohjX1-kRyiqyBqIxnoLbp93i9IKrXKF_qVAwSMGo1ug.ttf",
+        "sha256": "b38cc16ef069b0e8e5a0157ca62b25d9652eb2e3752cfa3643c2138c5aa6e165"
+      },
+      "noto-serif-hebrew-700-normal.ttf": {
+        "url": "https://fonts.gstatic.com/s/notoserifhebrew/v30/k3k0o9MMPvpLmixYH7euCwmkS9DohjX1-kRyiqyBqIxnoLbp93i9IKrXKF_qVOsVMGo1ug.ttf",
+        "sha256": "f976c60a880d8f59e180d3e7820a24ce02ab1fa897ba8a446b02e8e67fc6c504"
+      }
+    }
+  },
+  "Noto Serif Thai": {
+    "copyright": "Copyright 2022 The Noto Project Authors (https://github.com/notofonts/thai)",
+    "files": {
+      "noto-serif-thai-400-normal.ttf": {
+        "url": "https://fonts.gstatic.com/s/notoserifthai/v28/k3kyo80MPvpLmixYH7euCxWpSMu3-gcWGj0hHAKGvUQlUv_bCKDUSzB5L0oiF9RCAG8.ttf",
+        "sha256": "62a16bb475bdda1f58e462401032fd75fec9d80ffa13372577fe6f86fc4043ec"
+      },
+      "noto-serif-thai-700-normal.ttf": {
+        "url": "https://fonts.gstatic.com/s/notoserifthai/v28/k3kyo80MPvpLmixYH7euCxWpSMu3-gcWGj0hHAKGvUQlUv_bCKDUSzB5L0rFENRCAG8.ttf",
+        "sha256": "62a1e15d4d04c7eac5e69c53f06f788f236699c24f26029f3d7b8bb3e4b83e05"
+      }
+    }
+  },
+  "Noto Serif Lao": {
+    "copyright": "Copyright 2022 The Noto Project Authors (https://github.com/notofonts/lao)",
+    "files": {
+      "noto-serif-lao-400-normal.ttf": {
+        "url": "https://fonts.gstatic.com/s/notoseriflao/v29/3y9C6bYwcCjmsU8JEzCMxEwQfEBLk3f0rlSqCdaM_LlSNZ59oNw0BWH8VeMKnv2pkg.ttf",
+        "sha256": "3884401e0ada8431cd3f51810c28f61517238f132bd40539aa0365af63116df0"
+      },
+      "noto-serif-lao-700-normal.ttf": {
+        "url": "https://fonts.gstatic.com/s/notoseriflao/v29/3y9C6bYwcCjmsU8JEzCMxEwQfEBLk3f0rlSqCdaM_LlSNZ59oNw0BWH8VQQNnv2pkg.ttf",
+        "sha256": "dc723c98d029cf30afd9925db22d689776d924dd5f6d6acbd8707429349c67ee"
+      }
+    }
+  },
+  "Noto Serif Khmer": {
+    "copyright": "Copyright 2022 The Noto Project Authors (https://github.com/notofonts/khmer)",
+    "files": {
+      "noto-serif-khmer-400-normal.ttf": {
+        "url": "https://fonts.gstatic.com/s/notoserifkhmer/v29/-F6UfidqLzI2JPCkXAO2hmogq0146FxtbwKEr951z5s6lI40sDRH_AVhUKdN6B8AUExO.ttf",
+        "sha256": "8b08e0ded9891de1efe71f64d21e9caf1ed00e9b978158d4a3ff626142cb4026"
+      },
+      "noto-serif-khmer-700-normal.ttf": {
+        "url": "https://fonts.gstatic.com/s/notoserifkhmer/v29/-F6UfidqLzI2JPCkXAO2hmogq0146FxtbwKEr951z5s6lI40sDRH_AVhUKdNDxgAUExO.ttf",
+        "sha256": "e107ba22ca50e51cef738a6433b8be972748a38601dec8c4dec2b179db14e908"
+      }
+    }
+  },
+  "Noto Serif Myanmar": {
+    "copyright": "Copyright 2016 Google Inc. All Rights Reserved.",
+    "files": {
+      "noto-serif-myanmar-400-normal.ttf": {
+        "url": "https://fonts.gstatic.com/s/notoserifmyanmar/v14/VuJsdM7F2Yv76aBKKs-bHMQfAHUw3jnFvRDs.ttf",
+        "sha256": "21e053df90f1aeedccbd01a2962f0df8b681b64205a2a507017f109b3c7b5577"
+      },
+      "noto-serif-myanmar-700-normal.ttf": {
+        "url": "https://fonts.gstatic.com/s/notoserifmyanmar/v14/VuJvdM7F2Yv76aBKKs-bHMQfAHUw3jnNGDX8YPHy.ttf",
+        "sha256": "f4c64f7ed6b4809f91e8a6c0750811542505abcf3d25bdbdf8cd27d8fad1e38a"
+      }
+    }
+  },
+  "Noto Serif Devanagari": {
+    "copyright": "Copyright 2022 The Noto Project Authors (https://github.com/notofonts/devanagari)",
+    "files": {
+      "noto-serif-devanagari-400-normal.ttf": {
+        "url": "https://fonts.gstatic.com/s/notoserifdevanagari/v34/x3dYcl3IZKmUqiMk48ZHXJ5jwU-DZGRSaQ4Hh2dGyFzPLcQPVbnRNeFsw0xRWb6uxTA-oz-BO0M.ttf",
+        "sha256": "a3eabc7e303516d248ba8a52948eae359a2880da83fa7fbb4a4c30e1112811e7"
+      },
+      "noto-serif-devanagari-700-normal.ttf": {
+        "url": "https://fonts.gstatic.com/s/notoserifdevanagari/v34/x3dYcl3IZKmUqiMk48ZHXJ5jwU-DZGRSaQ4Hh2dGyFzPLcQPVbnRNeFsw0xRWb6uxTDZpD-BO0M.ttf",
+        "sha256": "f6c7f6ced32b4dc48c5ca9ad028221e770bf04ac561f35a1ab73915c1d028be0"
+      }
+    }
+  },
+  "Noto Serif Bengali": {
+    "copyright": "Copyright 2025 The Noto Project Authors (https://github.com/notofonts/bengali)",
+    "files": {
+      "noto-serif-bengali-400-normal.ttf": {
+        "url": "https://fonts.gstatic.com/s/notoserifbengali/v31/hYkuPvggTvnzO14VSXltirUdnnkt1pwmWrprmO7RjE0a5BtdATYU1crFaM_5JfcAHkqy6rw.ttf",
+        "sha256": "70da30c06dd2eedcc6c116c51255ee18702bbc65b47aed63af86e802aca482d0"
+      },
+      "noto-serif-bengali-700-normal.ttf": {
+        "url": "https://fonts.gstatic.com/s/notoserifbengali/v31/hYkuPvggTvnzO14VSXltirUdnnkt1pwmWrprmO7RjE0a5BtdATYU1crFaM_5JffnGUqy6rw.ttf",
+        "sha256": "9bac6354a5dbd0115e7245ca798d6e02f72fccb3fb992f51131aa8b891f21a1c"
+      }
+    }
+  },
+  "Noto Serif Gurmukhi": {
+    "copyright": "Copyright 2022 The Noto Project Authors (https://github.com/notofonts/gurmukhi)",
+    "files": {
+      "noto-serif-gurmukhi-400-normal.ttf": {
+        "url": "https://fonts.gstatic.com/s/notoserifgurmukhi/v22/92z-tA9LNqsg7tCYlXdCV1VPnAEeDU0vLoYMbylXk0xTCr6-eSTpkKE.ttf",
+        "sha256": "72ce4b2559ec81e1529c805e88c63ff46a69f284407a1047535da85bf2e0ffc1"
+      },
+      "noto-serif-gurmukhi-700-normal.ttf": {
+        "url": "https://fonts.gstatic.com/s/notoserifgurmukhi/v22/92z-tA9LNqsg7tCYlXdCV1VPnAEeDU0vLoYMbylXk0xTCr5ZfiTpkKE.ttf",
+        "sha256": "aae6f407e72743405476cd25c3491f7d3bd686e96f34355b4b3153f3d2ada103"
+      }
+    }
+  },
+  "Noto Serif Gujarati": {
+    "copyright": "Copyright 2022 The Noto Project Authors (https://github.com/notofonts/gujarati)",
+    "files": {
+      "noto-serif-gujarati-400-normal.ttf": {
+        "url": "https://fonts.gstatic.com/s/notoserifgujarati/v29/hESa6WBlOixO-3OJ1FTmTsmqlBRUJBVkcgNLpdsspzP2HuYycLzyOVY.ttf",
+        "sha256": "5b9da11c42d6956471971180fba877a26f9d61770977d178a175bdd565ee7d78"
+      },
+      "noto-serif-gujarati-700-normal.ttf": {
+        "url": "https://fonts.gstatic.com/s/notoserifgujarati/v29/hESa6WBlOixO-3OJ1FTmTsmqlBRUJBVkcgNLpdsspzP2HubVd7zyOVY.ttf",
+        "sha256": "48499f6f8f60db0c509692f8e618812c2532ee6e9b4639dba49128e773bd7dae"
+      }
+    }
+  },
+  "Noto Serif Oriya": {
+    "copyright": "Copyright 2022 The Noto Project Authors (https://github.com/notofonts/oriya)",
+    "files": {
+      "noto-serif-oriya-400-normal.ttf": {
+        "url": "https://fonts.gstatic.com/s/notoseriforiya/v6/MjQQmj56u-r69izk_LDqWN7w0cYByutv9qeWYrvLaxrc_EygtUk.ttf",
+        "sha256": "331f434e5fd2e29104c2aba5ed5882cb071c8dbb51d6b3c6d406fc273bc38941"
+      },
+      "noto-serif-oriya-700-normal.ttf": {
+        "url": "https://fonts.gstatic.com/s/notoseriforiya/v6/MjQQmj56u-r69izk_LDqWN7w0cYByutv9qeWYrvLaxo7-0ygtUk.ttf",
+        "sha256": "e3be3d5a972877be13826d1bbd396e1062e6ea46ff0be757da3b9735a213c713"
+      }
+    }
+  },
+  "Noto Serif Tamil": {
+    "copyright": "Copyright 2022 The Noto Project Authors (https://github.com/notofonts/tamil)",
+    "files": {
+      "noto-serif-tamil-400-normal.ttf": {
+        "url": "https://fonts.gstatic.com/s/notoseriftamil/v31/LYjndHr-klIgTfc40komjQ5OObazYp-6H94dBF-RX6nNRJfi-Gf55IgAecattN-h4fbz.ttf",
+        "sha256": "e101a135ecd0271f670d399743f578859ec58741146db49202292dba1de3264a"
+      },
+      "noto-serif-tamil-700-normal.ttf": {
+        "url": "https://fonts.gstatic.com/s/notoseriftamil/v31/LYjndHr-klIgTfc40komjQ5OObazYp-6H94dBF-RX6nNRJfi-Gf55IgAecatU9ih4fbz.ttf",
+        "sha256": "a17abccb2b8b0f648dd074cc6870bc9d8c2073a87bc2088af2ce7537e54f2c97"
+      }
+    }
+  },
+  "Noto Serif Telugu": {
+    "copyright": "Copyright 2022 The Noto Project Authors (https://github.com/notofonts/telugu)",
+    "files": {
+      "noto-serif-telugu-400-normal.ttf": {
+        "url": "https://fonts.gstatic.com/s/notoseriftelugu/v29/tDbl2pCbnkEKmXNVmt2M1q6f4HWbbj6MRbYEeav7Fe9D9TCAooeb.ttf",
+        "sha256": "d8c8c1198869cf5c2073ab6bb367100845f9365f008c6066e9c811f6eb27c23d"
+      },
+      "noto-serif-telugu-700-normal.ttf": {
+        "url": "https://fonts.gstatic.com/s/notoseriftelugu/v29/tDbl2pCbnkEKmXNVmt2M1q6f4HWbbj6MRbYEeav7Fe9DEjeAooeb.ttf",
+        "sha256": "02591036ec3058a451c24a7f0c3203495bcf60455f24e70ab303c60c25aaabc4"
+      }
+    }
+  },
+  "Noto Serif Kannada": {
+    "copyright": "Copyright 2022 The Noto Project Authors (https://github.com/notofonts/kannada)",
+    "files": {
+      "noto-serif-kannada-400-normal.ttf": {
+        "url": "https://fonts.gstatic.com/s/notoserifkannada/v30/v6-8GZHLJFKIhClqUYqXDiWqpxQxWSPoW6bz-l4hGHiNgcYDQflD6w.ttf",
+        "sha256": "9fed64158b5db6ee6a6ec12bc6dad6fe4412fc64ad371e10295e4f2503a3f592"
+      },
+      "noto-serif-kannada-700-normal.ttf": {
+        "url": "https://fonts.gstatic.com/s/notoserifkannada/v30/v6-8GZHLJFKIhClqUYqXDiWqpxQxWSPoW6bz-l4hGHiNgSEEQflD6w.ttf",
+        "sha256": "c22aba817f8e1e0a6d325a1179606dce908e6dd174472cf2f59c9ddc0590c38b"
+      }
+    }
+  },
+  "Noto Serif Malayalam": {
+    "copyright": "Copyright 2022 The Noto Project Authors (https://github.com/notofonts/malayalam)",
+    "files": {
+      "noto-serif-malayalam-400-normal.ttf": {
+        "url": "https://fonts.gstatic.com/s/notoserifmalayalam/v32/JIAZUU5sdmdP_HMcVcZFcH7DeVBeGVgSMEk2cmVDq1ihUXL1t-xvglYD.ttf",
+        "sha256": "68cf3a1dc8510b4c81da93000a074659c6c130832ee91007e07a18778264b10d"
+      },
+      "noto-serif-malayalam-700-normal.ttf": {
+        "url": "https://fonts.gstatic.com/s/notoserifmalayalam/v32/JIAZUU5sdmdP_HMcVcZFcH7DeVBeGVgSMEk2cmVDq1ihUXL1UOtvglYD.ttf",
+        "sha256": "5b460e5a64de6f16cbe42413f7c645f7ded250f53f60cac785dac952968c995e"
+      }
+    }
+  },
+  "Noto Serif Sinhala": {
+    "copyright": "Copyright 2022 The Noto Project Authors (https://github.com/notofonts/sinhala)",
+    "files": {
+      "noto-serif-sinhala-400-normal.ttf": {
+        "url": "https://fonts.gstatic.com/s/notoserifsinhala/v30/DtVEJwinQqclnZE2CnsPug9lgGC3y2F2nehQ7Eg4EdBKWxPiDxMivFLgRXs_-pGxR2M2z6Y.ttf",
+        "sha256": "de7135dc78c528d5cf061276af49e7a4e38f75517caa9f93dc508c5f4cf85d21"
+      },
+      "noto-serif-sinhala-700-normal.ttf": {
+        "url": "https://fonts.gstatic.com/s/notoserifsinhala/v30/DtVEJwinQqclnZE2CnsPug9lgGC3y2F2nehQ7Eg4EdBKWxPiDxMivFLgRXs_-pFWQGM2z6Y.ttf",
+        "sha256": "cda7caac3ed2415f5148ac9dcee0386c4f0372aa6a8a1745c35aff4fbbb20927"
+      }
+    }
+  },
+  "Noto Serif Tibetan": {
+    "copyright": "Copyright 2022 The Noto Project Authors (https://github.com/notofonts/tibetan)",
+    "files": {
+      "noto-serif-tibetan-400-normal.ttf": {
+        "url": "https://fonts.gstatic.com/s/notoseriftibetan/v24/gokGH7nwAEdtF9N45n0Vaz7O-pk0wsvxHeDXMfqguoCmIrYcDTzhcQ.ttf",
+        "sha256": "a8f3dcb70b5f7b9c80bfe5c00439fa65f2475155f2bcbdac74d198a74b2715c8"
+      },
+      "noto-serif-tibetan-700-normal.ttf": {
+        "url": "https://fonts.gstatic.com/s/notoseriftibetan/v24/gokGH7nwAEdtF9N45n0Vaz7O-pk0wsvxHeDXMfqguoCmIlEbDTzhcQ.ttf",
+        "sha256": "617033d32ef64a22460214c5f1fa584223a62933e60e92c304711bce854c0fe1"
+      }
+    }
+  },
+  "Noto Serif Georgian": {
+    "copyright": "Copyright 2022 The Noto Project Authors (https://github.com/notofonts/georgian)",
+    "files": {
+      "noto-serif-georgian-400-normal.ttf": {
+        "url": "https://fonts.gstatic.com/s/notoserifgeorgian/v30/VEMXRpd8s4nv8hG_qOzL7HOAw4nt0Sl_XxyaEduNMvi7T6Y4etRnmGhyLop-R3aSTvovbz70.ttf",
+        "sha256": "190d05f80af333ab5209973648a6916d60c4c31c9fc07bf250a94ce1d60dadca"
+      },
+      "noto-serif-georgian-700-normal.ttf": {
+        "url": "https://fonts.gstatic.com/s/notoserifgeorgian/v30/VEMXRpd8s4nv8hG_qOzL7HOAw4nt0Sl_XxyaEduNMvi7T6Y4etRnmGhyLop-R3aSqf0vbz70.ttf",
+        "sha256": "e106d8e2150507cfa709e421366e1455110b22ed952545481a09cd57fbf374f6"
+      }
+    }
+  },
+  "Noto Serif Armenian": {
+    "copyright": "Copyright 2022 The Noto Project Authors (https://github.com/notofonts/armenian)",
+    "files": {
+      "noto-serif-armenian-400-normal.ttf": {
+        "url": "https://fonts.gstatic.com/s/notoserifarmenian/v30/3XFMEqMt3YoFsciDRZxptyCUKJmytZ0kVU-XvF7QaZuL85rnQ_zDNzDe5xNnKxyZi8Kr0f_e.ttf",
+        "sha256": "01acf213cced7df4393a58e5e927fb0724b88a2d7e99399a173ada7943300b79"
+      },
+      "noto-serif-armenian-700-normal.ttf": {
+        "url": "https://fonts.gstatic.com/s/notoserifarmenian/v30/3XFMEqMt3YoFsciDRZxptyCUKJmytZ0kVU-XvF7QaZuL85rnQ_zDNzDe5xNnKxyZbMWr0f_e.ttf",
+        "sha256": "06518e81f0d8913828c2247c9c3fc9b47b38aa811805caf15b0c0fa096d78614"
+      }
+    }
+  },
+  "Noto Serif Ethiopic": {
+    "copyright": "Copyright 2022 The Noto Project Authors (https://github.com/notofonts/ethiopic)",
+    "files": {
+      "noto-serif-ethiopic-400-normal.ttf": {
+        "url": "https://fonts.gstatic.com/s/notoserifethiopic/v32/V8mjoR7-XjwJ8_Au3Ti5tXj5Rd83frpWLK4d-taxqWw2HMWjDxBAg5S_0QsrggxCzSUTh6m5.ttf",
+        "sha256": "a9e522e13323c896979fa0f3b58df54fe19aa622f468e448ed1887928387f157"
+      },
+      "noto-serif-ethiopic-700-normal.ttf": {
+        "url": "https://fonts.gstatic.com/s/notoserifethiopic/v32/V8mjoR7-XjwJ8_Au3Ti5tXj5Rd83frpWLK4d-taxqWw2HMWjDxBAg5S_0QsrggxCKiITh6m5.ttf",
+        "sha256": "aec02944189f9022fc5e39e28f7d5909c0f238cda09dfeba3a702f32e0f79624"
+      }
+    }
+  },
+  "Noto Sans Thaana": {
+    "copyright": "Copyright 2022 The Noto Project Authors (https://github.com/notofonts/thaana)",
+    "files": {
+      "noto-sans-thaana-400-normal.ttf": {
+        "url": "https://fonts.gstatic.com/s/notosansthaana/v26/C8c14dM-vnz-s-3jaEsxlxHkBH-WZOETXfoQrfQ9Y4XrbiLElOo.ttf",
+        "sha256": "e5fbf1fae4f288d5cccb507349fa9ba492b65dc1b6bb6c3730e2de7f334d52cd"
+      },
+      "noto-sans-thaana-700-normal.ttf": {
+        "url": "https://fonts.gstatic.com/s/notosansthaana/v26/C8c14dM-vnz-s-3jaEsxlxHkBH-WZOETXfoQrfQ9Y4UMaSLElOo.ttf",
+        "sha256": "ec9dd2450da12c5977d73df57e3e698e41e3a120dd0dacd3aa368bd160fbe39d"
+      }
+    }
+  },
+  "Noto Sans Cherokee": {
+    "copyright": "Copyright 2022 The Noto Project Authors (https://github.com/notofonts/cherokee)",
+    "files": {
+      "noto-sans-cherokee-400-normal.ttf": {
+        "url": "https://fonts.gstatic.com/s/notosanscherokee/v25/KFOPCm6Yu8uF-29fiz9vQF9YWK6Z8O10cHNA0cSkZCHYWi5PPl2zqA.ttf",
+        "sha256": "31aab54fd0737c44e9db600fe36b4c784a2a9f2895656d88cc144c225071cf8d"
+      },
+      "noto-sans-cherokee-700-normal.ttf": {
+        "url": "https://fonts.gstatic.com/s/notosanscherokee/v25/KFOPCm6Yu8uF-29fiz9vQF9YWK6Z8O10cHNA0cSkZCHYWslIPl2zqA.ttf",
+        "sha256": "fbf7bbedc47a941de883b769fa0f8aa3a7233433b340460d730e441960c3b2fb"
+      }
+    }
+  },
+  "Noto Sans Coptic": {
+    "copyright": "Copyright 2022 The Noto Project Authors (https://github.com/notofonts/coptic)",
+    "files": {
+      "noto-sans-coptic-400-normal.ttf": {
+        "url": "https://fonts.gstatic.com/s/notosanscoptic/v22/iJWfBWmUZi_OHPqn4wq6kgqumOEd3-W1UA.ttf",
+        "sha256": "b92bf17fc065dfa7692fc7fe311fc7b2461730450e34404a000a790115985499"
+      }
+    }
+  },
+  "Noto Sans Runic": {
+    "copyright": "Copyright 2022 The Noto Project Authors (https://github.com/notofonts/runic)",
+    "files": {
+      "noto-sans-runic-400-normal.ttf": {
+        "url": "https://fonts.gstatic.com/s/notosansrunic/v18/H4c_BXWPl9DZ0Xe_nHUaus7W68WmWBBr.ttf",
+        "sha256": "63d7b27ae4c21d8d5125ebd516e016e19f3f5350b23076d20c67f5f23439b242"
+      }
+    }
+  },
+  "Noto Serif SC": {
+    "copyright": "(c) 2017-2024 Adobe (http://www.adobe.com/).",
+    "files": {
+      "noto-serif-sc-400-normal.ttf": {
+        "url": "https://fonts.gstatic.com/s/notoserifsc/v36/H4cyBXePl9DZ0Xe7gG9cyOj7uK2-n-D2rd4FY7SCqxWN-Yo.ttf",
+        "sha256": "831721d11f053bff4a049a50c65bc91404b2e4bd2b39ffd10801c415266cb080"
+      }
+    }
+  },
+  "Noto Serif TC": {
+    "copyright": "(c) 2017-2024 Adobe (http://www.adobe.com/).",
+    "files": {
+      "noto-serif-tc-400-normal.ttf": {
+        "url": "https://fonts.gstatic.com/s/notoseriftc/v37/XLYzIZb5bJNDGYxLBibeHZ0BnHwmuanx8cUaGX9aMNpgM2I.ttf",
+        "sha256": "f8d0df1fe58e8f68b1306db2e1d859cbf0f13614f7ba3a471d94c1b50f1c00b2"
+      }
+    }
+  },
+  "Noto Serif JP": {
+    "copyright": "(c) 2017-2024 Adobe (http://www.adobe.com/).",
+    "files": {
+      "noto-serif-jp-400-normal.ttf": {
+        "url": "https://fonts.gstatic.com/s/notoserifjp/v34/xn71YHs72GKoTvER4Gn3b5eMRtWGkp6o7MjQ2bwxOubA.ttf",
+        "sha256": "11bb8d2b5e3589d9d4ca0de2c3c4d98cf5ef16cc2b7ee4f257d489e7b214eaf6"
+      }
+    }
+  },
+  "Noto Serif KR": {
+    "copyright": "(c) 2017-2024 Adobe (http://www.adobe.com/).",
+    "files": {
+      "noto-serif-kr-400-normal.ttf": {
+        "url": "https://fonts.gstatic.com/s/notoserifkr/v32/3JnoSDn90Gmq2mr3blnHaTZXbOtLJDvui3JOncjmeP57658.ttf",
+        "sha256": "afe1377db599b7aab9ba78178ffb61c7a8797af78f349eff65daf18a405f3f41"
+      }
+    }
+  },
+  "Noto Emoji": {
+    "copyright": "Copyright 2013-2026 Google LLC",
+    "files": {
+      "noto-emoji-400-normal.ttf": {
+        "url": "https://fonts.gstatic.com/s/notoemoji/v65/bMrnmSyK7YY-MEu6aWjPDs-ar6uWaGWuob-r0gyNYMVO.ttf",
+        "sha256": "fd33ad4c8200bc4573ea8182914417943dea007a9fcc2131ef61c0a67e0b506c"
+      }
+    }
+  },
+  "Noto Sans Symbols 2": {
+    "copyright": "Copyright 2022 The Noto Project Authors (https://github.com/notofonts/symbols)",
+    "files": {
+      "noto-sans-symbols-2-400-normal.ttf": {
+        "url": "https://fonts.gstatic.com/s/notosanssymbols2/v25/I_uyMoGduATTei9eI8daxVHDyfisHr71ypM.ttf",
+        "sha256": "f56f4b90e7653ee69d88593c337bd9bb3cad6e4c0d1b4ef55bf0424ec8cc7c95"
+      }
+    }
+  },
+  "Noto Sans Symbols": {
+    "copyright": "Copyright 2022 The Noto Project Authors (https://github.com/notofonts/symbols)",
+    "files": {
+      "noto-sans-symbols-400-normal.ttf": {
+        "url": "https://fonts.gstatic.com/s/notosanssymbols/v47/rP2up3q65FkAtHfwd-eIS2brbDN6gxP34F9jRRCe4W3gfQ8QA_9B.ttf",
+        "sha256": "01a75a9dab2e25d41fa7251cc6cdeafd8bde5e0fd0697273c89796df8c826de7"
+      }
+    }
+  },
+  "Noto Sans Math": {
+    "copyright": "Copyright 2022 Google LLC. All Rights Reserved.",
+    "files": {
+      "noto-sans-math-400-normal.ttf": {
+        "url": "https://fonts.gstatic.com/s/notosansmath/v19/7Aump_cpkSecTWaHRlH2hyV5UHkG.ttf",
+        "sha256": "3cbaf44af13f592bc7f7172a50edab4c73ac2f3d19af2d697a01ebd3288e322d"
+      }
+    }
+  }
+}

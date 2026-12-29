@@ -233,7 +233,7 @@ describe('PublishTypstEmitterService', () => {
         });
 
       expect(emit(change)).toMatch(
-        /\n#set text\(font: \("EB Garamond",\), size: 12pt,.* fill: rgb\("#abcdef"\)\)\n/
+        /\n#set text\(font: fonts\("EB Garamond"\), size: 12pt,.* fill: rgb\("#abcdef"\)\)\n/
       );
     });
 
@@ -276,8 +276,8 @@ describe('PublishTypstEmitterService', () => {
           styles.marks.code = { font };
         });
 
-      expect(raw()).toContain('font: ("Source Code Pro",)');
-      expect(raw('serifManuscript')).toContain('font: ("Courier Prime",)');
+      expect(raw()).toContain('font: fonts("Source Code Pro")');
+      expect(raw('serifManuscript')).toContain('font: fonts("Courier Prime")');
     });
   });
 
@@ -359,7 +359,7 @@ describe('PublishTypstEmitterService', () => {
       expect(code).toContain('fill: rgb("#eeeeee"), inset: (x: 5pt, y: 3pt)');
       // Typst has letters of its own for code, unless a rule is made for it.
       expect(code).toContain(
-        'show raw: set text(font: ("Courier Prime",), size: 9pt)'
+        'show raw: set text(font: fonts("Courier Prime"), size: 9pt)'
       );
     });
 
@@ -372,7 +372,7 @@ describe('PublishTypstEmitterService', () => {
         styles.nodes.listItem = { box: { marginBottom: 3 } };
       };
 
-      expect(rule('#set list(', change)).toBe(
+      expect(rule('#set list(tight', change)).toBe(
         '#set list(tight: false, spacing: 3pt + 0.5em, indent: 20pt)'
       );
       expect(rule('#show list:', change)).toBe(
@@ -380,6 +380,10 @@ describe('PublishTypstEmitterService', () => {
       );
       expect(rule('#set enum(', change)).toContain('indent: 30pt');
       expect(rule('#show enum:', change)).toContain('above: 8pt + 0.5em');
+    });
+
+    it('marks the points of a list with signs that every font has', () => {
+      expect(rule('#set list(marker')).toBe('#set list(marker: ([•], [–]))');
     });
 
     it('stretches no lines in the narrow cells of a table', () => {

@@ -6,12 +6,12 @@ import { join } from 'node:path';
 import { brotliCompressSync } from 'node:zlib';
 
 import {
+  assetContentEncoding,
   assetResponse,
   CUSTOM_BODY_MARKER,
   CUSTOM_HEAD_MARKER,
   injectCustomHtml,
   patchNgswIndexHash,
-  wasmContentEncoding,
 } from './spa-utils';
 
 const makeDocument = () => `<!doctype html>
@@ -109,13 +109,15 @@ describe('patchNgswIndexHash', () => {
   });
 });
 
-describe('compressed WebAssembly', () => {
+describe('files that are compressed in place', () => {
   // Magic number + version 1: the smallest valid WebAssembly module.
   const plainWasm = new Uint8Array([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]);
+  // A TrueType font with 16 tables begins like this.
+  const plainFont = new Uint8Array([0x00, 0x01, 0x00, 0x00, 0x00, 0x10, 0x01, 0x00]);
   let dir: string;
 
   beforeAll(() => {
-    dir = mkdtempSync(join(tmpdir(), 'inkweld-wasm-'));
+    dir = mkdtempSync(join(tmpdir(), 'inkweld-assets-'));
   });
 
   afterAll(() => {
@@ -129,46 +131,48 @@ describe('compressed WebAssembly', () => {
     return Bun.file(path);
   }
 
-  it('serves plain WebAssembly without an encoding', async () => {
-    expect(await wasmContentEncoding(await fileWith('plain.wasm', plainWasm))).toBeUndefined();
+  const encodingOf = async (path: string, bytes: Uint8Array) =>
+    await assetContentEncoding(path, await fileWith(path.replaceAll('/', '-'), bytes));
+
+  it.each([
+    ['WebAssembly', 'assets/wasm/compiler.wasm', plainWasm],
+    ['a font', 'assets/fonts/lato-400-normal.ttf', plainFont],
+  ])('tells whether %s is compressed', async (_name, path, plain) => {
+    expect(await encodingOf(path, plain)).toBeUndefined();
+    expect(await encodingOf(path, new Uint8Array(brotliCompressSync(plain)))).toBe('br');
+    // Too short to be such a file.
+    expect(await encodingOf(path, plain.slice(0, 2))).toBe('br');
   });
 
-  it('marks a Brotli-compressed module as br', async () => {
+  it('leaves files alone that no build compresses in place', async () => {
     const compressed = new Uint8Array(brotliCompressSync(plainWasm));
-    expect(await wasmContentEncoding(await fileWith('br.wasm', compressed))).toBe('br');
-  });
-
-  it('treats a file too short to be WebAssembly as compressed', async () => {
-    const short = new Uint8Array([0x00, 0x61]);
-    expect(await wasmContentEncoding(await fileWith('short.wasm', short))).toBe('br');
+    expect(await encodingOf('assets/fonts/lato.woff2', compressed)).toBeUndefined();
+    expect(await encodingOf('assets/fonts/LICENSE', compressed)).toBeUndefined();
   });
 
   it.each([
     ['as it is to a browser that accepts Brotli', 'gzip, deflate, br, zstd', 'br'],
     ['decompressed to one that does not', 'gzip, deflate', null],
     ['decompressed to a program that names nothing', undefined, null],
-  ])('is sent %s', async (_name, accepts, encoding) => {
-    const compressed = new Uint8Array(brotliCompressSync(plainWasm));
-    const file = await fileWith('compressed.wasm', compressed);
+  ])('sends a compressed file %s', async (_name, accepts, encoding) => {
+    const compressed = new Uint8Array(brotliCompressSync(plainFont));
+    const file = await fileWith('compressed.ttf', compressed);
 
-    const response = await assetResponse('assets/typst.wasm', 'application/wasm', file, accepts);
+    const response = await assetResponse('assets/fonts/lato.ttf', 'font/ttf', file, accepts);
 
     expect(response.headers.get('Content-Encoding')).toBe(encoding);
-    expect(response.headers.get('Content-Type')).toBe('application/wasm');
+    expect(response.headers.get('Content-Type')).toBe('font/ttf');
     // So a proxy doesn't hand one browser what another one asked for.
     expect(response.headers.get('Vary')).toBe('Accept-Encoding');
-    expect(new Uint8Array(await response.arrayBuffer())).toEqual(encoding ? compressed : plainWasm);
+    expect(new Uint8Array(await response.arrayBuffer())).toEqual(encoding ? compressed : plainFont);
   });
 
-  it.each([
-    ['WebAssembly that no build has compressed', 'assets/typst.wasm'],
-    ['any other file', 'assets/icon.png'],
-  ])('leaves %s as it is', async (_name, path) => {
-    const file = await fileWith('plain.bin', plainWasm);
+  it('sends a file that no build has compressed as it is', async () => {
+    const file = await fileWith('plain.ttf', plainFont);
 
-    const response = await assetResponse(path, 'application/octet-stream', file, 'gzip');
+    const response = await assetResponse('assets/fonts/lato.ttf', 'font/ttf', file, 'gzip');
 
     expect(response.headers.get('Content-Encoding')).toBeNull();
-    expect(new Uint8Array(await response.arrayBuffer())).toEqual(plainWasm);
+    expect(new Uint8Array(await response.arrayBuffer())).toEqual(plainFont);
   });
 });

@@ -273,7 +273,7 @@ function listRules(
   space: Space
 ): string[] {
   const between = space.below(node('listItem').box);
-  return (['bulletList', 'orderedList'] as const).flatMap(key => {
+  const rules = (['bulletList', 'orderedList'] as const).flatMap(key => {
     const box = node(key).box;
     const name = key === 'bulletList' ? 'list' : 'enum';
     return [
@@ -281,6 +281,8 @@ function listRules(
       `#show ${name}: set block(${space.around(box)})`,
     ];
   });
+  // Lists in lists take them in turns. Few fonts have what Typst would put there.
+  return ['#set list(marker: ([•], [–]))', ...rules];
 }
 
 function headingFunction(
