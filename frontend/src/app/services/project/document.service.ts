@@ -388,12 +388,10 @@ export class DocumentService {
     if (this.projectStateService.isLocallyCreatedElement(elementId)) {
       return true;
     }
-    return (
-      this.liveDocs
-        .hasLocalContent(documentId, 'reject')
-        // It can't be read, and that is for the opening to deal with
-        .catch(() => true)
-    );
+    // When it can't be read, that is for the opening to deal with
+    return await this.liveDocs
+      .hasLocalContent(documentId, 'reject')
+      .catch(() => true);
   }
 
   /**
@@ -2944,24 +2942,28 @@ export class DocumentService {
     const wsUrl = `${websocketUrl}/api/v1/ws/yjs?documentId=${formattedDocId}`;
 
     // The LOCAL document ID (may differ from server ID during migration)
-    return this.documentStorage.use(localDocId, new Y.Doc(), async stored => {
-      const type = stored.doc.getXmlFragment('prosemirror');
-      this.logger.debug(
-        'DocumentService',
-        `syncDocumentToServer: IndexedDB synced for ${localDocId}, XmlFragment length: ${type.length}`
-      );
-      if (this.applyImportedContent(stored.doc, type, documentId)) {
-        // Or the next sync would convert it again, and send it a second time
-        await stored.flush();
+    return await this.documentStorage.use(
+      localDocId,
+      new Y.Doc(),
+      async stored => {
+        const type = stored.doc.getXmlFragment('prosemirror');
+        this.logger.debug(
+          'DocumentService',
+          `syncDocumentToServer: IndexedDB synced for ${localDocId}, XmlFragment length: ${type.length}`
+        );
+        if (this.applyImportedContent(stored.doc, type, documentId)) {
+          // Or the next sync would convert it again, and send it a second time
+          await stored.flush();
+        }
+        return this.syncViaWebSocket(stored, {
+          wsUrl,
+          authToken,
+          timeoutMs,
+          confirm,
+          description: `syncDocumentToServer: document ${documentId}`,
+        });
       }
-      return this.syncViaWebSocket(stored, {
-        wsUrl,
-        authToken,
-        timeoutMs,
-        confirm,
-        description: `syncDocumentToServer: document ${documentId}`,
-      });
-    });
+    );
   }
 
   /**
@@ -3147,7 +3149,7 @@ export class DocumentService {
 
     // The LOCAL document ID (may differ from server ID during migration)
     const entry = createEntryDoc(() => rowName);
-    return this.documentStorage.use(localDocId, entry, async stored => {
+    return await this.documentStorage.use(localDocId, entry, async stored => {
       this.logger.debug(
         'DocumentService',
         `syncWorldbuildingToServer: IndexedDB synced for ${localDocId}, map size: ${entry.getMap('worldbuilding').size}`
