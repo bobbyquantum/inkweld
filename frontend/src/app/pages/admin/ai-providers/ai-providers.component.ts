@@ -14,7 +14,6 @@ import { MatInputModule } from '@angular/material/input';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatSlideToggleModule } from '@angular/material/slide-toggle';
 import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
-import { MatTooltipModule } from '@angular/material/tooltip';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { DialogGatewayService } from '@services/core/dialog-gateway.service';
 import { SystemConfigService } from '@services/core/system-config.service';
@@ -90,16 +89,14 @@ const USES = {
   images: {
     testId: 'toggle',
     label: 'admin.aiProviders.useForImages',
-    onHint: 'admin.aiProviders.imagesOnHint',
-    offHint: 'admin.aiProviders.imagesOffHint',
+    hint: null,
     turnedOn: 'admin.aiProviders.imagesTurnedOn',
     turnedOff: 'admin.aiProviders.imagesTurnedOff',
   },
   text: {
     testId: 'text-toggle',
     label: 'admin.aiProviders.useForText',
-    onHint: 'admin.aiProviders.textOnHint',
-    offHint: 'admin.aiProviders.textOffHint',
+    hint: 'admin.aiProviders.useForTextHint',
     turnedOn: 'admin.aiProviders.textTurnedOn',
     turnedOff: 'admin.aiProviders.textTurnedOff',
   },
@@ -192,7 +189,6 @@ function usesOf({ imageEnabled, textEnabled }: ProviderStatus): UseState[] {
     MatProgressSpinnerModule,
     MatSlideToggleModule,
     MatSnackBarModule,
-    MatTooltipModule,
     TranslocoModule,
   ],
   templateUrl: './ai-providers.component.html',
@@ -412,12 +408,16 @@ export class AdminAiProvidersComponent implements OnInit {
     return example || SETTINGS[name].placeholder;
   }
 
-  /** Why a switch can't be used yet, or what it means as it stands. */
-  protected switchHint(provider: ProviderUIState, use: UseState): string {
-    const missing = provider.missing?.[0];
-    if (missing) return MISSING_HINTS[missing];
-    const { onHint, offHint } = USES[use.name];
-    return use.isOn ? onHint : offHint;
+  /** What to do before the switches can be used, if there is anything. */
+  protected missingHint({ missing }: ProviderUIState): string | null {
+    return missing?.[0] ? MISSING_HINTS[missing[0]] : null;
+  }
+
+  /** The id of the text on the card that explains a switch, if one does. */
+  protected hintId(provider: ProviderUIState, use: UseState): string {
+    if (this.missingHint(provider)) return `ai-provider-missing-${provider.id}`;
+    const { hint, testId } = USES[use.name];
+    return hint ? `ai-provider-${testId}-hint-${provider.id}` : '';
   }
 
   protected isInUse(provider: ProviderUIState): boolean {

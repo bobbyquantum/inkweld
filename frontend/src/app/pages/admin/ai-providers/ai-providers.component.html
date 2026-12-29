@@ -48,11 +48,25 @@
           <mat-card-content>
             <p class="provider-description">{{ provider.description }}</p>
 
+            @let missing = missingHint(provider);
             <div class="toggles">
               @for (use of provider.uses; track use.name) {
                 @let text = useTexts[use.name];
                 <div class="toggle-row">
-                  <span class="toggle-label">{{ text.label | transloco }}</span>
+                  <div class="toggle-text">
+                    <span class="toggle-label">{{
+                      text.label | transloco
+                    }}</span>
+                    @if (text.hint && !missing) {
+                      <span
+                        class="toggle-hint"
+                        [id]="
+                          'ai-provider-' + text.testId + '-hint-' + provider.id
+                        "
+                        >{{ text.hint | transloco }}</span
+                      >
+                    }
+                  </div>
                   <mat-slide-toggle
                     [checked]="use.isOn"
                     [aria-label]="
@@ -69,12 +83,20 @@
                       provider.isSaving ||
                       (!!provider.missing?.length && !use.isOn)
                     "
-                    [matTooltip]="switchHint(provider, use) | transloco"
+                    [aria-describedby]="hintId(provider, use)"
                     [attr.data-testid]="
                       'ai-provider-' + text.testId + '-' + provider.id
                     ">
                   </mat-slide-toggle>
                 </div>
+              }
+              @if (missing) {
+                <span
+                  class="toggle-hint"
+                  [id]="'ai-provider-missing-' + provider.id"
+                  [attr.data-testid]="'ai-provider-missing-' + provider.id"
+                  >{{ missing | transloco }}</span
+                >
               }
             </div>
 
