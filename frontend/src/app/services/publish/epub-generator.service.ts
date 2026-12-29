@@ -411,7 +411,7 @@ export class EpubGeneratorService {
       this.assignFilenames(chapters);
       this.resolveElementRefs(chapters);
 
-      await this.addContentFiles(zip, slots, plan);
+      this.addContentFiles(zip, slots, plan);
 
       // Phase 4: Package
       this.updateProgress({
@@ -1688,11 +1688,7 @@ export class EpubGeneratorService {
   /**
    * Add all content files to the EPUB
    */
-  private async addContentFiles(
-    zip: JSZip,
-    slots: Slot[],
-    plan: PublishPlan
-  ): Promise<void> {
+  private addContentFiles(zip: JSZip, slots: Slot[], plan: PublishPlan): void {
     const metadata = plan.metadata;
     const language = normalizeLanguage(metadata.language);
     const chapters = this.chaptersOf(slots);
@@ -1729,7 +1725,7 @@ export class EpubGeneratorService {
       this.generateStylesheet(plan.styles ?? createDefaultPublishStyles())
     );
 
-    const identifier = await this.bookIdentifier(plan);
+    const identifier = this.bookIdentifier(plan);
 
     // Add OPF (package) file
     zip.file(
@@ -1757,12 +1753,12 @@ export class EpubGeneratorService {
    * project and plan, so every export of the same plan is recognised by
    * reading systems as the same book.
    */
-  private async bookIdentifier(plan: PublishPlan): Promise<string> {
+  private bookIdentifier(plan: PublishPlan): string {
     const isbn = normalizeIsbn(plan.metadata.isbn);
     if (isbn) return `urn:isbn:${isbn}`;
     const project = this.projectStateService.project();
     const seed = `inkweld:${project?.username ?? ''}/${project?.slug ?? ''}:${plan.id}`;
-    return `urn:uuid:${await stableUuid(seed)}`;
+    return `urn:uuid:${stableUuid(seed)}`;
   }
 
   /**

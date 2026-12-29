@@ -286,11 +286,15 @@ describe('Projects', () => {
               headers: { 'Content-Type': 'application/json' },
               body,
             })
-            .then((r) => r.response.status)
+            .then(async ({ response, json }) => ({
+              status: response.status,
+              body: (await json()) as { code?: string },
+            }))
         )
       );
-      expect(results.filter((s) => s === 201)).toHaveLength(1);
-      expect(results.filter((s) => s === 400)).toHaveLength(2);
+      expect(results.filter(({ status }) => status === 201)).toHaveLength(1);
+      const refused = results.filter(({ status }) => status === 400);
+      expect(refused.map(({ body }) => body.code)).toEqual(['SLUG_TAKEN', 'SLUG_TAKEN']);
 
       const db = getDatabase();
       const rows = await db

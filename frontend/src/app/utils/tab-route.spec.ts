@@ -1,7 +1,11 @@
 import type { AppTab } from '@services/project/tab-manager.service';
 import { describe, expect, it } from 'vitest';
 
-import { tabRouteCommands } from './tab-route';
+import {
+  isUrlOfProject,
+  projectUrlSegments,
+  tabRouteCommands,
+} from './tab-route';
 
 const project = { username: 'alice', slug: 'novel' };
 
@@ -52,4 +56,63 @@ describe('tabRouteCommands', () => {
       tabRouteCommands(tab({ type: 'schema-editor', id: 'schema-s1' }), project)
     ).toEqual(['/', 'alice', 'novel', 'schema', 's1']);
   });
+});
+
+describe('projectUrlSegments', () => {
+  it('gives the username, the slug and what follows, without the query', () => {
+    expect(projectUrlSegments('/alice/novel/document/doc1?a=b#c')).toEqual([
+      'alice',
+      'novel',
+      'document',
+      'doc1',
+    ]);
+  });
+
+  it('leaves the start of a public address out', () => {
+    expect(projectUrlSegments('/public/alice/novel/media')).toEqual([
+      'alice',
+      'novel',
+      'media',
+    ]);
+  });
+
+  it.each([
+    ['/Anna%20Lee/my-novel', 'Anna Lee'],
+    ['/m%C3%BCller/my-novel', 'müller'],
+    ['/%E5%B0%8F%E6%98%8E/my-novel', '小明'],
+    ['/a%2Fb/my-novel', 'a/b'],
+    ['/50%25/my-novel', '50%'],
+    ['/public/Anna%20Lee/my-novel', 'Anna Lee'],
+  ])('gives the username in %s as %j', (url, username) => {
+    expect(projectUrlSegments(url)).toEqual([username, 'my-novel']);
+  });
+
+  it('leaves what follows the project encoded, for its readers', () => {
+    expect(projectUrlSegments('/alice/novel/document/a%2520b')[3]).toBe(
+      'a%2520b'
+    );
+  });
+
+  it('takes a "%" typed by hand as it is', () => {
+    expect(projectUrlSegments('/100%/novel')).toEqual(['100%', 'novel']);
+  });
+});
+
+describe('isUrlOfProject', () => {
+  const anna = { username: 'Anna Lee', slug: 'novel' };
+
+  it.each([
+    '/Anna%20Lee/novel',
+    '/Anna%20Lee/novel/document/doc1?a=b',
+    '/public/Anna%20Lee/novel/media',
+  ])('is true for %s', url => {
+    expect(isUrlOfProject(url, anna)).toBe(true);
+  });
+
+  it.each(['/', '/Anna%20Lee', '/Anna%20Lee/other', '/anna/novel'])(
+    'is false for %s',
+    url => {
+      expect(isUrlOfProject(url, anna)).toBe(false);
+    }
+  );
 });

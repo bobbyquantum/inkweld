@@ -17,6 +17,7 @@ import {
 import {
   defer,
   firstValueFrom,
+  NEVER,
   type Observable,
   of,
   Subject,
@@ -33,11 +34,8 @@ import { LocalProjectService } from '../local/local-project.service';
 import { LocalStorageService } from '../local/local-storage.service';
 import { ProjectSyncService } from '../local/project-sync.service';
 import { StorageService } from '../local/storage.service';
-import {
-  type ProjectAccessUpdate,
-  ProjectService,
-  ProjectServiceError,
-} from './project.service';
+import { type ProjectAccessUpdate, ProjectService } from './project.service';
+import { ProjectServiceError } from './project-service-error';
 
 const date = new Date().toISOString();
 const BASE: Project[] = [
@@ -922,6 +920,91 @@ describe('ProjectService', () => {
       // Error is NOT set for network errors - caller should handle local-first fallback
       expect(service.error()).toBeUndefined();
     });
+
+    it.each([
+      ['a server that is away', { status: 502 }, 'SERVER_ERROR', true],
+      [
+        'a taken address',
+        { status: 400, error: { error: 'Bad Request', code: 'SLUG_TAKEN' } },
+        'SLUG_TAKEN',
+        false,
+      ],
+      [
+        'a project the server does not accept for another reason',
+        { status: 400, error: { error: 'Bad Request' } },
+        'SERVER_ERROR',
+        false,
+      ],
+    ])(
+      'asks only once and names %s',
+      async (_case, answer, code, canUseCache) => {
+        let requests = 0;
+        api.createProject.mockReturnValue(
+          defer(() => {
+            requests++;
+            return throwError(() => new HttpErrorResponse(answer));
+          })
+        );
+
+        await expect(service.createProject(BASE[0])).rejects.toMatchObject({
+          code,
+          canUseCache,
+        });
+        expect(requests).toBe(1);
+      }
+    );
+  });
+
+  /* -------------------------------------------------------------- */
+  /* createLocalProject                                             */
+  /* -------------------------------------------------------------- */
+  describe('createLocalProject', () => {
+    const projectData = { title: 'Project 1', slug: 'project-1' };
+
+    it('keeps a project here until the server has it', async () => {
+      cacheHolds([BASE[1]]);
+
+      const created = await service.createLocalProject(projectData, 'alice');
+
+      expect(created).toMatchObject({ ...projectData, username: 'alice' });
+      expect(cachedList()).toEqual([BASE[1], created]);
+      expect(service.projects()).toEqual([BASE[1], created]);
+    });
+
+    it('refuses the address of a project that is listed here', async () => {
+      store.get.mockImplementation((_db: IDBDatabase, storeName: string) =>
+        Promise.resolve(storeName === 'projectsList' ? BASE : undefined)
+      );
+
+      await expect(
+        service.createLocalProject(projectData, 'alice')
+      ).rejects.toMatchObject({ code: 'SLUG_TAKEN' });
+      expect(store.put).not.toHaveBeenCalled();
+    });
+
+    it('refuses the address of a project that was only opened here', async () => {
+      store.get.mockImplementation(((
+        _db: IDBDatabase,
+        _store: string,
+        key: string
+      ) =>
+        Promise.resolve(
+          key === 'alice/project-1' ? BASE[0] : undefined
+        )) as never);
+
+      await expect(
+        service.createLocalProject(projectData, 'alice')
+      ).rejects.toMatchObject({ code: 'SLUG_TAKEN' });
+      expect(store.put).not.toHaveBeenCalled();
+    });
+
+    it('goes by the author as well as by the name', async () => {
+      cacheHolds(BASE);
+
+      await service.createLocalProject(projectData, 'bob');
+
+      expect(cachedList()).toHaveLength(3);
+    });
   });
 
   /* -------------------------------------------------------------- */
@@ -1097,8 +1180,32 @@ describe('ProjectService', () => {
       ]);
     });
 
+    it('takes a project as deleted that the server no longer has', async () => {
+      // Deleted on another device, or by a try of which only the answer got lost
+      api.deleteProject.mockReturnValue(
+        apiErr(
+          new HttpErrorResponse({
+            status: 404,
+            error: { error: 'Project not found' },
+          })
+        )
+      );
+      cacheHolds(BASE);
+
+      await service.deleteProject('alice', 'project-1');
+
+      expect(store.delete).toHaveBeenCalledWith(
+        DB,
+        'projects',
+        'alice/project-1'
+      );
+      expect(cachedList()).toEqual([
+        expect.objectContaining({ slug: 'project-2' }),
+      ]);
+    });
+
     it('handles API errors correctly', async () => {
-      // Set up API to fail
+      // A proxy answers like this while the server behind it is stopped
       api.deleteProject.mockReturnValue(
         apiErr(new HttpErrorResponse({ status: 404 }))
       );
@@ -1107,6 +1214,130 @@ describe('ProjectService', () => {
         service.deleteProject('alice', 'nonexistent')
       ).rejects.toThrow(ProjectServiceError);
       expect(service.error()?.code).toBe('PROJECT_NOT_FOUND');
+    });
+  });
+
+  describe('forgetCachedProject', () => {
+    it('drops the record of a project', async () => {
+      await service.forgetCachedProject('alice', 'project-1');
+
+      expect(store.delete).toHaveBeenCalledExactlyOnceWith(
+        DB,
+        'projects',
+        'alice/project-1'
+      );
+    });
+
+    it('does not fail when the browser storage does', async () => {
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      store.delete.mockRejectedValue(new Error('no answer'));
+
+      await service.forgetCachedProject('alice', 'project-1');
+
+      expect(warnSpy).toHaveBeenCalled();
+    });
+  });
+
+  describe('keepsProjectAt', () => {
+    /** A project that was at alice/old and isn't in the list any more. */
+    const GONE: Project = {
+      ...BASE[0],
+      id: 'gone',
+      slug: 'old',
+      createdDate: '2026-03-01T10:00:00.000Z',
+    };
+
+    /** A device with a record at alice/old, and this project list. */
+    function deviceHas(record: Project | undefined, list: Project[]): void {
+      store.get.mockImplementation((_db: IDBDatabase, storeName: string) =>
+        Promise.resolve(storeName === 'projectsList' ? [...list] : record)
+      );
+    }
+
+    /** The deletions that the server knows of at alice/old. */
+    function serverKnowsDeletions(...deletedAt: string[]): void {
+      api.checkTombstones.mockReturnValue(
+        apiOk({
+          tombstones: deletedAt.map(date => ({
+            username: 'alice',
+            slug: 'old',
+            deletedAt: date,
+          })),
+        })
+      );
+    }
+
+    it('says no when the project was deleted on this device', async () => {
+      deviceHas(undefined, BASE);
+
+      expect(await service.keepsProjectAt('alice', 'old')).toBe(false);
+      expect(api.checkTombstones).not.toHaveBeenCalled();
+    });
+
+    it('says no when the project was deleted elsewhere', async () => {
+      deviceHas(GONE, BASE);
+      serverKnowsDeletions('2026-04-01T10:00:00.000Z');
+
+      expect(await service.keepsProjectAt('alice', 'old')).toBe(false);
+      expect(api.checkTombstones).toHaveBeenCalledExactlyOnceWith({
+        projectKeys: ['alice/old'],
+      });
+    });
+
+    it('says yes when the server has lost the project', async () => {
+      deviceHas(GONE, BASE);
+      serverKnowsDeletions();
+
+      expect(await service.keepsProjectAt('alice', 'old')).toBe(true);
+    });
+
+    it('says yes when only an earlier project at the address was deleted', async () => {
+      deviceHas(GONE, BASE);
+      serverKnowsDeletions('2026-02-01T10:00:00.000Z');
+
+      expect(await service.keepsProjectAt('alice', 'old')).toBe(true);
+    });
+
+    it('rejects when the server does not say whether it was deleted', async () => {
+      deviceHas(GONE, BASE);
+      vi.useFakeTimers();
+      api.checkTombstones.mockReturnValue(NEVER);
+      try {
+        const answer = expect(
+          service.keepsProjectAt('alice', 'old')
+        ).rejects.toThrow('Timeout');
+        await vi.advanceTimersByTimeAsync(5_000);
+        await answer;
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('says yes when the project has moved to another address', async () => {
+      deviceHas({ ...BASE[0], slug: 'old' }, BASE);
+
+      expect(await service.keepsProjectAt('alice', 'old')).toBe(true);
+    });
+
+    it('says yes when the project waits to be created on the server', async () => {
+      deviceHas(undefined, []);
+      const waiting = await service.createLocalProject(
+        { title: 'Old', slug: 'old' },
+        'alice'
+      );
+      // Not in the list any more, as earlier versions could drop it there
+      deviceHas(waiting, BASE);
+      await service.loadAllProjects();
+
+      expect(await service.keepsProjectAt('alice', 'old')).toBe(true);
+    });
+
+    it('rejects when the record cannot be read', async () => {
+      store.get.mockRejectedValue(new Error('no answer'));
+
+      await expect(service.keepsProjectAt('alice', 'old')).rejects.toThrow(
+        'no answer'
+      );
     });
   });
 

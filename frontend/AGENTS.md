@@ -206,6 +206,21 @@ Read `e2e/BEST_PRACTICES.md` before writing one.
   local. Manual "Upload all" and a server-side media delete lift the pause.
   Deleting media in the Media tab (server mode) deletes the server copy first
   and keeps the local copy if that fails.
+- **Two projects never share an address**, or they would share their databases
+  and the template of one would replace the tree of the other. The server
+  refuses a taken one (400 with `code: 'SLUG_TAKEN'`); without it
+  `ProjectService.createLocalProject()` and `LocalProjectService` do. All
+  three end as a `ProjectServiceError` with the code `SLUG_TAKEN`.
+- **Clearing a project from a device** goes through `LocalProjectDataService`
+  (`services/local/`): `removeDeleted()` after a project was deleted,
+  `removeContent()` when only its copy on this device goes. A store that is
+  forgotten there shows up in the next project at that address, so a new kind
+  of local data belongs in it (or in
+  `StorageContextService.forgetProjectInContext()`). Whatever creates or moves
+  a project clears its new address: with `isLeftBehind()` before and
+  `removeDeleted()` after creating it on a server, otherwise with
+  `clearForNewProject()`. Both take proof that the old project was deleted,
+  because one that is only missing from the list may have its last copy here.
 - **Project archives** (`.inkweld.zip`): when the format changes, bump
   `ARCHIVE_VERSION` in `models/project-archive.ts`, document it in that
   file's version-history JSDoc, and make

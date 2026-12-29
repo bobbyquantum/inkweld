@@ -595,6 +595,21 @@ describe('ProjectComponent', () => {
         );
       });
 
+      it('routes to the restored tab of a writer whose name an address encodes', () => {
+        component.isMobile.set(true);
+        projectSignal.set({ ...mockProject, username: 'Anna Lee' });
+        routerUrl = '/Anna%20Lee/test-project';
+        openTabsSignal.set([homeTab, docTab]);
+        selectedTabIndexSignal.set(1);
+        restoredTabsProjectKeySignal.set('Anna Lee/test-project');
+        TestBed.tick();
+
+        expect(router.navigate).toHaveBeenCalledWith(
+          ['/', 'Anna Lee', 'test-project', 'document', 'elem-1'],
+          { replaceUrl: true }
+        );
+      });
+
       it('routes to the restored tab on desktop with tabs turned off', () => {
         vi.mocked(settingsService.getSetting!).mockReturnValue(false);
         restore(1);

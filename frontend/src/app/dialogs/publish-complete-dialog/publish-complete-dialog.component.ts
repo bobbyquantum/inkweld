@@ -1,3 +1,4 @@
+import { Clipboard } from '@angular/cdk/clipboard';
 import { CommonModule } from '@angular/common';
 import {
   ChangeDetectionStrategy,
@@ -29,6 +30,7 @@ import {
 import { SetupService } from '@services/core/setup.service';
 import { ProjectStateService } from '@services/project/project-state.service';
 import { PublishedFilesService } from '@services/publish/published-files.service';
+import { copyText } from '@utils/copy-text';
 
 /**
  * Data passed to the publish complete dialog
@@ -90,6 +92,7 @@ export class PublishCompleteDialogComponent {
   private readonly publishedFilesService = inject(PublishedFilesService);
   private readonly setupService = inject(SetupService);
   private readonly snackBar = inject(MatSnackBar);
+  private readonly clipboard = inject(Clipboard);
   private readonly transloco = inject(TranslocoService);
 
   /** The published file */
@@ -260,7 +263,7 @@ export class PublishCompleteDialogComponent {
     }
 
     try {
-      await navigator.clipboard.writeText(url);
+      await copyText(url, this.clipboard);
       this.snackBar.open(
         this.transloco.translate('publish.complete.linkCopied'),
         this.transloco.translate('dismiss'),

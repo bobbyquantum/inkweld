@@ -36,10 +36,12 @@ import { DialogGatewayService } from '@services/core/dialog-gateway.service';
 import { SetupService } from '@services/core/setup.service';
 import { StorageContextService } from '@services/core/storage-context.service';
 import { SystemConfigService } from '@services/core/system-config.service';
+import { LocalProjectDataService } from '@services/local/local-project-data.service';
 import { MediaSyncService } from '@services/local/media-sync.service';
 import { ProjectActivationService } from '@services/local/project-activation.service';
 import { ProjectRenameMigrationService } from '@services/local/project-rename-migration.service';
 import { UnifiedProjectService } from '@services/local/unified-project.service';
+import { AutoSnapshotService } from '@services/project/auto-snapshot.service';
 import {
   type ProjectExportResult,
   ProjectExportService,
@@ -48,6 +50,7 @@ import { ProjectStateService } from '@services/project/project-state.service';
 import { LocalCopyCheckService } from '@services/sync/local-copy-check.service';
 import { of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { mock, type MockProxy } from 'vitest-mock-extended';
 
 import { overrideComponentOnce } from '../../../../../testing/override-component-once';
 import { translocoTestProvider } from '../../../../../testing/transloco-test-provider';
@@ -118,6 +121,8 @@ describe('SettingsTabComponent', () => {
   let storageContext: StorageContextService;
   let projectActivation: Partial<ProjectActivationService>;
   let renameMigration: Partial<ProjectRenameMigrationService>;
+  let localProjectData: MockProxy<LocalProjectDataService>;
+  let autoSnapshots: MockProxy<AutoSnapshotService>;
   const originalClipboardDescriptor = Object.getOwnPropertyDescriptor(
     navigator,
     'clipboard'
@@ -183,6 +188,10 @@ describe('SettingsTabComponent', () => {
     projectActivation = {
       activate: vi.fn().mockResolvedValue(undefined),
     };
+    localProjectData = mock<LocalProjectDataService>();
+    localProjectData.clearForNewProject.mockResolvedValue(undefined);
+    localProjectData.removeDeleted.mockResolvedValue(undefined);
+    autoSnapshots = mock<AutoSnapshotService>();
     renameMigration = {
       migrateProject: vi.fn().mockResolvedValue({
         documentsMigrated: 0,
@@ -326,6 +335,8 @@ describe('SettingsTabComponent', () => {
         { provide: ProjectsService, useValue: projectsService },
         { provide: Router, useValue: router },
         { provide: ProjectActivationService, useValue: projectActivation },
+        { provide: LocalProjectDataService, useValue: localProjectData },
+        { provide: AutoSnapshotService, useValue: autoSnapshots },
         {
           provide: ProjectRenameMigrationService,
           useValue: renameMigration,
@@ -1466,12 +1477,20 @@ describe('SettingsTabComponent', () => {
 
         const disconnectOrder = vi.mocked(projectStateService.disconnectSync!)
           .mock.invocationCallOrder[0];
+        const clearOrder =
+          localProjectData.clearForNewProject.mock.invocationCallOrder[0];
         const activateOrder = vi.mocked(projectActivation.activate!).mock
           .invocationCallOrder[0];
         const migrateOrder = vi.mocked(renameMigration.migrateProject!).mock
           .invocationCallOrder[0];
-        expect(disconnectOrder).toBeLessThan(activateOrder);
+        expect(disconnectOrder).toBeLessThan(clearOrder);
+        expect(clearOrder).toBeLessThan(activateOrder);
         expect(activateOrder).toBeLessThan(migrateOrder);
+        // What a deleted project left there would get into this one
+        expect(localProjectData.clearForNewProject).toHaveBeenCalledWith(
+          'testuser',
+          'new-slug'
+        );
         expect(projectActivation.activate).toHaveBeenCalledWith(
           'testuser/new-slug'
         );
@@ -1909,6 +1928,11 @@ describe('SettingsTabComponent', () => {
         dialogGateway.openConfirmationDialog as ReturnType<typeof vi.fn>
       ).mockResolvedValue(true);
 
+      let leave = (): void => {};
+      vi.mocked(router.navigate!).mockReturnValue(
+        new Promise<boolean>(resolve => (leave = () => resolve(true)))
+      );
+
       await component.deleteProject();
 
       expect(projectService.deleteProject).toHaveBeenCalledWith(
@@ -1916,6 +1940,20 @@ describe('SettingsTabComponent', () => {
         'test-project'
       );
       expect(router.navigate).toHaveBeenCalledWith(['/']);
+      // Leaving a project keeps versions of the chapters that were written in
+      expect(autoSnapshots.clearDirtyState).toHaveBeenCalledBefore(
+        vi.mocked(router.navigate!)
+      );
+      // The page still has its documents open
+      expect(localProjectData.removeDeleted).not.toHaveBeenCalled();
+
+      leave();
+      await vi.waitFor(() => {
+        expect(localProjectData.removeDeleted).toHaveBeenCalledWith(
+          'testuser',
+          'test-project'
+        );
+      });
     });
 
     it('should not delete a project when confirmation is rejected', async () => {
@@ -1940,6 +1978,8 @@ describe('SettingsTabComponent', () => {
         { duration: 5000 }
       );
       expect(component['isDeleting']()).toBe(false);
+      expect(router.navigate).not.toHaveBeenCalled();
+      expect(localProjectData.removeDeleted).not.toHaveBeenCalled();
     });
   });
 });

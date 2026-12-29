@@ -70,7 +70,7 @@ Now enter the basic information for your project:
 | **URL Name**            | Used in the project link: at least 3 lowercase letters, numbers and hyphens (filled in for you) | `the-dragons-legacy`        |
 | **Project Description** | Short summary or tagline                                                                        | "An epic fantasy adventure" |
 
-The **URL Name** is generated from your title as you type, and you can edit it. A **Project URL** preview underneath shows the finished link, for example `inkweld.example.com/username/the-dragons-legacy`.
+The **URL Name** is generated from your title as you type, and you can edit it. A **Project URL** preview underneath shows the finished link, for example `inkweld.example.com/username/the-dragons-legacy`. No two of your projects can have the same one: if it's taken, Inkweld says so below the field, and you choose a different one.
 
 Click **Create Project** when you're ready. **Back** returns you to the kind of project.
 

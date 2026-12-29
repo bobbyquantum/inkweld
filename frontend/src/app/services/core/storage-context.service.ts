@@ -497,8 +497,10 @@ async function rekeyProjectRecords(
 }
 
 /** The records of a project in a database keyed like the one above. */
-function recordsOf(projectKey: string): IDBKeyRange {
-  return IDBKeyRange.bound(`${projectKey}:`, `${projectKey}:\uffff`);
+function recordsOf(projectKey: string): IDBKeyRange[] {
+  return [`${projectKey}:`, `${projectKey}/`].map(start =>
+    IDBKeyRange.bound(start, `${start}\uffff`)
+  );
 }
 
 async function hasProjectRecords(
@@ -509,12 +511,11 @@ async function hasProjectRecords(
   if (!db) return false;
   try {
     const counts = await Promise.all(
-      Array.from(db.objectStoreNames, name =>
-        requestToPromise(
-          db
-            .transaction(name, 'readonly')
-            .objectStore(name)
-            .count(recordsOf(projectKey))
+      Array.from(db.objectStoreNames).flatMap(name =>
+        recordsOf(projectKey).map(records =>
+          requestToPromise(
+            db.transaction(name, 'readonly').objectStore(name).count(records)
+          )
         )
       )
     );
@@ -537,7 +538,9 @@ async function deleteProjectRecords(
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(storeNames, 'readwrite');
       for (const name of storeNames) {
-        tx.objectStore(name).delete(recordsOf(projectKey));
+        for (const records of recordsOf(projectKey)) {
+          tx.objectStore(name).delete(records);
+        }
       }
       const fail = () =>
         reject(tx.error ?? new Error('IndexedDB delete failed'));
@@ -2080,8 +2083,8 @@ export class StorageContextService implements OnDestroy {
 
   /**
    * Remove what a profile stores of a project's content: its documents, files,
-   * snapshots and the list of its published files. The project list isn't
-   * changed.
+   * snapshots and what {@link forgetProjectInContext} removes. The project list
+   * isn't changed.
    */
   async removeProjectInContext(
     configId: string,
@@ -2090,20 +2093,43 @@ export class StorageContextService implements OnDestroy {
   ): Promise<void> {
     const prefix = this.getPrefixForConfig(configId);
     const projectKey = `${username}/${slug}`;
-    // Sequential: one database deletion at a time.
-    await forEachSequential(
-      await this.listProjectDatabases(configId, username, slug),
-      name => deleteDatabase(name)
-    );
+    await this.deleteProjectDatabases(configId, username, slug);
     await forEachSequential(PROJECT_CONTENT_DATABASES, base =>
       deleteProjectRecords(`${prefix}${base}`, projectKey)
     );
-    localStorage.removeItem(`${prefix}${projectKey}:published-files`);
+    await this.forgetProjectInContext(configId, username, slug);
+  }
+
+  /** Delete the databases with a project's tree, chapters and entries. */
+  async deleteProjectDatabases(
+    configId: string,
+    username: string,
+    slug: string
+  ): Promise<void> {
+    const names = await this.listProjectDatabases(configId, username, slug);
+    await Promise.all(names.map(name => deleteDatabase(name)));
   }
 
   /**
-   * Whether a profile stores any of what {@link removeProjectInContext}
-   * removes. Rejects when that can't be found out.
+   * Remove what a profile keeps about a project next to its content: the list
+   * of its published files, its open tabs and the state of its tree.
+   */
+  async forgetProjectInContext(
+    configId: string,
+    username: string,
+    slug: string
+  ): Promise<void> {
+    const prefix = this.getPrefixForConfig(configId);
+    const projectKey = `${username}/${slug}`;
+    localStorage.removeItem(`${prefix}${projectKey}:published-files`);
+    localStorage.removeItem(prefix + projectTreeStateKey(username, slug));
+    await deleteProjectRecords(`${prefix}documentCache`, projectKey);
+  }
+
+  /**
+   * Whether a profile stores any of a project's content, which
+   * {@link removeProjectInContext} removes. Rejects when that can't be found
+   * out.
    */
   async hasProjectInContext(
     configId: string,

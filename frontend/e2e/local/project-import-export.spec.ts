@@ -4,8 +4,8 @@
  * Tests that verify project export and import functionality
  * works correctly in pure local mode without any server connection.
  *
- * One test, so the project is only created and exported once: the archive,
- * the import dialog's checks, then the import itself.
+ * The first test has it all in one, so the project is only created and exported
+ * once: the archive, the import dialog's checks, then the import itself.
  */
 import { type Page } from '@playwright/test';
 import * as fs from 'fs';
@@ -13,7 +13,10 @@ import JSZip from 'jszip';
 import * as os from 'os';
 import * as path from 'path';
 
-import { openProjectFromGrid } from '../common/test-helpers';
+import {
+  openProjectFromGrid,
+  waitForIndexedDBStable,
+} from '../common/test-helpers';
 import { expect, test } from './fixtures';
 const tmpDir = os.tmpdir();
 
@@ -177,5 +180,52 @@ test.describe('Local Project Export and Import', () => {
     });
 
     if (fs.existsSync(exportedFile)) fs.unlinkSync(exportedFile);
+  });
+
+  test('a backup shows its own text where its project was deleted', async ({
+    localPageWithProject: page,
+  }) => {
+    const readme = page.locator('ngx-editor .ProseMirror');
+    const write = async (text: string) => {
+      await page.getByTestId('element-README').click();
+      await readme.click();
+      await page.keyboard.press('Control+A');
+      await page.keyboard.type(text);
+      await waitForIndexedDBStable(
+        page,
+        'local:testuser:test-project:readme-001'
+      );
+    };
+
+    await openProject(page);
+    await write('The text of the backup.');
+    const { filePath: backup } = await exportToTempFile(page, 'restore');
+    await write('What was written over it!');
+
+    await test.step('delete the project in its settings', async () => {
+      await page.getByTestId('sidebar-settings-button').click();
+      await page.getByTestId('nav-danger').click();
+      await page.getByTestId('delete-project-button').click();
+      await page.getByTestId('confirm-dialog-input').fill('test-project');
+      await page.getByTestId('confirm-delete-button').click();
+      await expect(page.getByTestId('project-card')).toHaveCount(0);
+    });
+
+    await test.step('restore the backup at the same address', async () => {
+      await page.getByTestId('import-first-project-button').click();
+      await page.getByTestId('import-file-input').setInputFiles(backup);
+      await expect(page.getByTestId('import-slug-input')).toHaveValue(
+        'test-project'
+      );
+      await page.getByTestId('import-start-button').click();
+      await expect(page.getByTestId('import-success')).toBeVisible();
+      await page.getByTestId('import-done-button').click();
+    });
+
+    await page.goto('/testuser/test-project');
+    await page.getByTestId('element-README').click();
+    await expect(readme).toHaveText('The text of the backup.');
+
+    fs.unlinkSync(backup);
   });
 });

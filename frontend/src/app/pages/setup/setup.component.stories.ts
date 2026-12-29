@@ -107,6 +107,20 @@ export const BrowserProfile: Story = {
   ],
 };
 
+/** A username that would have to be encoded in every project address. */
+export const BrowserProfileUsernameProblem: Story = {
+  ...BrowserProfile,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.type(
+      await canvas.findByTestId('local-username-input'),
+      'Anna Lee'
+    );
+    await expect(canvas.getByTestId('username-problem')).toBeVisible();
+    await expect(canvas.getByTestId('start-local-button')).toBeDisabled();
+  },
+};
+
 /** The address of the server to connect to. */
 export const Server: Story = {
   decorators: [

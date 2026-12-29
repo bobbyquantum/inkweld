@@ -9,16 +9,22 @@ import {
   type MockedObject,
   vi,
 } from 'vitest';
+import { mock, type MockProxy } from 'vitest-mock-extended';
 
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
 import { LoggerService } from '../core/logger.service';
 import { SetupService } from '../core/setup.service';
 import { DocumentImportService } from '../project/document-import.service';
 import { ProjectService } from '../project/project.service';
+import {
+  ProjectServiceError,
+  slugTakenError,
+} from '../project/project-service-error';
 import { ProjectTemplateService } from '../project/project-template.service';
 import { ProjectUploadService } from '../sync/project-upload.service';
 import { UnifiedUserService } from '../user/unified-user.service';
 import { LocalProjectService } from './local-project.service';
+import { LocalProjectDataService } from './local-project-data.service';
 import { LocalProjectElementsService } from './local-project-elements.service';
 import { LocalStorageService } from './local-storage.service';
 import { ProjectSyncService } from './project-sync.service';
@@ -29,6 +35,7 @@ describe('UnifiedProjectService', () => {
   let setupService: MockedObject<SetupService>;
   let projectService: MockedObject<ProjectService>;
   let localProjectService: MockedObject<LocalProjectService>;
+  let localProjectData: MockProxy<LocalProjectDataService>;
 
   const mockProject1: Project = {
     id: '1',
@@ -82,6 +89,7 @@ describe('UnifiedProjectService', () => {
       loadAllProjects: vi.fn().mockResolvedValue(undefined),
       getProjectByUsernameAndSlug: vi.fn().mockResolvedValue(mockProject1),
       createProject: vi.fn().mockResolvedValue(mockProject1),
+      createLocalProject: vi.fn().mockResolvedValue(mockProject1),
       updateProject: vi.fn().mockResolvedValue(mockProject1),
       deleteProject: vi.fn().mockResolvedValue(undefined),
     } as unknown as MockedObject<ProjectService>;
@@ -100,12 +108,18 @@ describe('UnifiedProjectService', () => {
       importProjects: vi.fn(),
     } as unknown as MockedObject<LocalProjectService>;
 
+    localProjectData = mock<LocalProjectDataService>();
+    localProjectData.clearForNewProject.mockResolvedValue(undefined);
+    localProjectData.isLeftBehind.mockResolvedValue(true);
+    localProjectData.removeDeleted.mockResolvedValue(undefined);
+
     const mockUserService = {
       currentUser: vi.fn().mockReturnValue({ username: 'testuser' }),
     };
 
     const mockProjectSyncService = {
       markPendingCreation: vi.fn().mockResolvedValue(undefined),
+      setCreationTried: vi.fn().mockResolvedValue(undefined),
       clearPendingCreation: vi.fn().mockResolvedValue(undefined),
     };
 
@@ -179,6 +193,7 @@ describe('UnifiedProjectService', () => {
           useValue: mockLocalElements,
         },
         { provide: LocalStorageService, useValue: mockLocalStorage },
+        { provide: LocalProjectDataService, useValue: localProjectData },
       ],
     });
 
@@ -238,6 +253,46 @@ describe('UnifiedProjectService', () => {
       const result = await service.createProject(projectData);
       expect(result).toEqual(mockProject1);
       expect(projectService.createProject).toHaveBeenCalled();
+    });
+
+    it('clears what a deleted project left at the address, before the template', async () => {
+      const calls = [
+        localProjectData.isLeftBehind,
+        projectService.createProject,
+        localProjectData.removeDeleted,
+        vi.mocked(TestBed.inject(ProjectTemplateService)).loadTemplate,
+      ];
+
+      await service.createProject(
+        { title: 'New Project', slug: 'new-project' },
+        'novel-empty'
+      );
+
+      expect(localProjectData.removeDeleted).toHaveBeenCalledExactlyOnceWith(
+        'testuser',
+        'new-project'
+      );
+      // Asked before, because creating a project replaces the record that tells
+      const order = calls.map(call => call.mock.invocationCallOrder[0]);
+      expect(order).toEqual([...order].sort((a, b) => a - b));
+    });
+
+    it('clears nothing that may be the only copy of a project', async () => {
+      localProjectData.isLeftBehind.mockResolvedValue(false);
+
+      await service.createProject({ title: 'New', slug: 'new-project' });
+
+      expect(localProjectData.removeDeleted).not.toHaveBeenCalled();
+    });
+
+    it('clears nothing when the address turns out to be taken', async () => {
+      projectService.createProject.mockRejectedValue(slugTakenError());
+
+      await expect(
+        service.createProject({ title: 'New', slug: 'new-project' })
+      ).rejects.toMatchObject({ code: 'SLUG_TAKEN' });
+
+      expect(localProjectData.removeDeleted).not.toHaveBeenCalled();
     });
 
     it('should create project with default values', async () => {
@@ -348,6 +403,17 @@ describe('UnifiedProjectService', () => {
       );
     });
 
+    it('clears what a deleted project left at the address, before the template', async () => {
+      await service.createProject({ title: 'Offline Project' }, 'novel-empty');
+
+      expect(
+        localProjectData.clearForNewProject
+      ).toHaveBeenCalledExactlyOnceWith('offlineuser', 'offline-project');
+      expect(localProjectData.clearForNewProject).toHaveBeenCalledBefore(
+        vi.mocked(TestBed.inject(ProjectTemplateService)).loadTemplate
+      );
+    });
+
     it('should update project in offline mode', async () => {
       const updates: Partial<Project> = { title: 'Updated Offline Title' };
       const result = await service.updateProject(
@@ -422,6 +488,67 @@ describe('UnifiedProjectService', () => {
     it('should return empty array when getting projects by username', () => {
       const projects = service.getProjectsByUsername('user');
       expect(projects).toEqual([]);
+    });
+  });
+
+  describe('while the server is away', () => {
+    const projectData = { title: 'Test Project 1', slug: 'test-project-1' };
+
+    beforeEach(() => {
+      projectService.createProject.mockRejectedValue(
+        new ProjectServiceError('SERVER_ERROR', 'Unavailable', true)
+      );
+    });
+
+    it('keeps a new project here and creates it on the server later', async () => {
+      const created = await service.createProject(projectData, 'novel-empty');
+
+      expect(created).toEqual(mockProject1);
+      expect(
+        vi.mocked(TestBed.inject(ProjectSyncService)).markPendingCreation
+      ).toHaveBeenCalledWith(
+        'testuser/test-project-1',
+        { ...projectData, description: '' },
+        'novel-empty'
+      );
+    });
+
+    it('clears what a deleted project left at the address', async () => {
+      await service.createProject(projectData, 'novel-empty');
+
+      expect(localProjectData.removeDeleted).toHaveBeenCalledExactlyOnceWith(
+        'testuser',
+        'test-project-1'
+      );
+      // It also forgets what waits to be sent.
+      expect(localProjectData.removeDeleted).toHaveBeenCalledBefore(
+        vi.mocked(TestBed.inject(ProjectSyncService)).markPendingCreation
+      );
+    });
+
+    it('clears nothing that may be the only copy of a project', async () => {
+      localProjectData.isLeftBehind.mockResolvedValue(false);
+
+      await service.createProject(projectData, 'novel-empty');
+
+      expect(localProjectData.removeDeleted).not.toHaveBeenCalled();
+    });
+
+    it('leaves the project alone that already has the address', async () => {
+      projectService.createLocalProject.mockRejectedValue(slugTakenError());
+
+      await expect(
+        service.createProject(projectData, 'novel-empty')
+      ).rejects.toMatchObject({ code: 'SLUG_TAKEN' });
+
+      expect(
+        vi.mocked(TestBed.inject(ProjectSyncService)).markPendingCreation
+      ).not.toHaveBeenCalled();
+      expect(localProjectData.removeDeleted).not.toHaveBeenCalled();
+      // The template would replace the tree of the other project.
+      expect(
+        vi.mocked(TestBed.inject(ProjectTemplateService)).loadTemplate
+      ).not.toHaveBeenCalled();
     });
   });
 

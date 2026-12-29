@@ -843,6 +843,171 @@ describe('SetupComponent', () => {
       expect(assign).not.toHaveBeenCalled();
     });
   });
+
+  describe('the username of a new profile', () => {
+    const pending = {
+      provider: 'dropbox' as const,
+      accountId: 'dbid:1',
+      accountLabel: 'anna@example.com',
+      suggestedName: 'Anna Lee',
+      suggestedUsername: 'anna-lee',
+    };
+
+    const byTestId = <T extends HTMLElement>(id: string): T | null =>
+      (fixture.nativeElement as HTMLElement).querySelector<T>(
+        `[data-testid="${id}"]`
+      );
+
+    const text = (id: string): string =>
+      byTestId(id)?.textContent?.trim().replaceAll(/\s+/g, ' ') ?? '';
+
+    async function openForm(kind: 'local' | 'cloud'): Promise<void> {
+      await init();
+      if (kind === 'local') {
+        component['chooseLocalMode']();
+      } else {
+        component['pendingCloudConnection'].set(pending);
+        component['showCloudProfileSetup'].set(true);
+      }
+      fixture.detectChanges();
+    }
+
+    function type(id: string, value: string): void {
+      const input = byTestId<HTMLInputElement>(id)!;
+      input.value = value;
+      input.dispatchEvent(new Event('input'));
+      fixture.detectChanges();
+    }
+
+    describe.each([
+      ['local', 'local-username-input', 'start-local-button'],
+      ['cloud', 'cloud-username-input', 'finish-cloud-setup-button'],
+    ] as const)('in the %s form', (kind, field, button) => {
+      it.each(['Anna Lee', 'müller', '小明', 'anna.lee', 'a/b'])(
+        'refuses %j, which an address has to encode',
+        async username => {
+          await openForm(kind);
+
+          type(field, username);
+
+          expect(text('username-problem')).toContain('a to z');
+          expect(byTestId<HTMLButtonElement>(button)?.disabled).toBe(true);
+        }
+      );
+
+      it('refuses an address of the app', async () => {
+        await openForm(kind);
+
+        type(field, 'public');
+
+        expect(text('username-problem')).toContain('reserved');
+        expect(byTestId<HTMLButtonElement>(button)?.disabled).toBe(true);
+      });
+
+      it.each(['anna-lee', 'Anna_2', ' anna ', ''])(
+        'takes %j',
+        async username => {
+          await openForm(kind);
+
+          type(field, username);
+
+          expect(byTestId('username-problem')).toBeNull();
+          expect(byTestId<HTMLButtonElement>(button)?.disabled).toBe(false);
+        }
+      );
+    });
+
+    it('adds no profile while the username cannot be taken', async () => {
+      await openForm('local');
+      component['userName'] = 'Anna Lee';
+
+      const assign = await reloadsDuring(async () => {
+        component['setupLocalMode']();
+        component['pendingCloudConnection'].set(pending);
+        await component['setupCloudProfile']();
+      });
+
+      expect(mockSetupService.configureLocalMode).not.toHaveBeenCalled();
+      expect(mockCloudSyncConnect.finishNewConnection).not.toHaveBeenCalled();
+      expect(assign).not.toHaveBeenCalled();
+    });
+
+    it('keeps an older name when a profile moves to cloud storage', async () => {
+      await openForm('cloud');
+      component['userName'] = 'Anna Lee';
+      component['upgradeUsername'].set('Anna Lee');
+      fixture.detectChanges();
+
+      expect(byTestId('username-problem')).toBeNull();
+      expect(
+        byTestId<HTMLButtonElement>('finish-cloud-setup-button')?.disabled
+      ).toBe(false);
+    });
+
+    describe('when a Browser profile on this device has it', () => {
+      beforeEach(() => {
+        mockSetupService.isConfigured.mockReturnValue(true);
+        mockStorageContext.getConfigurations.mockReturnValue([
+          {
+            id: 'cloud-dropbox-x',
+            type: 'cloud',
+            userProfile: { name: 'Jane in the cloud', username: 'jane' },
+          },
+          {
+            id: 'local',
+            type: 'local',
+            userProfile: { name: 'Jane Doe', username: 'local' },
+          },
+          {
+            id: 'local-2',
+            type: 'local',
+            userProfile: { name: 'Anna', username: 'Anna Lee' },
+          },
+        ]);
+      });
+
+      it.each([
+        ['', { name: 'Jane Doe', username: 'local' }],
+        ['LOCAL', { name: 'Jane Doe', username: 'local' }],
+        ['anna lee', { name: 'Anna', username: 'Anna Lee' }],
+      ])(
+        'opens that profile for %j, with its own name',
+        async (username, profile) => {
+          await openForm('local');
+          type('local-username-input', username);
+          type('local-displayname-input', 'J. D. Black');
+
+          expect(text('local-username-hint')).toContain(
+            `already has a Browser profile with the username @${profile.username}.`
+          );
+          expect(text('start-local-button')).toBe('Open Browser profile');
+          await reloadsDuring(() => component['setupLocalMode']());
+
+          expect(
+            mockSetupService.configureLocalMode
+          ).toHaveBeenCalledExactlyOnceWith(profile);
+        }
+      );
+
+      it('adds a profile for any other username', async () => {
+        await openForm('local');
+        type('local-username-input', 'jane');
+        type('local-displayname-input', 'J. D. Black');
+
+        expect(text('local-username-hint')).toContain("can't be changed");
+        expect(text('start-local-button')).toBe('Create Browser profile');
+        await reloadsDuring(() => component['setupLocalMode']());
+
+        expect(
+          mockSetupService.configureLocalMode
+        ).toHaveBeenCalledExactlyOnceWith({
+          name: 'J. D. Black',
+          username: 'jane',
+        });
+      });
+    });
+  });
+
   describe('profile upgrade', () => {
     const pending = {
       provider: 'dropbox' as const,

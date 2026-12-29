@@ -6,10 +6,12 @@
  *
  * NOTE: Form-validation, URL-preview, slug autogen, and cancel are merged
  * into a single test with `test.step()` since they all share the same
- * authenticated /create-project page. Creating a project is a second test, and
- * the anonymous redirect checks share one test with two steps.
+ * authenticated /create-project page. Creating a project is a second test, a
+ * third one covers taken addresses, and the anonymous redirect checks share one
+ * test with two steps.
  */
-import { expect, test } from './fixtures';
+import { waitForElementsDocPersisted } from '../common/test-helpers';
+import { controlServer, expect, test } from './fixtures';
 
 async function gotoCreateProjectStep2(page: import('@playwright/test').Page) {
   await page.goto('/create-project');
@@ -72,6 +74,52 @@ test.describe('Online Project Workflows', () => {
     await page.goto(projectUrl);
     await expect(page.getByTestId('project-tree')).toBeVisible();
     await expect(page).toHaveURL(new RegExp(slug));
+  });
+
+  test('refuses an address that another project has, also while the server is away', async ({
+    authenticatedPage: page,
+  }) => {
+    const server = await controlServer(page);
+    const { username } = page.testCredentials;
+    const slug = `short-stories-${Date.now()}`;
+    const slugInput = page.getByTestId('project-slug-input');
+    const refusal = page.getByTestId('project-slug-error');
+    const createAt = async (address: string) => {
+      await gotoCreateProjectStep2(page);
+      await page.getByTestId('project-title-input').fill('Short Stories');
+      await slugInput.fill(address);
+      await page.getByTestId('create-project-button').click();
+    };
+
+    await createAt(slug);
+    await page.getByTestId('create-new-element').click();
+    await page.getByTestId('element-type-item').click();
+    await page.getByTestId('element-name-input').fill('The Harbour');
+    await page.getByTestId('create-element-button').click();
+    await waitForElementsDocPersisted(page, username, slug, ['The Harbour']);
+
+    await test.step('the server refuses it', async () => {
+      await createAt(slug);
+      await expect(refusal).toContainText('already uses this URL name');
+      await expect(slugInput).toBeFocused();
+    });
+
+    await test.step('without the server this device refuses it', async () => {
+      await server.takeDown();
+      await createAt(slug);
+      await expect(refusal).toContainText('already uses this URL name');
+
+      await slugInput.fill(`${slug}-2`);
+      await expect(refusal).toBeHidden();
+      await page.getByTestId('create-project-button').click();
+      await expect(page).toHaveURL(new RegExp(`${slug}-2`));
+      await expect(page.getByTestId('project-tree')).toBeVisible();
+      await expect(page.getByTestId('element-The Harbour')).toBeHidden();
+    });
+
+    // The new project's template would have replaced this tree.
+    await page.goto(`/${username}/${slug}`);
+    await expect(page.getByTestId('element-The Harbour')).toBeVisible();
   });
 
   test('anonymous users are redirected away from authenticated routes', async ({

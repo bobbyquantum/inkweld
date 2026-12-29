@@ -234,6 +234,16 @@ docker compose up -d
 
 The repository also ships `compose.yaml` (builds the image from source) and `compose.deploy.yaml` (pulls the published image); the deploy script above uses the second one.
 
+## Plain HTTP in a Home Network
+
+On a home network you can also open the server without https, for example as `http://192.168.1.20:8333`. Add that address to `ALLOWED_ORIGINS`. Browsers keep some features for `https://` pages and for `localhost`, so three things don't work there:
+
+- **Passkeys.** Sign-in with a password is off by default, so set [`PASSWORD_LOGIN_ENABLED=true`](../configuration.md#password_login_enabled).
+- **Installing Inkweld as an app.**
+- **Opening Inkweld while the server can't be reached.** A window that is already open keeps working.
+
+For these, put a reverse proxy with a certificate in front, as described next.
+
 ## Reverse Proxy Setup
 
 For production, run Inkweld behind a reverse proxy like Nginx or Caddy to handle SSL/TLS. When you do:

@@ -112,10 +112,10 @@ If you choose **Browser**, you'll create a local profile:
   alt="Browser profile setup form"
 />
 
-| Field            | Description                                                              |
-| ---------------- | ------------------------------------------------------------------------ |
-| **Username**     | A short identifier (used in project URLs); optional, defaults to `local` |
-| **Display Name** | Your name as shown in the app; optional, defaults to `Local User`        |
+| Field            | Description                                                                                                                                           |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Username**     | A short identifier (used in project URLs): letters a to z, numbers, hyphens and underscores; optional, defaults to `local`. It can't be changed later |
+| **Display Name** | Your name as shown in the app; optional, defaults to `Local User`                                                                                     |
 
 On the mode screen click **Start in Browser**, fill in these two fields, then click **Create Browser profile** to begin. Your profile is saved locally and you'll be taken to your bookshelf.
 

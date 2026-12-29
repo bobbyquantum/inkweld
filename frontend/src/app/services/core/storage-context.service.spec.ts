@@ -1689,6 +1689,15 @@ describe('StorageContextService', () => {
         await write(media, 'media', { id });
       }
       media.close();
+      const cache = await open('local:documentCache', db =>
+        db.createObjectStore('openedDocuments')
+      );
+      for (const slug of ['novel', 'novel-two', 'novel2']) {
+        await write(cache, 'openedDocuments', [], `a/${slug}/documents/tabs`);
+        mockStorage[`local:inkweld-tree-state:a/${slug}`] = '{}';
+        mockStorage[`local:a/${slug}:published-files`] = '[]';
+      }
+      cache.close();
 
       const has = (slug: string) =>
         service.hasProjectInContext(LOCAL_CONFIG_ID, 'a', slug);
@@ -1703,6 +1712,20 @@ describe('StorageContextService', () => {
       expect(left).toEqual([false, false, false, true]);
       expect(await keysOf('local:inkweld-media', 'media')).toEqual([
         'a/novel-two:m1',
+      ]);
+      expect(await keysOf('local:documentCache', 'openedDocuments')).toEqual([
+        'a/novel-two/documents/tabs',
+        'a/novel2/documents/tabs',
+      ]);
+      expect(
+        Object.keys(mockStorage)
+          .filter(key => key.includes(':a/'))
+          .sort()
+      ).toEqual([
+        'local:a/novel-two:published-files',
+        'local:a/novel2:published-files',
+        'local:inkweld-tree-state:a/novel-two',
+        'local:inkweld-tree-state:a/novel2',
       ]);
     });
 

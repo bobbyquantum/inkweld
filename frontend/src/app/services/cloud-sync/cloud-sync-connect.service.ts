@@ -19,6 +19,7 @@ import {
   getCloudProviderDisplayName,
   type ServerConfig,
 } from '@services/core/storage-context.service';
+import { isReservedUsername } from '@utils/username-rules';
 
 import { CloudSyncConfigService } from './cloud-sync-config.service';
 import {
@@ -749,11 +750,12 @@ function assertCodeFlowProvider(
  * Falls back to the email local-part, then a generic default.
  */
 export function suggestUsername(displayName: string, email: string): string {
-  const fromName = slugifyUsername(displayName);
-  if (fromName.length >= 3) return fromName;
-  const fromEmail = slugifyUsername(email.split('@')[0] ?? '');
-  if (fromEmail.length >= 3) return fromEmail;
-  return 'writer';
+  const candidates = [displayName, email.split('@')[0] ?? ''];
+  return (
+    candidates
+      .map(slugifyUsername)
+      .find(name => name.length >= 3 && !isReservedUsername(name)) ?? 'writer'
+  );
 }
 
 function slugifyUsername(value: string): string {

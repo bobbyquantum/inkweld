@@ -5,6 +5,9 @@
  * Kept free of Angular dependencies so they can be tested directly.
  */
 
+import { formatUuid } from '@utils/web-crypto';
+import { digest as sha256 } from 'lib0/hash/sha256';
+
 /**
  * Characters that are not allowed anywhere in an XML 1.0 document. A single
  * one (commonly a stray control character pasted from another app) makes the
@@ -85,32 +88,15 @@ export function normalizeIsbn(isbn: string | undefined): string | null {
  * A UUID derived from a seed, so re-exporting the same publish plan yields
  * the same book identifier. Readers (Apple Books, Kobo, Calibre) use the
  * identifier to recognise a new version of a book they already hold instead
- * of adding a duplicate. Falls back to a random UUID when SubtleCrypto is
- * unavailable.
+ * of adding a duplicate.
  */
-export async function stableUuid(seed: string): Promise<string> {
-  try {
-    const digest = await crypto.subtle.digest(
-      'SHA-256',
-      new TextEncoder().encode(seed)
-    );
-    const bytes = new Uint8Array(digest).slice(0, 16);
-    // Version 5-style layout (name-based) with the RFC 4122 variant.
-    bytes[6] = (bytes[6] & 0x0f) | 0x50;
-    bytes[8] = (bytes[8] & 0x3f) | 0x80;
-    const hex = Array.from(bytes, b => b.toString(16).padStart(2, '0')).join(
-      ''
-    );
-    return [
-      hex.slice(0, 8),
-      hex.slice(8, 12),
-      hex.slice(12, 16),
-      hex.slice(16, 20),
-      hex.slice(20),
-    ].join('-');
-  } catch {
-    return crypto.randomUUID();
-  }
+export function stableUuid(seed: string): string {
+  // Not crypto.subtle: browsers leave it out on pages opened over plain http.
+  const bytes = sha256(new TextEncoder().encode(seed)).slice(0, 16);
+  // Version 5-style layout (name-based) with the RFC 4122 variant.
+  bytes[6] = (bytes[6] & 0x0f) | 0x50;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  return formatUuid(bytes);
 }
 
 /** Image media types every EPUB 3 reading system must support. */

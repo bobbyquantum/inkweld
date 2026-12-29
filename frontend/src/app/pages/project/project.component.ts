@@ -55,6 +55,7 @@ import { ProjectStateService } from '@services/project/project-state.service';
 import { ZenModeService } from '@services/project/zen-mode.service';
 import { appUrl } from '@utils/app-base';
 import {
+  isUrlOfProject,
   projectRouteCommands,
   projectUrlSegments,
   tabRouteCommands,
@@ -1017,8 +1018,10 @@ export class ProjectComponent implements OnInit, OnDestroy, AfterViewInit {
     const project = this.projectState.project();
     if (!project || `${project.username}/${project.slug}` !== key) return;
 
-    const path = this.router.url.split(/[?#]/)[0];
-    if (path !== `/${project.username}/${project.slug}`) return;
+    const isProjectRoot =
+      isUrlOfProject(this.router.url, project) &&
+      projectUrlSegments(this.router.url).length === 2;
+    if (!isProjectRoot) return;
 
     const tab =
       this.projectState.openTabs()[this.projectState.selectedTabIndex()];

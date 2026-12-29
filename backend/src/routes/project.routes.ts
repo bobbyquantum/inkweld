@@ -18,8 +18,8 @@ import {
   UnauthorizedError,
   ForbiddenError,
   NotFoundError,
-  BadRequestError,
   InternalError,
+  SlugTakenError,
 } from '../errors';
 import type { AppContext } from '../types/context';
 import {
@@ -247,7 +247,7 @@ projectRoutes.openapi(createProjectRoute, async (c) => {
   // The new project's data is wiped below, so it must not share its directory
   // with another account's project.
   if (existing || (await sharesProjectDirectory(c, userId, user.username, slug))) {
-    throw new BadRequestError('Project with this slug already exists');
+    throw new SlugTakenError();
   }
 
   // Sync-capacity check. A new project starts empty but its container counts
@@ -393,7 +393,7 @@ projectRoutes.openapi(updateProjectRoute, async (c) => {
     // Check if new slug already exists for this user
     const existing = await projectService.findByUsernameAndSlug(db, username, newSlug);
     if (existing || (await sharesProjectDirectory(c, project.userId, username, newSlug))) {
-      throw new BadRequestError('A project with this slug already exists');
+      throw new SlugTakenError();
     }
 
     // Documents and files are stored under the slug, so they move first and

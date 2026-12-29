@@ -70,13 +70,13 @@ describe('epub-utils', () => {
     });
   });
 
-  it('derives the same RFC 4122 UUID from the same seed', async () => {
-    const a = await stableUuid('seed-1');
-    expect(a).toMatch(
+  it('derives the same RFC 4122 UUID from the same seed', () => {
+    // Books already on readers have these: they must never change.
+    expect(stableUuid('seed-1')).toBe('0eb02673-1d9e-53f8-b051-1f8c18daeb81');
+    expect(stableUuid('seed-2')).toMatch(
       /^[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
     );
-    expect(await stableUuid('seed-1')).toBe(a);
-    expect(await stableUuid('seed-2')).not.toBe(a);
+    expect(stableUuid('seed-2')).not.toBe(stableUuid('seed-1'));
   });
 
   describe('image types', () => {
