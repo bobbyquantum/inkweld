@@ -2564,6 +2564,7 @@
           "openai",
           "openrouter",
           "stable-diffusion",
+          "comfyui",
           "falai",
           "workersai"
         ]
@@ -2775,7 +2776,7 @@
           },
           "negativePrompt": {
             "type": "string",
-            "description": "Negative prompt (for Stable Diffusion models)"
+            "description": "Negative prompt (for Stable Diffusion and ComfyUI)"
           },
           "worldbuildingContext": {
             "type": "array",
@@ -3277,6 +3278,10 @@
           "hasApiKey": {
             "type": "boolean",
             "description": "Whether an API key is configured"
+          },
+          "apiKeyOptional": {
+            "type": "boolean",
+            "description": "Whether the provider works with an endpoint and no API key"
           },
           "description": {
             "type": "string",
@@ -3817,6 +3822,7 @@
               "openrouter",
               "falai",
               "stable-diffusion",
+              "comfyui",
               "workersai"
             ],
             "description": "Image generation provider"
@@ -3924,6 +3930,7 @@
               "openrouter",
               "falai",
               "stable-diffusion",
+              "comfyui",
               "workersai"
             ],
             "description": "Image generation provider"
@@ -4003,6 +4010,7 @@
               "openrouter",
               "falai",
               "stable-diffusion",
+              "comfyui",
               "workersai"
             ],
             "description": "Image generation provider"

@@ -52,7 +52,16 @@ Configure your generation:
 | **Size**          | Image dimensions, from the sizes the model profile supports. If your administrator added custom sizes, a profile may refuse one it doesn't support |
 | **Count**         | How many images to generate (1, 2, or 4)                                                                                                           |
 
-Depending on the model profile, you may also see **Quality** and **Style** (OpenAI) or a **Negative Prompt** (Stable Diffusion).
+Depending on the model profile, you may also see **Quality** and **Style** (OpenAI) or a **Negative Prompt** (Stable Diffusion and ComfyUI).
+
+Below the prompt you can:
+
+- **Copy prompt** to use it in another image tool.
+- **Improve with AI** to have your server's text model rewrite it as an image prompt. Click **Undo** to get your own text back. The button appears only when your administrator has set up AI text features.
+
+If there is no model profile yet, you can still write, improve and copy the prompt here. Only **Generate** is missing.
+
+When you go back and select other elements, a prompt you haven't touched changes with them. One you have edited stays as it is.
 
 <ThemedImage
   src="/img/features/image-generation-prompt"

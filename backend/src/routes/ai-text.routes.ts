@@ -10,6 +10,8 @@ import { userRateLimit } from '../middleware/rate-limit';
 import { requireAiEnabled } from '../utils/ai-kill-switch';
 import { configService } from '../services/config.service';
 import { logger } from '../services/logger.service';
+import { isOpenAiEndpoint } from '../services/openai-lint.service';
+import { stripTrailingSlashes } from '../utils/string-utils';
 import {
   DEFAULT_OPENAI_TEXT_MODELS,
   DEFAULT_OPENROUTER_TEXT_MODELS,
@@ -394,6 +396,8 @@ aiTextRoutes.openapi(optimizeImagePromptRoute, async (c) => {
     configService.get(db, 'AI_OPENAI_API_KEY'),
     configService.get(db, 'AI_OPENROUTER_API_KEY'),
     configService.get(db, 'AI_ANTHROPIC_API_KEY'),
+    configService.get(db, 'AI_OPENAI_ENDPOINT'),
+    configService.get(db, 'AI_TEXT_LINT_MODEL'),
   ]);
 
   const [
@@ -403,14 +407,28 @@ aiTextRoutes.openapi(optimizeImagePromptRoute, async (c) => {
     openaiApiKey,
     openrouterApiKey,
     anthropicApiKey,
+    openaiEndpoint,
+    lintModel,
   ] = configResults.map((r) => r.value);
 
   // Determine which provider to use based on the model
   let provider: TextProviderType = (defaultProvider as TextProviderType) || 'openai';
-  const model = imagePromptModel || 'gpt-4o-mini';
+  // A server of the administrator's own has its own model names, which can look
+  // like anybody's ("qwen/qwen3-8b", "gpt-oss:20b"). Nothing about the name may
+  // send the text to another company instead.
+  const ownServer = provider === 'openai' && !isOpenAiEndpoint(openaiEndpoint ?? undefined);
+  if (ownServer && !imagePromptModel && !lintModel) {
+    return c.json(
+      { error: 'No model is chosen for image prompts. Choose one under Admin > AI Text.' },
+      503
+    );
+  }
+  const model = imagePromptModel || (ownServer && lintModel) || 'gpt-4o-mini';
 
   // Try to infer provider from model ID if not explicitly set
-  if (model.includes('/')) {
+  if (ownServer) {
+    provider = 'openai';
+  } else if (model.includes('/')) {
     // OpenRouter models typically have a slash (including anthropic/ prefixed models)
     provider = 'openrouter';
   } else if (model.startsWith('claude')) {
@@ -460,7 +478,13 @@ ${body.maxLength ? 'Maximum length: approximately ' + body.maxLength + ' charact
   try {
     switch (provider) {
       case 'openai':
-        optimizedPrompt = await callOpenAI(apiKey, model, systemPrompt, body.rawInput);
+        optimizedPrompt = await callOpenAI(
+          apiKey,
+          model,
+          systemPrompt,
+          body.rawInput,
+          openaiEndpoint
+        );
         break;
       case 'openrouter':
         optimizedPrompt = await callOpenRouter(
@@ -486,9 +510,14 @@ ${body.maxLength ? 'Maximum length: approximately ' + body.maxLength + ' charact
     );
   }
 
+  optimizedPrompt = withoutThoughts(optimizedPrompt).trim();
+  if (!optimizedPrompt) {
+    return c.json({ error: `${model} answered without a prompt` }, 503);
+  }
+
   return c.json(
     {
-      optimizedPrompt: optimizedPrompt.trim(),
+      optimizedPrompt,
       // These could be enhanced with more AI analysis in the future
       negativePrompt: undefined,
       suggestedSize: undefined,
@@ -502,14 +531,28 @@ ${body.maxLength ? 'Maximum length: approximately ' + body.maxLength + ' charact
 // Provider API Helpers
 // ============================================================================
 
+/** A local server may load the model first. */
+const TEXT_TIMEOUT_MS = 3 * 60 * 1000;
+
+/** Local reasoning models think aloud before they answer. */
+function withoutThoughts(content: string): string {
+  const end = content.lastIndexOf('</think>');
+  if (end >= 0) return content.slice(end + '</think>'.length);
+  // Cut off while still thinking: there is no answer
+  return content.trimStart().startsWith('<think>') ? '' : content;
+}
+
 async function callOpenAI(
   apiKey: string,
   model: string,
   systemPrompt: string,
-  userInput: string
+  userInput: string,
+  endpoint: string | null
 ): Promise<string> {
-  const response = await fetch('https://api.openai.com/v1/chat/completions', {
+  const baseUrl = stripTrailingSlashes(endpoint || 'https://api.openai.com/v1');
+  const response = await fetch(`${baseUrl}/chat/completions`, {
     method: 'POST',
+    signal: AbortSignal.timeout(TEXT_TIMEOUT_MS),
     headers: {
       Authorization: `Bearer ${apiKey}`,
       'Content-Type': 'application/json',

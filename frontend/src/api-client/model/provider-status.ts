@@ -22,6 +22,10 @@ export interface ProviderStatus {
    */
   hasApiKey: boolean;
   /**
+   * Whether the provider works with an endpoint and no API key
+   */
+  apiKeyOptional?: boolean;
+  /**
    * Provider description
    */
   description: string;

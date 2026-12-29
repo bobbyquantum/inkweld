@@ -314,6 +314,14 @@ export class AdminAiProvidersComponent implements OnInit {
     this.updateProvider(provider.id, { accountId: value });
   }
 
+  /** Whether a provider has what it needs: a key, or its own server's address. */
+  isConfigured(provider: ProviderStatus): boolean {
+    return (
+      provider.hasApiKey ||
+      (!!provider.apiKeyOptional && !!provider.hasEndpoint)
+    );
+  }
+
   getProviderIcon(providerId: string): string {
     // Use custom SVG icons for OpenRouter and Fal.ai
     if (providerId === 'openrouter' || providerId === 'falai') {
@@ -323,6 +331,7 @@ export class AdminAiProvidersComponent implements OnInit {
       openai: 'auto_awesome',
       anthropic: 'psychology',
       'stable-diffusion': 'brush',
+      comfyui: 'account_tree',
       workersai: 'cloud',
     };
     return icons[providerId] || 'extension';

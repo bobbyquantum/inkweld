@@ -271,6 +271,7 @@ adminConfigRoutes.openapi(setConfigRoute, async (c) => {
     configKey.startsWith('AI_OPENAI_') ||
     configKey.startsWith('AI_OPENROUTER_') ||
     configKey.startsWith('AI_SD_') ||
+    configKey.startsWith('AI_COMFYUI_') ||
     configKey.startsWith('AI_FALAI_') ||
     configKey.startsWith('AI_WORKERSAI_') ||
     configKey === 'AI_KILL_SWITCH'

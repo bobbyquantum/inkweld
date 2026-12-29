@@ -210,10 +210,17 @@ export const NotAvailable: Story = generation({
   'GET /api/v1/ai/image/status': { available: false, providers: [] },
 });
 
-/** A provider is set up, but no model has been added to choose. */
-export const NoProfiles: Story = generation({
-  'GET /api/v1/ai/image-profiles': [],
-});
+/** No model has been added to choose: the prompt can still be written. */
+export const NoProfiles: Story = {
+  ...generation({ 'GET /api/v1/ai/image-profiles': [] }),
+  play: async () => {
+    await openPrompt();
+    await expect(
+      await screen.findByTestId('image-gen-no-profile')
+    ).toBeVisible();
+    await expect(screen.getByTestId('image-gen-copy-button')).toBeEnabled();
+  },
+};
 
 /** Choosing a result on a phone. */
 export const Phone: Story = {

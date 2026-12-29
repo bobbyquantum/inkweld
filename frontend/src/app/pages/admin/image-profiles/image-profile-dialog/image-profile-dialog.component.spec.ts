@@ -46,6 +46,7 @@ describe('ImageProfileDialogComponent', () => {
     { id: 'openrouter', name: 'OpenRouter' },
     { id: 'falai', name: 'Fal.ai' },
     { id: 'stable-diffusion', name: 'Stable Diffusion' },
+    { id: 'comfyui', name: 'ComfyUI' },
   ];
 
   const mockModels: ImageModelInfo[] = [
@@ -159,6 +160,7 @@ describe('ImageProfileDialogComponent', () => {
         defaultSize: '',
         sortOrder: 0,
         modelConfigJson: '',
+        workflowJson: '',
       });
 
       component.onSubmit();
@@ -363,7 +365,7 @@ describe('ImageProfileDialogComponent', () => {
         mockAiProvidersService.getOpenRouterImageModels
       ).not.toHaveBeenCalled();
       expect(mockAiProvidersService.getFalaiModels).not.toHaveBeenCalled();
-      expect(component.availableModels()).toHaveLength(0);
+      expect(component.availableModels()).toBe(component.openaiModels);
     });
 
     it('should handle model loading error gracefully', async () => {
@@ -674,6 +676,115 @@ describe('ImageProfileDialogComponent', () => {
       expect(
         mockAiProvidersService.getFalaiModelMetadata
       ).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('own servers', () => {
+    const WORKFLOW = {
+      '6': { class_type: 'CLIPTextEncode', inputs: { text: '%prompt%' } },
+    };
+    const byTestId = <T extends HTMLElement>(id: string) =>
+      (fixture.nativeElement as HTMLElement).querySelector<T>(
+        `[data-testid="${id}"]`
+      );
+    const choose = (provider: string) => {
+      component.form.name().value.set('Mine');
+      component.form.provider().value.set(provider);
+      component.onProviderChange();
+      fixture.detectChanges();
+    };
+
+    it('takes any model ID for an OpenAI-compatible server', async () => {
+      await createComponent({ mode: 'create', providers: mockProviders });
+      choose('openai');
+      const input = byTestId<HTMLInputElement>('profile-model-input')!;
+      input.value = 'my-flux';
+      input.dispatchEvent(new Event('input'));
+
+      component.onSubmit();
+
+      expect(mockDialogRef.close).toHaveBeenCalledWith(
+        expect.objectContaining({ provider: 'openai', modelId: 'my-flux' })
+      );
+    });
+
+    it('needs a checkpoint for ComfyUI without a workflow', async () => {
+      await createComponent({ mode: 'create', providers: mockProviders });
+      choose('comfyui');
+      expect(byTestId('profile-workflow-input')).toBeTruthy();
+      expect(component.form().valid()).toBe(false);
+
+      component.form.modelId().value.set('sd_xl_base_1.0.safetensors');
+      component.onSubmit();
+
+      expect(mockDialogRef.close).toHaveBeenCalledWith(
+        expect.objectContaining({
+          provider: 'comfyui',
+          modelId: 'sd_xl_base_1.0.safetensors',
+          modelConfig: undefined,
+        })
+      );
+    });
+
+    it('saves a workflow beside the other options, without a checkpoint', async () => {
+      await createComponent({ mode: 'create', providers: mockProviders });
+      choose('comfyui');
+      component.form.workflowJson().value.set(JSON.stringify(WORKFLOW));
+      component.form.modelConfigJson().value.set('{"steps": 8}');
+      component.onSubmit();
+
+      expect(mockDialogRef.close).toHaveBeenCalledWith(
+        expect.objectContaining({
+          modelId: 'custom-workflow',
+          modelConfig: { steps: 8, workflow: WORKFLOW },
+        })
+      );
+    });
+
+    it('still needs a checkpoint when the workflow asks for one', async () => {
+      await createComponent({ mode: 'create', providers: mockProviders });
+      choose('comfyui');
+      component.form.workflowJson().value.set(
+        JSON.stringify({
+          ...WORKFLOW,
+          '4': { class_type: 'Loader', inputs: { ckpt_name: '%model%' } },
+        })
+      );
+      expect(component.form.modelId().valid()).toBe(false);
+    });
+
+    it.each([
+      ['not json', 'not valid JSON'],
+      ['{"nodes": [], "links": []}', 'API format'],
+      ['{"6": {"class_type": "SaveImage", "inputs": {}}}', '%prompt%'],
+    ])('refuses the workflow %s and says why', async (json, reason) => {
+      await createComponent({ mode: 'create', providers: mockProviders });
+      choose('comfyui');
+      component.form.modelId().value.set('model.safetensors');
+      component.form.workflowJson().value.set(json);
+      component.onSubmit();
+      fixture.detectChanges();
+
+      expect(mockDialogRef.close).not.toHaveBeenCalled();
+      expect(byTestId('workflow-error')?.textContent).toContain(reason);
+    });
+
+    it('opens a saved workflow in its own field', async () => {
+      await createComponent({
+        mode: 'edit',
+        providers: mockProviders,
+        profile: {
+          id: 'comfy',
+          name: 'Mine',
+          provider: AdminImageModelProfileProvider.Comfyui,
+          modelId: 'custom-workflow',
+          modelConfig: { workflow: WORKFLOW },
+        } as unknown as AdminImageModelProfile,
+      });
+
+      expect(JSON.parse(component.model().workflowJson)).toEqual(WORKFLOW);
+      expect(component.model().modelConfigJson).toBe('');
+      expect(component.showModelConfig()).toBe(false);
     });
   });
 });

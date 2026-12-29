@@ -26,7 +26,7 @@
       @for (provider of providers(); track provider.id) {
         <mat-card
           class="provider-card"
-          [class.configured]="provider.hasApiKey"
+          [class.configured]="isConfigured(provider)"
           [class.enabled]="provider.imageEnabled"
           [attr.data-testid]="'ai-provider-card-' + provider.id">
           <mat-card-header>
@@ -67,10 +67,13 @@
                     () => providerEnabled(provider.id)
                   )
                 "
-                [disabled]="provider.isSaving || !provider.hasApiKey"
+                [disabled]="provider.isSaving || !isConfigured(provider)"
                 [matTooltip]="
-                  !provider.hasApiKey
-                    ? ('admin.aiProviders.configureFirst' | transloco)
+                  !isConfigured(provider)
+                    ? ((provider.apiKeyOptional
+                        ? 'admin.aiProviders.configureEndpointFirst'
+                        : 'admin.aiProviders.configureFirst'
+                      ) | transloco)
                     : provider.imageEnabled
                       ? ('admin.aiProviders.disableProvider' | transloco)
                       : ('admin.aiProviders.enableProvider' | transloco)
@@ -89,6 +92,12 @@
                   data-testid="ai-provider-key-configured">
                   <mat-icon>check_circle</mat-icon>
                   {{ 'admin.aiProviders.configured' | transloco }}
+                </span>
+              } @else if (provider.apiKeyOptional) {
+                <span
+                  class="status-value"
+                  data-testid="ai-provider-key-optional">
+                  {{ 'admin.aiProviders.optional' | transloco }}
                 </span>
               } @else {
                 <span
@@ -195,7 +204,7 @@
               </div>
             }
 
-            <!-- Endpoint editing (for Stable Diffusion) -->
+            <!-- Endpoint editing (OpenAI-compatible, Stable Diffusion, ComfyUI) -->
             @if (provider.isEditingEndpoint) {
               <div class="edit-section" data-testid="ai-provider-endpoint-edit">
                 <mat-form-field appearance="outline" class="full-width">
@@ -214,7 +223,10 @@
                       )
                     "
                     [placeholder]="
-                      'admin.aiProviders.endpointPlaceholder' | transloco
+                      (provider.id === 'openai'
+                        ? 'admin.aiProviders.openaiEndpointPlaceholder'
+                        : 'admin.aiProviders.endpointPlaceholder'
+                      ) | transloco
                     "
                     data-testid="ai-provider-endpoint-input"
                     [attr.aria-label]="

@@ -1,11 +1,14 @@
+import { Clipboard } from '@angular/cdk/clipboard';
+import { HttpErrorResponse } from '@angular/common/http';
 import { provideZonelessChangeDetection, signal } from '@angular/core';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
 import { MatSnackBar } from '@angular/material/snack-bar';
-import { of } from 'rxjs';
+import { of, Subject, throwError } from 'rxjs';
 import { type MockedObject, vi } from 'vitest';
 
 import { AIImageGenerationService } from '../../../api-client/api/ai-image-generation.service';
+import { AITextGenerationService } from '../../../api-client/api/ai-text-generation.service';
 import { ImageProfilesService } from '../../../api-client/api/image-profiles.service';
 import {
   type CustomSizesResponse,
@@ -20,6 +23,7 @@ import {
   type GenerationJob,
   ImageGenerationService,
 } from '../../services/ai/image-generation.service';
+import { SystemConfigService } from '../../services/core/system-config.service';
 import { LocalStorageService } from '../../services/local/local-storage.service';
 import { ProjectStateService } from '../../services/project/project-state.service';
 import { AppearanceService } from '../../services/worldbuilding/appearance.service';
@@ -39,6 +43,9 @@ describe('ImageGenerationDialogComponent', () => {
   let projectState: MockedObject<ProjectStateService>;
   let worldbuildingService: MockedObject<WorldbuildingService>;
   let snackBar: MockedObject<MatSnackBar>;
+  const canImprove = signal(true);
+  const optimizeImagePrompt = vi.fn();
+  const copy = vi.fn();
 
   const mockStatus: ImageGenerationStatus = {
     available: true,
@@ -107,6 +114,9 @@ describe('ImageGenerationDialogComponent', () => {
   };
 
   beforeEach(async () => {
+    canImprove.set(true);
+    optimizeImagePrompt.mockReset();
+    copy.mockReset().mockReturnValue(true);
     dialogRef = {
       close: vi.fn(),
     } as unknown as MockedObject<MatDialogRef<ImageGenerationDialogComponent>>;
@@ -160,6 +170,15 @@ describe('ImageGenerationDialogComponent', () => {
         { provide: ProjectStateService, useValue: projectState },
         { provide: WorldbuildingService, useValue: worldbuildingService },
         { provide: MatSnackBar, useValue: snackBar },
+        { provide: Clipboard, useValue: { copy } },
+        {
+          provide: AITextGenerationService,
+          useValue: { optimizeImagePrompt },
+        },
+        {
+          provide: SystemConfigService,
+          useValue: { isAiAutoReviewEnabled: canImprove },
+        },
       ],
     }).compileComponents();
 
@@ -445,6 +464,186 @@ describe('ImageGenerationDialogComponent', () => {
     });
   });
 
+  describe('prompt', () => {
+    const element = (name: string): WorldbuildingElementSelection =>
+      ({
+        id: name,
+        name,
+        type: 'WORLDBUILDING',
+        schemaId: 'character-v1',
+        includeReference: false,
+        includeDescription: true,
+        includeData: false,
+        description: `${name} has silver hair`,
+      }) as unknown as WorldbuildingElementSelection;
+    const byTestId = <T extends HTMLElement>(id: string) =>
+      (fixture.nativeElement as HTMLElement).querySelector<T>(
+        `[data-testid="${id}"]`
+      );
+    const select = (...names: string[]) =>
+      component.selectedWorldbuildingElements.set(names.map(element));
+
+    async function open(profiles = mockProfiles): Promise<void> {
+      imageProfilesService.listImageProfiles.mockReturnValue(
+        of(profiles) as never
+      );
+      component.prompt.set('');
+      fixture.detectChanges();
+      await flushPromises();
+      fixture.detectChanges();
+    }
+
+    it('can be written and copied without an image profile', async () => {
+      await open([]);
+      select('Elara');
+      fixture.detectChanges();
+
+      byTestId<HTMLButtonElement>('image-gen-next-button')!.click();
+      fixture.detectChanges();
+
+      expect(component.prompt()).toContain('Elara has silver hair');
+      expect(byTestId('image-gen-no-profile')).toBeTruthy();
+      expect(byTestId('image-gen-generate-button')).toBeNull();
+
+      const message = vi.spyOn(component['snackBar'], 'open');
+      byTestId<HTMLButtonElement>('image-gen-copy-button')!.click();
+      expect(copy).toHaveBeenCalledWith(component.prompt());
+      expect(message).toHaveBeenCalledWith(
+        'Prompt copied',
+        expect.any(String),
+        expect.any(Object)
+      );
+    });
+
+    it('offers to generate as soon as there is a profile', async () => {
+      await open();
+      component.goToPromptStage();
+      fixture.detectChanges();
+
+      expect(byTestId('image-gen-no-profile')).toBeNull();
+      expect(byTestId('image-gen-generate-button')).toBeTruthy();
+    });
+
+    it('says so when the browser refuses to copy', async () => {
+      await open();
+      copy.mockReturnValue(false);
+      const message = vi.spyOn(component['snackBar'], 'open');
+      component.copyPrompt();
+      expect(message.mock.calls[0][0]).toContain('could not be copied');
+    });
+
+    it('follows the selection until the author edits it', async () => {
+      await open();
+      select('Elara');
+      component.goToPromptStage();
+      component.goToSelectStage();
+      select('Mira');
+      component.onStepChange({ selectedIndex: 1 });
+      expect(component.prompt()).toContain('Mira');
+      expect(component.prompt()).not.toContain('Elara');
+
+      component.prompt.set('Mira on a cliff');
+      component.goToSelectStage();
+      select('Elara');
+      component.goToPromptStage();
+      expect(component.prompt()).toBe('Mira on a cliff');
+    });
+
+    it('is improved by the text model, and the change can be undone', async () => {
+      await open([]);
+      optimizeImagePrompt.mockReturnValue(
+        of({ optimizedPrompt: 'Portrait, silver hair, dusk' })
+      );
+      component.prompt.set('Elara, silver hair');
+      component.goToPromptStage();
+      fixture.detectChanges();
+
+      byTestId<HTMLButtonElement>('image-gen-improve-button')!.click();
+      await flushPromises();
+      fixture.detectChanges();
+
+      expect(optimizeImagePrompt).toHaveBeenCalledWith({
+        rawInput: 'Elara, silver hair',
+      });
+      expect(component.prompt()).toBe('Portrait, silver hair, dusk');
+
+      byTestId<HTMLButtonElement>('image-gen-undo-improve-button')!.click();
+      expect(component.prompt()).toBe('Elara, silver hair');
+      expect(component.canUndoImprovement()).toBe(false);
+    });
+
+    it('is not offered for improvement without a text model', async () => {
+      canImprove.set(false);
+      await open();
+      component.goToPromptStage();
+      fixture.detectChanges();
+      expect(byTestId('image-gen-improve-button')).toBeNull();
+      expect(byTestId('image-gen-copy-button')).toBeTruthy();
+    });
+
+    it("shows the server's reason when improving fails", async () => {
+      await open();
+      component.prompt.set('Elara');
+      optimizeImagePrompt.mockReturnValueOnce(
+        throwError(
+          () =>
+            new HttpErrorResponse({
+              status: 503,
+              error: { error: 'No model is chosen for image prompts.' },
+            })
+        )
+      );
+      await component.improvePrompt();
+      expect(component.error()).toBe('No model is chosen for image prompts.');
+      expect(component.prompt()).toBe('Elara');
+
+      optimizeImagePrompt.mockReturnValueOnce(
+        throwError(() => new Error('offline'))
+      );
+      await component.improvePrompt();
+      expect(component.error()).toContain('could not be improved');
+      expect(component.isImprovingPrompt()).toBe(false);
+    });
+
+    it('is not sent when it is longer than the server takes', async () => {
+      await open();
+      component.prompt.set('a'.repeat(10_001));
+      await component.improvePrompt();
+      expect(optimizeImagePrompt).not.toHaveBeenCalled();
+      expect(component.error()).toContain('too long');
+    });
+
+    it('drops an improvement of a prompt that has changed since', async () => {
+      await open();
+      const answer = new Subject<{ optimizedPrompt: string }>();
+      optimizeImagePrompt.mockReturnValue(answer);
+      component.prompt.set('Elara');
+      const improving = component.improvePrompt();
+      component.prompt.set('Mira');
+      answer.next({ optimizedPrompt: 'Elara at dusk' });
+      answer.complete();
+      await improving;
+      expect(component.prompt()).toBe('Mira');
+    });
+
+    it('sends what to avoid to ComfyUI', async () => {
+      const profile: PublicImageModelProfile = {
+        ...mockProfiles[0],
+        provider: PublicImageModelProfileProvider.Comfyui,
+      };
+      await open();
+      component.onProfileChange(profile);
+      component.prompt.set('Elara');
+      component.negativePrompt.set('blurry');
+      component.generate();
+      expect(generationService.startGeneration).toHaveBeenCalledWith(
+        'testuser/test-project',
+        expect.objectContaining({ negativePrompt: 'blurry' }),
+        { forCover: undefined, providerType: 'comfyui' }
+      );
+    });
+  });
+
   describe('forCover mode', () => {
     beforeEach(async () => {
       TestBed.resetTestingModule();
@@ -460,6 +659,15 @@ describe('ImageGenerationDialogComponent', () => {
           { provide: ProjectStateService, useValue: projectState },
           { provide: WorldbuildingService, useValue: worldbuildingService },
           { provide: MatSnackBar, useValue: snackBar },
+          { provide: Clipboard, useValue: { copy } },
+          {
+            provide: AITextGenerationService,
+            useValue: { optimizeImagePrompt },
+          },
+          {
+            provide: SystemConfigService,
+            useValue: { isAiAutoReviewEnabled: canImprove },
+          },
         ],
       }).compileComponents();
 
@@ -505,6 +713,7 @@ describe('ImageGenerationDialogComponent', () => {
         'Stable Diffusion'
       );
       expect(component.getProviderLabel('falai')).toBe('Fal.ai');
+      expect(component.getProviderLabel('comfyui')).toBe('ComfyUI');
       expect(component.getProviderLabel('unknown')).toBe('unknown');
     });
 
@@ -968,12 +1177,12 @@ describe('ImageGenerationDialogComponent', () => {
       expect(component.stage()).toBe('edit-prompt');
     });
 
-    it('should compute canNavigateToPrompt based on profile selection', () => {
-      expect(component.selectedProfile()).toBeTruthy();
-      expect(component.canNavigateToPrompt()).toBe(true);
-
+    it('should reach the prompt from the step header without a profile', () => {
       component.selectedProfile.set(null);
-      expect(component.canNavigateToPrompt()).toBe(false);
+
+      component.onStepChange({ selectedIndex: 1 });
+      expect(component.stage()).toBe('edit-prompt');
+      expect(component.canGenerate()).toBe(false);
     });
 
     it('should compute canNavigateToGenerate based on stage', () => {
@@ -1070,6 +1279,15 @@ describe('ImageGenerationDialogComponent', () => {
           { provide: ProjectStateService, useValue: projectState },
           { provide: WorldbuildingService, useValue: worldbuildingService },
           { provide: MatSnackBar, useValue: snackBar },
+          { provide: Clipboard, useValue: { copy } },
+          {
+            provide: AITextGenerationService,
+            useValue: { optimizeImagePrompt },
+          },
+          {
+            provide: SystemConfigService,
+            useValue: { isAiAutoReviewEnabled: canImprove },
+          },
         ],
       }).compileComponents();
 

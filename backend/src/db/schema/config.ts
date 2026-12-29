@@ -292,7 +292,8 @@ export const CONFIG_KEYS = {
   },
   AI_IMAGE_DEFAULT_PROVIDER: {
     category: 'ai' as ConfigCategory,
-    description: 'Default image generation provider (openai, openrouter, stable-diffusion, falai)',
+    description:
+      'Default image generation provider (openai, openrouter, stable-diffusion, comfyui, falai, workersai)',
     encrypted: false,
     envVar: 'AI_IMAGE_DEFAULT_PROVIDER',
     type: 'string' as const,
@@ -349,6 +350,20 @@ export const CONFIG_KEYS = {
     description: 'Stable Diffusion API key (if required)',
     encrypted: true,
     envVar: 'SD_API_KEY',
+    type: 'string' as const,
+  },
+  AI_COMFYUI_ENDPOINT: {
+    category: 'ai' as ConfigCategory,
+    description: 'ComfyUI server URL',
+    encrypted: false,
+    envVar: 'COMFYUI_API_ENDPOINT',
+    type: 'string' as const,
+  },
+  AI_COMFYUI_API_KEY: {
+    category: 'ai' as ConfigCategory,
+    description: 'Bearer token for a proxy in front of ComfyUI (if required)',
+    encrypted: true,
+    envVar: 'COMFYUI_API_KEY',
     type: 'string' as const,
   },
   AI_FALAI_API_KEY: {
@@ -409,6 +424,13 @@ export const CONFIG_KEYS = {
     description: 'Enable Stable Diffusion for image generation',
     encrypted: false,
     envVar: 'AI_IMAGE_SD_ENABLED',
+    type: 'boolean' as const,
+  },
+  AI_IMAGE_COMFYUI_ENABLED: {
+    category: 'ai' as ConfigCategory,
+    description: 'Enable ComfyUI for image generation',
+    encrypted: false,
+    envVar: 'AI_IMAGE_COMFYUI_ENABLED',
     type: 'boolean' as const,
   },
   AI_IMAGE_FALAI_ENABLED: {

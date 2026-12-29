@@ -393,6 +393,38 @@ describe('AI Providers Routes', () => {
       expect(openai?.imageEnabledExplicit).toBe(true);
     });
 
+    it('should list a self-hosted provider as enabled with an endpoint and no key', async () => {
+      await saveOriginalConfig('AI_COMFYUI_ENDPOINT');
+      type Status = {
+        providers: Array<{
+          id: string;
+          hasApiKey: boolean;
+          apiKeyOptional?: boolean;
+          hasEndpoint?: boolean;
+          imageEnabled?: boolean;
+        }>;
+      };
+      const comfyui = async () => {
+        const { json } = await adminClient.request('/api/v1/ai/providers/status');
+        return ((await json()) as Status).providers.find((p) => p.id === 'comfyui');
+      };
+      expect(await comfyui()).toMatchObject({ hasEndpoint: false, imageEnabled: false });
+
+      const { response } = await adminClient.request('/api/v1/ai/providers/comfyui/endpoint', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ endpoint: 'http://comfy.test:8188' }),
+      });
+
+      expect(response.status).toBe(200);
+      expect(await comfyui()).toMatchObject({
+        hasApiKey: false,
+        apiKeyOptional: true,
+        hasEndpoint: true,
+        imageEnabled: true,
+      });
+    });
+
     it('should disable image generation for a provider', async () => {
       await saveOriginalConfig('AI_IMAGE_FALAI_ENABLED');
 

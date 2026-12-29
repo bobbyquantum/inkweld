@@ -19,6 +19,7 @@ const PROVIDERS: ImageProfileDialogData['providers'] = [
   { id: 'openrouter', name: 'OpenRouter' },
   { id: 'falai', name: 'Fal.ai' },
   { id: 'stable-diffusion', name: 'Stable Diffusion' },
+  { id: 'comfyui', name: 'ComfyUI' },
 ];
 
 const COVERS: AdminImageModelProfile = {
@@ -102,6 +103,19 @@ export const OpenAi: Story = {
       screen.getByTestId('profile-name-input'),
       'Quick sketches'
     );
+  },
+};
+
+/** ComfyUI: a checkpoint, or a workflow of the administrator's own. */
+export const ComfyUi: Story = {
+  ...create,
+  play: async () => {
+    await chooseProvider('ComfyUI');
+    const workflow = await screen.findByTestId('profile-workflow-input');
+    await userEvent.click(workflow);
+    await userEvent.paste('{"nodes": [], "links": []}');
+    await userEvent.tab();
+    await expect(await screen.findByTestId('workflow-error')).toBeVisible();
   },
 };
 

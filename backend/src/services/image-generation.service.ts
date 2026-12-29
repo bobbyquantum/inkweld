@@ -5,6 +5,7 @@
 import { configService } from './config.service';
 import type { ConfigKey } from '../db/schema/config';
 import {
+  ComfyUIProvider,
   FalAiImageProvider,
   OpenAIImageProvider,
   OpenRouterImageProvider,
@@ -36,6 +37,7 @@ class ImageGenerationService {
     this.providers.set('openai', new OpenAIImageProvider());
     this.providers.set('openrouter', new OpenRouterImageProvider());
     this.providers.set('stable-diffusion', new StableDiffusionProvider());
+    this.providers.set('comfyui', new ComfyUIProvider());
     this.providers.set('falai', new FalAiImageProvider());
     this.providers.set('workersai', new WorkersAIImageProvider());
   }
@@ -86,6 +88,17 @@ class ImageGenerationService {
     const sdApiKey = await this.getConfigValue(db, 'AI_SD_API_KEY');
     const sdEnabled = await this.resolveEnabled(db, 'AI_IMAGE_SD_ENABLED', !!sdEndpoint);
     sdProvider.configure({ enabled: sdEnabled, endpoint: sdEndpoint, apiKey: sdApiKey });
+
+    // Configure ComfyUI provider
+    const comfyProvider = this.providers.get('comfyui') as ComfyUIProvider;
+    const comfyEndpoint = await this.getConfigValue(db, 'AI_COMFYUI_ENDPOINT');
+    const comfyApiKey = await this.getConfigValue(db, 'AI_COMFYUI_API_KEY');
+    const comfyEnabled = await this.resolveEnabled(db, 'AI_IMAGE_COMFYUI_ENABLED', !!comfyEndpoint);
+    comfyProvider.configure({
+      enabled: comfyEnabled,
+      endpoint: comfyEndpoint,
+      apiKey: comfyApiKey,
+    });
 
     // Configure Fal.ai provider
     const falaiProvider = this.providers.get('falai') as FalAiImageProvider;
@@ -143,14 +156,16 @@ class ImageGenerationService {
   }
 
   /**
-   * Get a config value (empty string if not set)
+   * Get a config value. A missing one is an empty string, not undefined:
+   * providers keep the key or address they had for undefined, and would go on
+   * using one that an administrator has removed.
    */
-  private async getConfigValue(db: DatabaseInstance, key: ConfigKey): Promise<string | undefined> {
+  private async getConfigValue(db: DatabaseInstance, key: ConfigKey): Promise<string> {
     try {
       const configValue = await configService.get(db, key);
-      return configValue.value || undefined;
+      return configValue.value || '';
     } catch {
-      return undefined;
+      return '';
     }
   }
 
