@@ -4,6 +4,7 @@ import {
   type AdminListImageProviders200ResponseInner,
   type CustomSizesResponse,
   type DefaultTextToImageModelsResponse,
+  type ImageModelsResponse,
   type ProvidersStatusResponse,
 } from '@inkweld/index';
 import { type ConfigValue } from '@services/admin/admin-config.service';
@@ -132,6 +133,45 @@ type Story = StoryObj<AdminAiSettingsComponent>;
 /** Three image profiles, one switched off, and two sizes of the server's own. */
 export const Default: Story = { decorators: [adminApp()] };
 
+/** OpenAI has switched off the model of the first profile. */
+export const ModelGone: Story = {
+  decorators: [
+    adminApp({
+      'GET /api/v1/admin/image-profiles': [
+        profile('profile-gone', 'Posters', {
+          provider: AdminImageModelProfileProvider.Openai,
+          modelId: 'gpt-image-1',
+          description: 'Bold colours, few details.',
+        }),
+        profile('profile-current', 'Quick sketches', {
+          provider: AdminImageModelProfileProvider.Openai,
+          modelId: 'gpt-image-2.6-flare',
+        }),
+      ],
+      'GET /api/v1/ai/providers/openai/image-models': {
+        cached: false,
+        models: [
+          {
+            id: 'gpt-image-2.6-flare',
+            name: 'gpt-image-2.6-flare',
+            provider: 'openai',
+          },
+        ],
+      } satisfies ImageModelsResponse,
+    }),
+  ],
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const gone = await canvas.findByTestId('profile-item-profile-gone');
+    await expect(
+      await within(gone).findByTestId('profile-model-missing')
+    ).toBeVisible();
+    await expect(canvas.getAllByTestId('profile-model-missing')).toHaveLength(
+      1
+    );
+  },
+};
+
 /** The profiles on a phone. */
 export const Phone: Story = {
   ...Default,
@@ -179,6 +219,18 @@ export const KillSwitch: Story = {
 /** Waiting for the server. */
 export const Loading: Story = {
   decorators: [adminApp({ 'GET /api/v1/admin/config': API_PENDING })],
+};
+
+/** The settings are there, the profiles could not be loaded. */
+export const ProfilesError: Story = {
+  decorators: [adminApp({ 'GET /api/v1/admin/image-profiles': apiError(500) })],
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(await canvas.findByTestId('profiles-retry')).toBeVisible();
+    await expect(
+      canvas.queryByTestId('profiles-empty-state')
+    ).not.toBeInTheDocument();
+  },
 };
 
 /** The settings could not be loaded. */

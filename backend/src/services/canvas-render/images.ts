@@ -8,6 +8,7 @@ import { Resvg } from '@resvg/resvg-wasm';
 import { imageService, readImageSize, sniffImageType } from '../image.service';
 import { logger } from '../logger.service';
 import { mapWithConcurrency } from '../../utils/concurrency';
+import { dataUri } from './rasterise';
 
 const imageLog = logger.child('CanvasRenderImages');
 
@@ -35,17 +36,13 @@ export const MAX_RENDER_IMAGE_PIXELS = 16 * 1024 * 1024;
 export const MAX_RENDER_TOTAL_IMAGE_PIXELS = 100 * 1024 * 1024;
 
 /** resvg's GIF decoder refuses a frame past 50 MB, and leaves a gap with no error. */
-const MAX_RENDER_GIF_PIXELS = 12_500_000;
+export const MAX_RENDER_GIF_PIXELS = 12_500_000;
 
 const DIRECT_FORMATS = new Set(['image/png', 'image/jpeg', 'image/gif']);
 const READ_CONCURRENCY = 4;
 
 function isSvg(filename: string): boolean {
   return /\.svg$/i.test(filename);
-}
-
-function dataUri(mimeType: string, bytes: Uint8Array): string {
-  return `data:${mimeType};base64,${Buffer.from(bytes).toString('base64')}`;
 }
 
 /** The media file a reference names, or null when it names nothing there. */

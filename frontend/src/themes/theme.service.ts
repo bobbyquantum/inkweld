@@ -12,6 +12,8 @@ import { BehaviorSubject, type Observable } from 'rxjs';
 
 export type ThemeOption = 'light-theme' | 'dark-theme' | 'system';
 
+const THEME_KEY = 'user-theme';
+
 @Injectable({
   providedIn: 'root',
 })
@@ -30,10 +32,12 @@ export class ThemeService implements OnDestroy {
   constructor() {
     this.renderer = this.rendererFactory.createRenderer(null, null);
     this.systemDarkMode.addEventListener('change', this.systemThemeChanged);
+    globalThis.addEventListener('storage', this.themeStored);
   }
 
   ngOnDestroy() {
     this.systemDarkMode.removeEventListener('change', this.systemThemeChanged);
+    globalThis.removeEventListener('storage', this.themeStored);
   }
 
   initTheme() {
@@ -60,12 +64,11 @@ export class ThemeService implements OnDestroy {
 
   private setColorTheme(theme: ThemeOption) {
     this.colorTheme.next(theme);
-    localStorage.setItem('user-theme', theme);
+    localStorage.setItem(THEME_KEY, theme);
   }
 
   private getColorTheme() {
-    const theme = (localStorage.getItem('user-theme') ??
-      'system') as ThemeOption;
+    const theme = (localStorage.getItem(THEME_KEY) ?? 'system') as ThemeOption;
     this.colorTheme.next(theme);
   }
 
@@ -83,6 +86,13 @@ export class ThemeService implements OnDestroy {
       // Still 'system', but what it stands for has changed
       this.colorTheme.next('system');
     }
+  };
+
+  /** Another tab chose a theme. Only the others are told. */
+  private readonly themeStored = ({ key }: StorageEvent) => {
+    if (key !== null && key !== THEME_KEY) return;
+    this.getColorTheme();
+    this.updateBodyClass();
   };
 
   private registerCustomIcons() {

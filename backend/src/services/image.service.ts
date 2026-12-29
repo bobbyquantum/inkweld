@@ -49,6 +49,15 @@ export const MAX_BACKGROUND_INPUT_PIXELS = 40_000_000;
  */
 export const MAX_IMAGE_INPUT_PIXELS = MAX_BACKGROUND_INPUT_PIXELS;
 
+const MEGABYTE = 1024 * 1024;
+
+/** Size of an avatar or a project cover that is uploaded, before processing. */
+const MAX_IMAGE_BYTES = 10 * MEGABYTE;
+
+function tooLarge(maxBytes: number): { valid: false; error: string } {
+  return { valid: false, error: `Image too large (max ${Math.floor(maxBytes / MEGABYTE)}MB)` };
+}
+
 /**
  * Identify an image from its magic bytes.
  *
@@ -101,37 +110,120 @@ export function sniffImageType(buffer: Buffer): string | null {
   return null;
 }
 
-/** A JPEG's size is in its frame header, after any number of other segments. */
-function readJpegSize(buffer: Buffer): { width: number; height: number } | null {
+/**
+ * Whether a file of the type {@link sniffImageType} found is there to its end.
+ * Only a PNG, a JPEG and a WebP say where that is; the others count as whole.
+ */
+export function isWholeImage(buffer: Buffer, type: string): boolean {
+  switch (type) {
+    case 'image/png':
+      return buffer.lastIndexOf('IEND') > 0;
+    case 'image/jpeg':
+      return buffer.lastIndexOf(Buffer.from([0xff, 0xd9])) > 0;
+    case 'image/webp':
+      return buffer.length >= buffer.readUInt32LE(4) + 8;
+    default:
+      return true;
+  }
+}
+
+/** The size of an image, in pixels. */
+export interface PixelSize {
+  width: number;
+  height: number;
+}
+
+/** The segments of a JPEG that come before its pixels. */
+function* jpegSegments(buffer: Buffer): Generator<{ marker: number; content: Buffer }> {
   let offset = 2;
-  while (offset + 9 <= buffer.length) {
-    if (buffer[offset] !== 0xff) return null;
+  while (offset + 4 <= buffer.length && buffer[offset] === 0xff) {
     const marker = buffer[offset + 1];
     if (marker === 0xff) {
       // Padding before a marker.
       offset++;
       continue;
     }
+    // The pixels start here, and have no segments.
+    if (marker === 0xda) return;
+    const next = offset + 2 + buffer.readUInt16BE(offset + 2);
+    yield { marker, content: buffer.subarray(offset + 4, next) };
+    offset = next;
+  }
+}
+
+/** A JPEG's size is in its frame header, after any number of other segments. */
+function readJpegSize(buffer: Buffer): PixelSize | null {
+  for (const { marker, content } of jpegSegments(buffer)) {
     // Frame headers are C0 to CF, apart from three other segments in that range.
     const isFrame = marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker);
-    if (isFrame) {
-      return { height: buffer.readUInt16BE(offset + 5), width: buffer.readUInt16BE(offset + 7) };
+    if (isFrame && content.length >= 5) {
+      return { height: content.readUInt16BE(1), width: content.readUInt16BE(3) };
     }
-    offset += 2 + buffer.readUInt16BE(offset + 2);
   }
   return null;
 }
 
+const EXIF_HEADER = 'Exif\0\0';
+const EXIF_ORIENTATION_TAG = 0x0112;
+
+/** Look for the orientation in the first directory of EXIF data. */
+function readExifOrientation(exif: Buffer): number {
+  const view = new DataView(exif.buffer, exif.byteOffset, exif.byteLength);
+  try {
+    const littleEndian = view.getUint16(0) === 0x4949;
+    const directory = view.getUint32(4, littleEndian);
+    const entries = view.getUint16(directory, littleEndian);
+    for (let i = 0; i < entries; i++) {
+      const entry = directory + 2 + i * 12;
+      if (view.getUint16(entry, littleEndian) !== EXIF_ORIENTATION_TAG) continue;
+      const orientation = view.getUint16(entry + 8, littleEndian);
+      return orientation >= 1 && orientation <= 8 ? orientation : 1;
+    }
+  } catch {
+    // The data ends too early, which says as much as no data.
+  }
+  return 1;
+}
+
 /**
- * The pixel size in the header of a PNG, JPEG or GIF, of the type
+ * How a JPEG has to be turned to stand upright, as an EXIF orientation: from 1,
+ * which is as it is, to 8. A phone stores a photo as its sensor saw it, with
+ * this note beside it, and browsers go by the note. Reads the bytes itself
+ * because Workers have no sharp to ask.
+ */
+export function readJpegOrientation(buffer: Buffer): number {
+  for (const { marker, content } of jpegSegments(buffer)) {
+    const isExif =
+      marker === 0xe1 && content.toString('latin1', 0, EXIF_HEADER.length) === EXIF_HEADER;
+    if (isExif) return readExifOrientation(content.subarray(EXIF_HEADER.length));
+  }
+  return 1;
+}
+
+/** A WebP has one of three headers, each with the size at another place. */
+function readWebpSize(buffer: Buffer): PixelSize | null {
+  if (buffer.length < 30) return null;
+  switch (buffer.toString('latin1', 12, 16)) {
+    case 'VP8X':
+      return { width: buffer.readUIntLE(24, 3) + 1, height: buffer.readUIntLE(27, 3) + 1 };
+    case 'VP8L': {
+      const bits = buffer.readUInt32LE(21);
+      return { width: (bits & 0x3fff) + 1, height: ((bits >> 14) & 0x3fff) + 1 };
+    }
+    case 'VP8 ':
+      return { width: buffer.readUInt16LE(26) & 0x3fff, height: buffer.readUInt16LE(28) & 0x3fff };
+    default:
+      return null;
+  }
+}
+
+/**
+ * The pixel size in the header of a PNG, JPEG, GIF or WebP, of the type
  * {@link sniffImageType} found. Null when it has none to read, or no pixels.
  * Reads the bytes itself because Workers have no sharp to ask.
  */
-export function readImageSize(
-  buffer: Buffer,
-  type: string
-): { width: number; height: number } | null {
-  let size: { width: number; height: number } | null = null;
+export function readImageSize(buffer: Buffer, type: string): PixelSize | null {
+  let size: PixelSize | null = null;
   if (type === 'image/png' && buffer.length >= 24) {
     // The header chunk always comes first.
     size = { width: buffer.readUInt32BE(16), height: buffer.readUInt32BE(20) };
@@ -139,6 +231,8 @@ export function readImageSize(
     size = { width: buffer.readUInt16LE(6), height: buffer.readUInt16LE(8) };
   } else if (type === 'image/jpeg') {
     size = readJpegSize(buffer);
+  } else if (type === 'image/webp') {
+    size = readWebpSize(buffer);
   }
   return size && size.width > 0 && size.height > 0 ? size : null;
 }
@@ -215,6 +309,33 @@ export class ImageService {
         .resize({ width: maxSide, height: maxSide, fit: 'inside', withoutEnlargement: true })
         .png()
         .toBuffer();
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Turn an image upright and make it no longer than `maxSide` either way. A
+   * photo stays a JPEG; the rest become PNGs, which lose nothing. Null where
+   * sharp is not available (Workers) or cannot read it.
+   */
+  async uprightCopy(
+    buffer: Buffer,
+    maxSide: number
+  ): Promise<{ data: Buffer; contentType: string } | null> {
+    const sharp = await getSharp();
+    if (!sharp) return null;
+    try {
+      // A browser shows what it can of a damaged file, so this does too.
+      const image = sharp(buffer, { limitInputPixels: MAX_IMAGE_INPUT_PIXELS, failOn: 'none' })
+        .autoOrient()
+        .resize({ width: maxSide, height: maxSide, fit: 'inside', withoutEnlargement: true });
+      return sniffImageType(buffer) === 'image/jpeg'
+        ? {
+            data: await image.jpeg({ quality: 90, chromaSubsampling: '4:4:4' }).toBuffer(),
+            contentType: 'image/jpeg',
+          }
+        : { data: await image.png().toBuffer(), contentType: 'image/png' };
     } catch {
       return null;
     }
@@ -327,12 +448,7 @@ export class ImageService {
    * the decoded dimensions.
    */
   async validateBackground(buffer: Buffer): Promise<{ valid: boolean; error?: string }> {
-    if (buffer.length > MAX_BACKGROUND_UPLOAD_BYTES) {
-      return {
-        valid: false,
-        error: `Image too large (max ${Math.floor(MAX_BACKGROUND_UPLOAD_BYTES / (1024 * 1024))}MB)`,
-      };
-    }
+    if (buffer.length > MAX_BACKGROUND_UPLOAD_BYTES) return tooLarge(MAX_BACKGROUND_UPLOAD_BYTES);
 
     const sniffed = sniffImageType(buffer);
     if (!sniffed) {
@@ -361,18 +477,18 @@ export class ImageService {
   }
 
   /**
-   * Validate image file
+   * Validate image file. A caller that has it in memory anyway can allow more
+   * bytes than an upload has, except in Workers, where nothing scales it down.
    */
-  async validateImage(buffer: Buffer): Promise<{ valid: boolean; error?: string }> {
+  async validateImage(
+    buffer: Buffer,
+    maxBytes = MAX_IMAGE_BYTES
+  ): Promise<{ valid: boolean; error?: string }> {
     const sharp = await getSharp();
 
     // In Workers, do basic validation only
     if (!sharp) {
-      // Check file size (max 10MB)
-      if (buffer.length > 10 * 1024 * 1024) {
-        return { valid: false, error: 'Image too large (max 10MB)' };
-      }
-      return { valid: true };
+      return buffer.length > MAX_IMAGE_BYTES ? tooLarge(MAX_IMAGE_BYTES) : { valid: true };
     }
 
     try {
@@ -383,10 +499,7 @@ export class ImageService {
         return { valid: false, error: 'Unsupported image format' };
       }
 
-      // Check file size (max 10MB)
-      if (buffer.length > 10 * 1024 * 1024) {
-        return { valid: false, error: 'Image too large (max 10MB)' };
-      }
+      if (buffer.length > maxBytes) return tooLarge(maxBytes);
 
       // Decoding is what costs memory, and a tiny file can hold a huge image.
       // Answer here with a 400 rather than let processing throw later.

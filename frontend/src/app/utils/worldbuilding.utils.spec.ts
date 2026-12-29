@@ -1,10 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { ElementType } from '../../api-client';
-import {
-  formatWorldbuildingFields,
-  isWorldbuildingType,
-} from './worldbuilding.utils';
+import { filledFields, isWorldbuildingType } from './worldbuilding.utils';
 
 describe('worldbuilding.utils', () => {
   describe('isWorldbuildingType', () => {
@@ -29,49 +26,95 @@ describe('worldbuilding.utils', () => {
     });
   });
 
-  describe('formatWorldbuildingFields', () => {
-    it('should format string fields', () => {
-      expect(formatWorldbuildingFields({ name: 'Elara', role: 'Mage' })).toBe(
-        'name: Elara, role: Mage'
-      );
+  describe('filledFields', () => {
+    const template = {
+      tabs: [
+        {
+          key: 'basic',
+          label: 'Basic',
+          fields: [
+            { key: 'fullName', label: 'Full Name', type: 'text' },
+            { key: 'age', label: 'Age', type: 'number' },
+            { key: 'isRetired', label: 'Retired', type: 'checkbox' },
+            { key: 'notes', label: 'Notes', type: 'textarea' },
+          ],
+        },
+        {
+          key: 'appearance',
+          label: 'Appearance',
+          fields: [
+            { key: 'appearance.eyeColor', label: 'Eyes', type: 'text' },
+            { key: 'appearance.clothes', label: 'Clothes', type: 'array' },
+            { key: 'appearance.notes', label: 'Notes', type: 'textarea' },
+          ],
+        },
+        { key: 'story', label: 'Story', type: 'prose' as const, fields: [] },
+      ],
+    };
+
+    /** What the app keeps in the record of an entry for itself. */
+    const own = {
+      id: 'g_TdXXeS70VTtvwX1uAh',
+      schemaId: 'character-v1',
+      name: 'Ada',
+      createdDate: '2026-12-24T23:42:11.005Z',
+      lastModified: '2026-12-25T10:00:00.000Z',
+    };
+
+    it('should name the fields as the form does, in its order, with those of a group', () => {
+      const data = {
+        ...own,
+        appearance: { clothes: ['Cloak', 'Boots'], eyeColor: 'Violet' },
+        isRetired: true,
+        age: 34,
+        fullName: 'Ada Vane',
+      };
+
+      expect(Object.entries(filledFields(data, template))).toEqual([
+        ['Full Name', 'Ada Vane'],
+        ['Age', '34'],
+        ['Retired', true],
+        ['Eyes', 'Violet'],
+        ['Clothes', 'Cloak, Boots'],
+      ]);
     });
 
-    it('should format number and boolean fields', () => {
-      expect(formatWorldbuildingFields({ age: 25, active: true })).toBe(
-        'age: 25, active: true'
-      );
+    it('should leave out what is empty', () => {
+      const data = {
+        fullName: ' ',
+        age: null,
+        isRetired: false,
+        notes: undefined,
+        appearance: { clothes: ['', null], eyeColor: '' },
+      };
+
+      expect(filledFields(data, template)).toEqual({});
     });
 
-    it('should format array fields', () => {
-      expect(formatWorldbuildingFields({ tags: ['fire', 'ice'] })).toBe(
-        'tags: fire, ice'
-      );
+    it('should keep the texts of fields that have the same name', () => {
+      const data = { notes: 'Limps', appearance: { notes: 'Often muddy' } };
+
+      expect(filledFields(data, template)).toEqual({
+        Notes: 'Limps; Often muddy',
+      });
     });
 
-    it('should skip empty, null, and undefined values', () => {
-      expect(
-        formatWorldbuildingFields({ a: '', b: null, c: undefined, d: 'ok' })
-      ).toBe('d: ok');
+    it('should leave out a group that a field has taken the place of', () => {
+      expect(filledFields({ appearance: 'Tall' }, template)).toEqual({});
     });
 
-    it('should skip internal fields and timestamps', () => {
-      expect(
-        formatWorldbuildingFields({
-          _internal: 'x',
-          lastModified: '2024',
-          name: 'test',
-        })
-      ).toBe('name: test');
-    });
+    it('should name the fields after their keys without a template', () => {
+      const data = {
+        ...own,
+        _draft: 'x',
+        homeTown: 'Port Vane',
+        appearance: { eyeColor: 'Violet', hair: '' },
+      };
 
-    it('should skip objects and empty arrays', () => {
-      expect(
-        formatWorldbuildingFields({ nested: { a: 1 }, empty: [], name: 'ok' })
-      ).toBe('name: ok');
-    });
-
-    it('should return empty string for empty input', () => {
-      expect(formatWorldbuildingFields({})).toBe('');
+      expect(filledFields(data, null)).toEqual({
+        'Home Town': 'Port Vane',
+        'Eye Color': 'Violet',
+      });
     });
   });
 });

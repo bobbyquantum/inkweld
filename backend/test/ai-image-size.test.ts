@@ -142,4 +142,60 @@ describe('AI image generation: size formats', () => {
       });
     }
   });
+
+  describe('sizes that an administrator adds', () => {
+    const CUSTOM_SIZES = '/api/v1/ai/image/custom-sizes';
+    const poster = { id: 'poster', name: 'Poster', width: 2304, height: 3456 };
+    const wall = { id: 'wall', name: 'Wall', width: 4096, height: 4096 };
+
+    const setAdmin = (isAdmin: boolean) =>
+      getDatabase().update(users).set({ isAdmin }).where(eq(users.username, USERNAME));
+    const stored = async () => {
+      const { response, json } = await client.request(CUSTOM_SIZES);
+      return { status: response.status, ...((await json()) as { sizes?: object[] }) };
+    };
+
+    beforeAll(async () => {
+      await setAdmin(true);
+      const { response } = await client.request(CUSTOM_SIZES, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sizes: [poster, wall] }),
+      });
+      expect(response.status).toBe(200);
+      await setAdmin(false);
+    });
+
+    afterAll(() => configService.delete(getDatabase(), 'AI_IMAGE_CUSTOM_SIZES'));
+
+    it('come back as they were saved', async () => {
+      expect(await stored()).toEqual({ status: 200, sizes: [poster, wall] });
+    });
+
+    it('are accepted by a profile without a size list, however large', async () => {
+      supportedSizes = null;
+      expect((await post('4096x4096')).response.status).toBe(200);
+      expect((await post('4096x4000')).response.status).toBe(400);
+      expect(generate).toHaveBeenCalledTimes(1);
+    });
+
+    it("don't extend the list of a profile that has one", async () => {
+      supportedSizes = ['1024x1024'];
+      expect((await post('2304x3456')).response.status).toBe(400);
+    });
+
+    it('are not reported as none when they cannot be read', async () => {
+      const read = spyOn(configService, 'get').mockRejectedValue(new Error('disk I/O error'));
+      const failed = await stored().finally(() => read.mockRestore());
+
+      expect(failed.status).toBe(500);
+      expect(failed.sizes).toBeUndefined();
+    });
+
+    it('are none when the environment holds something else', async () => {
+      await configService.set(getDatabase(), 'AI_IMAGE_CUSTOM_SIZES', '1024x1024');
+
+      expect(await stored()).toEqual({ status: 200, sizes: [] });
+    });
+  });
 });

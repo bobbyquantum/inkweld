@@ -743,7 +743,9 @@
             }}</mat-label>
             <mat-select
               [value]="cspMode()"
-              (selectionChange)="saveCspMode($event.value)"
+              (selectionChange)="
+                settleSelect($event.source, saveCspMode($event.value), cspMode)
+              "
               [disabled]="isSaving()"
               data-testid="csp-mode-select">
               @for (mode of cspModes; track mode) {

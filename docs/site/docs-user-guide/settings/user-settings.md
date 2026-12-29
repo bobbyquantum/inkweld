@@ -76,7 +76,7 @@ To replay a tour, open your avatar menu and choose **Take a tour** (on the books
 
 ### AI
 
-**No AI** (the default) hides every AI feature; **Allow AI** turns on the AI features your server offers and lets an AI assistant built into your browser use Inkweld through WebMCP. On a server account the choice applies on every device you sign in on; with a Browser or Cloud Sync profile it is saved in this browser. See [No AI or Allow AI](../ai-mcp/ai-preference.md).
+**No AI** (the default) hides every AI feature; **Allow AI** turns on the AI features your server offers and lets an AI assistant built into your browser use Inkweld through WebMCP. On a server account the choice applies on every device you sign in on, and not to other people who use the same computer; with a Browser or Cloud Sync profile it is saved in this browser. See [No AI or Allow AI](../ai-mcp/ai-preference.md).
 
 ### Writing
 

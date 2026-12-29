@@ -30,7 +30,7 @@ export interface GeneratedImage {
    */
   index: number;
   /**
-   * Raw text content if the model returned text instead of an image
+   * Why this image is missing: what the model wrote instead, or how the provider refused it
    */
   textContent?: string;
 }

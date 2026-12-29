@@ -14,3 +14,13 @@ export async function settleToggle(
   await action;
   toggle.checked = saved();
 }
+
+/** The same for a drop-down list that saves a choice at once. */
+export async function settleSelect<T>(
+  select: { value: T },
+  action: Promise<void>,
+  saved: () => T
+): Promise<void> {
+  await action;
+  select.value = saved();
+}

@@ -1,11 +1,15 @@
 import { provideZonelessChangeDetection, signal } from '@angular/core';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
+import { OAuthService, type PublicOAuthSession } from '@inkweld/index';
 import {
   type InstallMode,
   PwaInstallService,
 } from '@services/core/pwa-install.service';
+import { StorageContextService } from '@services/core/storage-context.service';
+import { SystemConfigService } from '@services/core/system-config.service';
 import { TutorialService } from '@services/core/tutorial.service';
+import { type Observable, of, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { translocoTestProvider } from '../../../../../testing/transloco-test-provider';
@@ -21,9 +25,17 @@ describe('GeneralSettingsComponent', () => {
   const installMode = signal<InstallMode>('none');
   const installed = signal(false);
   const install = vi.fn().mockResolvedValue(true);
+  const isServerMode = signal(true);
+  const isMcpEnabled = signal(true);
+  const isAiKillSwitchEnabled = signal(false);
+  const listOAuthSessions = vi.fn<() => Observable<PublicOAuthSession[]>>();
 
   beforeEach(async () => {
     stored = {};
+    isServerMode.set(true);
+    isMcpEnabled.set(true);
+    isAiKillSwitchEnabled.set(false);
+    listOAuthSessions.mockReset().mockReturnValue(of([]));
     markdownShortcuts.set(false);
     aiAllowed.set(false);
     installMode.set('none');
@@ -39,6 +51,12 @@ describe('GeneralSettingsComponent', () => {
           provide: PwaInstallService,
           useValue: { mode: installMode, installed, install },
         },
+        { provide: StorageContextService, useValue: { isServerMode } },
+        {
+          provide: SystemConfigService,
+          useValue: { isMcpEnabled, isAiKillSwitchEnabled },
+        },
+        { provide: OAuthService, useValue: { listOAuthSessions } },
         {
           provide: SettingsService,
           useValue: {
@@ -148,6 +166,82 @@ describe('GeneralSettingsComponent', () => {
       toggle('ai-preference-allow').click();
       await settle();
       expect(aiAllowed()).toBe(true);
+    });
+  });
+
+  describe('AI apps that are still connected', () => {
+    const app = (
+      name: string,
+      access: Partial<PublicOAuthSession> = {}
+    ): PublicOAuthSession => ({
+      id: `session-${name}`,
+      client: { id: name, name, logoUri: null },
+      createdAt: 0,
+      lastUsedAt: null,
+      projectCount: 1,
+      ...access,
+    });
+
+    const hint = (): HTMLElement | null =>
+      (fixture.nativeElement as HTMLElement).querySelector(
+        '[data-testid="ai-connected-apps"]'
+      );
+
+    /** Opens the tab again, with these apps on the account. */
+    async function openWith(
+      sessions: Observable<PublicOAuthSession[]>
+    ): Promise<void> {
+      listOAuthSessions.mockReturnValue(sessions);
+      fixture = TestBed.createComponent(GeneralSettingsComponent);
+      await settle();
+    }
+
+    it('are named beside No AI, and shown from there', async () => {
+      await openWith(of([app('Claude')]));
+      const showApps = vi.fn();
+      fixture.componentInstance.showApps.subscribe(showApps);
+
+      expect(hint()!.textContent).toContain(
+        'Claude is still connected to your account'
+      );
+      hint()!.querySelector('button')!.click();
+      expect(showApps).toHaveBeenCalled();
+    });
+
+    it('are counted when there are several', async () => {
+      await openWith(
+        of([
+          app('Claude'),
+          app('ChatGPT', { projectCount: 0, accessAllProjects: true }),
+          app('Nothing left', { projectCount: 0 }),
+        ])
+      );
+      expect(hint()!.textContent).toContain('2 AI apps are still connected');
+    });
+
+    it('need no word while AI is allowed', async () => {
+      await openWith(of([app('Claude')]));
+      aiAllowed.set(true);
+      await settle();
+      expect(hint()).toBeNull();
+    });
+
+    it('are left out when there are none, or none can be listed', async () => {
+      expect(hint()).toBeNull();
+      await openWith(throwError(() => new Error('offline')));
+      expect(hint()).toBeNull();
+    });
+
+    it.each([
+      ['without a server', () => isServerMode.set(false)],
+      ['on a server without MCP', () => isMcpEnabled.set(false)],
+      ['while the server has AI off', () => isAiKillSwitchEnabled.set(true)],
+    ])('are not asked for %s', async (_where, change) => {
+      listOAuthSessions.mockClear();
+      change();
+      await openWith(of([app('Claude')]));
+      expect(listOAuthSessions).not.toHaveBeenCalled();
+      expect(hint()).toBeNull();
     });
   });
 

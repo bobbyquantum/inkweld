@@ -284,7 +284,10 @@
     "aiNone": "No AI",
     "aiAllow": "Allow AI",
     "aiHelp": "What does this do?",
-    "aiHint": "AI features stay off until you allow them. On a server account, your choice applies on every device you sign in on."
+    "aiHint": "AI features stay off until you allow them. On a server account, your choice applies on every device you sign in on.",
+    "aiAppLeft": "{{name}} is still connected to your account and has access to your projects.",
+    "aiAppsLeft": "{{count}} AI apps are still connected to your account and have access to your projects.",
+    "aiShowApps": "Show Authorized Apps"
   },
   "projectSettingsTab": {
     "fullscreenZen": "Enable fullscreen in Zen mode",

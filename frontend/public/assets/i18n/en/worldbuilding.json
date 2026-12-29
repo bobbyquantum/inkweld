@@ -66,6 +66,7 @@
     "dataTooltip": "Include worldbuilding data fields",
     "includeReference": "Include reference image for {{name}}",
     "noImageAvailable": "No image available",
+    "noModelForReferences": "None of the image models here can use reference images",
     "includeDescription": "Include description for {{name}}",
     "includeData": "Include data fields for {{name}}",
     "removeElement": "Remove {{name}}",

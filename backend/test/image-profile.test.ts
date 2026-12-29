@@ -163,6 +163,33 @@ describe('Image Profile Routes', () => {
       createdProfileIds.push(data.id);
     });
 
+    it('keeps the cost of a profile, which Image Audits counts with', async () => {
+      const send = async (method: 'POST' | 'PATCH', path: string, body: object) => {
+        const { json } = await adminClient.request(`/api/v1/admin/image-profiles${path}`, {
+          method,
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        });
+        return (await json()) as { id: string; creditCost: number };
+      };
+
+      const created = await send('POST', '', {
+        name: 'Test Profile With A Cost',
+        provider: 'openai',
+        modelId: 'gpt-image-2.6-sunburst',
+        creditCost: 7,
+      });
+      createdProfileIds.push(created.id);
+      expect(created.creditCost).toBe(7);
+
+      expect(await send('PATCH', `/${created.id}`, { creditCost: 9 })).toMatchObject({
+        creditCost: 9,
+      });
+      expect(await send('PATCH', `/${created.id}`, { enabled: false })).toMatchObject({
+        creditCost: 9,
+      });
+    });
+
     it('should reject duplicate profile names', async () => {
       // First create a profile
       const { response: firstResponse, json: firstJson } = await adminClient.request(

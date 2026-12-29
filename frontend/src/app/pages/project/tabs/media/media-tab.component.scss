@@ -274,14 +274,20 @@ app-media-item-card {
   border-radius: 8px;
   border: 1px solid var(--sys-outline-variant);
 
-  &.completed {
-    border-color: var(--sys-primary);
-    background: var(--sys-primary-container);
-  }
-
   &.failed {
+    flex-wrap: wrap;
     border-color: var(--sys-error);
     background: var(--sys-error-container);
+    color: var(--sys-on-error-container);
+
+    .job-info .job-meta {
+      color: inherit;
+    }
+
+    button {
+      --mat-button-text-label-text-color: currentColor;
+      --mat-icon-button-icon-color: currentColor;
+    }
   }
 
   .job-status {
@@ -297,10 +303,6 @@ app-media-item-card {
       width: 24px;
       height: 24px;
 
-      &.success {
-        color: var(--sys-primary);
-      }
-
       &.error {
         color: var(--sys-error);
       }
@@ -308,7 +310,7 @@ app-media-item-card {
   }
 
   .job-info {
-    flex: 1;
+    flex: 1 1 200px;
     min-width: 0;
     display: flex;
     flex-direction: column;
@@ -329,15 +331,11 @@ app-media-item-card {
     }
   }
 
-  .job-preview {
-    flex-shrink: 0;
-
-    .preview-thumbnail {
-      width: 48px;
-      height: 48px;
-      object-fit: cover;
-      border-radius: 4px;
-    }
+  .job-actions {
+    flex: none;
+    display: flex;
+    align-items: center;
+    margin-left: auto;
   }
 }
 

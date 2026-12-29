@@ -5,9 +5,12 @@
  * Supports OpenAI GPT Image, OpenRouter, Stable Diffusion, ComfyUI and Fal.ai.
  */
 import { OpenAPIHono, createRoute, z } from '@hono/zod-openapi';
+import type { Context } from 'hono';
+import type { ImageModelProfile } from '../db/schema/image-model-profiles';
 import { requireAuth, requireAdmin } from '../middleware/auth';
 import { requireAiEnabled } from '../utils/ai-kill-switch';
 import {
+  customImageSizes,
   imageGenerationLimit,
   PIXEL_SIZE_PATTERN,
   RATIO_PATTERN,
@@ -19,21 +22,19 @@ import { configService } from '../services/config.service';
 import { getStorageService } from '../services/storage.service';
 import { projectService } from '../services/project.service';
 import { collaborationService } from '../services/collaboration.service';
-import { NotFoundError } from '../errors';
+import { BadRequestError, NotFoundError } from '../errors';
 import { logger } from '../services/logger.service';
 import { DEFAULT_OPENAI_MODELS } from '../services/image-providers/openai-provider';
 import { DEFAULT_FALAI_MODELS } from '../services/image-providers/falai-provider';
-import {
-  loadReferenceImagesFromContext,
-  getElementImageUrls,
-} from '../utils/reference-image-loader';
-import type { AppContext, DatabaseInstance, User } from '../types/context';
-import type { StorageService } from '../services/storage.service';
+import { documentRuntime } from '../utils/document-runtime';
+import { loadReferenceImages } from '../utils/reference-image-loader';
+import type { AppContext } from '../types/context';
+import { referenceImageRules } from '../types/image-generation';
 import type {
+  ImageGenerateResponse,
   ImageProviderType,
   ReferenceImage,
-  WorldbuildingContext,
-  CustomImageSize,
+  ReferenceImageRules,
   ResolvedImageRequest,
 } from '../types/image-generation';
 
@@ -101,9 +102,6 @@ const WorldbuildingContextSchema = z
   })
   .openapi('WorldbuildingContext');
 
-// Note: ReferenceImage is an internal type - images are loaded server-side
-// from worldbuilding elements with role "reference", not sent from client
-
 const GenerateRequestSchema = z
   .object({
     prompt: z.string().min(1).max(16000).openapi({
@@ -117,7 +115,7 @@ const GenerateRequestSchema = z
     projectKey: z.string().optional().openapi({
       example: 'alice/my-novel',
       description:
-        'Project key (username/slug) for loading reference images from worldbuilding elements. Required if worldbuildingContext includes elements with role "reference".',
+        'Project key (username/slug) for loading reference images from worldbuilding elements. Required if worldbuildingContext includes elements with role "reference" and the profile supports image input.',
     }),
     n: z.number().int().min(1).max(4).optional().openapi({
       example: 1,
@@ -137,7 +135,7 @@ const GenerateRequestSchema = z
     }),
     worldbuildingContext: z.array(WorldbuildingContextSchema).optional().openapi({
       description:
-        'Worldbuilding elements to include in the prompt. Elements with role "reference" will have their images loaded server-side.',
+        'Worldbuilding elements to include in the prompt. The image of an element with role "reference" goes along if the profile supports image input. If one of them cannot be sent, nothing is generated and the answer is 400.',
     }),
   })
   .openapi('ImageGenerateRequest');
@@ -153,7 +151,8 @@ const GeneratedImageSchema = z
     revisedPrompt: z.string().optional().openapi({ description: 'Revised prompt if modified' }),
     index: z.number().openapi({ description: 'Image index in batch' }),
     textContent: z.string().optional().openapi({
-      description: 'Raw text content if the model returned text instead of an image',
+      description:
+        'Why this image is missing: what the model wrote instead, or how the provider refused it',
     }),
   })
   .openapi('GeneratedImage');
@@ -337,29 +336,26 @@ const generateRoute = createRoute({
 
 type ValidatedBody = z.infer<typeof GenerateRequestSchema>;
 
+/** The images of the elements that a request asks to go by. */
 async function loadReferenceImagesForRequest(
-  db: DatabaseInstance,
-  storage: StorageService,
-  user: User | undefined,
-  body: ValidatedBody
-): Promise<{
-  referenceImages: ReferenceImage[] | undefined;
-  referenceImageUrls: string[];
-}> {
-  const worldbuildingContext = body.worldbuildingContext as WorldbuildingContext[] | undefined;
-  if (!worldbuildingContext?.length || !body.projectKey) {
-    return { referenceImages: undefined, referenceImageUrls: [] };
-  }
+  c: Context<AppContext>,
+  { worldbuildingContext, projectKey }: ValidatedBody,
+  rules: ReferenceImageRules
+): Promise<ReferenceImage[]> {
+  const elements = (worldbuildingContext ?? []).filter(({ role }) => role === 'reference');
+  if (elements.length === 0) return [];
 
-  const [username, slug] = body.projectKey.split('/');
+  const [username, slug] = projectKey?.split('/') ?? [];
   if (!username || !slug) {
-    return { referenceImages: undefined, referenceImageUrls: [] };
+    throw new BadRequestError('Reference images need the projectKey of their project');
   }
 
   // `projectKey` is a free-form client string. Reference images are read from
   // that project's storage and worldbuilding docs and forwarded to the image
   // provider, so the caller must be able to read the project. Without this
   // any authenticated user could pull element images out of any project.
+  const db = c.get('db');
+  const user = c.get('user');
   const project = await projectService.findByUsernameAndSlug(db, username, slug);
   if (!project || !user) {
     throw new NotFoundError('Project not found');
@@ -371,27 +367,89 @@ async function loadReferenceImagesForRequest(
     }
   }
 
-  const referenceImageUrls = await getElementImageUrls(username, slug, worldbuildingContext);
-  const referenceImages = await loadReferenceImagesFromContext(
-    storage,
-    username,
-    slug,
-    worldbuildingContext
+  const storage = getStorageService(c.get('storage'));
+  const images = await loadReferenceImages(
+    { storage, runtime: documentRuntime(c), username, slug },
+    elements,
+    rules
   );
-  if (referenceImages.length > 0) {
-    aiImageLog.info(`Loaded ${referenceImages.length} reference images from project storage`);
-  }
-  return { referenceImages, referenceImageUrls };
+  aiImageLog.info(`Loaded ${images.length} reference images from project storage`);
+  return images;
+}
+
+/** A generation with everything that its provider needs to know. */
+interface PreparedGeneration {
+  profile: ImageModelProfile;
+  request: ResolvedImageRequest;
+}
+
+/** Prepare a generation, or throw why it can't be: up to here it costs nothing. */
+async function prepareGeneration(
+  c: Context<AppContext>,
+  body: ValidatedBody
+): Promise<PreparedGeneration> {
+  const settings = await resolveProfileSettings(c.get('db'), body);
+  if ('error' in settings) throw new BadRequestError(settings.error);
+
+  const { profile, provider, model, size, quality, style, profileConfig } = settings;
+  return {
+    profile,
+    request: {
+      prompt: body.prompt,
+      profileId: body.profileId,
+      provider,
+      model,
+      n: body.n,
+      size,
+      quality,
+      style,
+      negativePrompt: body.negativePrompt,
+      worldbuildingContext: body.worldbuildingContext,
+      // The other models only read, so no image is said to have gone along
+      referenceImages: profile.supportsImageInput
+        ? await loadReferenceImagesForRequest(c, body, referenceImageRules(provider, model))
+        : [],
+      options: profileConfig || undefined,
+      usesAspectRatioOnly: profile.usesAspectRatioOnly,
+    },
+  };
+}
+
+/** Note a finished generation in the audit log. */
+function recordGeneration(
+  c: Context<AppContext>,
+  { profile, request }: PreparedGeneration,
+  result: ImageGenerateResponse
+): Promise<void> {
+  return recordGenerationAudit(
+    c.get('db'),
+    c.get('user')?.id,
+    profile,
+    request.prompt,
+    result,
+    (request.referenceImages ?? []).map(({ source }) => source)
+  );
+}
+
+/** How to answer a generation that could not start. */
+function describeFailure(error: unknown): { message: string; status: 400 | 503 } {
+  // Access-control failures are the caller's problem, not a provider
+  // outage: let the error handler map them to 404 instead of a 503.
+  if (error instanceof NotFoundError) throw error;
+
+  const err = error instanceof Error ? error : new Error(String(error));
+  if (err.name === 'ZodError') return { message: 'Invalid request body', status: 400 };
+  if (err instanceof BadRequestError) return { message: err.message, status: 400 };
+
+  aiImageLog.error('Error in a generate endpoint:', err);
+  return { message: err.message || 'Failed to generate image', status: 503 };
 }
 
 aiImageRoutes.openapi(generateRoute, async (c) => {
   const db = c.get('db');
-  const storage = getStorageService(c.get('storage'));
-  const user = c.get('user');
 
   try {
-    const body = await c.req.json();
-    const validatedBody = GenerateRequestSchema.parse(body);
+    const body = GenerateRequestSchema.parse(await c.req.json());
 
     const isAvailable = await imageGenerationService.isAvailable(db);
     if (!isAvailable) {
@@ -404,60 +462,14 @@ aiImageRoutes.openapi(generateRoute, async (c) => {
       );
     }
 
-    const profileResult = await resolveProfileSettings(db, validatedBody);
-    if ('error' in profileResult) {
-      return c.json({ error: profileResult.error }, 400);
-    }
-
-    const { profile, provider, model, size, quality, style, profileConfig } = profileResult;
-
-    const { referenceImages, referenceImageUrls } = await loadReferenceImagesForRequest(
-      db,
-      storage,
-      user,
-      validatedBody
-    );
-
-    const result = await imageGenerationService.generate(db, {
-      prompt: validatedBody.prompt,
-      profileId: validatedBody.profileId,
-      provider,
-      model,
-      n: validatedBody.n,
-      size,
-      quality,
-      style,
-      negativePrompt: validatedBody.negativePrompt,
-      worldbuildingContext: validatedBody.worldbuildingContext as
-        WorldbuildingContext[] | undefined,
-      referenceImages,
-      options: profileConfig || undefined,
-      usesAspectRatioOnly: profile.usesAspectRatioOnly,
-    });
-
-    await recordGenerationAudit(
-      db,
-      user?.id,
-      profile,
-      validatedBody.prompt,
-      result,
-      referenceImageUrls
-    );
+    const generation = await prepareGeneration(c, body);
+    const result = await imageGenerationService.generate(db, generation.request);
+    await recordGeneration(c, generation, result);
 
     return c.json(result, 200);
   } catch (error: unknown) {
-    // Access-control failures are the caller's problem, not a provider
-    // outage: let the error handler map them to 404 instead of a 503.
-    if (error instanceof NotFoundError) throw error;
-
-    const err = error instanceof Error ? error : new Error(String(error));
-    aiImageLog.error(' Error in generate endpoint:', err);
-
-    if (err.name === 'ZodError') {
-      return c.json({ error: 'Invalid request body' }, 400);
-    }
-
-    return c.json({ error: err.message || 'Failed to generate image' }, 503);
+    const { message, status } = describeFailure(error);
+    return c.json({ error: message }, status);
   }
 });
 
@@ -531,19 +543,11 @@ const getCustomSizesRoute = createRoute({
   },
 });
 
-aiImageRoutes.openapi(getCustomSizesRoute, async (c) => {
-  const db = c.get('db');
-
-  try {
-    const sizesJson = await configService.get(db, 'AI_IMAGE_CUSTOM_SIZES');
-    const sizes: CustomImageSize[] =
-      sizesJson && typeof sizesJson === 'string' ? JSON.parse(sizesJson) : [];
-    return c.json({ sizes }, 200);
-  } catch (error) {
-    aiImageLog.error(' Error getting custom sizes:', error);
-    return c.json({ sizes: [] }, 200);
-  }
-});
+// A failed read is an error, not an empty list: the settings page would show
+// no sizes, and the next one saved there would replace those that are stored.
+aiImageRoutes.openapi(getCustomSizesRoute, async (c) =>
+  c.json({ sizes: await customImageSizes(c.get('db')) }, 200)
+);
 
 // Update custom image sizes (admin only)
 const updateCustomSizesRoute = createRoute({
@@ -643,50 +647,16 @@ const STREAM_KEEP_ALIVE_MS = 5000;
 
 aiImageRoutes.post('/generate-stream', async (c) => {
   const db = c.get('db');
-  const storage = getStorageService(c.get('storage'));
-  const user = c.get('user');
 
   try {
-    const body = await c.req.json();
-    const validatedBody = GenerateRequestSchema.parse(body);
+    const body = GenerateRequestSchema.parse(await c.req.json());
 
     const isAvailable = await imageGenerationService.isAvailable(db);
     if (!isAvailable) {
       return c.json({ error: 'No image generation provider is available.' }, 503);
     }
 
-    const profileResult = await resolveProfileSettings(db, validatedBody);
-    if ('error' in profileResult) {
-      return c.json({ error: profileResult.error }, 400);
-    }
-
-    const { profile, provider, model, size, quality, style, profileConfig } = profileResult;
-
-    const { referenceImages, referenceImageUrls } = await loadReferenceImagesForRequest(
-      db,
-      storage,
-      user,
-      validatedBody
-    );
-
-    const worldbuildingContext = validatedBody.worldbuildingContext as
-      WorldbuildingContext[] | undefined;
-
-    const resolvedRequest: ResolvedImageRequest = {
-      prompt: validatedBody.prompt,
-      profileId: validatedBody.profileId,
-      provider,
-      model,
-      n: validatedBody.n,
-      size,
-      quality,
-      style,
-      negativePrompt: validatedBody.negativePrompt,
-      worldbuildingContext,
-      referenceImages,
-      options: profileConfig || undefined,
-      usesAspectRatioOnly: profile.usesAspectRatioOnly,
-    };
+    const generation = await prepareGeneration(c, body);
 
     // Return SSE stream
     let closed = false;
@@ -706,19 +676,12 @@ aiImageRoutes.post('/generate-stream', async (c) => {
           keepAlive = setInterval(() => write(': keep-alive\n\n'), STREAM_KEEP_ALIVE_MS);
 
           try {
-            for await (const event of imageGenerationService.generateStream(db, resolvedRequest)) {
+            for await (const event of imageGenerationService.generateStream(
+              db,
+              generation.request
+            )) {
+              if (event.type === 'completed') await recordGeneration(c, generation, event.result);
               send(event.type, event);
-
-              if (event.type === 'completed') {
-                await recordGenerationAudit(
-                  db,
-                  user?.id,
-                  profile,
-                  validatedBody.prompt,
-                  event.result,
-                  referenceImageUrls
-                );
-              }
             }
           } catch (err: unknown) {
             const error = err instanceof Error ? err : new Error(String(err));
@@ -744,13 +707,8 @@ aiImageRoutes.post('/generate-stream', async (c) => {
       }
     );
   } catch (error: unknown) {
-    const err = error instanceof Error ? error : new Error(String(error));
-    aiImageLog.error('Error in generate-stream endpoint:', err);
-
-    if (err.name === 'ZodError') {
-      return c.json({ error: 'Invalid request body' }, 400);
-    }
-    return c.json({ error: err.message || 'Failed to start streaming generation' }, 503);
+    const { message, status } = describeFailure(error);
+    return c.json({ error: message }, status);
   }
 });
 

@@ -14,6 +14,9 @@ export interface FalaiModelMetadata {
   description: string;
   category: string;
   status: FalaiModelMetadataStatus;
+  /**
+   * The model, or its variant for editing, takes images
+   */
   supportsImageInput: boolean;
   supportsCustomResolutions: boolean;
   supportedSizes: Array<string>;

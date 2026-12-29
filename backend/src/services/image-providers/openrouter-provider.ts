@@ -1,27 +1,49 @@
 /**
  * OpenRouter image generation provider.
- * Uses direct fetch to the chat/completions API for Cloudflare Workers compatibility.
- * The SDK's Responses API accumulates CPU time through streaming, exceeding Workers limits.
+ *
+ * Asks through chat completions, and through the Image API for a model that
+ * can't be had that way: since June 2026 new image models only come there.
+ * https://openrouter.ai/blog/announcements/image-api/
+ *
+ * Uses direct fetch for Cloudflare Workers compatibility. The SDK's Responses
+ * API accumulates CPU time through streaming, exceeding Workers limits.
  */
-import type {
-  ResolvedImageRequest,
-  ImageGenerateResponse,
-  ImageModelInfo,
-  ImageProviderType,
+import {
+  type ResolvedImageRequest,
+  type GeneratedImageData,
+  type ImageGenerateResponse,
+  type ImageModelInfo,
+  type ImageProviderType,
+  type ReferenceImage,
+  blockedMessage,
+  MODERATION_BLOCKED,
 } from '../../types/image-generation';
 import { BaseImageProvider } from './base-provider';
+import { generateBatch, oneByOne } from './image-batch';
 import { logger } from '../logger.service';
-import {
-  optimizePromptForModel,
-  validateReferenceImages,
-  normalizeImageDataUrl,
-} from '../../utils/prompt-utils';
+import { aspectRatioOf } from '../../utils/aspect-ratio';
+import { optimizePromptForModel } from '../../utils/prompt-utils';
 
 const orLog = logger.child('OpenRouter');
 
-type OpenRouterContentPart =
-  | { type: 'text'; text: string }
-  | { type: 'image_url'; image_url: { url: string; detail: string } };
+const API_URL = 'https://openrouter.ai/api/v1';
+
+/** How long an image may take. The app waits a little longer. */
+const TIME_LIMIT_MS = 300_000;
+
+/**
+ * Models that are known to need the Image API, so that they are asked there at
+ * once. Not in the class, whose objects are replaced every few seconds.
+ */
+const imageApiModels = new Set<string>();
+
+/** An image that goes along, as both ways to ask take it. */
+interface OpenRouterImagePart {
+  type: 'image_url';
+  image_url: { url: string };
+}
+
+type OpenRouterContentPart = { type: 'text'; text: string } | OpenRouterImagePart;
 
 interface OpenRouterRequestBody {
   model: string;
@@ -39,6 +61,37 @@ interface OpenRouterImageResponse {
 interface OpenRouterMessage {
   content?: string | Array<{ type: string; text?: string; image_url?: { url: string } }>;
   images?: Array<{ url?: string; image_url?: { url: string } }>;
+}
+
+/** What the Image API answers. */
+interface OpenRouterImagesResponse {
+  data?: Array<{ b64_json?: string; url?: string; media_type?: string }>;
+}
+
+/** Send a request to one of OpenRouter's addresses. */
+type Ask = <T>(path: string, body: object) => Promise<T>;
+
+const NO_IMAGE = 'The model did not generate an image and provided no explanation.';
+
+/** A request that OpenRouter turned down, for another reason than its content. */
+class OpenRouterRefusal extends Error {
+  constructor(
+    readonly status: number,
+    reason: string
+  ) {
+    super(`OpenRouter API error (${status}): ${reason}`);
+    this.name = 'OpenRouterRefusal';
+  }
+
+  /** Whether the model may exist, only not where it was asked for. */
+  get mayBeElsewhere(): boolean {
+    return this.status === 400 || this.status === 404;
+  }
+
+  /** Whether the Image API has no such model. */
+  get modelIsUnknown(): boolean {
+    return this.status === 404 || this.message.includes('does not support image output');
+  }
 }
 
 export class OpenRouterImageProvider extends BaseImageProvider {
@@ -93,128 +146,140 @@ export class OpenRouterImageProvider extends BaseImageProvider {
     if (!this.isAvailable()) {
       throw new Error('OpenRouter image generation is not available. Please configure API key.');
     }
+    return generateBatch(oneByOne(request.n), () => this.generateOne(request));
+  }
 
-    const model = request.model;
-    const aspectRatio = request.size || '1:1';
-    const { prompt, imageResult } = this.prepareRequest(request, model);
+  private async generateOne(request: ResolvedImageRequest): Promise<ImageGenerateResponse> {
+    const { model } = request;
+    const prompt = this.buildPrompt(request);
+    const references = (request.referenceImages ?? []).map((image) => this.asPart(image));
 
     orLog.info(`Generating image`, {
       model,
-      aspectRatio,
+      aspectRatio: request.size,
       promptChars: prompt.length,
-      referenceImages: imageResult.images.length,
+      referenceImages: references.length,
     });
 
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), TIME_LIMIT_MS);
+    const ask = <T>(path: string, body: object) => this.ask<T>(path, body, controller.signal);
     try {
-      const requestBody = this.buildRequestBody(model, prompt, imageResult, aspectRatio);
-
-      orLog.info(`Sending request`, {
-        model,
-        promptLength: prompt.length,
-        aspectRatio,
-        imageCount: imageResult.images.length,
-      });
-
-      const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${this.apiKey}`,
-          'Content-Type': 'application/json',
-          'HTTP-Referer': this.appUrl,
-          'X-Title': this.appName,
-        },
-        body: JSON.stringify(requestBody),
-      });
-
-      if (!response.ok) {
-        await this.handleErrorResponse(response);
-      }
-
-      const data = (await response.json()) as OpenRouterImageResponse;
-
-      orLog.info(`Received response`, {
-        status: response.status,
-        choicesLength: data.choices?.length,
-      });
-
-      const message = data.choices?.[0]?.message;
-      const images = this.extractImagesFromMessage(message);
-
-      if (images.length === 0) {
-        return this.handleNoImages(message, request, model);
-      }
-
-      orLog.info(`Successfully extracted ${images.length} image(s)`);
-
-      return this.buildSuccessResponse(images, request, model);
+      const askImageApi = () => this.askImageApi(ask, request, prompt, references);
+      if (imageApiModels.has(model)) return await askImageApi();
+      const afterRefusal = (refusal: unknown) => this.askElsewhere(refusal, askImageApi);
+      return await this.askChat(ask, request, prompt, references).catch(afterRefusal);
     } catch (error: unknown) {
       throw this.wrapError(error);
+    } finally {
+      clearTimeout(timeoutId);
     }
   }
 
-  private prepareRequest(
-    request: ResolvedImageRequest,
-    model: string
-  ): {
-    prompt: string;
-    imageResult: ReturnType<typeof validateReferenceImages>;
-  } {
-    let prompt = this.buildPromptWithContext(request);
+  /** Try the Image API after a refusal, which stays the answer if that doesn't know the model. */
+  private async askElsewhere(
+    refusal: unknown,
+    askImageApi: () => Promise<ImageGenerateResponse>
+  ): Promise<ImageGenerateResponse> {
+    if (!(refusal instanceof OpenRouterRefusal && refusal.mayBeElsewhere)) throw refusal;
+    try {
+      return await askImageApi();
+    } catch (error) {
+      throw error instanceof OpenRouterRefusal && error.modelIsUnknown ? refusal : error;
+    }
+  }
 
-    const promptResult = optimizePromptForModel(prompt, this.type, model);
-    if (promptResult.wasOptimized) {
+  private buildPrompt(request: ResolvedImageRequest): string {
+    const { model } = request;
+    const fitted = optimizePromptForModel(this.buildPromptWithContext(request), this.type, model);
+    if (fitted.wasOptimized) {
       orLog.warn(`Prompt truncated for model limits`, {
         model,
-        originalChars: promptResult.originalChars,
-        optimizedChars: promptResult.optimizedChars,
-      });
-      prompt = promptResult.prompt;
-    }
-
-    const referenceImages = request.referenceImages || [];
-    const imageResult = validateReferenceImages(referenceImages, this.type, model);
-    if (imageResult.wasLimited) {
-      orLog.warn(`Reference images limited for model`, {
-        model,
-        originalCount: imageResult.originalCount,
-        limitedTo: imageResult.images.length,
+        originalChars: fitted.originalChars,
+        optimizedChars: fitted.optimizedChars,
       });
     }
-
-    return { prompt, imageResult };
+    return fitted.prompt;
   }
 
-  private buildRequestBody(
-    model: string,
-    prompt: string,
-    imageResult: ReturnType<typeof validateReferenceImages>,
-    aspectRatio: string
-  ): OpenRouterRequestBody {
-    const messageContent: OpenRouterContentPart[] = [{ type: 'text', text: prompt }];
-    for (const img of imageResult.images) {
-      messageContent.push({
-        type: 'image_url',
-        image_url: {
-          url: normalizeImageDataUrl(img.data, img.mimeType),
-          detail: 'auto',
-        },
-      });
-    }
+  private asPart(image: ReferenceImage): OpenRouterImagePart {
+    return { type: 'image_url', image_url: { url: this.asDataUrl(image) } };
+  }
 
-    const body: OpenRouterRequestBody = {
+  private async ask<T>(path: string, body: object, signal: AbortSignal): Promise<T> {
+    const response = await fetch(`${API_URL}/${path}`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${this.apiKey}`,
+        'Content-Type': 'application/json',
+        'HTTP-Referer': this.appUrl,
+        'X-Title': this.appName,
+      },
+      body: JSON.stringify(body),
+      signal,
+    });
+    if (!response.ok) throw await this.readRefusal(response);
+    return (await response.json()) as T;
+  }
+
+  private async askChat(
+    ask: Ask,
+    request: ResolvedImageRequest,
+    prompt: string,
+    references: OpenRouterImagePart[]
+  ): Promise<ImageGenerateResponse> {
+    const body = this.buildChatBody(request, prompt, references);
+    const { choices } = await ask<OpenRouterImageResponse>('chat/completions', body);
+    const message = choices?.[0]?.message;
+    const images = this.extractImagesFromMessage(message);
+    return images.length > 0
+      ? this.buildResponse(request, images)
+      : this.handleNoImages(message, request);
+  }
+
+  private buildChatBody(
+    { model, size }: ResolvedImageRequest,
+    prompt: string,
+    references: OpenRouterImagePart[]
+  ): OpenRouterRequestBody {
+    const ratio = aspectRatioOf(size ?? '');
+    return {
       model,
       modalities: ['text', 'image'],
-      messages: [{ role: 'user', content: messageContent }],
+      messages: [{ role: 'user', content: [{ type: 'text', text: prompt }, ...references] }],
+      ...(ratio && ratio !== '1:1' && { image_config: { aspect_ratio: ratio } }),
     };
-
-    if (aspectRatio && aspectRatio !== '1:1') {
-      body.image_config = { aspect_ratio: aspectRatio };
-    }
-
-    return body;
   }
 
-  private async handleErrorResponse(response: Response): Promise<never> {
+  private async askImageApi(
+    ask: Ask,
+    request: ResolvedImageRequest,
+    prompt: string,
+    references: OpenRouterImagePart[]
+  ): Promise<ImageGenerateResponse> {
+    const { model, size } = request;
+    const ratio = aspectRatioOf(size ?? '');
+    const { data = [] } = await ask<OpenRouterImagesResponse>('images', {
+      model,
+      prompt,
+      ...(ratio && { aspect_ratio: ratio }),
+      ...(references.length > 0 && { input_references: references }),
+    });
+    imageApiModels.add(model);
+    const images = data
+      .filter((image) => image.b64_json || image.url)
+      .map((image, index) => ({
+        b64Json: image.b64_json,
+        url: image.url,
+        mimeType: image.media_type ?? 'image/png',
+        index,
+      }));
+    if (images.length === 0) throw new Error(NO_IMAGE);
+    return this.buildResponse(request, images);
+  }
+
+  /** Why OpenRouter turned a request down. */
+  private async readRefusal(response: Response): Promise<Error> {
     const errorBody = await response.text();
     let parsedError: {
       error?: { message?: string; metadata?: { raw?: string; provider_name?: string } };
@@ -235,19 +300,12 @@ export class OpenRouterImageProvider extends BaseImageProvider {
       rawMetadata.includes('Request Moderated') ||
       rawMetadata.includes('Moderated');
 
-    if (isModerated) {
-      throw new Error(
-        `MODERATION_BLOCKED: Your request was blocked by ${providerName}'s content filter. Try rephrasing the prompt or using a different model.`
-      );
-    }
+    if (isModerated) return new Error(blockedMessage(providerName));
 
-    throw new Error(`OpenRouter API error (${response.status}): ${errorMessage}`);
+    return new OpenRouterRefusal(response.status, errorMessage);
   }
 
-  private parseImageUrl(
-    imageUrl: string,
-    index: number
-  ): { b64Json?: string; url?: string; mimeType?: string; revisedPrompt?: string; index: number } {
+  private parseImageUrl(imageUrl: string, index: number): GeneratedImageData {
     if (imageUrl.startsWith('data:image/')) {
       const base64Match = /^data:(image\/[^;]+);base64,(.+)$/.exec(imageUrl);
       if (base64Match) {
@@ -257,13 +315,7 @@ export class OpenRouterImageProvider extends BaseImageProvider {
     return { url: imageUrl, index };
   }
 
-  private extractImagesFromMessage(message: OpenRouterMessage | undefined): Array<{
-    b64Json?: string;
-    url?: string;
-    mimeType?: string;
-    revisedPrompt?: string;
-    index: number;
-  }> {
+  private extractImagesFromMessage(message: OpenRouterMessage | undefined): GeneratedImageData[] {
     if (!message) return [];
 
     // Try message.images array first
@@ -303,51 +355,31 @@ export class OpenRouterImageProvider extends BaseImageProvider {
 
   private handleNoImages(
     message: OpenRouterMessage | undefined,
-    request: ResolvedImageRequest,
-    model: string
+    request: ResolvedImageRequest
   ): ImageGenerateResponse {
     const textContent = this.extractTextContent(message);
 
     orLog.error('No images in response', undefined, {
-      textContent: textContent?.substring(0, 500),
-      rawMessage: JSON.stringify(message).substring(0, 2000),
+      textContent: textContent.substring(0, 500),
+      rawMessage: JSON.stringify(message ?? null).substring(0, 2000),
     });
 
-    if (textContent) {
-      return {
-        created: Math.floor(Date.now() / 1000),
-        data: [],
-        provider: this.type,
-        model,
-        request: {
-          prompt: request.prompt,
-          size: request.size,
-          quality: request.quality,
-          style: request.style,
-        },
-        textContent: textContent.length > 500 ? textContent.substring(0, 500) + '...' : textContent,
-      };
-    }
-
-    throw new Error('The model did not generate an image and provided no explanation.');
+    if (!textContent) throw new Error(NO_IMAGE);
+    return {
+      ...this.buildResponse(request, []),
+      textContent: textContent.length > 500 ? textContent.substring(0, 500) + '...' : textContent,
+    };
   }
 
-  private buildSuccessResponse(
-    images: Array<{
-      b64Json?: string;
-      url?: string;
-      mimeType?: string;
-      revisedPrompt?: string;
-      index: number;
-    }>,
+  private buildResponse(
     request: ResolvedImageRequest,
-    model: string
+    images: GeneratedImageData[]
   ): ImageGenerateResponse {
     return {
       created: Math.floor(Date.now() / 1000),
       data: images,
       provider: this.type,
-      model,
+      model: request.model,
       request: {
         prompt: request.prompt,
         size: request.size,
@@ -361,7 +393,7 @@ export class OpenRouterImageProvider extends BaseImageProvider {
     const err = error instanceof Error ? error : new Error('Unknown error', { cause: error });
     const errorMessage = err.message || 'Unknown error';
 
-    if (errorMessage.startsWith('MODERATION_BLOCKED:')) {
+    if (errorMessage.startsWith(MODERATION_BLOCKED)) {
       return err;
     }
 

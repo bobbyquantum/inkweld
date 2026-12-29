@@ -2,7 +2,7 @@
  * POST /api/v1/ai/image/generate-stream, and what the generation service makes
  * of keys and addresses that are added and removed while the server runs.
  */
-import { afterAll, afterEach, beforeAll, describe, expect, it, spyOn } from 'bun:test';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, spyOn } from 'bun:test';
 import * as bcrypt from 'bcryptjs';
 import { eq } from 'drizzle-orm';
 import { getDatabase } from '../src/db/index';
@@ -12,6 +12,8 @@ import { configService } from '../src/services/config.service';
 import { imageAuditService } from '../src/services/image-audit.service';
 import { imageGenerationService } from '../src/services/image-generation.service';
 import { imageProfileService } from '../src/services/image-profile.service';
+import { OpenAIImageProvider } from '../src/services/image-providers/openai-provider';
+import type { ImageGenerateResponse, ImageStreamEvent } from '../src/types/image-generation';
 import {
   enablePasswordLoginForTests,
   startTestServer,
@@ -120,5 +122,142 @@ describe('AI image generation: streaming', () => {
     const left = await available();
     expect(left).not.toContain('openai');
     expect(left).not.toContain('comfyui');
+  });
+
+  // A picture costs money, whether or not anybody is still there to see it
+  describe('of a picture from OpenAI', () => {
+    const openai = OpenAIImageProvider.prototype;
+    let audit: ReturnType<typeof spyOn<typeof imageAuditService, 'create'>>;
+    /** What the provider does, one event after the other. */
+    let provider: () => AsyncGenerator<ImageStreamEvent>;
+
+    const picture: ImageGenerateResponse = {
+      created: 0,
+      data: [{ b64Json: 'AAAA', index: 0 }],
+      provider: 'openai',
+      model: 'gpt-image-2.6-flare',
+      request: { prompt: 'a lighthouse' },
+    };
+    const preview: ImageStreamEvent = {
+      type: 'partial_image',
+      b64Json: 'BBBB',
+      partialImageIndex: 0,
+    };
+
+    beforeEach(() => {
+      audit = spyOn(imageAuditService, 'create').mockResolvedValue(undefined as never);
+      spies.push(
+        audit,
+        spyOn(imageGenerationService, 'isAvailable').mockResolvedValue(true),
+        spyOn(openai, 'isAvailable').mockReturnValue(true),
+        spyOn(openai, 'generateStream').mockImplementation(() => provider()),
+        spyOn(openai, 'generate').mockImplementation((request) =>
+          Promise.resolve({
+            ...picture,
+            data: Array.from({ length: request.n ?? 1 }, (_, index) => ({
+              b64Json: 'CCCC',
+              index,
+            })),
+          })
+        ),
+        spyOn(imageProfileService, 'getById').mockResolvedValue({
+          id: PROFILE_ID,
+          name: 'House style',
+          enabled: true,
+          provider: 'openai',
+          modelId: 'gpt-image-2.6-flare',
+          modelConfig: null,
+          defaultSize: null,
+          supportedSizes: null,
+          usesAspectRatioOnly: false,
+          creditCost: 3,
+        } as never)
+      );
+    });
+
+    const order = async (options: { n?: number; signal?: AbortSignal } = {}) => {
+      const { response } = await client.request('/api/v1/ai/image/generate-stream', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ prompt: 'a lighthouse', profileId: PROFILE_ID, n: options.n }),
+        signal: options.signal,
+      });
+      expect(response.status).toBe(200);
+      return response;
+    };
+
+    const readerOf = (response: Response) => {
+      if (!response.body) throw new Error('The answer has no body');
+      return response.body.getReader();
+    };
+
+    it('is recorded before it is sent', async () => {
+      let recorded = false;
+      audit.mockImplementationOnce((async () => {
+        await Bun.sleep(40);
+        recorded = true;
+      }) as never);
+      provider = async function* () {
+        yield { type: 'completed', result: picture };
+      };
+      const decoder = new TextDecoder();
+      const reader = readerOf(await order());
+      const readUntil = async (words: string, before = ''): Promise<void> => {
+        const text = before + decoder.decode((await reader.read()).value);
+        if (!text.includes(words)) await readUntil(words, text);
+      };
+
+      await readUntil('event: completed');
+
+      expect(recorded).toBe(true);
+      expect(audit.mock.calls[0][1]).toMatchObject({
+        profileName: 'House style',
+        prompt: 'a lighthouse',
+        creditCost: 3,
+        status: 'success',
+      });
+    });
+
+    it('is recorded when nobody waited for it', async () => {
+      let finish = () => {};
+      const left = new Promise<void>((resolve) => (finish = resolve));
+      provider = async function* () {
+        yield preview;
+        await left;
+        // By now the server knows that the connection is gone
+        await Bun.sleep(50);
+        yield preview;
+        yield { type: 'completed', result: picture };
+      };
+      const app = new AbortController();
+      await readerOf(await order({ signal: app.signal })).read();
+
+      app.abort();
+      finish();
+
+      await Bun.sleep(150);
+      expect(audit).toHaveBeenCalledTimes(1);
+    });
+
+    it('brings all the pictures that were asked for', async () => {
+      const text = await (await order({ n: 4 })).text();
+
+      const [, data] = text.split('event: completed\ndata: ');
+      const { result } = JSON.parse(data) as { result: ImageGenerateResponse };
+      expect(result.data).toHaveLength(4);
+      expect(audit.mock.calls[0][1]).toMatchObject({ creditCost: 12 });
+    });
+
+    it('says what went wrong when the provider breaks off', async () => {
+      provider = () => {
+        throw new Error('The provider is on holiday');
+      };
+
+      const text = await (await order()).text();
+
+      expect(text).toContain('event: error');
+      expect(text).toContain('The provider is on holiday');
+      expect(audit).not.toHaveBeenCalled();
+    });
   });
 });

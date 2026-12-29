@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { LoggerService } from '../core/logger.service';
 import {
+  AI_PREFERENCE_ACCOUNT_KEY,
   AI_PREFERENCE_KEY,
   AI_PREFERENCE_UNSYNCED_KEY,
   SettingsService,
@@ -21,10 +22,10 @@ import { UserService } from './user.service';
 
 const ANONYMOUS: User = { id: '', username: 'anonymous', enabled: false };
 
-function author(aiAllowed: boolean | null | undefined): User {
+function author(aiAllowed: boolean | null | undefined, username = 'ada'): User {
   const user: User = {
-    id: 'u1',
-    username: 'ada',
+    id: `id-${username}`,
+    username,
     enabled: true,
     authProvider: UserAuthProvider.Local,
   };
@@ -155,13 +156,14 @@ describe('AiPreferenceSyncService', () => {
     expect(currentUser().aiAllowed).toBe(true);
   });
 
-  it('uploads the browser choice to an account that never chose', async () => {
-    localStorage.setItem(AI_PREFERENCE_KEY, 'allow');
+  it('sends a choice made on /setup to an account that never chose', async () => {
     start();
+    settings.setAiAllowed(true);
     currentUser.set(author(null));
     await settle();
 
     expect(updateProfile).toHaveBeenCalledWith({ aiAllowed: true });
+    expect(localStorage.getItem(AI_PREFERENCE_ACCOUNT_KEY)).toBe('id-ada');
   });
 
   it('leaves an account that never chose alone when the browser has no choice', async () => {
@@ -257,6 +259,150 @@ describe('AiPreferenceSyncService', () => {
 
     expect(settings.aiChoiceUnsynced()).toBe(true);
     expect(settings.aiAllowed()).toBe(true);
+  });
+
+  describe('with several people in one browser', () => {
+    const ann = (aiAllowed: boolean | null) => author(aiAllowed, 'ann');
+    const ben = (aiAllowed: boolean | null) => author(aiAllowed, 'ben');
+
+    beforeEach(() => {
+      // Each account keeps its own answer
+      updateProfile.mockImplementation((body: { aiAllowed: boolean }) =>
+        of({ ...currentUser(), aiAllowed: body.aiAllowed })
+      );
+    });
+
+    /** Ann allows AI on her account, and signs out. */
+    async function afterAnnAllowedAi(): Promise<void> {
+      start();
+      currentUser.set(ann(null));
+      await settle();
+      settings.setAiAllowed(true);
+      await settle();
+      expect(currentUser().aiAllowed).toBe(true);
+      currentUser.set(ANONYMOUS);
+      await settle();
+      updateProfile.mockClear();
+    }
+
+    it('starts on No AI for somebody who never chose', async () => {
+      await afterAnnAllowedAi();
+
+      currentUser.set(ben(null));
+      await settle();
+
+      expect(settings.aiAllowed()).toBe(false);
+      expect(updateProfile).not.toHaveBeenCalled();
+    });
+
+    it('starts on No AI for them after a reload too', async () => {
+      await afterAnnAllowedAi();
+      TestBed.resetTestingModule();
+
+      start();
+      currentUser.set(ben(null));
+      await settle();
+
+      expect(settings.aiAllowed()).toBe(false);
+      expect(updateProfile).not.toHaveBeenCalled();
+    });
+
+    it('takes nothing over that an earlier version left without a name', async () => {
+      localStorage.setItem(AI_PREFERENCE_KEY, 'allow');
+      start();
+      currentUser.set(ben(null));
+      await settle();
+
+      expect(settings.aiAllowed()).toBe(false);
+      expect(updateProfile).not.toHaveBeenCalled();
+    });
+
+    it('sends what one could not send to nobody else', async () => {
+      start();
+      currentUser.set(ann(false));
+      await settle();
+      updateProfile.mockReturnValueOnce(throwError(() => new Error('offline')));
+      settings.setAiAllowed(true);
+      await settle();
+      expect(updateProfile).toHaveBeenCalledTimes(1);
+
+      currentUser.set(ANONYMOUS);
+      await settle();
+      currentUser.set(ben(false));
+      await settle();
+
+      expect(updateProfile).toHaveBeenCalledTimes(1);
+      expect(settings.aiAllowed()).toBe(false);
+    });
+
+    it('keeps an answer that comes late away from whoever is there now', async () => {
+      const answer = new Subject<User>();
+      updateProfile.mockReturnValueOnce(answer);
+      start();
+      currentUser.set(ann(false));
+      await settle();
+      settings.setAiAllowed(true);
+      await settle();
+
+      currentUser.set(ben(false));
+      await settle();
+      answer.next(ann(true));
+      answer.complete();
+      await settle();
+
+      expect(currentUser()).toEqual(ben(false));
+      expect(settings.aiAllowed()).toBe(false);
+    });
+
+    it.each([
+      ['is answered', (answer: Subject<User>) => answer.next(ann(true))],
+      ['fails', (answer: Subject<User>) => answer.error(new Error('offline'))],
+    ])("sends the next one's choice once the first %s", async (_how, end) => {
+      const answer = new Subject<User>();
+      updateProfile.mockReturnValueOnce(answer);
+      start();
+      currentUser.set(ann(false));
+      await settle();
+      settings.setAiAllowed(true);
+      await settle();
+
+      currentUser.set(ANONYMOUS);
+      await settle();
+      settings.setAiAllowed(false); // on /setup
+      currentUser.set(ben(true));
+      await settle();
+      expect(updateProfile).toHaveBeenCalledTimes(1);
+
+      end(answer);
+      await settle();
+      expect(updateProfile).toHaveBeenCalledTimes(2);
+      expect(updateProfile).toHaveBeenLastCalledWith({ aiAllowed: false });
+      expect(currentUser()).toEqual(ben(false));
+    });
+  });
+
+  it('leaves it to the other tab to send a choice made there', async () => {
+    start();
+    currentUser.set(author(true));
+    await settle();
+
+    localStorage.setItem(AI_PREFERENCE_KEY, 'none');
+    localStorage.setItem(AI_PREFERENCE_UNSYNCED_KEY, '1');
+    globalThis.dispatchEvent(
+      new StorageEvent('storage', { key: AI_PREFERENCE_KEY })
+    );
+    await settle();
+    expect(settings.aiAllowed()).toBe(false);
+    expect(updateProfile).not.toHaveBeenCalled();
+
+    // That one has sent it. What this tab knows about the account is old.
+    localStorage.removeItem(AI_PREFERENCE_UNSYNCED_KEY);
+    globalThis.dispatchEvent(
+      new StorageEvent('storage', { key: AI_PREFERENCE_UNSYNCED_KEY })
+    );
+    await settle();
+    expect(settings.aiAllowed()).toBe(false);
+    expect(localStorage.getItem(AI_PREFERENCE_KEY)).toBe('none');
   });
 
   it('only starts once', () => {
