@@ -181,26 +181,30 @@ Open WebUI passes images on to the engine it is set up with (ComfyUI, AUTOMATIC1
 
 Choosing a model also sets **Supports Image Input**, which is on for a model that Open WebUI can edit images with. [Reference images](#reference-images) then go to Open WebUI's own address for editing (`/images/edit`), as long as image editing is on in its admin settings.
 
-#### A ComfyUI workflow in Open WebUI
+#### ComfyUI workflows in Open WebUI
 
-This describes Open WebUI 0.13.4 and later. Older versions have a single image engine instead of connections, and ignore the model of an Inkweld profile when they generate an image with ComfyUI: they always use the **Model** set under **Create Image** in their own image settings. Update Open WebUI to choose the model in Inkweld.
+Use Open WebUI 0.13.4 or later. Older versions have only one ComfyUI workflow for generating images and ignore the model chosen in Inkweld.
 
-A ComfyUI connection in Open WebUI draws with the workflow you upload there as **Generation Workflow**. Below it, Open WebUI lists the values it fills in. Each one needs the ID of a node in your workflow and the key, which is the name of the input on that node. The keys it starts with suit workflows built on a single checkpoint. Look up the right ones in the file you exported from ComfyUI. For a Qwen Image 2.1 Turbo workflow, for example:
+In Open WebUI's admin settings, under **Images**, add one connection for each workflow:
+
+1. Choose **ComfyUI** as the type and name the connection after what the workflow does, for example "Qwen Turbo". Inkweld shows this name in its list of models.
+2. Export the workflow in ComfyUI with **File → Export (API)** and upload it as **Generation Workflow**.
+3. Below the workflow, fill in where each value goes: the ID of the node, and the key, which is the name of the input on that node.
+4. Leave **Model IDs** empty. The workflow then draws with the model set in it, so a model can't end up in a workflow that it doesn't fit.
+5. If the API key belongs to an account that isn't an admin, give that account access to the connection.
+
+Then load the list of models again in the Inkweld profile and choose the connection by its name.
+
+The keys that Open WebUI starts with suit workflows built on a single checkpoint. Look up the right ones in the exported file. For a Qwen Image 2.1 Turbo workflow, for example:
 
 | Value      | Key at first | Key for Qwen Image 2.1 Turbo                    |
 | ---------- | ------------ | ----------------------------------------------- |
 | **Prompt** | `text`       | `prompt`, on the **TextEncodeQwenImage21** node |
-| **Model**  | `ckpt_name`  | `unet_name`, on the **UNETLoader** node         |
 | **Seed**   | `seed`       | `noise_seed`, on the **RandomNoise** node       |
 
-A wrong key or an empty node ID gives no error. The workflow then keeps the value it was saved with:
+A wrong key or an empty node ID gives no error, and the workflow keeps the value it was saved with. When every image shows the same thing whatever the prompt, correct the **Prompt** row.
 
-- **Every image shows the same thing, whatever the prompt**: correct the **Prompt** row.
-- **Choosing another model changes nothing**: correct the **Model** row, or update an Open WebUI older than 0.13.4.
-
-The model only replaces the file name in its node, and the rest of the workflow stays the same. Choose models of the family the workflow was made for: with one of another family, the text encoder and VAE don't fit, and the workflow fails.
-
-The models to choose from are the connection's **Model IDs** in Open WebUI. Without any, Inkweld lists the connection under its name, and the model set in the workflow is used.
+**To switch between models within one workflow**, add their file names under **Model IDs**. Press **+** after each one, or it isn't saved. Inkweld then lists these models instead of the connection. Fill in the **Model** row too: its key starts as `ckpt_name`, and a workflow with a **UNETLoader** node needs `unet_name`. If the row is wrong, choosing another model changes nothing. Only the file name is replaced, so add models of the family the workflow was made for. With one of another family, the text encoder and VAE don't fit, and the workflow fails.
 
 Reference images need a second workflow, the connection's **Edit Workflow**, with its own list of values.
 
@@ -212,6 +216,8 @@ Reference images need a second workflow, the connection's **Edit Workflow**, wit
 - **Image Generation** is off in its image settings.
 - The API key belongs to an account that isn't an admin and lacks the **Image Generation** permission.
 - **API Key Endpoint Restrictions** are on in its authentication settings, and **Allowed Endpoints** leaves out `/api/v1/images`. Add `/api/v1/files` as well: Inkweld fetches the finished image from there, and otherwise reports "The image server answered 403 for the finished image". Text models need `/api/v1/models` and `/api/v1/chat/completions`.
+
+"400 Image model "…" was not found" means that Open WebUI no longer offers the profile's model under that name, for example after an update or a change to its **Model IDs**, or that the account may not use the connection. Load the list of models again in the profile and choose one from it.
 
 #### Text models
 
