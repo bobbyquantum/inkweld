@@ -26,8 +26,17 @@ const CAP_PIECES = 12;
 /** How far straight pieces may lie beside the curve that they stand for. */
 const CURVE_TOLERANCE = 0.05;
 
+/**
+ * The same for a wide pen, as a share of its radius. So a circle never has more
+ * than 32 pieces, however large the stored width of a stroke is.
+ */
+const WIDE_PEN_TOLERANCE = 0.005;
+
 /** The most pieces that stand for the curve between two points. */
 const MAX_CURVE_PIECES = 32;
+
+/** The most pieces for all curves of a path, if it has fewer points than this. */
+const MAX_PATH_PIECES = 40_000;
 
 /** Points closer together than this are one place. */
 const SAME_PLACE = 1e-6;
@@ -399,6 +408,10 @@ interface PenStep {
   edgeY: number;
 }
 
+/** How far the ink may be off where a pen of this radius would reach. */
+const penTolerance = (radius: number): number =>
+  Math.max(radius * WIDE_PEN_TOLERANCE, CURVE_TOLERANCE);
+
 /** The places that a pen passes, without staying anywhere. */
 function penPlaces(
   points: number[],
@@ -415,12 +428,15 @@ function penPlaces(
     );
 
   const places: PenPlace[] = [];
-  walkPath(points, tension, false, (x, y, at) => {
+  const tolerance = penTolerance(baseRadius);
+  // Or a giant pen would draw thousands of circles on top of each other
+  const samePlace = Math.max(baseRadius * WIDE_PEN_TOLERANCE, SAME_PLACE);
+  walkPath(points, tension, false, tolerance, (x, y, at) => {
     const before = Math.floor(at);
     const start = radiusAt(before);
     const radius = start + (radiusAt(before + 1) - start) * (at - before);
     const last = places.at(-1);
-    if (last && Math.hypot(x - last.x, y - last.y) < SAME_PLACE) {
+    if (last && Math.hypot(x - last.x, y - last.y) < samePlace) {
       last.radius = Math.max(last.radius, radius);
     } else {
       places.push({ x, y, radius });
@@ -454,7 +470,7 @@ function appendArc(
   { edgeX, edgeY }: { edgeX: number; edgeY: number },
   sweep: number,
 ): void {
-  const flat = Math.max(1 - CURVE_TOLERANCE / radius, 0);
+  const flat = Math.max(1 - penTolerance(radius) / radius, 0);
   const piece = Math.min(Math.PI / CAP_PIECES, 2 * Math.acos(flat));
   const pieces = Math.max(Math.ceil(sweep / piece), 1);
   const from = Math.atan2(edgeY, edgeX);
@@ -526,7 +542,7 @@ function isSlightTurn(
   const standsOut = radius * (Math.sqrt(2 / (1 + cosine)) - 1);
   const needs = radius * Math.sqrt(Math.max(1 - cosine, 0) / (1 + cosine));
   const room = Math.min(arriving.length, leaving.length) / 2;
-  return standsOut <= CURVE_TOLERANCE && needs <= room;
+  return standsOut <= penTolerance(radius) && needs <= room;
 }
 
 /**
@@ -694,14 +710,17 @@ function onCurve(curve: number[], axis: 0 | 1, t: number): number {
   );
 }
 
-/** How many even pieces stay within the tolerance of a curve (Wang's formula). */
-function curvePieces([x0, y0, x1, y1, x2, y2, x3, y3]: number[]): number {
+/** How many even pieces stay within a tolerance of a curve (Wang's formula). */
+function curvePieces(
+  [x0, y0, x1, y1, x2, y2, x3, y3]: number[],
+  tolerance: number,
+): number {
   const bend = Math.max(
     Math.hypot(x0 - 2 * x1 + x2, y0 - 2 * y1 + y2),
     Math.hypot(x1 - 2 * x2 + x3, y1 - 2 * y2 + y3),
   );
-  const pieces = Math.ceil(Math.sqrt((0.75 * bend) / CURVE_TOLERANCE));
-  return Math.min(Math.max(pieces, 1), MAX_CURVE_PIECES);
+  const pieces = Math.ceil(Math.sqrt((0.75 * bend) / tolerance));
+  return Math.max(pieces, 1);
 }
 
 /**
@@ -714,6 +733,7 @@ function walkPath(
   points: number[],
   tension: number,
   closed: boolean,
+  tolerance: number,
   visit: (x: number, y: number, at: number) => void,
 ): void {
   const count = Math.floor(points.length / 2);
@@ -723,12 +743,17 @@ function walkPath(
     ? pathControls(points, tension, closed)
     : null;
   const steps = closed && count > 1 ? count : count - 1;
+  // With many thousand points there is little to bend between two of them
+  const most = Math.min(
+    Math.max(Math.floor(MAX_PATH_PIECES / steps), 1),
+    MAX_CURVE_PIECES,
+  );
   visit(points[0], points[1], 0);
   for (let i = 0; i < steps; i++) {
     const next = (i + 1) % count;
     if (controls) {
       const curve = curveBetween(points, i, next, controls);
-      const pieces = curvePieces(curve);
+      const pieces = Math.min(curvePieces(curve, tolerance), most);
       for (let piece = 1; piece < pieces; piece++) {
         const t = piece / pieces;
         visit(onCurve(curve, 0, t), onCurve(curve, 1, t), i + t);
@@ -745,7 +770,7 @@ export function straightenPath(
   closed = false,
 ): number[] {
   const line: number[] = [];
-  walkPath(points, tension, closed, (x, y) => line.push(x, y));
+  walkPath(points, tension, closed, CURVE_TOLERANCE, (x, y) => line.push(x, y));
   return line;
 }
 

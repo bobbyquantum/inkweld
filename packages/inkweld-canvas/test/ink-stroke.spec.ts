@@ -499,6 +499,15 @@ describe('buildInkOutline', () => {
     expect(outline.every(Number.isFinite)).toBe(true);
   });
 
+  it('has an end, whatever the stored width is', () => {
+    const wall = Array.from({ length: 20_000 }, (_, i) => [i, (i % 2) * 500]);
+    for (const width of [1000, 1e6, 1e16, 1e308]) {
+      const outline = buildInkOutline(wall.flat(), [], width, 1);
+      expect(outline.length).toBeLessThan(2_000_000);
+      expect(outline.every(Number.isFinite)).toBe(true);
+    }
+  });
+
   it('produces finite geometry for a curved stroke', () => {
     const points: number[] = [];
     const factors: number[] = [];
