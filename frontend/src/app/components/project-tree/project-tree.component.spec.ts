@@ -1616,8 +1616,8 @@ describe('ProjectTreeComponent', () => {
       });
 
       it('should not toggle a folder when its drag ends after the touchend', () => {
-        // The drop animates (reduced motion gives everything a transition),
-        // so the row's touchend comes first.
+        // The library waits for a drop that is animated, so the row's touchend
+        // comes first.
         component.onNodeDown(folder, touchAt('touchstart', 0, 0));
         component.dragStarted(folder);
         component.onFolderRowTouch(folder, touchAt('touchend', 0, 0));

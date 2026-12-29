@@ -118,12 +118,6 @@ test.describe('Project tree touch gestures', () => {
       expect(await characters.getAttribute('aria-expanded')).toBe('true');
     });
 
-    // The suite runs with reduced motion, which gives every element a short
-    // transition, so the CDK animates each drop and ends the drag after the
-    // row's touchend. Without that preference, as for most people, the drop
-    // doesn't animate and the drag ends first. Drag the way most people do.
-    await page.emulateMedia({ reducedMotion: 'no-preference' });
-
     await test.step('dragging an open folder leaves it open', async () => {
       await scrollTreeToTop(tree);
       const start = await centreOf(locations);

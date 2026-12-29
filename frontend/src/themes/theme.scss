@@ -799,6 +799,11 @@ body.dark-theme .mat-mdc-snack-bar-container .mat-mdc-button {
   *,
   *::before,
   *::after {
+    // An element without a transition of its own has one for every property as
+    // soon as it lasts any time. Each change of its place or size then took
+    // effect a frame late, after a menu or a script had measured it.
+    transition-property: none;
+    // Not zero, because some scripts wait for the end of a transition.
     transition-duration: 0.01ms !important;
     transition-delay: 0s !important;
     scroll-behavior: auto !important;

@@ -282,9 +282,7 @@
   }
 }
 
-// Out of reach of the keyboard and screen readers while it is covered. Not by
-// `visibility`: with reduced motion that changes a moment too late for the
-// focus to go back.
+// Out of reach of the keyboard and screen readers while it is covered.
 .picker ~ * {
   display: none;
 }

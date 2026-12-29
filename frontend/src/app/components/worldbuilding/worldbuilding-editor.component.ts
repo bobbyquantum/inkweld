@@ -7,6 +7,7 @@ import {
   Component,
   computed,
   effect,
+  ElementRef,
   inject,
   Injector,
   input,
@@ -15,6 +16,7 @@ import {
   signal,
   untracked,
   viewChild,
+  viewChildren,
   type WritableSignal,
 } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
@@ -434,6 +436,12 @@ export class WorldbuildingEditorComponent implements OnDestroy {
 
   /** Reference to the appearance panel (Styling tab) for live preview sync. */
   appearancePanel = viewChild(AppearancePanelComponent);
+
+  /** The panels with a prose or canvas editor on a phone, in their order */
+  private readonly contentPanels = viewChildren<
+    unknown,
+    ElementRef<HTMLElement>
+  >('contentPanel', { read: ElementRef });
 
   /**
    * In preview mode, seed the identity panel's appearance and image from the
@@ -1501,15 +1509,22 @@ export class WorldbuildingEditorComponent implements OnDestroy {
 
   /**
    * Bring a prose or canvas panel to the top once it has opened, because its
-   * editor is about as tall as the screen. Listens for the transition itself:
-   * the panel's own `afterExpand` comes too early under reduced motion.
+   * editor is about as tall as the screen. Under reduced motion `afterExpand`
+   * comes before the panel is drawn open.
    */
-  protected onContentPanelTransition(event: TransitionEvent): void {
-    if (event.propertyName !== 'grid-template-rows') return;
-    const panel = event.currentTarget as HTMLElement;
-    if (panel.classList.contains('mat-expanded')) {
-      panel.scrollIntoView({ block: 'start', behavior: 'smooth' });
-    }
+  protected showContentPanel(tabKey: string): void {
+    afterNextRender(
+      () => {
+        const at = this.getTabs()
+          .filter(tab => this.showsContent(tab))
+          .findIndex(tab => tab.key === tabKey);
+        this.contentPanels()[at]?.nativeElement.scrollIntoView({
+          block: 'start',
+          behavior: 'smooth',
+        });
+      },
+      { injector: this.injector }
+    );
   }
 
   protected onAddTab(): void {

@@ -139,12 +139,11 @@ Read `e2e/BEST_PRACTICES.md` before writing one.
   long-press drags as raw touch points over CDP (`Finger` in
   `e2e/local/project-tree-touch.spec.ts`); Chromium holds back `touchmove`
   until the finger leaves a slop region of about 15 px.
-- **Reduced motion changes drop timing.** The suites run with
-  `reducedMotion: 'reduce'`, which gives every element a 0.01 ms transition
-  (`src/themes/theme.scss`), so the CDK animates each drop and
-  `cdkDragEnded` fires after the dragged row's `touchend`. Without the
-  preference, as for most users, the drop doesn't animate and the drag ends
-  first. Test what happens on release under
+- **Reduced motion**: the suites run with `reducedMotion: 'reduce'`. An
+  element without a transition of its own has none then, and one that names a
+  transition ends it at once but still reports the end
+  (`src/themes/theme.scss`). Check what somebody sees or measures while
+  something moves under
   `page.emulateMedia({ reducedMotion: 'no-preference' })`.
 
 ## Rules that apply across the app
