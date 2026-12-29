@@ -142,7 +142,6 @@ describe('DocumentService', () => {
     // Mock SystemConfigService
     mockSystemConfigService = {
       isAiLintingEnabled: vi.fn().mockReturnValue(true),
-      isAiImageGenerationEnabled: vi.fn().mockReturnValue(true),
       refreshSystemFeatures: vi.fn(),
     } as unknown as DeepMockProxy<SystemConfigService>;
 

@@ -658,6 +658,12 @@ describe('ImageGenerationDialogComponent', () => {
         of({ available: false, providers: [] }) as never
       );
       await open([]);
+      component.goToPromptStage();
+      fixture.detectChanges();
+      expect(byTestId('image-gen-copy-button')).toBeTruthy();
+      expect(byTestId('image-gen-setup-profiles')!.textContent).toContain(
+        'Turn on image generation'
+      );
       expect(byTestId('image-gen-setup-providers')!.getAttribute('href')).toBe(
         '/admin/ai-providers'
       );

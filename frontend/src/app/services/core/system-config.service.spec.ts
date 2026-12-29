@@ -435,7 +435,6 @@ describe('SystemConfigService', () => {
       return new Promise<void>(resolve => {
         setTimeout(() => {
           expect(testService.isAiAutoReviewEnabled()).toBe(false);
-          expect(testService.isAiImageGenerationEnabled()).toBe(false);
           resolve();
         }, 10);
       });
@@ -534,7 +533,6 @@ describe('SystemConfigService', () => {
       return new Promise<void>(resolve => {
         setTimeout(() => {
           expect(testService.isAiAutoReviewEnabled()).toBe(false);
-          expect(testService.isAiImageGenerationEnabled()).toBe(false);
 
           // Update features
           (mockConfigService.getSystemFeatures as Mock).mockReturnValueOnce(
@@ -545,7 +543,6 @@ describe('SystemConfigService', () => {
 
           setTimeout(() => {
             expect(testService.isAiAutoReviewEnabled()).toBe(true);
-            expect(testService.isAiImageGenerationEnabled()).toBe(true);
             resolve();
           }, 10);
         }, 10);
@@ -613,13 +610,11 @@ describe('SystemConfigService', () => {
       expect(service.isAiOffForUser()).toBe(false);
       expect(service.isAiImagePromptEnabled()).toBe(true);
       expect(service.isAiAutoReviewEnabled()).toBe(true);
-      expect(service.isAiImageGenerationEnabled()).toBe(true);
 
       aiAllowed.set(false);
       expect(service.isAiOffForUser()).toBe(true);
       expect(service.isAiImagePromptEnabled()).toBe(false);
       expect(service.isAiAutoReviewEnabled()).toBe(false);
-      expect(service.isAiImageGenerationEnabled()).toBe(false);
       // The server's own switch is unchanged.
       expect(service.isAiKillSwitchEnabled()).toBe(false);
     });
@@ -658,20 +653,29 @@ describe('SystemConfigService', () => {
       });
     });
 
-    it('should return enabled when AI image generation is enabled', async () => {
+    it('is enabled when AI is on, even with nothing set up', async () => {
       // Wait for initial load
       await new Promise(resolve => setTimeout(resolve, 10));
 
       const status = service.getAiImageGenerationStatus();
       expect(status.status).toBe('enabled');
+
+      (mockConfigService.getSystemFeatures as Mock).mockReturnValue(
+        of({ ...mockSystemFeatures, aiImageGeneration: false })
+      );
+      service.refreshSystemFeatures();
+      expect(service.getAiImageGenerationStatus().status).toBe('enabled');
+
+      aiAllowed.set(false);
+      expect(service.getAiImageGenerationStatus().status).toBe('hidden');
     });
 
-    it('should return hidden when AI image generation is disabled', async () => {
+    it('is hidden while the kill switch is on', async () => {
       TestBed.resetTestingModule();
       (mockConfigService.getSystemFeatures as Mock).mockReturnValue(
         of({
           ...mockSystemFeatures,
-          aiImageGeneration: false,
+          aiKillSwitch: true,
         })
       );
 

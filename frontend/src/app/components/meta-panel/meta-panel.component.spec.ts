@@ -90,7 +90,6 @@ describe('MetaPanelComponent', () => {
         appMode: 'local',
       }),
       isAiAutoReviewEnabled: signal(false),
-      isAiImageGenerationEnabled: signal(false),
       isUserApprovalRequired: signal(false),
       isConfigLoaded: signal(true),
     };

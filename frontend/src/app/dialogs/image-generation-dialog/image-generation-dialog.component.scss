@@ -44,11 +44,6 @@ h2[mat-dialog-title] {
     color: var(--sys-error);
   }
 
-  h3 {
-    margin: 8px 0;
-    color: var(--sys-on-surface);
-  }
-
   p {
     margin: 0;
     color: var(--sys-on-surface-variant);
@@ -133,10 +128,13 @@ h2[mat-dialog-title] {
   color: var(--sys-on-surface-variant);
 }
 
-.disabled-notice a,
 .no-profile-notice a,
 .setup-hint a {
   color: var(--sys-primary);
+}
+
+.setup-link {
+  display: block;
 }
 
 .prompt-tools {

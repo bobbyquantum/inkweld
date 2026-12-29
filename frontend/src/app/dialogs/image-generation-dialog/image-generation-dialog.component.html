@@ -26,23 +26,10 @@
         [attr.aria-label]="'loading' | transloco"></mat-spinner>
       <p>{{ 'media.imageGeneration.loadingConfig' | transloco }}</p>
     </div>
-  } @else if (!status()?.available) {
-    <div class="disabled-notice">
+  } @else if (!status()) {
+    <div class="disabled-notice" data-testid="image-gen-status-failed">
       <mat-icon>warning</mat-icon>
-      <h3>{{ 'media.imageGeneration.disabledTitle' | transloco }}</h3>
-      <p>{{ 'media.imageGeneration.disabledMessage' | transloco }}</p>
-      @if (isAdmin()) {
-        <a
-          routerLink="/admin/ai-providers"
-          target="_blank"
-          rel="noopener"
-          (click)="onSetupOpened()"
-          data-testid="image-gen-setup-providers"
-          >{{ 'media.imageGeneration.setUpProviders' | transloco }}</a
-        >
-      } @else {
-        <p>{{ 'media.imageGeneration.disabledHint' | transloco }}</p>
-      }
+      <p>{{ 'media.imageGeneration.configLoadFailed' | transloco }}</p>
     </div>
   } @else if (isLoadingProfiles()) {
     <div class="loading-container">
@@ -156,25 +143,50 @@
               <mat-icon>info</mat-icon>
               <div>
                 <strong>{{
-                  'media.imageGeneration.noProfilesTitle' | transloco
+                  (status()?.available
+                    ? 'media.imageGeneration.noProfilesTitle'
+                    : 'media.imageGeneration.noProviderTitle'
+                  ) | transloco
                 }}</strong>
                 <p>
-                  {{ 'media.imageGeneration.noProfilesMessage' | transloco }}
+                  {{
+                    (status()?.available
+                      ? 'media.imageGeneration.noProfilesMessage'
+                      : 'media.imageGeneration.noProviderMessage'
+                    ) | transloco
+                  }}
                 </p>
                 <p>
                   @if (isAdmin()) {
+                    @if (!status()?.available) {
+                      <a
+                        class="setup-link"
+                        routerLink="/admin/ai-providers"
+                        target="_blank"
+                        rel="noopener"
+                        (click)="onSetupOpened()"
+                        data-testid="image-gen-setup-providers"
+                        >{{
+                          'media.imageGeneration.setUpProviders' | transloco
+                        }}</a
+                      >
+                    }
                     <a
+                      class="setup-link"
                       routerLink="/admin/ai"
                       target="_blank"
                       rel="noopener"
                       (click)="onSetupOpened()"
                       data-testid="image-gen-setup-profiles"
                       >{{
-                        'media.imageGeneration.setUpProfiles' | transloco
+                        (status()?.available
+                          ? 'media.imageGeneration.setUpProfiles'
+                          : 'media.imageGeneration.setUpImages'
+                        ) | transloco
                       }}</a
                     >
                   } @else {
-                    {{ 'media.imageGeneration.askForProfiles' | transloco }}
+                    {{ 'media.imageGeneration.askForSetup' | transloco }}
                   }
                 </p>
               </div>

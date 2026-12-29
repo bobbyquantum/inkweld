@@ -217,10 +217,30 @@ export const Blocked: Story = {
   },
 };
 
-/** The server has no provider set up. */
-export const NotAvailable: Story = generation({
-  'GET /api/v1/ai/image/status': { available: false, providers: [] },
-});
+/** The server has no provider set up: the prompt can still be written. */
+export const NotAvailable: Story = {
+  ...generation({
+    'GET /api/v1/ai/image/status': { available: false, providers: [] },
+  }),
+  play: async () => {
+    await openPrompt();
+    await expect(
+      await screen.findByText('Image Generation Is Not Set Up')
+    ).toBeVisible();
+  },
+};
+
+/** What the server offers could not be read. */
+export const StatusFailed: Story = {
+  ...generation({
+    'GET /api/v1/ai/image/status': apiError(500, 'The database is locked'),
+  }),
+  play: async () => {
+    await expect(
+      await screen.findByTestId('image-gen-status-failed')
+    ).toBeInTheDocument();
+  },
+};
 
 /** No model has been added to choose: the prompt can still be written. */
 export const NoProfiles: Story = {
