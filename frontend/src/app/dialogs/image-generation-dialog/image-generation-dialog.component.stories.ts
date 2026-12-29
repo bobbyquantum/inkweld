@@ -6,7 +6,7 @@ import {
   PublicImageModelProfileProvider,
 } from '@inkweld/index';
 import { type Meta, type StoryObj } from '@storybook/angular-vite';
-import { expect, screen, userEvent } from 'storybook/test';
+import { expect, screen, userEvent, waitFor } from 'storybook/test';
 
 import {
   API_PENDING,
@@ -259,9 +259,9 @@ export const NothingSetUp: Story = {
   ...generation({ 'GET /api/v1/ai/image-profiles': [] }, undefined, NO_TEXT_AI),
   play: async () => {
     await openPrompt();
-    await expect(
-      await screen.findByTestId('image-gen-no-text-ai')
-    ).toBeVisible();
+    // It is on the page before its step opens
+    const hint = await screen.findByTestId('image-gen-no-text-ai');
+    await waitFor(() => expect(hint).toBeVisible());
     await expect(screen.queryByTestId('image-gen-setup-text')).toBeNull();
   },
 };
@@ -274,9 +274,9 @@ export const NothingSetUpAdmin: Story = {
   }),
   play: async () => {
     await openPrompt();
-    await expect(
-      await screen.findByTestId('image-gen-setup-profiles')
-    ).toBeVisible();
+    // It is on the page before its step opens
+    const hint = await screen.findByTestId('image-gen-setup-profiles');
+    await waitFor(() => expect(hint).toBeVisible());
     await expect(screen.getByTestId('image-gen-setup-text')).toBeVisible();
   },
 };
