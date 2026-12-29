@@ -88,6 +88,26 @@ describe('editor commands', () => {
     expect(state.selection.$from.parent.textContent).toBe('two');
   });
 
+  it('puts a rule below the table when text in a cell is selected', () => {
+    const row = schema.node('table_row', null, [
+      schema.node('table_cell', null, p('Alice')),
+      schema.node('table_cell', null, p('30')),
+    ]);
+    const table = schema.node('table', null, row);
+    const doc = schema.node('doc', null, [table, p('after')]);
+    const view = {
+      state: EditorState.create({
+        doc,
+        selection: TextSelection.create(doc, 4, 9),
+      }),
+    };
+    insertHorizontalRule(view.state, tr => (view.state = view.state.apply(tr)));
+    expect(view.state.doc.firstChild!.eq(table)).toBe(true);
+    expect(view.state.doc.child(1).type.name).toBe('horizontal_rule');
+    expect(view.state.doc.childCount).toBe(3);
+    expect(view.state.selection.$from.parent.textContent).toBe('after');
+  });
+
   it('adds a row when Tab is pressed in the last cell', () => {
     const cell = schema.node('table_cell', null, p('x'));
     const table = schema.node(

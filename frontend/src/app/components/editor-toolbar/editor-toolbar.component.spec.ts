@@ -344,6 +344,19 @@ describe('EditorToolbarComponent', () => {
       expect(view.state.doc.lastChild!.textContent).toBe('after');
     });
 
+    it('should put a table inserted from a cell below the whole table', () => {
+      const view = useRealDocument('');
+      component.insertTable(2, 2);
+      const first = view.state.doc.firstChild!;
+      component.insertTable(3, 3);
+
+      const { doc, selection } = view.state;
+      expect(doc.firstChild!.eq(first)).toBe(true);
+      expect(doc.child(1).childCount).toBe(3);
+      expect(selection.$from.node(1)).toBe(doc.child(1));
+      expect(doc.lastChild!.type.name).toBe('paragraph');
+    });
+
     it('should do nothing when the schema has no table nodes', () => {
       delete mockEditorView.state.schema.nodes['table'];
       component.insertTable();
