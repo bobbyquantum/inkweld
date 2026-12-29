@@ -153,6 +153,25 @@ describe('adding objects', () => {
     expect(objectIn(contents, 'id1')['fill']).toBe('#333333');
   });
 
+  it.each([
+    'rgb(255 0 0 / 50%)',
+    'oklch(0.7 0.15 200)',
+    'RebeccaPurple',
+    'transparent',
+    'linear-gradient(90deg, #002395 0% 33%, #ffffff 33% 66%, #ed2939 66% 100%)',
+    'radial-gradient(circle at 30% 30%, rgb(255 0 0 / 50%), #000)',
+  ])('keeps a fill of %s as it was sent', (fill) => {
+    const flag = {
+      type: 'shape',
+      shapeType: 'rect',
+      width: 9,
+      height: 6,
+      fill,
+    };
+    const { contents, created } = plan(canvas(), { add: [flag] });
+    expect(objectIn(contents, created[0])).toMatchObject({ fill });
+  });
+
   it('uses the ink colour set in the same edit', () => {
     const { contents } = plan(canvas(), {
       inkColor: '#123456',
@@ -298,6 +317,86 @@ describe('adding objects', () => {
     [
       'an empty colour',
       { type: 'text', text: 'a', fill: '' },
+      'fill must be a CSS colour',
+    ],
+    [
+      'the word for no colour of an SVG, black on a canvas',
+      { type: 'shape', shapeType: 'rect', width: 1, height: 1, stroke: 'none' },
+      'stroke must be a CSS colour such as #336699 or rgba(51, 102, 153, 0.5), or transparent for none',
+    ],
+    [
+      'a colour that depends on the page',
+      { type: 'pin', label: 'a', color: 'currentcolor' },
+      'color must be a CSS colour',
+    ],
+    [
+      'a gradient on text',
+      { type: 'text', text: 'a', fill: 'linear-gradient(#fff, #000)' },
+      'fill must be a CSS colour',
+    ],
+    [
+      'a gradient on a path',
+      {
+        type: 'path',
+        points: [0, 0, 5, 5, 0, 5],
+        closed: true,
+        fill: 'linear-gradient(#fff, #000)',
+      },
+      'fill must be a CSS colour',
+    ],
+    [
+      'a gradient that is not drawn as it is written',
+      {
+        type: 'shape',
+        shapeType: 'rect',
+        width: 1,
+        height: 1,
+        fill: 'linear-gradient(90deg, #fff, 30%, #000 50px)',
+      },
+      'Inkweld cannot draw this part of it: 30%',
+    ],
+    [
+      'another kind of gradient',
+      {
+        type: 'shape',
+        shapeType: 'rect',
+        width: 1,
+        height: 1,
+        fill: 'conic-gradient(#fff, #000)',
+      },
+      'fill must be a CSS colour such as #336699, transparent for none, or a gradient such as linear-gradient(90deg, #336699 0%, rgba(51, 102, 153, 0.5) 100%)',
+    ],
+    [
+      'a gradient without colours',
+      {
+        type: 'shape',
+        shapeType: 'rect',
+        width: 1,
+        height: 1,
+        fill: 'linear-gradient(90deg)',
+      },
+      'or a gradient such as',
+    ],
+    [
+      'a gradient that breaks SVG',
+      {
+        type: 'shape',
+        shapeType: 'rect',
+        width: 1,
+        height: 1,
+        fill: 'radial-gradient(circle"><script>, #fff, #000)',
+      },
+      'Inkweld cannot draw this part of it: circle"><script>',
+    ],
+    [
+      'an endless gradient',
+      {
+        type: 'shape',
+        shapeType: 'rect',
+        width: 1,
+        height: 1,
+        fill: `linear-gradient(#fff${', #000'.repeat(200)})`,
+      },
       'fill must be a CSS colour',
     ],
     ['a bad icon', { type: 'pin', label: 'a', icon: 'A b' }, 'icon must be'],

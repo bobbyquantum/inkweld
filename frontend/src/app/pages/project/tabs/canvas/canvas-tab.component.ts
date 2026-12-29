@@ -10,6 +10,7 @@ import {
   HostBinding,
   inject,
   input,
+  linkedSignal,
   type OnDestroy,
   type OnInit,
   signal,
@@ -28,6 +29,7 @@ import { ActivatedRoute } from '@angular/router';
 import { ColorSwatchesComponent } from '@components/color-swatches/color-swatches.component';
 import { DocumentBreadcrumbsComponent } from '@components/document-breadcrumbs/document-breadcrumbs.component';
 import { TabPresenceIndicatorComponent } from '@components/tab-presence-indicator/tab-presence-indicator.component';
+import { MenuPanelDirective } from '@directives/menu-panel.directive';
 import { TooltipAriaLabelDirective } from '@directives/tooltip-aria-label.directive';
 import { ElementType } from '@inkweld/index';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
@@ -55,13 +57,17 @@ import {
   supportsGradientFill,
 } from '@models/canvas.model';
 import { parseCanvasId } from '@models/canvas-edit';
-import { CanvasService } from '@services/canvas/canvas.service';
+import {
+  CanvasService,
+  type SaveOptions,
+} from '@services/canvas/canvas.service';
 import { CanvasClipboardService } from '@services/canvas/canvas-clipboard.service';
 import { CanvasColorService } from '@services/canvas/canvas-color.service';
 import {
   CanvasContextMenuService,
   type ContextMenuCallbacks,
 } from '@services/canvas/canvas-context-menu.service';
+import { currentLayerId } from '@services/canvas/canvas-current-layer';
 import {
   CanvasDrawingService,
   type DrawingHandlers,
@@ -79,8 +85,14 @@ import {
   CanvasPlacementService,
   type PlacementHandlers,
 } from '@services/canvas/canvas-placement.service';
-import { CanvasRendererService } from '@services/canvas/canvas-renderer.service';
-import { CanvasSelectionService } from '@services/canvas/canvas-selection.service';
+import {
+  CanvasRendererService,
+  type CanvasTransform,
+} from '@services/canvas/canvas-renderer.service';
+import {
+  CanvasSelectionService,
+  type SelectionCallbacks,
+} from '@services/canvas/canvas-selection.service';
 import { CanvasStageEventsService } from '@services/canvas/canvas-stage-events.service';
 import { CanvasZoomService } from '@services/canvas/canvas-zoom.service';
 import { DialogGatewayService } from '@services/core/dialog-gateway.service';
@@ -109,11 +121,8 @@ import type {
   CanvasFrameDialogData,
   CanvasFrameDialogResult,
 } from '../../../../dialogs/canvas-frame-dialog/canvas-frame-dialog.component';
-import {
-  createLinkRelationship,
-  removeLinkRelationship,
-} from './canvas-pin-helpers';
-import { getObjectIcon, getObjectLabel } from './canvas-utils';
+import { createLinkRelationship } from './canvas-pin-helpers';
+import { CanvasObjectListComponent } from './object-list/canvas-object-list.component';
 
 /**
  * Narrower than this (px), a canvas inside another page starts with its
@@ -150,12 +159,6 @@ const TOOLBAR_RESERVED_PX = 88;
 /** Matches the project shell's phone layout. */
 const MOBILE_BREAKPOINT = '(max-width: 759px)';
 
-/** A still touch this long opens the context menu (no right-click on touch). */
-const LONG_PRESS_MS = 500;
-
-/** Finger drift tolerated during a long-press before it becomes a drag. */
-const LONG_PRESS_SLOP_PX = 8;
-
 /** Shared empty array so a frameless config yields a stable reference. */
 const EMPTY_FRAMES: readonly CanvasFrame[] = [];
 
@@ -186,6 +189,7 @@ function sameFrames(a: CanvasFrame[], b: CanvasFrame[]): boolean {
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
     TooltipAriaLabelDirective,
+    MenuPanelDirective,
     MatButtonModule,
     MatDividerModule,
     MatIconModule,
@@ -195,6 +199,7 @@ function sameFrames(a: CanvasFrame[], b: CanvasFrame[]): boolean {
     TabPresenceIndicatorComponent,
     DocumentBreadcrumbsComponent,
     ColorSwatchesComponent,
+    CanvasObjectListComponent,
   ],
   providers: [
     CanvasService,
@@ -348,11 +353,23 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
 
   private toolbarResizeObserver: ResizeObserver | null = null;
 
-  /** Whether the last edit can be undone/redone */
-  protected readonly canUndo = this.canvasService.canUndo;
-  protected readonly canRedo = this.canvasService.canRedo;
+  /**
+   * Whether the last edit can be undone/redone. While a region is traced these
+   * are its corners: nothing of it is stored before the outline is closed.
+   */
+  protected readonly canUndo = computed(
+    () => this.canvasDrawing.isTracing() || this.canvasService.canUndo()
+  );
+  protected readonly canRedo = computed(() =>
+    this.canvasDrawing.isTracing()
+      ? this.canvasDrawing.canRestoreVertex()
+      : this.canvasService.canRedo()
+  );
 
-  /** Identifies the current drag/transform gesture for undo coalescing */
+  /**
+   * Identifies the current gesture for undo coalescing: a drag or transform on
+   * the canvas, a press in a colour chooser, a slide of a layer's opacity.
+   */
   private gestureKey: string | null = null;
   private gestureCounter = 0;
 
@@ -365,7 +382,23 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
   private dragHandled = false;
 
   /** Currently active layer ID */
-  protected readonly activeLayerId = signal<string>('');
+  protected readonly activeLayerId = linkedSignal<
+    { layers: CanvasLayer[]; load: number },
+    string
+  >({
+    source: () => ({
+      layers: this.sortedLayers(),
+      load: this.canvasService.loadCount(),
+    }),
+    // What was current before the canvas was there isn't a choice.
+    computation: ({ layers, load }, former) =>
+      former?.source.load === load
+        ? currentLayerId(layers, {
+            source: former.source.layers,
+            value: former.value,
+          })
+        : currentLayerId(layers),
+  });
 
   /** Currently selected object ID */
   protected readonly selectedObjectId = signal<string | null>(null);
@@ -382,13 +415,13 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
     return single ? [single] : this.groupSelection();
   });
 
+  /** The same, for the lists to look their rows up in. */
+  protected readonly selection = computed(() => new Set(this.selectedIds()));
+
   /** Whether the sidebar panel is open. Phones start with it tucked away. */
   protected readonly sidebarOpen = signal(
     !this.isMobile() && this.readLocalStorage('canvasSidebarOpen') !== 'false'
   );
-
-  private longPressTimer: ReturnType<typeof setTimeout> | null = null;
-  private longPressStart: { x: number; y: number } | null = null;
 
   /** Whether frame borders are drawn at all (local preference). */
   protected readonly framesVisible = signal(
@@ -566,6 +599,12 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
     return obj?.type === 'shape' ? obj : null;
   });
 
+  /** The selected objects that are locked by themselves, not by their layer. */
+  protected readonly lockedSelection = computed<CanvasObject[]>(() => {
+    const objects = this.canvasService.activeConfig()?.objects ?? [];
+    return objects.filter(o => o.locked && this.selection().has(o.id));
+  });
+
   /** Whether there is a valid active layer (used to disable creation tools) */
   protected readonly hasActiveLayer = computed<boolean>(() => {
     const config = this.canvasService.activeConfig();
@@ -587,27 +626,6 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
         return 'crop_square';
     }
   });
-
-  /**
-   * Return the active layer ID, auto-selecting the first layer if the
-   * current value is empty or no longer exists.  Returns '' only when
-   * the canvas has no layers at all.
-   */
-  private ensureActiveLayer(): string {
-    const id = this.activeLayerId();
-    if (id) {
-      // Make sure it still exists
-      const config = this.canvasService.activeConfig();
-      if (config?.layers.some(l => l.id === id)) return id;
-    }
-    // Fallback: select the first layer
-    const layers = this.sortedLayers();
-    if (layers.length > 0) {
-      this.activeLayerId.set(layers[0].id);
-      return layers[0].id;
-    }
-    return '';
-  }
 
   /** CSS class on host for cursor styling */
   @HostBinding('class')
@@ -641,33 +659,26 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
     },
     onSelectKonvaNode: (node: Konva.Node) => this.selectKonvaNode(node),
     onGestureStart: () => this.beginGesture(),
+    onGestureCancel: (objId: string) => {
+      const objects = this.canvasService.activeConfig()?.objects;
+      const stored = objects?.find(o => o.id === objId);
+      if (stored) this.canvasRenderer.putBack(stored);
+    },
     onDragEnd: (objId: string, x: number, y: number) =>
       this.canvasService.updateObject(
         objId,
         { x, y },
         { coalesceKey: this.gestureKey ?? undefined }
       ),
-    onTransformEnd: (
-      objId: string,
-      x: number,
-      y: number,
-      scaleX: number,
-      scaleY: number,
-      rotation: number
-    ) =>
-      this.canvasService.updateObject(
-        objId,
-        {
-          x,
-          y,
-          scaleX,
-          scaleY,
-          rotation,
-        },
-        { coalesceKey: this.gestureKey ?? undefined }
-      ),
-    onDblClickText: (obj: CanvasText) =>
-      this.canvasPlacement.openTextEditDialog(obj.id),
+    onTransformEnd: (objId: string, changes: CanvasTransform) =>
+      this.canvasService.updateObject(objId, changes, {
+        coalesceKey: this.gestureKey ?? undefined,
+      }),
+    onDblClickText: (obj: CanvasText) => {
+      if (this.mayChange(obj.id)) {
+        this.canvasPlacement.openTextEditDialog(obj.id);
+      }
+    },
     onOpenLinkedObject: (obj: CanvasPin | CanvasShape) =>
       this.openElementLink(obj.linkedElementId),
     getElementName: (elementId: string) =>
@@ -675,12 +686,18 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
   };
 
   /**
-   * Start a new drag/transform gesture. Every node touched by the same
-   * gesture shares a key so a multi-object transform is one undo step, while
-   * two separate drags stay separately undoable.
+   * Start a new gesture. Every node touched by the same drag or transform
+   * shares a key so a multi-object transform is one undo step, while two
+   * separate drags stay separately undoable. The same goes for the many
+   * values that a drag through a colour field or along a slider reports.
    */
-  private beginGesture(): void {
+  protected beginGesture(): void {
     this.gestureKey = `gesture-${++this.gestureCounter}`;
+  }
+
+  /** One undo step for all that the current gesture changes about `target`. */
+  private oneStep(target: string): SaveOptions {
+    return { coalesceKey: `${this.gestureKey}:${target}` };
   }
 
   constructor() {
@@ -691,16 +708,6 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
       if (!id) return;
       const element = elements.find(e => e.id === id);
       if (element) this.elementName.set(element.name);
-    });
-
-    // The active layer can go stale: the canvas may load after the tab opened,
-    // or a collaborator may delete the layer we were working on.
-    effect(() => {
-      const config = this.canvasService.activeConfig();
-      if (!config || config.layers.length === 0) return;
-      const current = this.activeLayerId();
-      if (current && config.layers.some(l => l.id === current)) return;
-      untracked(() => this.activeLayerId.set(this.sortedLayers()[0]?.id ?? ''));
     });
 
     // Re-render Konva when config changes (local edits OR remote sync), or the
@@ -837,19 +844,13 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
 
     // Load canvas config — this binds the service to the canvas so remote
     // updates re-render it live.
-    const config = this.canvasService.loadConfig(canvasId);
-
-    // Set active layer to the first layer
-    if (config.layers.length > 0) {
-      this.activeLayerId.set(config.layers[0].id);
-    }
+    this.canvasService.loadConfig(canvasId);
 
     // Initialize Konva stage after a tick so the DOM is ready
     setTimeout(() => this.initStage(), 0);
   }
 
   ngOnDestroy(): void {
-    this.cancelLongPress();
     this.toolbarResizeObserver?.disconnect();
     this.toolbarResizeObserver = null;
     this.saveViewport();
@@ -893,7 +894,11 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
       onDrawMove: input => this.handleDrawMove(input),
       onDrawEnd: () => this.handleDrawEnd(),
       onDrawCancel: () => this.handleDrawCancel(),
-      onPointerFrame: position => this.moveBrushCursor(position),
+      onPointerFrame: position => {
+        if (!position) this.canvasDrawing.pointerLeft();
+        this.moveBrushCursor(position);
+      },
+      onLongPress: (clientX, clientY) => this.handleLongPress(clientX, clientY),
     });
 
     this.applyToolToStage(this.activeTool());
@@ -920,7 +925,8 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
   private handleStageClick(
     _e: Konva.KonvaEventObject<MouseEvent | TouchEvent>
   ): void {
-    if (this.isMenuOpen()) return;
+    // A click while Space is held is a pan that didn't get far.
+    if (this.isMenuOpen() || this.spacePanning()) return;
     const tool = this.activeTool();
 
     // This click is the tail of a drag that already did its work.
@@ -998,7 +1004,7 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
 
   private get drawingHandlers(): DrawingHandlers {
     return {
-      ensureLayer: () => this.ensureActiveLayer(),
+      ensureLayer: () => this.activeLayerId(),
       pointer: () => this.canvasRenderer.getCanvasPointerPosition(),
       onRectSelect: rect => this.selectNodesInRect(rect),
       onClearSelection: () => this.clearCanvasSelection(),
@@ -1010,7 +1016,7 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
    * would take it silently, so say why nothing is drawn instead.
    */
   private checkActiveLayerEditable(): boolean {
-    const id = this.ensureActiveLayer();
+    const id = this.activeLayerId();
     const layer = this.canvasService
       .activeConfig()
       ?.layers.find(l => l.id === id);
@@ -1071,7 +1077,7 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
 
   private handleDrawCancel(): void {
     this.dragHandled = false;
-    this.canvasDrawing.cancel();
+    this.canvasDrawing.cancelStroke();
     this.applyToolToStage(this.activeTool());
   }
 
@@ -1110,7 +1116,7 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
 
   private get placementHandlers(): PlacementHandlers {
     return {
-      ensureLayer: () => this.ensureActiveLayer(),
+      ensureLayer: () => this.activeLayerId(),
       pointer: () => this.canvasRenderer.getCanvasPointerPosition(),
       viewportCenter: () => this.canvasRenderer.getViewportCenter(),
       elementId: () => this.elementId(),
@@ -1157,14 +1163,23 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
     width: number;
     height: number;
   }): void {
-    this.canvasSelection.selectNodesInRect(rect, {
-      onSingleSelected: id => this.onRectSelected([id]),
-      onMultiSelected: ids => this.onRectSelected(ids),
-      onCleared: () => this.onRectSelected([]),
-    });
+    this.canvasSelection.selectNodesInRect(rect, this.selectionCallbacks);
   }
 
-  private onRectSelected(ids: readonly string[]): void {
+  /** Select everything that can be selected, unless something is being drawn. */
+  private selectAll(): void {
+    if (this.canvasDrawing.isDrawing()) return;
+    this.canvasSelection.selectAll(this.selectionCallbacks);
+    this.applyToolToStage(this.activeTool());
+  }
+
+  private readonly selectionCallbacks: SelectionCallbacks = {
+    onSingleSelected: id => this.onNodesSelected([id]),
+    onMultiSelected: ids => this.onNodesSelected(ids),
+    onCleared: () => this.onNodesSelected([]),
+  };
+
+  private onNodesSelected(ids: readonly string[]): void {
     this.selectedFrameId.set(null);
     this.setSelectedIds(ids);
     if (ids.length > 0) this.activeTool.set('select');
@@ -1191,7 +1206,14 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
           this.onPaste();
         },
         onDuplicate: () => this.onDuplicateObject(),
-        onDelete: () => this.deleteSelectedObjects(),
+        onSelectAll: () => this.selectAll(),
+        onDelete: () => {
+          if (this.canvasDrawing.isTracing()) {
+            this.canvasDrawing.takeBackVertex();
+          } else {
+            this.deleteSelectedObjects();
+          }
+        },
         onEscape: () => {
           this.canvasDrawing.cancel();
           this.clearCanvasSelection();
@@ -1303,7 +1325,8 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
   /** Context menu: edit the selected pin's label, color and link. */
   protected onEditPin(): void {
     const pin = this.selectedPin();
-    if (pin) this.canvasPlacement.openPinEditDialog(pin, this.elementId());
+    if (!pin || !this.mayChange(pin.id)) return;
+    this.canvasPlacement.openPinEditDialog(pin, this.elementId());
   }
 
   /**
@@ -1313,7 +1336,7 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
    */
   protected async onLinkShape(): Promise<void> {
     const shape = this.selectedShape();
-    if (!shape) return;
+    if (!shape || !this.mayChange(shape.id)) return;
 
     const result = await this.dialogGateway.openElementPickerDialog({
       title: this.transloco.translate('canvas.pinDialog.linkToElement'),
@@ -1328,9 +1351,6 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
     const target = result?.elements?.[0];
     if (!target) return;
 
-    if (shape.relationshipId) {
-      removeLinkRelationship(this.relationshipService, shape);
-    }
     const relationshipId = createLinkRelationship(
       this.relationshipService,
       this.elementId(),
@@ -1346,8 +1366,7 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
   /** Context menu: remove the selected shape's element link. */
   protected onUnlinkShape(): void {
     const shape = this.selectedShape();
-    if (!shape?.linkedElementId) return;
-    removeLinkRelationship(this.relationshipService, shape);
+    if (!shape?.linkedElementId || !this.mayChange(shape.id)) return;
     this.canvasService.updateObject(shape.id, {
       linkedElementId: undefined,
       relationshipId: undefined,
@@ -1367,13 +1386,15 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
     this.canvasRenderer.setContentInteractive(
       !panning && !capturesStageInput(tool)
     );
+    this.canvasRenderer.setContentMovable(tool !== 'pan');
     if (!this.showBrushCursor()) this.moveBrushCursor(null);
   }
 
   /** Space held down: pan from any tool without losing the current one. */
   private setSpacePanning(active: boolean): void {
     if (this.spacePanning() === active) return;
-    if (active && this.canvasDrawing.isDrawing()) return;
+    // A stroke goes on. The outline of a region waits until the map has moved.
+    if (active && this.canvasDrawing.isPressed()) return;
     this.spacePanning.set(active);
     this.applyToolToStage(this.activeTool());
   }
@@ -1388,15 +1409,26 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
   /** Toolbar stroke swatch — also recolours the current selection. */
   protected onStrokeColorChange(stroke: string): void {
     this.updateToolSettings({ stroke });
-    const selected = this.selectedObjectId();
-    if (selected) this.canvasColor.applyColor(selected, { stroke });
+    this.recolorSelection({ stroke });
   }
 
   /** Toolbar fill swatch — also recolours the current selection. */
   protected onFillColorChange(fill: string): void {
     this.updateToolSettings({ fill, fillEnabled: true });
+    this.recolorSelection({ fill });
+  }
+
+  private recolorSelection(color: { stroke: string } | { fill: string }): void {
     const selected = this.selectedObjectId();
-    if (selected) this.canvasColor.applyColor(selected, { fill });
+    // Without a message: the colour is for the pen as well.
+    if (!selected || !this.canvasSelection.editableIds([selected]).length) {
+      return;
+    }
+    this.canvasColor.applyColor(
+      selected,
+      color,
+      this.oneStep(`color:${selected}`)
+    );
   }
 
   protected onStrokeWidthChange(value: number | string): void {
@@ -1448,11 +1480,13 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
   }
 
   protected onUndo(): void {
-    if (this.canvasService.undo()) this.afterHistoryStep();
+    if (this.canvasDrawing.isTracing()) this.canvasDrawing.takeBackVertex();
+    else if (this.canvasService.undo()) this.afterHistoryStep();
   }
 
   protected onRedo(): void {
-    if (this.canvasService.redo()) this.afterHistoryStep();
+    if (this.canvasDrawing.isTracing()) this.canvasDrawing.restoreVertex();
+    else if (this.canvasService.redo()) this.afterHistoryStep();
   }
 
   /** An undone edit may have removed selected objects. */
@@ -1471,14 +1505,15 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
   /** Open a color dialog for the currently-selected object. */
   protected onEditObjectColors(): void {
     const objId = this.selectedObjectId();
-    if (!objId) return;
+    if (!objId || !this.mayChange(objId)) return;
     this.canvasColor.openEditColorsDialog(objId);
   }
 
   /** Open the effects dialog for the currently-selected object. */
   protected onEditObjectEffects(): void {
     const objId = this.selectedObjectId();
-    if (objId) this.canvasEffects.openEffectsDialog(objId);
+    if (!objId || !this.mayChange(objId)) return;
+    this.canvasEffects.openEffectsDialog(objId);
   }
 
   protected async onAddImage(): Promise<void> {
@@ -1497,12 +1532,11 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
   }
 
   /** Toggle an image between backdrop and regular object. */
-  protected onToggleObjectBackground(objectId: string, event?: Event): void {
-    event?.stopPropagation();
+  protected onToggleObjectBackground(objectId: string): void {
     const obj = this.canvasService
       .activeConfig()
       ?.objects.find(o => o.id === objectId);
-    if (obj?.type !== 'image') return;
+    if (obj?.type !== 'image' || !this.mayChange(objectId)) return;
 
     const makeBackground = !obj.isBackground;
     this.canvasService.updateObject(objectId, {
@@ -1564,7 +1598,6 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
 
   private get layerActionsCallbacks(): LayerActionsCallbacks {
     return {
-      getActiveLayerId: () => this.activeLayerId(),
       setActiveLayerId: id => this.activeLayerId.set(id),
       getSortedLayers: () => this.sortedLayers(),
     };
@@ -1595,7 +1628,7 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
   }
 
   protected onDeleteLayer(layerId: string): Promise<void> {
-    return this.canvasLayerActions.delete(layerId, this.layerActionsCallbacks);
+    return this.canvasLayerActions.delete(layerId);
   }
 
   protected onMoveLayerUp(layerId: string): void {
@@ -1612,7 +1645,11 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
   ): void {
     const num = typeof value === 'string' ? Number.parseFloat(value) : value;
     if (!Number.isFinite(num)) return;
-    this.canvasLayerActions.setOpacity(layerId, num);
+    this.canvasLayerActions.setOpacity(
+      layerId,
+      num,
+      this.oneStep(`opacity:${layerId}`)
+    );
   }
 
   // ── Frame actions ──────────────────────────────────────────────────────
@@ -1874,8 +1911,8 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
     }
   }
 
-  protected onDeleteObject(objectId: string, event: Event): void {
-    event.stopPropagation();
+  protected onDeleteObject(objectId: string): void {
+    if (!this.mayChange(objectId)) return;
     this.canvasSelection.deleteObject(objectId);
     // The renderer detaches a deleted object from a group's handles itself.
     const remaining = this.selectedIds().filter(id => id !== objectId);
@@ -1884,41 +1921,39 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
   }
 
   /**
-   * The selected objects that may be removed. A layer can be locked or hidden
-   * after its objects were selected, here or by a collaborator; its objects
-   * stay, and a message says so.
+   * Those of the objects that may be changed. What is locked or hidden can be
+   * picked in the list, and it can become so while it is selected, here or by a
+   * collaborator. It stays as it is, and a message says so.
    */
-  private removableSelection(): string[] {
-    const ids = this.selectedIds();
-    const removable = this.canvasSelection.editableIds(ids);
-    if (removable.length < ids.length) {
+  private changeable(ids: readonly string[]): string[] {
+    const changeable = this.canvasSelection.editableIds(ids);
+    if (changeable.length < ids.length) {
       this.snackBar.open(
         this.transloco.translate('canvas.selectionProtected'),
         undefined,
         { duration: 4000 }
       );
     }
-    return removable;
+    return changeable;
+  }
+
+  private mayChange(objectId: string): boolean {
+    return this.changeable([objectId]).length > 0;
+  }
+
+  /** What the context menu changes: the part of the selection that it may. */
+  private callbacksForChange(): ContextMenuCallbacks {
+    const ids = this.changeable(this.selectedIds());
+    return { ...this.menuCallbacks, getSelectedIds: () => ids };
   }
 
   private deleteSelectedObjects(): void {
-    const ids = this.removableSelection();
+    const ids = this.changeable(this.selectedIds());
     if (ids.length === 0) return;
     this.canvasSelection.deleteObjects(ids);
     this.setSelectedIds([]);
     this.canvasSelection.clearSelection();
   }
-
-  protected isObjectSelected(objectId: string): boolean {
-    return this.selectedIds().includes(objectId);
-  }
-
-  /** Get icon for an object type */
-  protected readonly getObjectIcon = getObjectIcon;
-
-  /** Get a display label for an unnamed object */
-  protected readonly getObjectLabel = (obj: CanvasObject): string =>
-    getObjectLabel(obj, key => this.transloco.translate(key));
 
   /** Shortcut hints as this platform writes them, for the tooltips */
   protected readonly shortcuts = {
@@ -1938,7 +1973,7 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
     return {
       getSelectedIds: () => this.selectedIds(),
       setSelectedIds: ids => this.setSelectedIds(ids),
-      ensureActiveLayer: () => this.ensureActiveLayer(),
+      ensureActiveLayer: () => this.activeLayerId(),
       getViewportCenter: () => this.canvasRenderer.getViewportCenter(),
       getCanvasPointerPosition: () =>
         this.canvasRenderer.getCanvasPointerPosition(),
@@ -1954,9 +1989,10 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
     }
     event.preventDefault();
     event.stopPropagation();
-    this.cancelLongPress();
-    // Android also fires contextmenu for a long-press, which the timer below
-    // may already have handled.
+    // A finger held down on Android, or a click with Ctrl on a Mac, asks for
+    // the menu while it draws. It leaves nothing on the canvas then.
+    this.handleDrawCancel();
+    // The finger may have rested long enough to open it already.
     if (this.isMenuOpen()) return;
     this.openContextMenuAt(event.clientX, event.clientY);
   }
@@ -1969,38 +2005,10 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
     return !!this.contextMenuTrigger()?.menuOpen;
   }
 
-  /**
-   * Touch has no right-click: a still press on the stage with the select tool
-   * opens the context menu instead (pointer events fire before Konva's).
-   */
-  protected onStagePointerDown(event: PointerEvent): void {
-    this.cancelLongPress();
-    if (!this.projectState.canWrite()) return;
-    if (event.pointerType !== 'touch') return;
-    if (this.activeTool() !== 'select') return;
-    const { clientX, clientY } = event;
-    this.longPressStart = { x: clientX, y: clientY };
-    this.longPressTimer = setTimeout(() => {
-      this.longPressTimer = null;
-      this.longPressStart = null;
-      this.openContextMenuAt(clientX, clientY);
-    }, LONG_PRESS_MS);
-  }
-
-  /** A moving finger is a drag or pan, not a long-press. */
-  protected onStagePointerMove(event: PointerEvent): void {
-    if (!this.longPressTimer || !this.longPressStart) return;
-    const drift = Math.hypot(
-      event.clientX - this.longPressStart.x,
-      event.clientY - this.longPressStart.y
-    );
-    if (drift > LONG_PRESS_SLOP_PX) this.cancelLongPress();
-  }
-
-  protected cancelLongPress(): void {
-    if (this.longPressTimer) clearTimeout(this.longPressTimer);
-    this.longPressTimer = null;
-    this.longPressStart = null;
+  /** With any other tool, a finger that rests is about to draw something. */
+  private handleLongPress(clientX: number, clientY: number): void {
+    if (!this.projectState.canWrite() || this.activeTool() !== 'select') return;
+    this.openContextMenuAt(clientX, clientY);
   }
 
   private openContextMenuAt(clientX: number, clientY: number): void {
@@ -2025,11 +2033,7 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
 
   /** Cut the selected objects (copy + remove) */
   protected onCut(): void {
-    const ids = this.removableSelection();
-    this.canvasContextMenu.cut({
-      ...this.menuCallbacks,
-      getSelectedIds: () => ids,
-    });
+    this.canvasContextMenu.cut(this.callbacksForChange());
   }
 
   /** Paste from clipboard at the context menu position (or viewport center) */
@@ -2040,7 +2044,7 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
 
   /** Duplicate the selected objects with a small offset */
   protected onDuplicateObject(): void {
-    this.canvasContextMenu.duplicate(this.menuCallbacks);
+    this.canvasContextMenu.duplicate(this.callbacksForChange());
   }
 
   /** Delete from context menu (no event arg needed) */
@@ -2055,7 +2059,10 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
 
   /** Move the selected objects to a different layer */
   protected onSendToLayer(targetLayerId: string): void {
-    this.canvasContextMenu.sendToLayer(targetLayerId, this.menuCallbacks);
+    this.canvasContextMenu.sendToLayer(
+      targetLayerId,
+      this.callbacksForChange()
+    );
   }
 
   /** Reorder the selected object within its layer's z-order */
@@ -2063,8 +2070,18 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
     direction: 'front' | 'back' | 'forward' | 'backward'
   ): void {
     const id = this.selectedObjectId();
-    if (!id) return;
+    if (!id || !this.mayChange(id)) return;
     this.canvasService.reorderObject(id, direction);
+  }
+
+  /** Let go of what is locked by itself, which only AI assistants do. */
+  protected onUnlockObjects(): void {
+    this.canvasService.updateObjects(
+      this.lockedSelection().map(({ id }) => ({
+        id,
+        updates: { locked: false },
+      }))
+    );
   }
 
   // ─────────────────────────────────────────────────────────────────────────

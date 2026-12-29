@@ -1,5 +1,6 @@
-import { inject, Injectable } from '@angular/core';
+import { computed, inject, Injectable, signal } from '@angular/core';
 import {
+  type CanvasLayer,
   type CanvasObject,
   type CanvasPath,
   type CanvasShape,
@@ -10,18 +11,30 @@ import {
 import Konva from 'konva';
 import { nanoid } from 'nanoid';
 
+import { browserTextMeasurer } from '../../pages/project/tabs/canvas/canvas-svg-export';
 import {
   buildInkOutline,
   MIN_SAMPLE_DISTANCE,
   normalizeToOrigin,
   pickAt,
   rawWidthFactor,
+  refineByCurve,
   refineByValue,
   roundCoords,
   sampleWidthFactor,
   simplifyIndices,
+  smoothPath,
 } from '../../pages/project/tabs/canvas/ink-stroke';
 import { CanvasService } from './canvas.service';
+import {
+  type CanvasPoint,
+  type EraserWipe,
+  hidesWhatIsBelow,
+  isOnArea,
+  type ObjectOutline,
+  objectOutline,
+  wipeTouches,
+} from './canvas-eraser';
 import { CanvasRendererService } from './canvas-renderer.service';
 
 /** Callbacks the host supplies for things only it can decide. */
@@ -55,17 +68,26 @@ export interface DrawInput {
   shiftKey?: boolean;
   /** Draw boxes and ellipses outward from the start point. */
   altKey?: boolean;
+  /**
+   * Where the pointer was since the last event, as steps (px on the screen)
+   * from where it is now. Browsers report a move once per picture that they
+   * draw, and a pen or a busy page gets far between two of them.
+   */
+  passed?: { dx: number; dy: number }[];
 }
 
-const RECT_SELECT_MIN = 2;
-const LINE_MIN_LENGTH = 5;
+/**
+ * How far (px on the screen) a drag has to go to be one. Anything shorter is
+ * a click whose pointer trembled.
+ */
+const RECT_SELECT_MIN_PX = 2;
+const DRAG_MIN_PX = 5;
 
 /** Screen-space radius (px) within which a pen click closes the polygon. */
 const POLYGON_CLOSE_PX = 10;
 
 /** Screen-space distance (px) under which a pen click is a duplicate vertex. */
 const POLYGON_DEDUPE_PX = 4;
-const RECT_MIN_SIZE = 5;
 
 /** Angle increment (radians) lines snap to while Shift is held. */
 const ANGLE_SNAP = Math.PI / 12;
@@ -76,8 +98,58 @@ const ERASE_PREVIEW_OPACITY = 0.15;
 /** Coordinate precision persisted for freehand strokes. */
 const STROKE_PRECISION = 2;
 
-/** Width-factor change worth keeping a sample for, as a fraction of full width. */
+/**
+ * How far a stored stroke may stray from what was drawn: this share of its
+ * width, and at least and at most so many px on the screen. Half a px is what
+ * the places of a mouse are rounded to, and more gives a thick line lumps.
+ */
+const STROKE_TOLERANCE = { share: 0.08, minPx: 0.15, maxPx: 0.5 };
+
+/** The spline tension with which a few places of a circle give a round one. */
+const ROUND_TENSION = 0.35;
+
+/** How much of a line (px on the screen), on both sides, evens it out at most. */
+const MAX_SMOOTHING_PX = 12;
+
+/**
+ * Width-factor change worth keeping a sample for, as a fraction of full width.
+ * With a thick pen it is less: its edges have the stroke's tolerance as well.
+ */
 const PRESSURE_TOLERANCE = 0.07;
+
+/**
+ * What the amount of smoothing (0 to 1) does to a freehand line. Up to its
+ * default it only bends the line between the places that the pointer has
+ * reported. From there on, it evens out the wobbles of the hand as well.
+ */
+function strokeSmoothing(amount: number): { tension: number; reach: number } {
+  const beyond = Math.max(amount - ROUND_TENSION, 0) / (1 - ROUND_TENSION);
+  return {
+    tension: Math.min(amount, ROUND_TENSION),
+    reach: beyond * MAX_SMOOTHING_PX,
+  };
+}
+
+/** One use of the eraser, from pressing down to letting go. */
+interface Erasure {
+  /** Where it began. */
+  start: CanvasPoint | null;
+  /** Where the eraser was last seen. Null while it is off the canvas. */
+  last: CanvasPoint | null;
+  /** Whether it has stayed in its place so far. */
+  isClick: boolean;
+  /** What it has touched. */
+  readonly ids: Set<string>;
+  /** What the objects draw. Kept, because every move asks for all of them. */
+  readonly outlines: Map<CanvasObject, ObjectOutline>;
+  readonly measureText: ReturnType<typeof browserTextMeasurer>;
+}
+
+/** An object with the layer that it is on. */
+interface PlacedObject {
+  obj: CanvasObject;
+  layer: CanvasLayer;
+}
 
 /**
  * Owns the drawing-tool state machine: free-draw, line, shape, eraser and
@@ -100,6 +172,8 @@ export class CanvasDrawingService {
   private widthFactors: number[] = [];
   private lastSample: { x: number; y: number; time: number } | null = null;
   private lastWidthFactor = 1;
+  /** How wide the pen got at the place where it came down. */
+  private dotWidthFactor = 1;
 
   // Shared preview state
   private drawingLine: Konva.Line | null = null;
@@ -111,23 +185,34 @@ export class CanvasDrawingService {
   private rectSelectStart: { x: number; y: number } | null = null;
 
   // Polygon pen state (click-to-place vertices, not drag-driven)
-  private polygonPoints: number[] = [];
+  private readonly polygonPoints = signal<readonly number[]>([]);
+  /** Vertices that were taken back, the last one at the end. */
+  private readonly takenVertices = signal<readonly CanvasPoint[]>([]);
   private polygonPreview: Konva.Line | null = null;
   private polygonStartHandle: Konva.Circle | null = null;
 
-  // Eraser state
-  private erasing = false;
-  private readonly erasedIds = new Set<string>();
+  /** The eraser at work, or null. */
+  private erasure: Erasure | null = null;
+
+  /** Whether the outline of a polygon has been begun and not closed yet. */
+  readonly isTracing = computed(() => this.polygonPoints().length > 0);
+
+  /** Whether a vertex was taken back that can be set again. */
+  readonly canRestoreVertex = computed(() => this.takenVertices().length > 0);
 
   // Visible-for-tests helpers ────────────────────────────────────────────
   /** Whether a draw operation is currently in progress. */
   isDrawing(): boolean {
+    return this.isPressed() || this.isTracing();
+  }
+
+  /** Whether a pointer that is held down draws, selects or erases. */
+  isPressed(): boolean {
     return (
       !!this.drawingLine ||
       !!this.drawingShape ||
       !!this.rectSelectRect ||
-      this.polygonPoints.length > 0 ||
-      this.erasing
+      !!this.erasure
     );
   }
 
@@ -150,14 +235,16 @@ export class CanvasDrawingService {
     )
       return false;
 
+    // Another pointer can still be drawing, such as a palm before the pen.
+    this.cancelStroke();
+
     if (tool === 'rectSelect') {
       this.initRectSelect(h);
       return true;
     }
 
     if (tool === 'eraser') {
-      this.erasing = true;
-      this.eraseAt(h, settings);
+      this.startErasing(h, settings);
       return true;
     }
 
@@ -185,8 +272,8 @@ export class CanvasDrawingService {
     h: DrawingHandlers,
     input?: DrawInput
   ): void {
-    if (this.erasing && tool === 'eraser') {
-      this.eraseAt(h, settings);
+    if (this.erasure && tool === 'eraser') {
+      this.wipe(this.erasure, h, settings);
       return;
     }
 
@@ -235,8 +322,8 @@ export class CanvasDrawingService {
     settings: CanvasToolSettings,
     h: DrawingHandlers
   ): boolean {
-    if (this.erasing) {
-      this.commitErase();
+    if (this.erasure) {
+      this.commitErasure(this.erasure);
       return false;
     }
     if (this.rectSelectRect && this.rectSelectStart) {
@@ -257,6 +344,14 @@ export class CanvasDrawingService {
     return false;
   }
 
+  /**
+   * The pointer has left the canvas with its button down. Where it comes back
+   * is another place, so the eraser takes nothing on the way there.
+   */
+  pointerLeft(): void {
+    if (this.erasure) this.erasure.last = null;
+  }
+
   // ─── Polygon pen (click-to-place vertices) ───────────────────────────────
 
   /**
@@ -268,11 +363,10 @@ export class CanvasDrawingService {
     const pos = h.pointer();
     if (!pos) return false;
 
-    const scale = this.canvasRenderer.stage?.scaleX() || 1;
-    const points = this.polygonPoints;
+    const points = this.polygonPoints();
 
     if (points.length >= 4) {
-      const closeDistance = POLYGON_CLOSE_PX / scale;
+      const closeDistance = this.onCanvas(POLYGON_CLOSE_PX);
       if (Math.hypot(pos.x - points[0], pos.y - points[1]) <= closeDistance) {
         // Closing needs at least three vertices; until then a click on the
         // first vertex is ignored so it can't become a degenerate loop.
@@ -286,7 +380,7 @@ export class CanvasDrawingService {
     // clicks within 400ms regardless of position, so quick vertex placement
     // would constantly "double-click".
     if (points.length >= 2) {
-      const dedupeDistance = POLYGON_DEDUPE_PX / scale;
+      const dedupeDistance = this.onCanvas(POLYGON_DEDUPE_PX);
       const lastX = points.at(-2)!;
       const lastY = points.at(-1)!;
       if (Math.hypot(pos.x - lastX, pos.y - lastY) <= dedupeDistance) {
@@ -295,10 +389,34 @@ export class CanvasDrawingService {
       }
     }
 
-    points.push(pos.x, pos.y);
-    this.ensurePolygonPreview(pos, scale);
+    this.polygonPoints.set([...points, pos.x, pos.y]);
+    this.takenVertices.set([]);
+    this.ensurePolygonPreview(pos);
     this.updatePolygonPreview(pos);
     return false;
+  }
+
+  /** Take back the vertex that was set last. Without any left it is over. */
+  takeBackVertex(): void {
+    const points = this.polygonPoints();
+    if (points.length <= 2) {
+      this.clearPolygonPreview();
+      this.canvasRenderer.previewLayer?.batchDraw();
+      return;
+    }
+    const vertex = { x: points.at(-2)!, y: points.at(-1)! };
+    this.takenVertices.update(taken => [...taken, vertex]);
+    this.polygonPoints.set(points.slice(0, -2));
+    this.updatePolygonPreview();
+  }
+
+  /** Set the vertex again that was taken back last. */
+  restoreVertex(): void {
+    const vertex = this.takenVertices().at(-1);
+    if (!vertex) return;
+    this.takenVertices.update(taken => taken.slice(0, -1));
+    this.polygonPoints.update(points => [...points, vertex.x, vertex.y]);
+    this.updatePolygonPreview();
   }
 
   /** Rubber-band the pending segment to the cursor. */
@@ -313,7 +431,7 @@ export class CanvasDrawingService {
    * Returns true when a polygon was committed.
    */
   finishPolygon(settings: CanvasToolSettings, h: DrawingHandlers): boolean {
-    const points = [...this.polygonPoints];
+    const points = this.polygonPoints();
     this.clearPolygonPreview();
     this.canvasRenderer.previewLayer?.batchDraw();
 
@@ -360,10 +478,7 @@ export class CanvasDrawingService {
     return true;
   }
 
-  private ensurePolygonPreview(
-    firstPos: { x: number; y: number },
-    scale: number
-  ): void {
+  private ensurePolygonPreview(firstPos: { x: number; y: number }): void {
     if (this.polygonPreview) return;
     const previewLayer = this.canvasRenderer.previewLayer;
     if (!previewLayer) return;
@@ -386,7 +501,6 @@ export class CanvasDrawingService {
     this.polygonStartHandle = new Konva.Circle({
       x: firstPos.x,
       y: firstPos.y,
-      radius: POLYGON_CLOSE_PX / 2 / scale,
       fill: '#fff',
       stroke: '#1976d2',
       strokeWidth: 1.5,
@@ -396,14 +510,23 @@ export class CanvasDrawingService {
     previewLayer.add(this.polygonStartHandle);
   }
 
-  private updatePolygonPreview(cursor: { x: number; y: number }): void {
+  /**
+   * Draw the outline so far, up to the pointer. After a vertex was taken back
+   * it ends at the one before until the pointer moves: a finger has gone.
+   */
+  private updatePolygonPreview(cursor?: { x: number; y: number }): void {
     if (!this.polygonPreview) return;
-    this.polygonPreview.points([...this.polygonPoints, cursor.x, cursor.y]);
+    const points = [...this.polygonPoints()];
+    if (cursor) points.push(cursor.x, cursor.y);
+    this.polygonPreview.points(points);
+    // The mark keeps its size on the screen when the canvas is zoomed.
+    this.polygonStartHandle?.radius(this.onCanvas(POLYGON_CLOSE_PX / 2));
     this.polygonPreview.getLayer()?.batchDraw();
   }
 
   private clearPolygonPreview(): void {
-    this.polygonPoints = [];
+    this.polygonPoints.set([]);
+    this.takenVertices.set([]);
     this.polygonPreview?.destroy();
     this.polygonPreview = null;
     this.polygonStartHandle?.destroy();
@@ -411,10 +534,20 @@ export class CanvasDrawingService {
   }
 
   /**
-   * Abandon whatever is in progress without persisting it — used when the
-   * pointer is lost (window blur, pointer cancel) or the user presses Escape.
+   * Abandon whatever is in progress without persisting it, the outline of a
+   * region too: the user pressed Escape or took another tool.
    */
   cancel(): void {
+    this.clearPolygonPreview();
+    this.cancelStroke();
+  }
+
+  /**
+   * Abandon what the pressed pointer is drawing, because the pointer is lost
+   * (window blur, pointer cancel) or a second finger came down to zoom. The
+   * corners of a region were set before, one by one, and stay.
+   */
+  cancelStroke(): void {
     this.drawingLine?.destroy();
     this.drawingLine = null;
     this.drawingShape?.destroy();
@@ -430,13 +563,8 @@ export class CanvasDrawingService {
       this.rectSelectStart = null;
     }
 
-    this.clearPolygonPreview();
-
-    if (this.erasing) {
-      this.restoreErasePreview();
-      this.erasedIds.clear();
-      this.erasing = false;
-    }
+    if (this.erasure) this.restoreErased(this.erasure);
+    this.erasure = null;
 
     this.canvasRenderer.previewLayer?.batchDraw();
     this.canvasRenderer.selectionLayer?.batchDraw();
@@ -533,14 +661,17 @@ export class CanvasDrawingService {
       ? rawWidthFactor(input?.pressure, input?.pointerType, 0)
       : 1;
     this.widthFactors = [this.lastWidthFactor];
+    this.dotWidthFactor = this.lastWidthFactor;
 
+    const { tension } = strokeSmoothing(settings.tension);
     this.drawingLine = new Konva.Line({
       stroke: settings.stroke,
       strokeWidth: settings.strokeWidth,
       points: this.drawingPoints,
       lineCap: 'round',
       lineJoin: 'round',
-      tension: settings.tension,
+      // The outline of ink that swells is smoothed before it gets here.
+      tension: settings.pressure ? 0 : tension,
       opacity: settings.opacity,
       listening: false,
       perfectDrawEnabled: false,
@@ -638,52 +769,119 @@ export class CanvasDrawingService {
    * the ink actually drawn, at any zoom level.
    */
   private sampleFreeDraw(
-    pos: { x: number; y: number },
+    pos: CanvasPoint,
     settings: CanvasToolSettings,
     input?: DrawInput
   ): void {
     const line = this.drawingLine;
-    if (!line) return;
-
-    const scale = this.stageScale();
     const last = this.lastSample;
+    if (!line || !last) return;
+
     const now = Date.now();
-
-    if (last) {
-      const distance = Math.hypot(pos.x - last.x, pos.y - last.y);
-      if (distance < MIN_SAMPLE_DISTANCE / scale) return;
-
-      if (settings.pressure) {
-        const elapsed = Math.max(now - last.time, 1);
-        const speed = (distance * scale) / elapsed;
-        this.lastWidthFactor = sampleWidthFactor(
-          input?.pressure,
-          input?.pointerType,
-          speed,
-          this.lastWidthFactor
-        );
-      }
+    const places = this.placesSince(last, pos, settings, input);
+    const end = places.at(-1);
+    if (!end) {
+      this.pressDot(settings, input);
+      return;
     }
 
-    this.drawingPoints.push(pos.x, pos.y);
-    this.widthFactors.push(settings.pressure ? this.lastWidthFactor : 1);
-    this.lastSample = { x: pos.x, y: pos.y, time: now };
-
+    const widthBefore = this.lastWidthFactor;
     if (settings.pressure) {
-      line.points(
-        buildInkOutline(
-          this.drawingPoints,
-          this.widthFactors,
-          settings.strokeWidth
-        )
+      const elapsed = Math.max(now - last.time, 1);
+      this.lastWidthFactor = sampleWidthFactor(
+        input?.pressure,
+        input?.pointerType,
+        (end.distance * this.stageScale()) / elapsed,
+        widthBefore
       );
-      line.closed(true);
-      line.fill(settings.stroke);
-      line.strokeWidth(0);
-      line.strokeEnabled(false);
-    } else {
-      line.points(this.drawingPoints);
     }
+
+    const growth = (this.lastWidthFactor - widthBefore) / end.distance;
+    for (const { x, y, distance } of places) {
+      this.drawingPoints.push(x, y);
+      this.widthFactors.push(widthBefore + growth * distance);
+    }
+    this.lastSample = { x: end.x, y: end.y, time: now };
+    this.showFreeDraw(line, settings);
+  }
+
+  /**
+   * The way of the pointer since the last sample: as few places as it takes,
+   * each with how far along the way it is.
+   */
+  private placesSince(
+    last: CanvasPoint,
+    pos: CanvasPoint,
+    settings: CanvasToolSettings,
+    input?: DrawInput
+  ): (CanvasPoint & { distance: number })[] {
+    const nearest = this.onCanvas(MIN_SAMPLE_DISTANCE);
+    // Not the last ones before the pointer, or the line would end at those
+    const passed = (input?.passed ?? [])
+      .filter(({ dx, dy }) => Math.hypot(dx, dy) >= MIN_SAMPLE_DISTANCE)
+      .map(({ dx, dy }) => ({
+        x: pos.x + this.onCanvas(dx),
+        y: pos.y + this.onCanvas(dy),
+      }));
+
+    let from = { x: last.x, y: last.y, distance: 0 };
+    const way = [from];
+    for (const { x, y } of [...passed, pos]) {
+      const step = Math.hypot(x - from.x, y - from.y);
+      if (step < nearest) continue;
+      from = { x, y, distance: from.distance + step };
+      way.push(from);
+    }
+
+    const kept = simplifyIndices(
+      way.flatMap(({ x, y }) => [x, y]),
+      this.strokeTolerance(settings)
+    );
+    return kept.slice(1).map(i => way[i]);
+  }
+
+  /** How far (canvas units) a stored stroke may stray from what was drawn. */
+  private strokeTolerance({ strokeWidth }: CanvasToolSettings): number {
+    const { share, minPx, maxPx } = STROKE_TOLERANCE;
+    const pixels = strokeWidth * this.stageScale() * share;
+    return this.onCanvas(Math.min(Math.max(pixels, minPx), maxPx));
+  }
+
+  /** Draw the stroke as it will be stored when the pen is lifted now. */
+  private showFreeDraw(line: Konva.Line, settings: CanvasToolSettings): void {
+    const { points, tension } = this.smoothedStroke(settings);
+    if (!settings.pressure) {
+      line.points(points);
+      return;
+    }
+    line.points(
+      buildInkOutline(points, this.widthFactors, settings.strokeWidth, tension)
+    );
+    line.closed(true);
+    line.fill(settings.stroke);
+    line.strokeWidth(0);
+    line.strokeEnabled(false);
+  }
+
+  /** The samples, evened out, and the tension of the curve through them. */
+  private smoothedStroke({ tension: amount }: CanvasToolSettings): {
+    points: number[];
+    tension: number;
+  } {
+    const { tension, reach } = strokeSmoothing(amount);
+    return {
+      points: smoothPath(this.drawingPoints, this.onCanvas(reach)),
+      tension,
+    };
+  }
+
+  /** A pen touches lightly at first and presses harder without moving. */
+  private pressDot(settings: CanvasToolSettings, input?: DrawInput): void {
+    if (!settings.pressure) return;
+    this.dotWidthFactor = Math.max(
+      this.dotWidthFactor,
+      rawWidthFactor(input?.pressure, input?.pointerType, 0)
+    );
   }
 
   private moveShape(
@@ -713,32 +911,123 @@ export class CanvasDrawingService {
 
   // ── Eraser ────────────────────────────────────────────────────────────
 
-  /** Mark everything under the eraser for removal, with immediate feedback. */
-  private eraseAt(h: DrawingHandlers, settings: CanvasToolSettings): void {
-    const pos = h.pointer();
-    if (!pos) return;
+  private startErasing(h: DrawingHandlers, settings: CanvasToolSettings): void {
+    const start = h.pointer();
+    this.erasure = {
+      start,
+      last: start,
+      isClick: true,
+      ids: new Set(),
+      outlines: new Map(),
+      measureText: browserTextMeasurer(),
+    };
+    this.wipe(this.erasure, h, settings);
+  }
 
-    for (const id of this.hitObjectIds(pos, settings.eraserSize)) {
-      if (this.erasedIds.has(id)) continue;
-      this.erasedIds.add(id);
+  /** Mark what the eraser has touched since it was last seen. */
+  private wipe(
+    erasure: Erasure,
+    h: DrawingHandlers,
+    settings: CanvasToolSettings
+  ): void {
+    const to = h.pointer();
+    if (!to) return;
+    const from = erasure.last ?? to;
+    erasure.last = to;
+    const start = erasure.start ?? to;
+    const moved = Math.hypot(to.x - start.x, to.y - start.y);
+    if (moved > this.onCanvas(DRAG_MIN_PX)) erasure.isClick = false;
+
+    const wipe = { from, to, radius: settings.eraserSize };
+    for (const id of this.touchedIds(erasure, wipe)) {
+      erasure.ids.add(id);
       const node = this.canvasRenderer.konvaNodes.get(id);
-      if (node) {
-        node.opacity(ERASE_PREVIEW_OPACITY);
-        node.getLayer()?.batchDraw();
-      }
+      node?.opacity(ERASE_PREVIEW_OPACITY);
+      node?.getLayer()?.batchDraw();
     }
   }
 
-  private commitErase(): void {
-    const ids = [...this.erasedIds];
-    this.erasedIds.clear();
-    this.erasing = false;
+  /**
+   * The objects that a wipe touches with one of their lines. What only lies
+   * under it stays, or a stroke could not be erased without the picture that it
+   * was drawn on. So does what is hidden by a filled shape, unless that shape
+   * is on its way out and shows it.
+   */
+  private touchedIds(erasure: Erasure, wipe: EraserWipe): string[] {
+    const covers: ObjectOutline[] = [];
+    const isHidden = (spot: CanvasPoint) =>
+      covers.some(cover => isOnArea(spot, cover));
+
+    const ids: string[] = [];
+    for (const placed of this.shownObjects()) {
+      const { obj, layer } = placed;
+      if (erasure.ids.has(obj.id)) continue;
+      const outline = this.outlineOf(erasure, obj);
+      if (
+        CanvasDrawingService.canErase(placed) &&
+        wipeTouches(wipe, outline, isHidden)
+      ) {
+        ids.push(obj.id);
+      }
+      if (hidesWhatIsBelow(obj, layer)) covers.push(outline);
+    }
+    return ids;
+  }
+
+  private commitErasure(erasure: Erasure): void {
+    this.erasure = null;
+    const ids = [...erasure.ids];
+    if (ids.length === 0 && erasure.isClick) ids.push(...this.clicked(erasure));
     if (ids.length > 0) this.canvasService.removeObjects(ids);
   }
 
-  private restoreErasePreview(): void {
+  /**
+   * What a click beside all lines erases: the filled shape or picture that is
+   * on top there, if it may be.
+   */
+  private clicked(erasure: Erasure): string[] {
+    const { start } = erasure;
+    if (!start) return [];
+    const top = this.shownObjects().find(({ obj }) =>
+      isOnArea(start, this.outlineOf(erasure, obj))
+    );
+    return top && CanvasDrawingService.canErase(top) ? [top.obj.id] : [];
+  }
+
+  /** What the canvas shows, the topmost first. */
+  private shownObjects(): PlacedObject[] {
+    const { layers = [], objects = [] } =
+      this.canvasService.activeConfig() ?? {};
+    return layers
+      .filter(layer => layer.visible)
+      .sort((a, b) => b.order - a.order)
+      .flatMap(layer => {
+        const shown = objects
+          .filter(obj => obj.visible && obj.layerId === layer.id)
+          .reverse();
+        return [
+          ...shown.filter(obj => !isBackgroundImage(obj)),
+          ...shown.filter(obj => isBackgroundImage(obj)),
+        ].map(obj => ({ obj, layer }));
+      });
+  }
+
+  private static canErase({ obj, layer }: PlacedObject): boolean {
+    return !obj.locked && !layer.locked && !isBackgroundImage(obj);
+  }
+
+  private outlineOf(erasure: Erasure, obj: CanvasObject): ObjectOutline {
+    let outline = erasure.outlines.get(obj);
+    if (!outline) {
+      outline = objectOutline(obj, erasure.measureText);
+      erasure.outlines.set(obj, outline);
+    }
+    return outline;
+  }
+
+  private restoreErased({ ids }: Erasure): void {
     const config = this.canvasService.activeConfig();
-    for (const id of this.erasedIds) {
+    for (const id of ids) {
       const node = this.canvasRenderer.konvaNodes.get(id);
       if (!node) continue;
       const obj = config?.objects.find(o => o.id === id);
@@ -747,121 +1036,9 @@ export class CanvasDrawingService {
     }
   }
 
-  /**
-   * Objects whose geometry falls within `radius` of a canvas point.
-   *
-   * Deliberately geometric rather than Konva's hit graph: while a drawing tool
-   * is active the content layers stop listening for pointer events, so there
-   * is no hit graph to query.
-   */
-  private hitObjectIds(
-    point: { x: number; y: number },
-    radius: number
-  ): string[] {
-    const config = this.canvasService.activeConfig();
-    if (!config) return [];
-
-    const layerById = new Map(config.layers.map(l => [l.id, l]));
-    const hits: string[] = [];
-
-    // Topmost first so a sweep bites the visible object, not what's beneath.
-    for (let i = config.objects.length - 1; i >= 0; i--) {
-      const obj = config.objects[i];
-      if (obj.locked || !obj.visible || isBackgroundImage(obj)) continue;
-      // Pins are annotations, not artwork — the eraser never bites them.
-      if (obj.type === 'pin') continue;
-      const layer = layerById.get(obj.layerId);
-      if (!layer?.visible || layer.locked) continue;
-
-      const node = this.canvasRenderer.konvaNodes.get(obj.id);
-      if (!node) continue;
-      if (this.nodeHitsPoint(node, obj, point, radius)) hits.push(obj.id);
-    }
-
-    return hits;
-  }
-
-  private nodeHitsPoint(
-    node: Konva.Node,
-    obj: CanvasObject,
-    point: { x: number; y: number },
-    radius: number
-  ): boolean {
-    const local = this.toNodeSpace(node, point);
-    if (!local) return false;
-
-    const nodeScale = this.nodeScale(node);
-    const localRadius = radius / nodeScale;
-
-    if (obj.type === 'path') {
-      return CanvasDrawingService.pathHits(obj, local, localRadius);
-    }
-
-    const rect = node.getClientRect({ skipTransform: true });
-    return (
-      local.x >= rect.x - localRadius &&
-      local.x <= rect.x + rect.width + localRadius &&
-      local.y >= rect.y - localRadius &&
-      local.y <= rect.y + rect.height + localRadius
-    );
-  }
-
-  /** True when `point` lies within `radius` of the path's centreline. */
-  static pathHits(
-    obj: CanvasPath,
-    point: { x: number; y: number },
-    radius: number
-  ): boolean {
-    const points = obj.points;
-    const reach = radius + obj.strokeWidth / 2;
-    const reachSq = reach * reach;
-
-    if (points.length === 2) {
-      const dx = point.x - points[0];
-      const dy = point.y - points[1];
-      return dx * dx + dy * dy <= reachSq;
-    }
-
-    for (let i = 0; i < points.length - 3; i += 2) {
-      const ax = points[i];
-      const ay = points[i + 1];
-      const bx = points[i + 2];
-      const by = points[i + 3];
-
-      const dx = bx - ax;
-      const dy = by - ay;
-      const lenSq = dx * dx + dy * dy;
-      let t = 0;
-      if (lenSq > 0) {
-        t = ((point.x - ax) * dx + (point.y - ay) * dy) / lenSq;
-        t = Math.min(Math.max(t, 0), 1);
-      }
-      const cx = ax + t * dx;
-      const cy = ay + t * dy;
-      const distSq = (point.x - cx) ** 2 + (point.y - cy) ** 2;
-      if (distSq <= reachSq) return true;
-    }
-
-    return false;
-  }
-
-  /** Convert a canvas-space point into a node's own coordinate space. */
-  private toNodeSpace(
-    node: Konva.Node,
-    point: { x: number; y: number }
-  ): { x: number; y: number } | null {
-    const stage = this.canvasRenderer.stage;
-    if (!stage) return null;
-    const absolute = stage.getAbsoluteTransform().point(point);
-    return node.getAbsoluteTransform().copy().invert().point(absolute);
-  }
-
-  /** A node's scale relative to canvas space (i.e. excluding stage zoom). */
-  private nodeScale(node: Konva.Node): number {
-    const stageScale = this.stageScale();
-    const absolute = node.getAbsoluteScale();
-    const scale = Math.abs(absolute.x) / stageScale;
-    return scale > 1e-6 ? scale : 1;
+  /** How long a number of pixels on the screen is on the canvas. */
+  private onCanvas(pixels: number): number {
+    return pixels / this.stageScale();
   }
 
   private stageScale(): number {
@@ -883,11 +1060,34 @@ export class CanvasDrawingService {
     this.rectSelectRect = null;
     this.rectSelectStart = null;
 
-    const dragged = sel.width > RECT_SELECT_MIN || sel.height > RECT_SELECT_MIN;
+    const longest = Math.max(sel.width, sel.height);
+    const dragged = longest > this.onCanvas(RECT_SELECT_MIN_PX);
     if (dragged) h.onRectSelect(sel);
     else h.onClearSelection();
     this.canvasRenderer.selectionLayer?.batchDraw();
     return dragged;
+  }
+
+  /** Which places of a freehand stroke are worth storing. */
+  private placesToKeep(
+    points: number[],
+    tension: number,
+    settings: CanvasToolSettings
+  ): number[] {
+    // A tap leaves one place, and a line takes two.
+    if (this.widthFactors.length === 1) return [0, 0];
+    const tolerance = this.strokeTolerance(settings);
+    const geometry = simplifyIndices(points, tolerance);
+    if (!settings.pressure) {
+      return refineByCurve(points, geometry, tension, tolerance);
+    }
+    const kept = refineByValue(
+      points,
+      geometry,
+      this.widthFactors,
+      Math.min(PRESSURE_TOLERANCE, (2 * tolerance) / settings.strokeWidth)
+    );
+    return refineByCurve(points, kept, tension, tolerance);
   }
 
   /**
@@ -898,23 +1098,14 @@ export class CanvasDrawingService {
     settings: CanvasToolSettings,
     h: DrawingHandlers
   ): boolean {
-    const layerId = this.drawingPoints.length >= 4 ? h.ensureLayer() : '';
+    const layerId = h.ensureLayer();
 
     if (layerId) {
-      const epsilon =
-        Math.max(0.15, settings.strokeWidth * 0.08) / this.stageScale();
-      const geometry = simplifyIndices(this.drawingPoints, epsilon);
-      const kept = settings.pressure
-        ? refineByValue(geometry, this.widthFactors, PRESSURE_TOLERANCE)
-        : geometry;
-
-      const simplified: number[] = [];
-      for (const i of kept) {
-        simplified.push(
-          this.drawingPoints[i * 2],
-          this.drawingPoints[i * 2 + 1]
-        );
-      }
+      const isDot = this.widthFactors.length === 1;
+      if (isDot) this.widthFactors = [this.dotWidthFactor];
+      const { points, tension } = this.smoothedStroke(settings);
+      const kept = this.placesToKeep(points, tension, settings);
+      const simplified = kept.flatMap(i => [points[i * 2], points[i * 2 + 1]]);
 
       const normalized = normalizeToOrigin(simplified);
       const path: CanvasPath = {
@@ -933,13 +1124,12 @@ export class CanvasDrawingService {
         stroke: settings.stroke,
         strokeWidth: settings.strokeWidth,
         closed: false,
-        tension: settings.tension,
+        tension,
       };
 
-      if (settings.pressure) {
+      // A line without a length has no ink, unless it is stored as an outline.
+      if (settings.pressure || isDot) {
         path.pressures = roundCoords(pickAt(this.widthFactors, kept), 2);
-        // The outline already carries the shape of the stroke.
-        path.tension = 0;
       }
 
       this.canvasService.addObject(path);
@@ -964,7 +1154,7 @@ export class CanvasDrawingService {
     const dy = (points[3] ?? 0) - (points[1] ?? 0);
     const len = Math.hypot(dx, dy);
 
-    if (len > LINE_MIN_LENGTH) {
+    if (len > this.onCanvas(DRAG_MIN_PX)) {
       const layerId = h.ensureLayer();
       if (layerId) {
         committed = true;
@@ -1005,7 +1195,7 @@ export class CanvasDrawingService {
     const dy = (points[3] ?? 0) - (points[1] ?? 0);
     const len = Math.hypot(dx, dy);
 
-    if (len > LINE_MIN_LENGTH) {
+    if (len > this.onCanvas(DRAG_MIN_PX)) {
       const layerId = h.ensureLayer();
       if (layerId) {
         committed = true;
@@ -1043,23 +1233,15 @@ export class CanvasDrawingService {
     h: DrawingHandlers
   ): boolean {
     let committed = false;
-    let w: number, hh: number, sx: number, sy: number;
+    // Stored as it was drawn: a rectangle by its corner, an ellipse by its
+    // centre.
+    const shape = this.drawingShape as Konva.Rect | Konva.Ellipse;
+    // At least a pixel each way, or a flat bar could not be pulled larger.
+    const pixel = this.onCanvas(1);
+    const width = Math.max(shape.width(), pixel);
+    const height = Math.max(shape.height(), pixel);
 
-    if (settings.shapeType === 'ellipse') {
-      const e = this.drawingShape as Konva.Ellipse;
-      w = e.radiusX() * 2;
-      hh = e.radiusY() * 2;
-      sx = e.x() - e.radiusX();
-      sy = e.y() - e.radiusY();
-    } else {
-      const r = this.drawingShape as Konva.Rect;
-      w = r.width();
-      hh = r.height();
-      sx = r.x();
-      sy = r.y();
-    }
-
-    if (w > RECT_MIN_SIZE && hh > RECT_MIN_SIZE) {
+    if (Math.max(width, height) > this.onCanvas(DRAG_MIN_PX)) {
       const layerId = h.ensureLayer();
       if (layerId) {
         committed = true;
@@ -1067,8 +1249,8 @@ export class CanvasDrawingService {
           id: nanoid(),
           layerId,
           type: 'shape',
-          x: sx,
-          y: sy,
+          x: shape.x(),
+          y: shape.y(),
           rotation: 0,
           scaleX: 1,
           scaleY: 1,
@@ -1076,15 +1258,15 @@ export class CanvasDrawingService {
           locked: false,
           opacity: settings.opacity,
           shapeType: settings.shapeType,
-          width: w,
-          height: hh,
+          width,
+          height,
           stroke: settings.stroke,
           strokeWidth: settings.strokeWidth,
           fill: settings.fillEnabled ? settings.fill : undefined,
         });
       }
     }
-    this.drawingShape?.destroy();
+    shape.destroy();
     this.drawingShape = null;
     this.drawingStartPos = null;
     this.canvasRenderer.previewLayer?.batchDraw();

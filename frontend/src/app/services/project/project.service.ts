@@ -7,6 +7,7 @@ import {
   type ProjectAccess,
   ProjectsService,
 } from '@inkweld/index';
+import { projectCoverUrl } from '@utils/project-cover-url';
 import { encodePathSegment } from '@utils/url-path';
 import {
   catchError,
@@ -849,9 +850,7 @@ export class ProjectService {
         void (async () => {
           try {
             const freshBlob = await firstValueFrom(
-              this.imagesApi
-                .getProjectCover(username, slug)
-                .pipe(retry(MAX_RETRIES))
+              this.fetchCover(username, slug, cacheId).pipe(retry(MAX_RETRIES))
             );
             await this.localStorage.saveMedia(projectKey, cacheId, freshBlob);
           } catch {
@@ -872,7 +871,7 @@ export class ProjectService {
 
     try {
       const blob = await firstValueFrom(
-        this.imagesApi.getProjectCover(username, slug).pipe(
+        this.fetchCover(username, slug, cacheId).pipe(
           retry(MAX_RETRIES),
           catchError((error: unknown) => {
             const projectError = this.formatError(error);
@@ -898,6 +897,21 @@ export class ProjectService {
     } catch (err: unknown) {
       return this.handleCoverFetchError(err);
     }
+  }
+
+  private fetchCover(
+    username: string,
+    slug: string,
+    coverId: string | undefined
+  ): Observable<Blob> {
+    const serverUrl = this.setupService.getServerUrl();
+    if (!coverId || !serverUrl) {
+      return this.imagesApi.getProjectCover(username, slug);
+    }
+    return this.http.get(projectCoverUrl(serverUrl, username, slug, coverId), {
+      responseType: 'blob',
+      withCredentials: true,
+    });
   }
 
   /** Record and rethrow an error from cover image fetching. */
@@ -930,6 +944,7 @@ export class ProjectService {
     try {
       // In offline mode the caller has already removed the local blob
       if (isLocalOrCloudMode(this.setupService.getMode())) {
+        await this.recordCoverFilename(username, slug, null);
         return;
       }
 
@@ -1072,7 +1087,8 @@ export class ProjectService {
   }
 
   /**
-   * Point the project record at a cover that only exists on this device.
+   * Point the project record at a cover that only exists on this device, or at
+   * none.
    *
    * Which record that is depends on the mode. In local and cloud mode it is
    * the local project store. In server mode it is the cached copy of the
@@ -1087,7 +1103,7 @@ export class ProjectService {
   private async recordCoverFilename(
     username: string,
     slug: string,
-    coverImage: string
+    coverImage: string | null
   ): Promise<void> {
     try {
       if (isLocalOrCloudMode(this.setupService.getMode())) {

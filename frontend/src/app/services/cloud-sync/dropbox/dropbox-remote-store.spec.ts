@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   RemoteAuthError,
   RemoteConflictError,
+  RemoteFileError,
   RemoteFileNotFoundError,
   RemoteRateLimitError,
 } from '../remote-store.interface';
@@ -207,6 +208,41 @@ describe('DropboxRemoteStore', () => {
       );
       expect(arg.mode).toEqual({ '.tag': 'update', update: 'r1' });
     });
+
+    it('adds a file that must not exist yet', async () => {
+      const fetchFn = vi
+        .fn()
+        .mockResolvedValue(dropboxError('path/conflict/file/...'));
+      await expect(
+        createStore(fetchFn).put('/a.json', '{}', { ifVersion: '' })
+      ).rejects.toBeInstanceOf(RemoteConflictError);
+      const [, init] = fetchFn.mock.calls[0] as [string, RequestInit];
+      const headers = init.headers as Record<string, string>;
+      expect(JSON.parse(headers['Dropbox-API-Arg'])).toMatchObject({
+        mode: 'add',
+        autorename: false,
+      });
+    });
+
+    it.each([
+      ['path/insufficient_space/..', 409, 'storageFull'],
+      ['payload_too_large/..', 409, 'tooLarge'],
+      ['Request body exceeds the limit', 413, 'tooLarge'],
+    ])(
+      'says that only this file fails: %s',
+      async (summary, status, problem) => {
+        const fetchFn = vi
+          .fn()
+          .mockResolvedValue(dropboxError(summary, status));
+
+        const error = await createStore(fetchFn)
+          .put('/map.png', 'x')
+          .catch((e: unknown) => e);
+
+        expect(error).toBeInstanceOf(RemoteFileError);
+        expect(error).toMatchObject({ path: '/map.png', problem });
+      }
+    );
   });
 
   describe('delete', () => {

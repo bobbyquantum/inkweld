@@ -189,7 +189,10 @@ export interface CanvasToolSettings {
   fontFamily: string;
   /** Default shape variant */
   shapeType: CanvasShapeType;
-  /** Spline tension for the draw tool */
+  /**
+   * How much freehand lines are smoothed (0–1). Up to the default this is the
+   * spline tension of the stroke, beyond it the hand is evened out as well.
+   */
   tension: number;
   /**
    * Whether freehand strokes vary in width with stylus pressure (or, for

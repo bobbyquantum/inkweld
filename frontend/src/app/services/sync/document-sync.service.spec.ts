@@ -5,6 +5,8 @@ import {
   CloudSyncEngineService,
   type CloudSyncStatus,
 } from '@services/cloud-sync/cloud-sync-engine.service';
+import { type SyncFailures } from '@services/cloud-sync/cloud-sync-failures';
+import { syncFailure } from '@services/cloud-sync/testing/sync-failure';
 import { SetupService } from '@services/core/setup.service';
 import { DocumentService } from '@services/project/document.service';
 import { ProjectStateService } from '@services/project/project-state.service';
@@ -27,6 +29,7 @@ describe('DocumentSyncService', () => {
     syncNow: vi.fn(),
     syncProject: vi.fn(),
     status: signal<CloudSyncStatus>('synced'),
+    failures: signal<SyncFailures>(new Map()),
   };
 
   const mockProject = {
@@ -53,6 +56,7 @@ describe('DocumentSyncService', () => {
     cloudSync.syncNow.mockReset().mockResolvedValue(undefined);
     cloudSync.syncProject.mockReset().mockResolvedValue(undefined);
     cloudSync.status.set('synced');
+    cloudSync.failures.set(new Map());
 
     TestBed.configureTestingModule({
       imports: [translocoTestProvider()],
@@ -391,6 +395,31 @@ describe('DocumentSyncService', () => {
 
       expect(service.syncError()).toBeNull();
       expect(service.documentUnavailable()).toBe(false);
+    });
+
+    it('looks for the document when a cloud sync went on without some files', async () => {
+      vi.mocked(mockSetupService.getMode!).mockReturnValue('cloud');
+      const isUnavailable = vi.mocked(mockProjectState.isDocumentUnavailable!);
+      cloudSync.status.set('error');
+      cloudSync.failures.set(
+        new Map([['user/other', [syncFailure('file', { name: 'map.png' })]]])
+      );
+
+      await service.triggerSync('elem-1');
+      expect(service.syncError()).toBeNull();
+
+      isUnavailable.mockResolvedValue(true);
+      await service.triggerSync('elem-1');
+      expect(service.syncError()).toBe(
+        'Document still unavailable after sync. Try again.'
+      );
+
+      // These are from an earlier sync, and this one didn't happen
+      cloudSync.status.set('disconnected');
+      await service.triggerSync('elem-1');
+      expect(service.syncError()).not.toBe(
+        'Document still unavailable after sync. Try again.'
+      );
     });
 
     it('passes docType to isDocumentUnavailable on re-check', async () => {

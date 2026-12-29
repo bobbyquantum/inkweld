@@ -9,8 +9,9 @@ import {
   output,
   signal,
 } from '@angular/core';
-import { ValueAccessorDirective } from '@directives/value-accessor.directive';
 import { NgxInputGradientComponent } from 'ngx-input-color/gradient-picker';
+
+import { GradientPickerDirective } from './gradient-picker.directive';
 
 /**
  * A gradient designer wrapping `ngx-input-gradient` behind a signal-friendly
@@ -20,7 +21,7 @@ import { NgxInputGradientComponent } from 'ngx-input-color/gradient-picker';
 @Component({
   selector: 'app-gradient-designer',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ValueAccessorDirective, NgxInputGradientComponent],
+  imports: [GradientPickerDirective, NgxInputGradientComponent],
   templateUrl: './gradient-designer.component.html',
   styleUrl: './gradient-designer.component.scss',
   host: {
@@ -42,9 +43,9 @@ export class GradientDesignerComponent implements AfterViewInit, OnDestroy {
 
   /**
    * Same mount-timing workaround as ColorPickerComponent: the library measures
-   * thumb geometry during writeValue, so we hold it back until the wrapper has
-   * a real width (in case it appears only after a lazily-switched tab) and then
-   * mount it once to measure tangible dimensions instead of zero.
+   * thumb geometry when it gets a gradient, so we hold it back until the
+   * wrapper has a real width (in case it appears only after a lazily-switched
+   * tab) and then mount it once to measure tangible dimensions instead of zero.
    */
   protected readonly renderReady = signal(false);
 

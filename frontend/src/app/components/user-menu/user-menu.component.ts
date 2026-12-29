@@ -211,6 +211,12 @@ export class UserMenuComponent implements OnInit {
     };
   }
 
+  /** What Cloud Sync couldn't sync, and why */
+  protected readonly cloudProblem = computed(() => {
+    const isError = this.cloudSync.status() === 'error';
+    return isError ? this.cloudSync.lastError() : null;
+  });
+
   /** Cloud Sync status line for the profile switcher */
   private cloudStatus(): { icon: string; text: string; cssClass: string } {
     switch (this.cloudSync.status()) {
@@ -234,8 +240,12 @@ export class UserMenuComponent implements OnInit {
         };
       case 'error':
         return {
-          icon: 'cloud_alert',
-          text: this.transloco.translate('settings.connectionTab.cloudError'),
+          icon: 'sync_problem',
+          text: this.transloco.translate(
+            this.cloudSync.failures().size > 0
+              ? 'settings.connectionTab.cloudIncomplete'
+              : 'settings.connectionTab.cloudError'
+          ),
           cssClass: 'local',
         };
       case 'disconnected':

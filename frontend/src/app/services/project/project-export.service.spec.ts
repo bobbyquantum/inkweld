@@ -1,11 +1,11 @@
+import { provideHttpClient, withXhr } from '@angular/common/http';
+import {
+  HttpTestingController,
+  provideHttpClientTesting,
+} from '@angular/common/http/testing';
 import { provideZonelessChangeDetection } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import {
-  type Element,
-  ElementType,
-  ImagesService,
-  SnapshotsService,
-} from '@inkweld/index';
+import { type Element, ElementType, SnapshotsService } from '@inkweld/index';
 import {
   type ElementRelationship,
   RelationshipCategory,
@@ -37,6 +37,7 @@ import {
 } from '../../models/publish-plan';
 import { type ElementTypeSchema } from '../../models/schema-types';
 import { LoggerService } from '../core/logger.service';
+import { SetupService } from '../core/setup.service';
 import { LocalProjectElementsService } from '../local/local-project-elements.service';
 import { LocalSnapshotService } from '../local/local-snapshot.service';
 import { LocalStorageService } from '../local/local-storage.service';
@@ -74,7 +75,7 @@ describe('ProjectExportService', () => {
   let syncFactory: DeepMockProxy<ElementSyncProviderFactory>;
   let openProject: DeepMockProxy<IElementSyncProvider>;
   let snapshotsApi: DeepMockProxy<SnapshotsService>;
-  let imagesService: DeepMockProxy<ImagesService>;
+  let httpMock: HttpTestingController;
   let mediaSync: DeepMockProxy<MediaSyncService>;
   let documentRefresh: DeepMockProxy<DocumentRefreshService>;
 
@@ -203,7 +204,6 @@ describe('ProjectExportService', () => {
     syncFactory = mockDeep<ElementSyncProviderFactory>();
     snapshotsApi = mockDeep<SnapshotsService>();
     snapshotsApi.listProjectSnapshots.mockReturnValue(of([]) as never);
-    imagesService = mockDeep<ImagesService>();
     mediaSync = mockDeep<MediaSyncService>();
     documentRefresh = mockDeep<DocumentRefreshService>();
     documentRefresh.refresh.mockImplementation((_username, _slug, ids) =>
@@ -277,13 +277,19 @@ describe('ProjectExportService', () => {
         { provide: LocalSnapshotService, useValue: localSnapshots },
         { provide: ElementSyncProviderFactory, useValue: syncFactory },
         { provide: SnapshotsService, useValue: snapshotsApi },
-        { provide: ImagesService, useValue: imagesService },
+        provideHttpClient(withXhr()),
+        provideHttpClientTesting(),
+        {
+          provide: SetupService,
+          useValue: { getServerUrl: () => 'https://ink.example' },
+        },
         { provide: MediaSyncService, useValue: mediaSync },
         { provide: DocumentRefreshService, useValue: documentRefresh },
       ],
     });
 
     service = TestBed.inject(ProjectExportService);
+    httpMock = TestBed.inject(HttpTestingController);
 
     // JSZip yields to a timer between chunks; don't wait for real.
     skipTimerWaits();
@@ -744,7 +750,7 @@ describe('ProjectExportService', () => {
       await service.exportProject();
 
       expect(localStorage.hasMedia).not.toHaveBeenCalled();
-      expect(imagesService.getProjectCover).not.toHaveBeenCalled();
+      httpMock.expectNone(({ url }) => url.includes('/cover'));
     });
 
     it('packs media that was only on the server', async () => {
@@ -849,9 +855,16 @@ describe('ProjectExportService', () => {
       });
       localStorage.hasMedia.mockResolvedValue(false);
       const cover = new Blob(['jpeg'], { type: 'image/jpeg' });
-      imagesService.getProjectCover.mockReturnValue(of(cover) as never);
 
-      await service.exportProject();
+      const isExported = service.exportProject();
+      await vi.waitFor(() =>
+        httpMock
+          .expectOne(
+            'https://ink.example/api/v1/projects/testuser/test-project/cover?v=cover-123'
+          )
+          .flush(cover)
+      );
+      await isExported;
 
       expect(localStorage.hasMedia).toHaveBeenCalledWith(
         'testuser/test-project',

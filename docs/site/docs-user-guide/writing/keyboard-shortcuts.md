@@ -13,6 +13,8 @@ Inkweld uses a ProseMirror-based editor with a focused set of keyboard shortcuts
 Press `Ctrl/Cmd + /` (works anywhere, even while typing) or `?` (only when you aren't typing in a text field or the editor, and no dialog or tour card is open) to open the keyboard shortcut sheet. It lists the app-wide shortcuts and the editor's formatting, block, insert and undo/redo shortcuts with the keys for your platform, grouped by area, and you can filter it. The list editing, table, conversation and element reference keys below are only on this page. The sheet is also in the account menu under **Keyboard shortcuts**, and in the command palette.
 :::
 
+On a keyboard for another alphabet, such as Cyrillic, Greek or Hebrew, press the key that has the Latin letter on an English keyboard.
+
 ## Text Formatting
 
 | Action           | Windows/Linux               | macOS                     |

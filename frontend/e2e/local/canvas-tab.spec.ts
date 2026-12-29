@@ -26,7 +26,11 @@ import { type Page } from '@playwright/test';
 import { readFile } from 'fs/promises';
 
 import { Finger } from '../common/finger';
-import { openProjectFromGrid } from '../common/test-helpers';
+import {
+  DEMO_ASSETS,
+  getDemoAssetPath,
+  openProjectFromGrid,
+} from '../common/test-helpers';
 import { expect, test } from './fixtures';
 // ─────────────────────────────────────────────────────────────────────────────
 // Helper: create a canvas element and navigate into it
@@ -668,6 +672,404 @@ test.describe('Canvas Tab', () => {
     });
   });
 
+  test('text: a large title keeps its words whole, and its side moves the line ends', async ({
+    localPageWithProject: page,
+  }) => {
+    await createCanvasAndOpen(page);
+    const toolbar = page.getByTestId('canvas-toolbar');
+    const stage = (await page.getByTestId('canvas-stage').boundingBox())!;
+    /** The lines of the title, as an exported file holds them. */
+    const lines = async () => {
+      const download = page.waitForEvent('download');
+      await page.getByTestId('export-menu-button').click();
+      await page.getByTestId('export-whole-svg').click();
+      const svg = await readFile(await (await download).path(), 'utf8');
+      return Array.from(
+        svg.matchAll(/<tspan[^>]*>([^<]*)</g),
+        ([, line]) => line
+      );
+    };
+
+    await test.step('place a large title', async () => {
+      await toolbar.getByTestId('text-tool').click();
+      await page.mouse.click(stage.x + 100, stage.y + 200);
+      await page.getByTestId('canvas-text-input').fill('THE LONG ROAD');
+      await page.getByTestId('canvas-text-size').fill('100');
+      await page.getByTestId('canvas-text-confirm').click();
+      await expect(page.getByTestId('object-item')).toHaveCount(1);
+      expect(await lines()).toEqual(['THE LONG ROAD']);
+    });
+
+    await test.step('drag the handle at its left side', async () => {
+      await toolbar.getByTestId('select-tool').click();
+      await page.getByTestId('object-item').click();
+      const handle = { x: stage.x + 100, y: stage.y + 250 };
+      await page.mouse.move(handle.x, handle.y);
+      await page.mouse.down();
+      await page.mouse.move(handle.x + 150, handle.y, { steps: 5 });
+      await page.mouse.up();
+      expect(await lines()).toEqual(['THE LONG', 'ROAD']);
+    });
+
+    await test.step('one undo gives the line back', async () => {
+      await toolbar.getByTestId('undo-button').click();
+      expect(await lines()).toEqual(['THE LONG ROAD']);
+    });
+  });
+
+  test('undo: a whole drag through the colour field is one step', async ({
+    localPageWithProject: page,
+  }) => {
+    await createCanvasAndOpen(page);
+    const toolbar = page.getByTestId('canvas-toolbar');
+    const objects = page.getByTestId('object-item');
+    const undo = toolbar.getByTestId('undo-button');
+
+    await test.step('draw a shape and select it', async () => {
+      await toolbar.getByTestId('shape-tool').click();
+      await page.getByTestId('shape-rect').click();
+      await page
+        .getByTestId('canvas-stage')
+        .click({ position: { x: 300, y: 200 } });
+      await toolbar.getByTestId('select-tool').click();
+      await objects.click();
+    });
+
+    await test.step('drag through the field for its outline', async () => {
+      await toolbar.getByTestId('stroke-color-button').click();
+      await page.getByTestId('custom-color-toggle').click();
+      const picker = page.getByTestId('color-picker-input');
+      await expect(picker).toBeVisible();
+      const { x, y, width, height } = (await picker.boundingBox())!;
+      await page.mouse.move(x + width / 4, y + height / 2);
+      await page.mouse.down();
+      await page.mouse.move(x + width / 1.5, y + height / 1.6, { steps: 20 });
+      await page.mouse.up();
+      await page.keyboard.press('Escape');
+    });
+
+    await test.step('one undo takes back the colour, the next the shape', async () => {
+      await undo.click();
+      await expect(objects).toHaveCount(1);
+      await undo.click();
+      await expect(objects).toHaveCount(0);
+      await expect(undo).toBeDisabled();
+    });
+  });
+
+  test('eraser: the road goes, the map under it stays', async ({
+    localPageWithProject: page,
+  }) => {
+    await createCanvasAndOpen(page);
+    const toolbar = page.getByTestId('canvas-toolbar');
+    const objects = page.getByTestId('object-item');
+    const stage = (await page.getByTestId('canvas-stage').boundingBox())!;
+    const middle = {
+      x: stage.x + stage.width / 2,
+      y: stage.y + stage.height / 2,
+    };
+    // Reported at both ends only, as when the pointer is fast
+    const drag = async (across: number, down: number) => {
+      await page.mouse.move(middle.x - across, middle.y - down);
+      await page.mouse.down();
+      await page.mouse.move(middle.x + across, middle.y + down);
+      await page.mouse.up();
+    };
+
+    await test.step('draw a road on a picture', async () => {
+      await toolbar.getByTestId('add-image-button').click();
+      await page
+        .getByTestId('insert-image-file-input')
+        .setInputFiles(getDemoAssetPath(DEMO_ASSETS.covers.demo1));
+      await page.getByTestId('insert-image-apply').click();
+      await expect(objects).toHaveCount(1);
+      await toolbar.getByTestId('draw-tool').click();
+      await drag(100, 0);
+      await expect(objects).toHaveCount(2);
+    });
+
+    await test.step('wipe across the road', async () => {
+      await toolbar.getByTestId('eraser-tool').click();
+      await drag(0, 60);
+      await expect(objects).toHaveCount(1);
+      await drag(60, 60);
+      await expect(objects).toHaveCount(1);
+    });
+
+    await test.step('a click takes the picture', async () => {
+      await page.mouse.click(middle.x, middle.y);
+      await expect(objects).toHaveCount(0);
+    });
+
+    await test.step('a tap with the pen makes a dot', async () => {
+      await toolbar.getByTestId('draw-tool').click();
+      await page.mouse.click(middle.x, middle.y);
+      await expect(objects).toHaveCount(1);
+    });
+  });
+
+  test('tools and keys: pan, corners of a region, select all, choosers', async ({
+    localPageWithProject: page,
+  }) => {
+    await createCanvasAndOpen(page);
+    const toolbar = page.getByTestId('canvas-toolbar');
+    const objects = page.getByTestId('object-item');
+    const stage = (await page.getByTestId('canvas-stage').boundingBox())!;
+    const middle = {
+      x: stage.x + stage.width / 2,
+      y: stage.y + stage.height / 2,
+    };
+    const drag = async (across: number, down: number) => {
+      await page.mouse.move(middle.x, middle.y);
+      await page.mouse.down();
+      await page.mouse.move(middle.x + across, middle.y + down, { steps: 4 });
+      await page.mouse.up();
+    };
+    const click = (across: number, down: number) =>
+      page.mouse.click(middle.x + across, middle.y + down);
+
+    await test.step('Pan leaves the object under the pointer alone', async () => {
+      await page.keyboard.press('s');
+      await drag(80, 60);
+      await expect(objects).toHaveCount(1);
+      await page.keyboard.press('h');
+      await drag(20, 20);
+      // One step back is the shape itself: it was not moved in between.
+      await page.keyboard.press('Control+z');
+      await expect(objects).toHaveCount(0);
+      await page.keyboard.press('Control+Shift+z');
+      await expect(objects).toHaveCount(1);
+    });
+
+    await test.step('a corner can be taken back, and Space moves the map', async () => {
+      await page.keyboard.press('g');
+      await click(-100, -100);
+      await click(0, -100);
+      await click(0, -50);
+      await click(100, 100);
+      await page.keyboard.press('Control+z');
+      await expect(objects).toHaveCount(1);
+
+      await page.keyboard.down('Space');
+      await drag(40, 0);
+      await page.keyboard.up('Space');
+      // The first corner has moved with the map, and three are left to close.
+      await click(-60, -100);
+      await expect(objects).toHaveCount(2);
+    });
+
+    await test.step('Ctrl+A selects the objects, not the text of the page', async () => {
+      await page.keyboard.press('Control+a');
+      await expect(toolbar.getByTestId('select-tool')).toHaveClass(/active/);
+      expect(await page.evaluate(() => String(getSelection()))).toBe('');
+      await page.keyboard.press('Delete');
+      await expect(objects).toHaveCount(0);
+      await page.keyboard.press('Control+z');
+      await expect(objects).toHaveCount(2);
+    });
+
+    await test.step('Escape closes a chooser and keeps the pen', async () => {
+      await toolbar.getByTestId('draw-tool').click();
+      await toolbar.getByTestId('stroke-color-button').click();
+      await expect(page.getByTestId('stroke-color-panel')).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(page.getByTestId('stroke-color-panel')).toBeHidden();
+      await expect(toolbar.getByTestId('draw-tool')).toHaveClass(/active/);
+    });
+
+    await test.step('a chooser works with the keyboard alone', async () => {
+      const button = toolbar.getByTestId('brush-options-button');
+      await button.focus();
+      await page.keyboard.press('Enter');
+      await expect(page.getByTestId('pressure-toggle')).toBeFocused();
+      await page.keyboard.press('Tab');
+      await expect(page.getByTestId('smoothing-slider')).toBeFocused();
+      await page.keyboard.press('Escape');
+      await expect(page.getByTestId('brush-options-panel')).toBeHidden();
+      await expect(button).toBeFocused();
+    });
+  });
+
+  test('lock: a shape stays as it is, also when the list picks it', async ({
+    localPageWithProject: page,
+  }) => {
+    await createCanvasAndOpen(page);
+    const objects = page.getByTestId('object-item');
+    const lock = page.getByTestId('layer-item').getByTestId('layer-lock');
+    const message = page.getByText('What is locked or hidden stays as it is.');
+    const stage = (await page.getByTestId('canvas-stage').boundingBox())!;
+    const corner = { x: stage.x + 500, y: stage.y + 300 };
+    const drag = async (from: { x: number; y: number }) => {
+      await page.mouse.move(from.x, from.y);
+      await page.mouse.down();
+      await page.mouse.move(from.x + 200, from.y + 100, { steps: 5 });
+      await page.mouse.up();
+    };
+    const drawing = async () => {
+      const download = page.waitForEvent('download');
+      await page.getByTestId('export-menu-button').click();
+      await page.getByTestId('export-whole-svg').click();
+      return readFile(await (await download).path(), 'utf8');
+    };
+    let before = '';
+
+    await test.step('draw a shape and lock its layer', async () => {
+      await page.keyboard.press('s');
+      await drag({ x: corner.x - 200, y: corner.y - 100 });
+      await expect(objects).toHaveCount(1);
+      before = await drawing();
+      await page.keyboard.press('v');
+      await lock.click();
+    });
+
+    await test.step('it has no handles to pull at', async () => {
+      await objects.click();
+      await drag(corner);
+      expect(await drawing()).toBe(before);
+    });
+
+    await test.step('neither the key nor the bin removes it', async () => {
+      await page.keyboard.press('Delete');
+      await expect(message).toBeVisible();
+      await objects.getByTestId('object-delete-button').click();
+      await expect(objects).toHaveCount(1);
+    });
+
+    await test.step('unlocked, it has them again', async () => {
+      await lock.click();
+      const cursor = page
+        .getByTestId('canvas-stage')
+        .locator('.konvajs-content');
+      await expect(async () => {
+        await page.mouse.move(corner.x + 40, corner.y + 40);
+        await page.mouse.move(corner.x, corner.y);
+        await expect(cursor).toHaveCSS('cursor', 'nwse-resize', {
+          timeout: 200,
+        });
+      }).toPass();
+      await drag(corner);
+      expect(await drawing()).not.toBe(before);
+      await page.keyboard.press('Delete');
+      await expect(objects).toHaveCount(0);
+    });
+  });
+
+  test('order: the current layer stays, and pins are passed over', async ({
+    localPageWithProject: page,
+  }) => {
+    await createCanvasAndOpen(page);
+    const layers = page.getByTestId('layer-item');
+    const objects = page.getByTestId('object-item');
+    const stage = page.getByTestId('canvas-stage');
+
+    await test.step('it stays when another layer is deleted', async () => {
+      await page.getByTestId('add-layer-button').click();
+      await page.getByTestId('add-layer-button').click();
+      await expect(layers.nth(2)).toHaveClass(/active/);
+
+      await layers.nth(1).getByTestId('layer-menu-button').click();
+      await page.getByTestId('layer-delete').click();
+      await page.getByTestId('confirm-delete-button').click();
+      await expect(layers).toHaveCount(2);
+      await expect(layers.nth(1)).toHaveClass(/active/);
+    });
+
+    await test.step('a canvas opens on a layer that can be drawn on', async () => {
+      await layers.first().getByTestId('layer-lock').click();
+      await page.getByTestId('element-README').click();
+      await expect(layers).toHaveCount(0);
+      await page.getByTestId('element-My Canvas').click();
+      await expect(layers.nth(1)).toHaveClass(/active/);
+    });
+
+    await test.step('one step forward is enough to see it', async () => {
+      const place = async (tool: string, x: number) => {
+        await page.getByTestId('canvas-toolbar').getByTestId(tool).click();
+        if (tool === 'shape-tool') await page.getByTestId('shape-rect').click();
+        await stage.click({ position: { x, y: 300 } });
+        if (tool === 'pin-tool') {
+          await page.getByTestId('canvas-pin-confirm').click();
+        }
+      };
+      await place('shape-tool', 300);
+      await place('pin-tool', 500);
+      await place('pin-tool', 600);
+      await place('shape-tool', 340);
+      await expect(objects).toHaveCount(2);
+      await expect(page.getByTestId('pin-item')).toHaveCount(2);
+
+      await page.getByTestId('select-tool').click();
+      await objects.first().click();
+      await stage.click({ button: 'right', position: { x: 800, y: 600 } });
+      await page.getByTestId('object-bring-forward').click();
+      await expect(objects.nth(1)).toHaveClass(/selected/);
+    });
+  });
+
+  test('undo: the relationship of a linked pin goes and comes back with it', async ({
+    localPageWithProject: page,
+  }) => {
+    await createCanvasAndOpen(page);
+    const toolbar = page.getByTestId('canvas-toolbar');
+    const stage = page.getByTestId('canvas-stage');
+    const pins = page.getByTestId('canvas-sidebar').getByTestId('pin-item');
+
+    /** Looks at Bree's page for the canvas, and goes back to the canvas. */
+    const expectOneRelationship = async () => {
+      await page.getByTestId('element-Bree').click();
+      await page.getByTestId('nav-relationships').click();
+      await expect(
+        page.getByTestId('relationship-item').filter({ hasText: 'My Canvas' })
+      ).toHaveCount(1);
+      await page.getByTestId('element-My Canvas').click();
+      await expect(page.getByTestId('canvas-container')).toBeVisible();
+      await expect(pins).toHaveCount(1);
+    };
+
+    await test.step('place a pin that is linked to a character', async () => {
+      await page.getByTestId('create-new-element').click();
+      await page.getByTestId('element-type-character-v1').click();
+      await page.getByTestId('element-name-input').fill('Bree');
+      await page.getByTestId('create-element-button').click();
+      await page.getByTestId('element-My Canvas').click();
+
+      await toolbar.getByTestId('pin-tool').click();
+      await stage.click({ position: { x: 400, y: 300 } });
+      await page.getByTestId('canvas-pin-link-element').click();
+      await page
+        .getByTestId('element-picker-item')
+        .filter({ hasText: 'Bree' })
+        .click();
+      await page.getByTestId('element-picker-confirm').click();
+      await page.getByTestId('canvas-pin-confirm').click();
+      await expect(pins).toHaveCount(1);
+    });
+
+    await test.step('a deleted pin comes back with its relationship', async () => {
+      await toolbar.getByTestId('select-tool').click();
+      await stage.click({ position: { x: 400, y: 300 } });
+      await expect(stage).toHaveCSS('cursor', 'pointer');
+      await page.keyboard.press('Delete');
+      await expect(pins).toHaveCount(0);
+      await expect(stage).not.toHaveCSS('cursor', 'pointer');
+      await page.keyboard.press('Control+z');
+      await expect(pins).toHaveCount(1);
+
+      await expectOneRelationship();
+    });
+
+    await test.step('a copy that is undone takes its relationship along', async () => {
+      await toolbar.getByTestId('select-tool').click();
+      await stage.click({ position: { x: 400, y: 300 } });
+      await page.keyboard.press('Control+d');
+      await expect(pins).toHaveCount(2);
+      await page.keyboard.press('Control+z');
+      await expect(pins).toHaveCount(1);
+
+      await expectOneRelationship();
+    });
+  });
+
   test('interactive maps: map preset, linked pins, and regions', async ({
     localPageWithProject: page,
   }) => {
@@ -1081,6 +1483,65 @@ test.describe('Canvas Tab', () => {
 
   test.describe('on a touch screen', () => {
     test.use({ hasTouch: true });
+
+    test('a tap counts once, and two fingers only zoom', async ({
+      localPageWithProject: page,
+    }) => {
+      await createCanvasAndOpen(page);
+      const stage = (await page.getByTestId('canvas-stage').boundingBox())!;
+      const at = (x: number, y: number) => ({
+        x: stage.x + x,
+        y: stage.y + y,
+      });
+      const objects = page.getByTestId('object-item');
+      const zoom = page.getByTestId('zoom-label');
+      const finger = await Finger.on(page);
+      const zoomIn = async () => {
+        await expect(zoom).toHaveText('100%');
+        await finger.pinch(
+          [at(500, 300), at(620, 300)],
+          [at(380, 300), at(740, 300)]
+        );
+        await expect(zoom).toContainText(/2\d\d%/);
+      };
+
+      await test.step('the window for a new pin stays open', async () => {
+        await page.getByTestId('pin-tool').click();
+        await finger.tap(at(200, 500));
+        await page.getByTestId('canvas-pin-label-input').fill('Harbour');
+        await page.getByTestId('canvas-pin-confirm').click();
+        await expect(page.getByTestId('pin-item')).toHaveCount(1);
+      });
+
+      await test.step('a tap makes one shape, two fingers make none', async () => {
+        await page.getByTestId('shape-tool').click();
+        await page.getByTestId('shape-rect').click();
+        await expect(page.locator('.cdk-overlay-backdrop')).toHaveCount(0);
+        await zoomIn();
+        await zoom.click();
+        await finger.tap(at(300, 200));
+        await expect(objects).toHaveCount(1);
+      });
+
+      await test.step('a region keeps the corners it has', async () => {
+        await page.getByTestId('polygon-tool').click();
+        for (const corner of [at(500, 100), at(700, 150), at(650, 300)]) {
+          await finger.tap(corner);
+        }
+        await zoomIn();
+        await expect(objects).toHaveCount(1);
+        // Tapping the last corner a second time closes the outline.
+        await finger.tap(at(300, 400));
+        await finger.tap(at(300, 400));
+        await expect(objects).toHaveCount(2);
+        await zoom.click();
+      });
+
+      await test.step('the select tool zooms as well', async () => {
+        await page.getByTestId('select-tool').click();
+        await zoomIn();
+      });
+    });
 
     test('the menu acts on every selected object', async ({
       localPageWithProject: page,

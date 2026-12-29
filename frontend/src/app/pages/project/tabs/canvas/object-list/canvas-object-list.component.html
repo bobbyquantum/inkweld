@@ -1,0 +1,74 @@
+@for (rows of blocks(); track $index; let block = $index) {
+  <ul
+    #block
+    class="block"
+    [attr.aria-label]="'canvas.sidebar.objectsAria' | transloco"
+    [style.height.px]="rows.length * rowHeight"
+    (focusin)="focused.set(block)">
+    @if (isDrawn(block)) {
+      @for (object of rows; track object.id) {
+        @let selected = selectedIds().has(object.id);
+        <li
+          class="object-item"
+          data-testid="object-item"
+          [class.selected]="selected"
+          [attr.aria-current]="selected ? 'location' : null"
+          [attr.aria-setsize]="objects().length"
+          [attr.aria-posinset]="block * rowsPerBlock + $index + 1">
+          <button
+            type="button"
+            class="row-select"
+            data-testid="object-pick"
+            [attr.aria-pressed]="selected"
+            (click)="picked.emit(object.id)">
+            <mat-icon class="object-icon">{{ icon(object) }}</mat-icon>
+            <span class="object-name">{{ label(object) }}</span>
+            @if (object.locked) {
+              <mat-icon
+                role="img"
+                aria-hidden="false"
+                class="object-icon"
+                data-testid="object-locked"
+                [attr.aria-label]="'canvas.sidebar.objectLocked' | transloco"
+                [matTooltip]="'canvas.sidebar.objectLocked' | transloco"
+                >lock</mat-icon
+              >
+            }
+          </button>
+          @if (object.type === 'image') {
+            <button
+              mat-icon-button
+              appTooltipAriaLabel
+              class="object-action"
+              data-testid="object-background-toggle"
+              [matTooltip]="
+                (object.isBackground
+                  ? 'canvas.sidebar.detachBackground'
+                  : 'canvas.sidebar.setAsBackground'
+                ) | transloco
+              "
+              (click)="backgroundToggled.emit(object.id)">
+              <mat-icon>{{
+                object.isBackground ? 'flip_to_front' : 'wallpaper'
+              }}</mat-icon>
+            </button>
+          }
+          <button
+            mat-icon-button
+            appTooltipAriaLabel
+            class="object-action"
+            data-testid="object-delete-button"
+            [matTooltip]="'delete' | transloco"
+            (click)="deleted.emit(object.id)">
+            <mat-icon>delete</mat-icon>
+          </button>
+        </li>
+      }
+    }
+  </ul>
+} @empty {
+  <div class="empty-state" data-testid="objects-empty">
+    <p>{{ 'canvas.sidebar.noObjects' | transloco }}</p>
+    <p class="hint">{{ 'canvas.sidebar.noObjectsHint' | transloco }}</p>
+  </div>
+}

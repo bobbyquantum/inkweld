@@ -39,8 +39,12 @@ provider-neutral so OneDrive and S3-compatible stores can be added as adapters.
   sync pays one failed `PUT` plus one `MKCOL` per ancestor for every file.
   `ETag`/`OC-ETag` on a `PUT` response is only readable when the CORS layer
   exposes it; when it is missing the store falls back to a `PROPFIND` for the
-  version. Expect a first sync of a few hundred files to take minutes on a
-  server with slow round trips.
+  version. A web server that compresses an answer adds a suffix to its `ETag`
+  (`-gzip`, `-zstd`), which `normalizeEtag` takes off again: Nextcloud refuses
+  an `If-Match` that has it. Nextcloud sends no `Cache-Control`, so every
+  request goes out with `cache: 'no-store'`, or the browser would answer with
+  its own old copy for hours. Expect a first sync of a few hundred files to take
+  minutes on a server with slow round trips.
 
 ## Profiles on the device
 
@@ -196,7 +200,7 @@ Everything lives inside the provider app folder:
 /projects/<username>/<slug>/documents-2/<id>.yjs  prose documents (ITEM elements)
 /projects/<username>/<slug>/documents/<id>.yjs  the same from sync protocol 1: read, never written
 /projects/<username>/<slug>/worldbuilding/<id>.yjs
-/projects/<username>/<slug>/snapshots/<docId>/<snapshotId>.json  version history entries
+/projects/<username>/<slug>/snapshots/<id>/<snapshotId>.json  version history entries
 /projects/<username>/<slug>/media.json          media index: mime type, filename, size
 /projects/<username>/<slug>/media/<mediaId>     raw blob bytes
 ```
@@ -210,6 +214,11 @@ Usernames, slugs and ids become path segments through `safePathSegment`
 (`cloud-sync-layout.ts`), which throws on an empty segment, `.`, `..`, or one
 containing `/`, `\` or NUL, so a crafted id can't reach outside its project
 folder.
+
+Names must also be ones that Windows allows, so no colon, because a Nextcloud
+can be set to refuse any other. Earlier versions kept snapshots under
+`snapshots/<username>:<slug>:<id>/`. Those files stay there, and are found by
+their own id.
 
 ### The sync protocol marker
 
@@ -237,7 +246,8 @@ pass after updating uploads every document once.
 `manifest.json` is read before any project and written last in every full pass.
 Projects it doesn't list yet are also written to it before their upload, which
 can take minutes: a device that connects meanwhile then sees that the address is
-taken. Such an entry gets no card on other devices until the project's
+taken. If that fails, the pass leaves the new projects out and syncs the others.
+Such an entry gets no card on other devices until the project's
 `project.json` is there, which is uploaded last.
 It carries the provider account that owns the folder (`owner`), the author
 profiles that sync through this account (`profiles`), the project list with
@@ -248,6 +258,27 @@ as. Entries merge by key with
 last-writer-wins on `updatedAt`; a tombstone beats any edit made before the
 deletion. Writes use the provider's version tag for optimistic concurrency and
 re-merge on conflict.
+
+A project that was deleted must not come back by accident:
+
+- The tombstone gets into the manifest first, then the project's folder is
+  deleted, and only then does the device drop its own record of the deletion. A
+  sync that is cut short in between carries out the rest the next time. On a
+  full storage the manifest can't be written before something is deleted, so
+  the folder goes first there.
+- When the storage refuses to delete the folder, a new project at the same
+  address isn't synced, or it would get the old files. Everything else is.
+- The sync of a single project reads the manifest before it uploads anything,
+  and leaves out a project that was deleted on another device.
+- A project that is deleted while it is being synced is not uploaded any
+  further.
+- `LocalProjectService` dates a change or a deletion after the last change of
+  the project, which may come from a device whose clock is ahead.
+
+The other way round, a tombstone from a clock that is ahead must not remove a
+new project with the same address. A project that was started on this device and
+never synced can't be the one that was deleted, so it stays and gets a date just
+after the deletion.
 
 ## Sync algorithm
 
@@ -261,10 +292,23 @@ vector, and a Yjs snapshot, which also covers deletions.
    IndexedDB load).
 2. If the local snapshot differs from what the remote now holds, upload the
    full state. The state vector alone would miss an edit that only deletes.
-3. Media is content-addressed by id, so it is a set difference each way.
+   The upload names the version it is based on (`ifVersion`). When another
+   device has uploaded the same document since the files were listed, its state
+   is merged first, and the upload tried again up to twice. An empty `ifVersion`
+   says that the file wasn't listed and must still not exist. `project.json` is
+   uploaded in the same way.
+3. Media is content-addressed by id, so it is a set difference each way. The
+   files are uploaded before `media.json`, so a device can download one that
+   isn't described there yet. It then tells the type by the bytes, and takes
+   type and name from the index once they are in it. A device that knows more
+   about a file than the index completes the entry.
 4. Snapshots (version history) are immutable and keyed by UUID, so they are a
    set difference each way too. Deleting a snapshot is not propagated yet.
-5. `project.json` is last writer wins by `updatedDate`.
+5. `project.json` is last writer wins by `updatedDate`; of two versions with
+   the same date every device keeps the same one. The cover isn't in it: the
+   elements doc names it, and the device's own project record, which the
+   bookshelf shows, follows that. A device that only lists a project takes its
+   title, description and cover from the manifest.
 
 A device uploads the elements doc before the documents, so a worldbuilding
 element without a file may be one that another device has filled in and not
@@ -279,18 +323,49 @@ also adopts projects created elsewhere (as deactivated cards, downloading only
 the cover) and applies deletions both ways. Only activated projects are mirrored
 in full.
 
+### When a file fails
+
+One picture that is too large for the storage must not hold back the chapters
+that come after it. Each file is tried on its own
+(`CloudSyncAttemptsService.attempt`), and the pass goes on without one that
+failed:
+
+- The pass ends only when nothing else would work either: the provider wants a
+  pause or a new sign-in, or doesn't answer at all. An adapter throws
+  `RemoteFileError` for what concerns a single file. After any other error the
+  service lists the root folder to find out whether the storage still works.
+- `CloudSyncEngineService.failures` holds what each project went on without, and
+  `lastError` puts that into words. The status is `error` then as well, and an
+  empty `failures` means that the whole sync failed. The user menu names the
+  files by reason; the strip in the project shows only what that project is
+  missing (`problemsOf`).
+- `CloudSyncAttemptsService.upload` sends a file that failed again after one
+  minute, then after 2, 4 and so on up to 30 minutes, or as soon as its size
+  changes. "Sync now" tries everything at once.
+- A Yjs file or `project.json` that can't be read is replaced by what this device
+  has. If it has nothing, the file counts as failed.
+- The manifest keeps its entry for a project whose tree or details couldn't be
+  read, because the title and the cover aren't known then.
+- `syncProject` returns the failures too. The question before a project is
+  removed from the device names what the storage doesn't have.
+
 ## Nextcloud adapter
 
 `NextcloudRemoteStore` (`services/cloud-sync/nextcloud/`) maps the store
 contract onto plain WebDAV against `remote.php/dav/files/<loginName>/Inkweld/`:
 
-| Operation | WebDAV                                                                                                                                       |
-| --------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `list`    | `PROPFIND` `Depth: 1`, walked folder by folder when recursive                                                                                |
-| `stat`    | `PROPFIND` `Depth: 0`                                                                                                                        |
-| `get`     | `GET`; version is the `ETag`                                                                                                                 |
-| `put`     | `PUT`, with `If-Match` when `ifVersion` is given (412 = conflict); on 404 or 409 the parent folders are `MKCOL`ed and the write retried once |
-| `delete`  | `DELETE`; 404 is success                                                                                                                     |
+| Operation | WebDAV                                                                                                                                                                               |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `list`    | `PROPFIND` `Depth: 1`, walked folder by folder when recursive                                                                                                                        |
+| `stat`    | `PROPFIND` `Depth: 0`                                                                                                                                                                |
+| `get`     | `GET`; version is the `ETag`                                                                                                                                                         |
+| `put`     | `PUT`, with `If-Match` when `ifVersion` is given (412 = conflict), or after a `PROPFIND` when it is empty; on 404 or 409 the parent folders are `MKCOL`ed and the write retried once |
+| `delete`  | `DELETE`; 404 is success                                                                                                                                                             |
+
+A 401 means that the app password doesn't work any more, and disconnects the
+profile. A 403 (a folder shared read-only, or a rule for file names) is about
+the one path, like 413 (too large) and 507 (no space left): the adapter throws
+`RemoteFileError`. Only while connecting does a 403 count as a wrong password.
 
 Nextcloud disables `Depth: infinity` by default, which is why recursive
 listing walks. The layout is shallow (five levels at most) so this costs a
@@ -338,10 +413,10 @@ path to file:
 | --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Version tag     | `headRevisionId`, which only moves on content changes; `version` as fallback                                                                                                                                                                                                                                                                                                                                                                          |
 | Duplicate names | Drive allows them, so two devices creating one path at once leave two files. Everyone reads and writes the oldest (`createdTime`, then id); a successful write deletes the rest. The device that wrote a removed copy still has the data and re-pushes it when it sees the version move. Writes to one path are serialized on each device, and a path missing from the index is re-polled before creating, so a device never duplicates its own files |
-| `ifVersion`     | Drive v3 has no conditional update. The live version is fetched just before the write and compared; a write landing in between is not detected, which the manifest merge tolerates                                                                                                                                                                                                                                                                    |
+| `ifVersion`     | Drive v3 has no conditional update. The live version is fetched just before the write and compared; a write landing in between is not detected, which merging tolerates                                                                                                                                                                                                                                                                               |
 | Uploads         | Multipart (create) or media (update) up to 5 MB; larger bodies use a resumable session sent in one `PUT`                                                                                                                                                                                                                                                                                                                                              |
 | Folder delete   | Every file whose name has the folder prefix, four at a time                                                                                                                                                                                                                                                                                                                                                                                           |
-| Errors          | 401 → `RemoteReauthRequiredError` (the token is marked expired, so sync pauses and the next request renews it; never a disconnect); 429 or 403 `rateLimitExceeded`/`userRateLimitExceeded` → `RemoteRateLimitError` (Retry-After, else 10 s); 404 → `RemoteFileNotFoundError`                                                                                                                                                                         |
+| Errors          | 401 → `RemoteReauthRequiredError` (the token is marked expired, so sync pauses and the next request renews it; never a disconnect); 429 or 403 `rateLimitExceeded`/`userRateLimitExceeded` → `RemoteRateLimitError` (Retry-After, else 10 s); 404 → `RemoteFileNotFoundError`; 403 `storageQuotaExceeded` → `RemoteFileError` ('storageFull')                                                                                                         |
 
 Specs run against `FakeGoogleDrive` (`services/cloud-sync/testing/`), an
 in-memory imitation of the endpoints the store calls.
@@ -427,8 +502,9 @@ origin and must be registered with the provider exactly.
 1. Add the id to `CloudProvider` in `storage-context.service.ts`.
 2. Implement `RemoteStore` (`list`, `stat`, `get`, `put`, `delete`) for the
    provider's API, mapping its errors to `RemoteFileNotFoundError`,
-   `RemoteAuthError`, `RemoteConflictError` and `RemoteRateLimitError`, and
-   return it from `CloudSyncConnectService.createStore`.
+   `RemoteAuthError`, `RemoteConflictError`, `RemoteRateLimitError` and, for a
+   refusal of one file, `RemoteFileError`, and return it from
+   `CloudSyncConnectService.createStore`.
 3. Add the OAuth pieces to `CloudSyncConnectService` (the authorize URL in
    `beginAuthorization`, `exchangeCode`, `describeAccount`, token refresh) and
    list the provider in

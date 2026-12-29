@@ -61,6 +61,31 @@ export function hasCommandModifier(spec: string): boolean {
   return parsed.mod || parsed.ctrl || parsed.meta || parsed.alt;
 }
 
+/** A letter of another alphabet than the Latin one. */
+const FOREIGN_LETTER = /^(?=\p{L})[^\p{Script=Latin}\p{Script=Common}]$/u;
+
+const BRACKET_CODES: Readonly<Record<string, string>> = {
+  BracketLeft: '[',
+  BracketRight: ']',
+};
+
+/**
+ * The key of an event, as shortcuts name it (letters lowercase).
+ *
+ * A Cyrillic, Greek or Hebrew keyboard reports its own letters, also while
+ * Ctrl is held. Such a key counts as the one that a Latin keyboard has in its
+ * place, as it does for the shortcuts of the browser and of the editor. With
+ * Alt a Mac types signs such as π, which are no keys of their own.
+ */
+export function shortcutKey(event: KeyboardEvent): string {
+  const { key, code } = event;
+  if (!event.altKey && FOREIGN_LETTER.test(key)) {
+    if (code.startsWith('Key')) return code.slice(3).toLowerCase();
+    return BRACKET_CODES[code] ?? key;
+  }
+  return key.length === 1 ? key.toLowerCase() : key;
+}
+
 /**
  * Whether a keyboard event is the given shortcut.
  *
@@ -86,8 +111,7 @@ export function matchesShortcut(
   if (!bare && event.shiftKey !== parsed.shift) {
     return false;
   }
-  const eventKey = event.key.length === 1 ? event.key.toLowerCase() : event.key;
-  return eventKey === parsed.key;
+  return shortcutKey(event) === parsed.key;
 }
 
 const MAC_MODIFIER_LABELS = {

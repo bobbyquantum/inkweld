@@ -54,7 +54,9 @@ reverse proxy in front of Nextcloud for the `/remote.php/dav/` path:
 `Access-Control-Allow-Methods: GET, PUT, DELETE, PROPFIND, MKCOL, OPTIONS`,
 `Access-Control-Allow-Headers: Authorization, Content-Type, Depth, If-Match, X-Requested-With`,
 `Access-Control-Expose-Headers: ETag, OC-ETag, Last-Modified`, and an immediate
-`204` reply to `OPTIONS` preflight requests. The app is less error-prone.
+`204` reply to `OPTIONS` preflight requests. Add them to error answers too (in
+nginx with `always`), or Inkweld can't tell why a file was refused. The app is
+less error-prone.
 :::
 
 :::note[Installed app and desktop]
@@ -106,6 +108,21 @@ it is shown under **Personal settings → Personal info**.
 
 **Two-factor authentication** is not a problem. App passwords bypass it by
 design, which is another reason to use one instead of your real password.
+
+## If a file isn't synced
+
+The user menu says **Cloud Sync · not everything is synced**, and names the file
+and the reason. Everything else is synced as usual.
+
+- **"The file is too large for your cloud storage"**: the server, or a proxy in
+  front of it, limits the size of an upload. Ask whoever runs it to raise the
+  limit, or use a smaller picture.
+- **"Your cloud storage is full"**: free some space in Nextcloud, or ask for a
+  larger quota.
+- **"Your cloud storage doesn't allow it"**: the server has a rule against this
+  file, or the `Inkweld` folder is shared with you read-only.
+
+Then press **Sync now**.
 
 ## What Inkweld can see
 

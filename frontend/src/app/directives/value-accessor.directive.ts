@@ -13,12 +13,12 @@ import { type ControlValueAccessor, NG_VALUE_ACCESSOR } from '@angular/forms';
 /**
  * Binds a plain value to a third-party ControlValueAccessor, without a form.
  *
- * Some libraries -- `ngx-input-color` and `ngx-input-gradient` here -- expose
- * their value *only* through the `ControlValueAccessor` contract: no value
- * input, no value event, just `writeValue` and `registerOnChange`. Reaching
- * them used to mean dragging in `ngModel`, and with it a whole standalone form
- * control, a validator pipeline and `NgControlStatus`'s host classes, purely to
- * move one string in each direction.
+ * Some libraries -- `ngx-input-color` here -- expose their value *only* through
+ * the `ControlValueAccessor` contract: no value input, no value event, just
+ * `writeValue` and `registerOnChange`. Reaching them used to mean dragging in
+ * `ngModel`, and with it a whole standalone form control, a validator pipeline
+ * and `NgControlStatus`'s host classes, purely to move one string in each
+ * direction.
  *
  * This directive talks to the accessor directly instead: it injects whatever
  * `NG_VALUE_ACCESSOR` the host element provides and drives it from a signal
@@ -36,17 +36,17 @@ import { type ControlValueAccessor, NG_VALUE_ACCESSOR } from '@angular/forms';
  * The `ControlValueAccessor` contract says `writeValue` must not raise a
  * change. These accessors raise one anyway, from inside `writeValue` itself.
  * That is not merely noisy: a value the accessor cannot represent comes back
- * as its own fallback -- black for a colour picker, a *random* gradient for a
- * gradient designer -- and a host that trusts its own change output will
- * persist that fallback as though the user had chosen it. So a report caused
- * by a write we initiated is dropped ({@link writing}), and only what the user
- * does reaches {@link appValueChange}.
+ * as its own fallback -- black for a colour picker -- and a host that trusts
+ * its own change output will persist that fallback as though the user had
+ * chosen it. So a report caused by a write we initiated is dropped
+ * ({@link writing}), and only what the user does reaches
+ * {@link appValueChange}.
  *
  * Separately, {@link accessorValue} tracks what the accessor last told us it
  * holds, and a write that matches is skipped -- otherwise a value round-tripping
  * back from the host would be written again and the accessor would rebuild its
- * state underneath whatever the user is doing (for a gradient, fresh stop ids
- * mid-drag). This mirrors how `NgModel` compares against its own view model.
+ * state underneath whatever the user is doing. This mirrors how `NgModel`
+ * compares against its own view model.
  */
 @Directive({
   selector: '[appValue]',

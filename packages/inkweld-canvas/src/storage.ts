@@ -24,6 +24,7 @@ import {
   isBackgroundImage,
   withMissingLayers,
 } from './model';
+import { readStoredEntries, readStoredEntry } from './stored-values';
 
 /** The Yjs constructors a writer needs. */
 export type YjsConstructors = Pick<typeof YjsTypes, 'Map' | 'Array'>;
@@ -54,11 +55,15 @@ function readPageSettings(
 
 /** Read a canvas's shared map into plain objects, in z-order. */
 export function readCanvasMap(canvas: YjsTypes.Map<unknown>): CanvasContents {
-  const layers = parseJson<CanvasLayer[]>(canvas.get('layers'), []);
+  const layers = readStoredEntries<CanvasLayer>(
+    parseJson<unknown>(canvas.get('layers'), []),
+  );
   const page = readPageSettings(canvas);
   // Docs predating frames have no 'frames' key — absent, not empty.
   const frames = canvas.has('frames')
-    ? parseJson<CanvasFrame[]>(canvas.get('frames'), [])
+    ? readStoredEntries<CanvasFrame>(
+        parseJson<unknown>(canvas.get('frames'), []),
+      )
     : undefined;
   const objectsMap = canvas.get('objects') as YjsTypes.Map<string> | undefined;
   const order = (
@@ -73,10 +78,12 @@ export function readCanvasMap(canvas: YjsTypes.Map<unknown>): CanvasContents {
 
   const seen = new Set<string>();
   const objects: CanvasObject[] = [];
+  const readObject = (raw: unknown): CanvasObject | null =>
+    readStoredEntry<CanvasObject>(parseJson<unknown>(raw, null));
 
   for (const id of order ?? []) {
     if (seen.has(id)) continue;
-    const object = parseJson<CanvasObject | null>(objectsMap.get(id), null);
+    const object = readObject(objectsMap.get(id));
     if (!object) continue;
     seen.add(id);
     objects.push(object);
@@ -86,7 +93,7 @@ export function readCanvasMap(canvas: YjsTypes.Map<unknown>): CanvasContents {
   // on the canvas — better at the top than invisible.
   for (const [id, raw] of objectsMap) {
     if (seen.has(id)) continue;
-    const object = parseJson<CanvasObject | null>(raw, null);
+    const object = readObject(raw);
     if (object) objects.push(object);
   }
 

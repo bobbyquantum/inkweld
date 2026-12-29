@@ -2,7 +2,12 @@ import { inject, Injectable } from '@angular/core';
 import { mapSequential } from '@inkweld/async';
 import { type Project } from '@inkweld/index';
 import { TranslocoService } from '@jsverse/transloco';
+import { CloudSyncAttemptsService } from '@services/cloud-sync/cloud-sync-attempts.service';
 import { CloudSyncEngineService } from '@services/cloud-sync/cloud-sync-engine.service';
+import {
+  isUnsent,
+  nameFailures,
+} from '@services/cloud-sync/cloud-sync-failures';
 import { projectJsonPath } from '@services/cloud-sync/cloud-sync-layout';
 import { CloudSyncStateService } from '@services/cloud-sync/cloud-sync-state.service';
 import { LoggerService } from '@services/core/logger.service';
@@ -51,6 +56,7 @@ export class LocalCopyCheckService {
   private readonly projectUpload = inject(ProjectUploadService);
   private readonly publishedFiles = inject(PublishedFilesService);
   private readonly cloudSync = inject(CloudSyncEngineService);
+  private readonly cloudSyncAttempts = inject(CloudSyncAttemptsService);
   private readonly cloudSyncState = inject(CloudSyncStateService);
   private readonly transloco = inject(TranslocoService);
   private readonly logger = inject(LoggerService);
@@ -158,12 +164,17 @@ export class LocalCopyCheckService {
     // The latest edits wait for a timer. Left alone, it would go off after
     // the deletion and download the project again.
     await this.cloudSync.flushDirty();
+    this.cloudSyncAttempts.retryAll();
     // Sequential: the engine syncs one project at a time.
     return mapSequential(projects, async project => {
       onProgress(`${project.title}: ${step}`);
-      const reached = await this.cloudSync.syncProject(project.projectKey);
-      const missing = reached ? [] : [await this.notInCloud(project)];
-      return { ...project, reached, missing };
+      const { isDone, failures } = await this.cloudSync.syncProject(
+        project.projectKey
+      );
+      const missing = isDone
+        ? nameFailures(this.transloco, failures.filter(isUnsent))
+        : [await this.notInCloud(project)];
+      return { ...project, reached: isDone, missing };
     });
   }
 

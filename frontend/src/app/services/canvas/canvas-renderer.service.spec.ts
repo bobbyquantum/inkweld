@@ -1,9 +1,11 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { buildInkOutline } from '@inkweld/canvas';
 import type {
   CanvasFrame,
   CanvasImage,
   CanvasLayer,
+  CanvasObject,
   CanvasPath,
   CanvasPin,
   CanvasShape,
@@ -26,6 +28,7 @@ import {
 } from 'vitest';
 
 import { makeCanvas2dStub } from '../../../testing/canvas-2d-stub';
+import { pullHandle } from '../../../testing/pull-handle';
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
 import { CanvasService } from './canvas.service';
 import type { CanvasNodeHandlers } from './canvas-renderer.service';
@@ -110,6 +113,7 @@ const makeLayer = (overrides: Partial<CanvasLayer> = {}): CanvasLayer => ({
 const makeHandlers = (): CanvasNodeHandlers => ({
   onSelect: vi.fn(),
   onSelectKonvaNode: vi.fn(),
+  onGestureCancel: vi.fn(),
   onDragEnd: vi.fn(),
   onTransformEnd: vi.fn(),
   onDblClickText: vi.fn(),
@@ -490,7 +494,7 @@ describe('CanvasRendererService', () => {
           node as unknown as { _setTextData(): void },
           '_setTextData'
         );
-        expect(load).toHaveBeenCalledWith('normal bold 20px "Lato"');
+        expect(load).toHaveBeenCalledWith("normal bold 20px 'Lato'");
 
         arrive([{} as FontFace]);
         await Promise.resolve();
@@ -597,23 +601,6 @@ describe('CanvasRendererService', () => {
       );
     });
 
-    it('never makes background images draggable', () => {
-      const calls: unknown[] = [];
-      const node = {
-        position: () => {},
-        rotation: () => {},
-        scale: () => {},
-        visible: () => {},
-        opacity: () => {},
-        draggable: (v: boolean) => calls.push(v),
-      } as unknown as Konva.Node;
-      CanvasRendererService.applyCommonAttrs(
-        node,
-        makeImage({ isBackground: true, locked: false })
-      );
-      expect(calls).toEqual([false]);
-    });
-
     it('distinguishes background from regular images', () => {
       expect(CanvasRendererService.getObjectStructure(makeImage())).not.toBe(
         CanvasRendererService.getObjectStructure(
@@ -665,6 +652,20 @@ describe('CanvasRendererService', () => {
       expect(attrs.stroke).toBeUndefined();
       expect(attrs.strokeWidth).toBe(0);
       expect(attrs.points.length).toBeGreaterThan(4);
+    });
+
+    it('smooths pressure ink before it is outlined, and not once more', () => {
+      const bend = { points: [0, 0, 50, 50, 100, 0], pressures: [1, 0.4, 1] };
+      const attrs = CanvasRendererService.pathAttrs(
+        makePath({ ...bend, strokeWidth: 8, tension: 0.35 })
+      );
+      expect(attrs.points).toEqual(
+        buildInkOutline(bend.points, bend.pressures, 8, 0.35)
+      );
+      expect(attrs.points).not.toEqual(
+        buildInkOutline(bend.points, bend.pressures, 8)
+      );
+      expect(attrs.tension).toBe(0);
     });
   });
 
@@ -776,6 +777,21 @@ describe('CanvasRendererService', () => {
       );
       expect(group.findOne('.linkBadge')).toBeDefined();
       expect(group.findOne('.linkIcon')).toBeDefined();
+    });
+
+    it('writes the name of the pin under its marker', () => {
+      const group = CanvasRendererService.createPinNode(makePin(), {});
+      const label = group.findOne<Konva.Text>('.pinLabel')!;
+      expect(label.text()).toBe('Pin 1');
+      expect(label.y()).toBeGreaterThan(12);
+    });
+
+    it('has no text for a pin without a name', () => {
+      const group = CanvasRendererService.createPinNode(
+        makePin({ label: ' ' }),
+        {}
+      );
+      expect(group.findOne('.pinLabel')).toBeUndefined();
     });
   });
 
@@ -1244,6 +1260,29 @@ describe('CanvasRendererService', () => {
         expect(service.konvaNodes.get('o2')!.x()).toBe(70);
       });
 
+      it('leaves the side of a text where the pointer holds it', () => {
+        sync({ ...text, width: 200 });
+        const words = node as Konva.Text;
+        expect(words.width()).toBe(200);
+        service.transformer!.nodes([node]);
+        const transforming = vi
+          .spyOn(service.transformer!, 'isTransforming')
+          .mockReturnValue(true);
+        words.width(300);
+
+        sync({ ...text, width: 200, fill: '#ff0000' });
+        expect(words.width()).toBe(300);
+        expect(words.fill()).toBe('#ff0000');
+
+        // A second finger ended the gesture
+        service.putBack({ ...text, width: 200 });
+        expect(words.width()).toBe(200);
+
+        transforming.mockReturnValue(false);
+        sync(text);
+        expect(words.getAttrs().width).toBeUndefined();
+      });
+
       it('puts an object back that was locked under the pointer', () => {
         node.startDrag();
         node.position({ x: 150, y: 160 });
@@ -1252,6 +1291,29 @@ describe('CanvasRendererService', () => {
         expect(node.isDragging()).toBe(false);
         expect(node.position()).toEqual({ x: text.x, y: text.y });
         expect(handlers.onDragEnd).toHaveBeenCalledWith('o1', text.x, text.y);
+      });
+
+      it.each(['dragend', 'transformend'])(
+        'keeps nothing of a gesture that a second finger ended (%s)',
+        end => {
+          node.setAttrs({ x: 150, scaleX: 2, rotation: 45 });
+          node.fire(end, { evt: new Event('touchcancel') });
+
+          expect(handlers.onDragEnd).not.toHaveBeenCalled();
+          expect(handlers.onTransformEnd).not.toHaveBeenCalled();
+          expect(handlers.onGestureCancel).toHaveBeenCalledWith('o1');
+
+          service.putBack(text);
+          expect(node.getAttrs()).toMatchObject({
+            x: text.x,
+            scaleX: text.scaleX,
+            rotation: text.rotation,
+          });
+        }
+      );
+
+      it('has nothing to put back when the object is gone', () => {
+        expect(() => service.putBack(makePath({ id: 'gone' }))).not.toThrow();
       });
     });
 
@@ -1273,6 +1335,26 @@ describe('CanvasRendererService', () => {
       expect(after).toBe(before);
       expect(after.stroke()).toBe('#ff0000');
       expect(after.strokeWidth()).toBe(9);
+    });
+
+    it('works out the ink of a stroke only when the stroke has changed', () => {
+      const layer = makeLayer();
+      const thin = makePath({ pressures: [0.5, 1, 0.5] });
+      const thick = { ...thin, strokeWidth: 9 };
+      const handlers = makeHandlers();
+      service.initStage(container, [layer], [thin], null, handlers);
+      const node = service.konvaNodes.get('o1') as Konva.Line;
+      const shown = (obj: CanvasObject) => {
+        service.syncKonvaFromConfig([layer], [obj], null, handlers);
+        return node.points();
+      };
+      const thinInk = node.points();
+
+      expect(shown(thin)).toBe(thinInk);
+      const thickInk = shown(thick);
+      expect(thickInk).not.toEqual(thinInk);
+      // As after an undo
+      expect(shown(thin)).toEqual(thinInk);
     });
 
     it('keeps the image node across edits so it does not reload', () => {
@@ -1388,6 +1470,25 @@ describe('CanvasRendererService', () => {
       expect(service.konvaNodes.get('o1')!.opacity()).toBe(0.4);
     });
 
+    it('fades a layer as a whole, not its objects', () => {
+      const layer = makeLayer({ opacity: 0.6 });
+      const handlers = makeHandlers();
+      service.initStage(container, [layer], [makeText()], null, handlers);
+      const shown = () =>
+        service.konvaLayers.get('L1')!.getNativeCanvasElement().style.opacity;
+      expect(shown()).toBe('0.6');
+
+      service.syncKonvaFromConfig(
+        [{ ...layer, opacity: 0.25 }],
+        [makeText()],
+        null,
+        handlers
+      );
+
+      expect(shown()).toBe('0.25');
+      expect(service.konvaNodes.get('o1')!.getAbsoluteOpacity()).toBe(1);
+    });
+
     it('mirrors object array order into z-order', () => {
       const layer = makeLayer();
       const a = makeText({ id: 'a' });
@@ -1427,6 +1528,81 @@ describe('CanvasRendererService', () => {
 
       service.setContentInteractive(true);
       expect(service.konvaLayers.get('L1')!.listening()).toBe(true);
+    });
+
+    describe('what the pointer moves', () => {
+      const layer = makeLayer();
+      const text = makeText({ id: 'text' });
+      const objects = [
+        text,
+        makePin({ id: 'pin' }),
+        makePath({ id: 'locked', locked: true }),
+        makeImage({ id: 'backdrop', isBackground: true }),
+      ];
+      const draggable = () =>
+        [...service.konvaNodes]
+          .filter(([, node]) => node.draggable())
+          .map(([id]) => id);
+
+      it('is every object that is neither locked nor a backdrop', () => {
+        service.initStage(container, [layer], objects, null, makeHandlers());
+        expect(draggable()).toEqual(['text', 'pin']);
+
+        service.syncKonvaFromConfig(
+          [layer],
+          objects.map(o => ({ ...o, locked: o.id === 'text' })),
+          null,
+          makeHandlers()
+        );
+        expect(draggable()).toEqual(['pin', 'locked']);
+      });
+
+      it('is nothing with the Pan tool, also after a change by others', () => {
+        const handlers = makeHandlers();
+        service.initStage(container, [layer], objects, null, handlers);
+
+        service.setContentMovable(false);
+        expect(draggable()).toEqual([]);
+        // A click still selects, and a double click still opens a link.
+        expect(service.konvaLayers.get('L1')!.listening()).toBe(true);
+        expect(service.annotationsLayer!.listening()).toBe(true);
+
+        const changed = { ...text, fill: '#ff0000' };
+        const added = makePath({ id: 'added' });
+        service.syncKonvaFromConfig(
+          [layer],
+          [changed, ...objects.slice(1), added],
+          null,
+          handlers
+        );
+        service.putBack(changed);
+        expect(draggable()).toEqual([]);
+
+        service.setContentMovable(true);
+        expect(draggable()).toEqual(['text', 'pin', 'added']);
+      });
+
+      it('leaves out the handles while a stroke or a pan can start there', () => {
+        service.initStage(container, [layer], objects, null, makeHandlers());
+        service.syncFrames([makeFrame()], frameOpts());
+        service.setFrameEditing('F1', vi.fn());
+        const handles = () => [
+          service.selectionLayer!.listening(),
+          service.framesLayer!.listening(),
+        ];
+        expect(handles()).toEqual([true, true]);
+
+        service.setContentInteractive(false);
+        expect(handles()).toEqual([false, false]);
+        service.setContentInteractive(true);
+        service.setContentMovable(false);
+        expect(handles()).toEqual([false, false]);
+        service.setContentMovable(true);
+        expect(handles()).toEqual([true, true]);
+
+        service.setFrameEditing(null);
+        expect(handles()).toEqual([true, false]);
+      });
     });
 
     it('keeps locked layers unlistening when interactivity returns', () => {
@@ -1681,6 +1857,20 @@ describe('CanvasRendererService', () => {
       expect(rect.scaleX()).toBe(1);
     });
 
+    it('puts a frame back when a second finger ends the drag', () => {
+      service.initStage(container, [makeLayer()], [], null, makeHandlers());
+      service.syncFrames([makeFrame()], frameOpts());
+      const onChange = vi.fn();
+      service.setFrameEditing('F1', onChange);
+      const rect = service.framesLayer!.findOne<Konva.Rect>('.frameRect')!;
+
+      rect.position({ x: 10, y: 5 });
+      rect.fire('dragend', { evt: new Event('touchcancel') });
+
+      expect(onChange).not.toHaveBeenCalled();
+      expect(rect.position()).toEqual({ x: 0, y: 0 });
+    });
+
     it('editing frames are grabbed by their border only', () => {
       service.initStage(container, [makeLayer()], [], null, makeHandlers());
       service.syncFrames([makeFrame()], frameOpts());
@@ -1780,6 +1970,136 @@ describe('CanvasRendererService', () => {
       expect(service.transformer!.nodes()).toEqual([]);
     });
 
+    describe('handles', () => {
+      const CORNERS = ['bottom-left', 'bottom-right', 'top-left', 'top-right'];
+      const SIDES = ['bottom-center', 'middle-left', 'middle-right'];
+      const ALL = [...CORNERS, ...SIDES, 'rotater', 'top-center'].sort();
+      const TURNABLE = [...CORNERS, 'rotater'].sort();
+
+      const rect = (id: string, overrides: Partial<CanvasShape> = {}) => ({
+        ...makeShape('rect'),
+        id,
+        ...overrides,
+      });
+
+      /** Draw the canvas and select objects on it. */
+      function select(
+        objects: CanvasShape[],
+        { layers = [makeLayer()], ids = objects.map(o => o.id) } = {}
+      ): Konva.Node[] {
+        const handlers = makeHandlers();
+        service.initStage(container, layers, objects, null, handlers);
+        const nodes = ids.map(id => service.konvaNodes.get(id)!);
+        service.attachHandles(nodes);
+        return nodes;
+      }
+
+      const shown = () =>
+        service
+          .transformer!.find('._anchor')
+          .filter(handle => handle.visible())
+          .map(handle => handle.name().split(' ')[0])
+          .sort();
+
+      it('are all there for one object, also for a turned one', () => {
+        expect(select([rect('a')])).toEqual(service.transformer!.nodes());
+        expect(shown()).toEqual(ALL);
+        service.destroyStage();
+
+        select([rect('a', { rotation: 30 })]);
+        expect(shown()).toEqual(ALL);
+      });
+
+      it.each([
+        ['locked itself', { locked: true }, {}],
+        ['on a locked layer', {}, { locked: true }],
+        ['on a hidden layer', {}, { visible: false }],
+      ])('are missing around an object %s', (_, object, layer) => {
+        const nodes = select([rect('a', object)], {
+          layers: [makeLayer(layer)],
+        });
+        expect(service.transformer!.nodes()).toEqual(nodes);
+        expect(shown()).toEqual([]);
+      });
+
+      it('go when the layer is locked, and come back', () => {
+        const [node] = select([rect('a')]);
+        const sync = (locked: boolean) =>
+          service.syncKonvaFromConfig(
+            [makeLayer({ locked })],
+            [rect('a')],
+            'a',
+            makeHandlers()
+          );
+
+        sync(true);
+        expect(shown()).toEqual([]);
+        expect(service.transformer!.nodes()).toEqual([node]);
+
+        sync(false);
+        expect(shown()).toEqual(ALL);
+      });
+
+      it('move no locked object along with the rest', () => {
+        const [free, locked, onLockedLayer] = select(
+          [
+            rect('free'),
+            rect('locked', { locked: true }),
+            rect('beneath', { layerId: 'L2' }),
+          ],
+          { layers: [makeLayer(), makeLayer({ id: 'L2', locked: true })] }
+        );
+        expect(service.transformer!.nodes()).toEqual([free]);
+
+        free.startDrag();
+        free.position({ x: 110, y: 120 });
+        // Konva pulls the rest of the selection along.
+        free.fire('dragmove');
+        free.stopDrag();
+        for (const node of [locked, onLockedLayer]) {
+          expect(node.position()).toEqual({ x: 10, y: 20 });
+        }
+      });
+
+      it('stay as they are while the same objects are selected', () => {
+        const nodes = select([rect('a'), rect('b')]);
+        const attach = vi.spyOn(service.transformer!, 'nodes');
+        const layOut = vi.spyOn(service.transformer!, 'update');
+        service.attachHandles([...nodes].reverse());
+
+        expect(attach.mock.calls.filter(([list]) => list)).toEqual([]);
+        expect(layOut).not.toHaveBeenCalled();
+      });
+
+      it.each([
+        ['upright', 0, ALL],
+        ['on its side', 90, ALL],
+        ['on its side, but for a rounding', 90.0000001, ALL],
+        ['on its head', -180, ALL],
+        ['turned', 30, TURNABLE],
+        ['turned a little', 1, TURNABLE],
+      ])('of a group with one that is %s', (_, rotation, handles) => {
+        select([rect('a'), rect('b', { rotation })]);
+        expect(shown()).toEqual(handles);
+      });
+
+      it('change nothing that a canvas could not store', () => {
+        const nodes = select([
+          rect('a'),
+          rect('b', { x: 300, y: 200, rotation: 30 }),
+        ]);
+        pullHandle(service.transformer!, 'bottom-right', 200, 90);
+
+        for (const node of nodes) {
+          expect(node.scaleX()).toBeGreaterThan(1.2);
+          expect(node.scaleY()).toBeCloseTo(node.scaleX());
+          expect(node.skewX()).toBeCloseTo(0);
+          expect(node.skewY()).toBeCloseTo(0);
+        }
+        expect(nodes[1].rotation()).toBeCloseTo(30);
+      });
+    });
+
     it('opens the linked element on double-click for pins and shapes', () => {
       const handlers = makeHandlers();
       handlers.onOpenLinkedObject = vi.fn();
@@ -1794,6 +2114,40 @@ describe('CanvasRendererService', () => {
       service.konvaNodes.get('p1')!.fire('dblclick');
       service.konvaNodes.get('s1')!.fire('dblclick');
       expect(handlers.onOpenLinkedObject).toHaveBeenCalledTimes(2);
+    });
+
+    it('follows the name of a pin, and centres each new one', () => {
+      // The stand-in for a canvas has no letters to measure
+      vi.spyOn(Konva.Text.prototype, 'getTextWidth').mockImplementation(
+        function (this: Konva.Text) {
+          return this.text().length * 6;
+        }
+      );
+      const handlers = makeHandlers();
+      const show = (label: string) => {
+        service.syncKonvaFromConfig(
+          [makeLayer()],
+          [makePin({ id: 'p1', label })],
+          null,
+          handlers
+        );
+        const group = service.konvaNodes.get('p1') as Konva.Group;
+        return group.find<Konva.Text>('.pinLabel');
+      };
+      service.initStage(container, [makeLayer()], [], null, handlers);
+      const [first] = show('Town');
+      expect(first.offsetX()).toBe(12);
+      const node = service.konvaNodes.get('p1');
+
+      const [renamed, ...more] = show('The Old Harbour');
+      expect(more).toEqual([]);
+      expect(renamed.text()).toBe('The Old Harbour');
+      expect(renamed.offsetX()).toBe(45);
+      expect(renamed).toBe(first);
+      expect(service.konvaNodes.get('p1')).toBe(node);
+
+      expect(show('')).toEqual([]);
+      expect(show('Back')[0].text()).toBe('Back');
     });
 
     it('leaves the selection and the page alone for the right button', () => {
@@ -1857,6 +2211,69 @@ describe('CanvasRendererService', () => {
       expect(service.previewLayer!.findOne('.linkHoverLabel')).toBeUndefined();
     });
 
+    describe('the name of what the pointer is on', () => {
+      const layers = [makeLayer(), makeLayer({ id: 'L2', order: 1 })];
+      const linkedElementId = 'el-1';
+      const region = { ...makeShape('rect'), id: 'r1', layerId: 'L2' };
+      const pin = makePin({ id: 'p1', linkedElementId: 'el-2' });
+      const objects = [{ ...region, linkedElementId }, pin];
+      let handlers: CanvasNodeHandlers;
+
+      /** The name that is shown, and the pointer's shape. */
+      const shown = () => [
+        service
+          .previewLayer!.find<Konva.Label>('.linkHoverLabel')
+          .map(label => label.getText().text())
+          .join(),
+        container.style.cursor,
+      ];
+      const sync = (to: CanvasLayer[], what: CanvasObject[]) =>
+        service.syncKonvaFromConfig(to, what, null, handlers);
+
+      afterEach(() => {
+        vi.useRealTimers();
+      });
+
+      beforeEach(() => {
+        handlers = {
+          ...makeHandlers(),
+          getElementName: id => (id === 'el-1' ? 'Veyra' : 'Harbour'),
+        };
+        service.initStage(container, layers, objects, null, handlers);
+        service.stage!.setPointersPositions({ clientX: 10, clientY: 10 });
+      });
+
+      it('stays while the object is there', () => {
+        service.konvaNodes.get('r1')!.fire('mouseenter');
+        sync(layers, [{ ...objects[0], x: 90 }]);
+        expect(shown()).toEqual(['Veyra', 'pointer']);
+      });
+
+      it.each([
+        ['the object', layers, [pin]],
+        ['its layer', layers.slice(0, 1), objects],
+        ['its link', layers, [region, pin]],
+      ])('goes with %s', (_, nextLayers, nextObjects) => {
+        service.konvaNodes.get('r1')!.fire('mouseenter');
+        expect(shown()).toEqual(['Veyra', 'pointer']);
+
+        sync(nextLayers, nextObjects);
+        expect(shown()).toEqual(['', '']);
+      });
+
+      it('stays for a moment after a tap, also when the one before is over', () => {
+        vi.useFakeTimers();
+        service.konvaNodes.get('r1')!.fire('tap');
+        vi.advanceTimersByTime(1000);
+        service.konvaNodes.get('p1')!.fire('tap');
+        vi.advanceTimersByTime(1000);
+        expect(shown()[0]).toBe('Harbour');
+
+        vi.advanceTimersByTime(500);
+        expect(shown()[0]).toBe('');
+      });
+    });
+
     it('applies solid, linear and radial shape fills', () => {
       service.initStage(container, [makeLayer()], [], null, makeHandlers());
 
@@ -1889,6 +2306,24 @@ describe('CanvasRendererService', () => {
       CanvasRendererService.applyShapeFill(node, solid);
       expect(node.fillPriority()).toBe('color');
       expect(node.fillLinearGradientColorStops()).toBeUndefined();
+    });
+
+    it('hands Konva only colours that a canvas can read', () => {
+      // One that it can't would stop the whole layer from being drawn.
+      const flag: CanvasShape = {
+        ...makeShape('rect'),
+        fill: 'linear-gradient(90deg, #002395 0% 50%, 60%, #ffff00000 70%, rgb(255 0 0 / 50%))',
+      };
+      const node = CanvasRendererService.createShapeNode(flag, {});
+      expect(node.fillPriority()).toBe('linear-gradient');
+      expect(node.fillLinearGradientColorStops()).toEqual([
+        0,
+        '#002395',
+        0.5,
+        '#002395',
+        1,
+        'rgba(255, 0, 0, 0.5)',
+      ]);
     });
 
     it('background images are non-listening and sort below their siblings', () => {
@@ -1936,7 +2371,40 @@ describe('CanvasRendererService', () => {
       service.initStage(container, [layer], [obj], null, handlers);
       const node = service.konvaNodes.get('o1')!;
       node.fire('transformend');
-      expect(handlers.onTransformEnd).toHaveBeenCalled();
+      expect(handlers.onTransformEnd).toHaveBeenCalledWith('o1', {
+        x: 10,
+        y: 20,
+        scaleX: 1,
+        scaleY: 1,
+        rotation: 0,
+      });
+    });
+
+    it('tells the new width of a text whose side was moved', () => {
+      const handlers = makeHandlers();
+      const texts = [makeText(), makeText({ id: 'o2' })];
+      service.initStage(container, [makeLayer()], texts, null, handlers);
+      const [node, other] = ['o1', 'o2'].map(
+        id => service.konvaNodes.get(id) as Konva.Text
+      );
+      node.width(320);
+      const transformer = service.transformer!;
+      vi.spyOn(transformer, 'getActiveAnchor').mockReturnValue('middle-left');
+
+      transformer.nodes([node]);
+      node.fire('transformend');
+      expect(handlers.onTransformEnd).toHaveBeenLastCalledWith(
+        'o1',
+        expect.objectContaining({ width: 320 })
+      );
+
+      // The sides of several objects scale them all, texts too
+      transformer.nodes([node, other]);
+      node.fire('transformend');
+      expect(handlers.onTransformEnd).toHaveBeenLastCalledWith(
+        'o1',
+        expect.not.objectContaining({ width: 320 })
+      );
     });
   });
 });

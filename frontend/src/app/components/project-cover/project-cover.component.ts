@@ -15,7 +15,7 @@ import {
 import { type Project } from '@inkweld/index';
 import { TranslocoModule } from '@jsverse/transloco';
 import { isLocalOrCloudMode } from '@services/core/storage-context.service';
-import { encodePathSegment } from '@utils/url-path';
+import { projectCoverUrl } from '@utils/project-cover-url';
 import { firstValueFrom } from 'rxjs';
 
 import { SetupService } from '../../services/core/setup.service';
@@ -44,7 +44,7 @@ export class ProjectCoverComponent implements OnChanges, OnDestroy {
 
   /**
    * Optional cover media ID (from Yjs sync). When absent, the id is derived
-   * from `project.coverImage`.
+   * from `project.coverImage`. Empty after the cover was removed.
    */
   @Input() coverMediaId?: string;
 
@@ -143,13 +143,13 @@ export class ProjectCoverComponent implements OnChanges, OnDestroy {
     try {
       let url: string | null = null;
 
+      // The record can still name a cover that was removed
+      const recorded = this.coverMediaId === '' ? null : project.coverImage;
+
       // Determine the effective media ID: prefer coverMediaId (from Yjs),
       // then derive from project.coverImage filename
       const effectiveMediaId =
-        this.coverMediaId ||
-        (project.coverImage
-          ? project.coverImage.replace(/\.[^.]+$/, '')
-          : undefined);
+        this.coverMediaId || recorded?.replace(/\.[^.]+$/, '');
 
       // Try loading from IndexedDB using the effective media ID
       if (effectiveMediaId) {
@@ -158,12 +158,12 @@ export class ProjectCoverComponent implements OnChanges, OnDestroy {
 
       // If not in cache and we're online, try to fetch from server
       // Only fetch if server is configured (online mode) and project has a cover
-      if (!url && !this.isOffline() && project.coverImage) {
-        const blob = await this.fetchCoverFromServer(project);
+      if (!url && !this.isOffline() && recorded) {
+        // Save to IndexedDB using the effective media ID (or derive from coverImage)
+        const saveMediaId =
+          effectiveMediaId || recorded.replace(/\.[^.]+$/, '');
+        const blob = await this.fetchCoverFromServer(project, saveMediaId);
         if (blob) {
-          // Save to IndexedDB using the effective media ID (or derive from coverImage)
-          const saveMediaId =
-            effectiveMediaId || project.coverImage.replace(/\.[^.]+$/, '');
           await this.localStorage.saveMedia(projectKey, saveMediaId, blob);
           url = await this.localStorage.getMediaUrl(projectKey, saveMediaId);
         }
@@ -182,9 +182,12 @@ export class ProjectCoverComponent implements OnChanges, OnDestroy {
   }
 
   /**
-   * Fetch cover image from server API
+   * Fetch cover image from server API.
    */
-  private async fetchCoverFromServer(project: Project): Promise<Blob | null> {
+  private async fetchCoverFromServer(
+    project: Project,
+    coverId: string
+  ): Promise<Blob | null> {
     const baseUrl = this.setupService.getServerUrl();
 
     // If no server URL is configured (offline mode), don't try to fetch
@@ -192,7 +195,12 @@ export class ProjectCoverComponent implements OnChanges, OnDestroy {
       return null;
     }
 
-    const url = `${baseUrl}/api/v1/projects/${encodePathSegment(project.username)}/${encodePathSegment(project.slug)}/cover`;
+    const url = projectCoverUrl(
+      baseUrl,
+      project.username,
+      project.slug,
+      coverId
+    );
 
     try {
       const blob = await firstValueFrom(

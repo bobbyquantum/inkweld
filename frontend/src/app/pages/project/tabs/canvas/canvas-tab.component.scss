@@ -1,3 +1,5 @@
+@use './object-row';
+
 :host {
   display: flex;
   flex-direction: column;
@@ -287,34 +289,10 @@
   }
 }
 
-// Must win against the later `.objects-list { display: flex }` rule, which
+// Must win against the later `.pins-list { display: flex }` rule, which
 // otherwise re-expands the Objects and Pins sections.
 .section-collapsed {
   display: none !important;
-}
-
-// The clickable body of a pin/frame row: a real button, so it is focusable
-// and keyboard-operable without ARIA roles, styled to sit flush in the row.
-.row-select {
-  flex: 1;
-  min-width: 0;
-  min-height: 32px;
-  display: flex;
-  align-items: center;
-  background: none;
-  border: 0;
-  padding: 0;
-  margin: 0;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-
-  &:focus-visible {
-    outline: 2px solid var(--sys-primary);
-    outline-offset: -2px;
-    border-radius: 4px;
-  }
 }
 
 .frame-dims {
@@ -372,10 +350,10 @@
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Object Items
+// Pins List
 // ─────────────────────────────────────────────────────────────────────────────
 
-.objects-list {
+.pins-list {
   display: flex;
   flex-direction: column;
   overflow-y: auto;
@@ -384,74 +362,6 @@
   list-style: none;
   margin: 0;
   padding: 0;
-}
-
-.object-item {
-  display: flex;
-  align-items: center;
-  padding: 4px 4px 4px 16px;
-  cursor: pointer;
-  transition: background-color 0.1s;
-  min-height: 32px;
-
-  &:hover {
-    background: var(--sys-surface-container);
-  }
-
-  &.selected {
-    background: var(--sys-secondary-container);
-  }
-}
-
-.object-icon {
-  font-size: 16px;
-  width: 16px;
-  height: 16px;
-  color: var(--sys-on-surface-variant);
-  margin-right: 8px;
-  flex-shrink: 0;
-}
-
-.object-name {
-  font-size: 13px;
-  flex: 1;
-  min-width: 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.object-action {
-  width: 28px !important;
-  height: 28px !important;
-  flex-shrink: 0;
-  opacity: 0;
-
-  .object-item:hover & {
-    opacity: 1;
-  }
-
-  mat-icon {
-    font-size: 16px;
-    width: 16px;
-    height: 16px;
-  }
-}
-
-.empty-state {
-  padding: 16px;
-  text-align: center;
-  color: var(--sys-on-surface-variant);
-
-  p {
-    font-size: 13px;
-    margin: 0 0 4px;
-  }
-
-  .hint {
-    font-size: 11px;
-    opacity: 0.7;
-  }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

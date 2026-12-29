@@ -29,10 +29,8 @@ import { ProjectStateService } from '@services/project/project-state.service';
 import { RelationshipService } from '@services/relationship/relationship.service';
 import { nanoid } from 'nanoid';
 
-import {
-  createPinRelationship,
-  removePinRelationship,
-} from '../../pages/project/tabs/canvas/canvas-pin-helpers';
+import { createPinRelationship } from '../../pages/project/tabs/canvas/canvas-pin-helpers';
+import { editedTextWidth, newTextWidth } from './canvas-text-width';
 
 /** Pixels an image is saved with at most: a map stays sharp when zoomed in. */
 const SAVED_IMAGE_SIZE = { width: 4096, height: 4096 };
@@ -170,11 +168,13 @@ export class CanvasPlacementService {
           lineHeight: result.lineHeight,
           letterSpacing: result.letterSpacing,
           fill: result.color,
-          width: 200,
+          width: 0,
           align: 'left',
           opacity: settings.opacity,
           name: result.text.substring(0, 30),
         };
+        const page = canvasSizeFrame(this.canvasService.activeConfig()?.frames);
+        textObj.width = newTextWidth(textObj, page?.width);
         this.canvasService.addObject(textObj);
       });
   }
@@ -190,14 +190,17 @@ export class CanvasPlacementService {
     const defaultSize = 100;
     const isLinear =
       settings.shapeType === 'line' || settings.shapeType === 'arrow';
+    // The middle goes to the pointer, and an ellipse is placed by its middle.
+    const left = settings.shapeType === 'ellipse' ? 0 : defaultSize / 2;
+    const up = isLinear ? 0 : left;
     const layerId = handlers.ensureLayer();
     if (!layerId) return;
     const shapeObj: CanvasShape = {
       id: nanoid(),
       layerId,
       type: 'shape',
-      x: pos.x - defaultSize / 2,
-      y: pos.y - defaultSize / 2,
+      x: pos.x - left,
+      y: pos.y - up,
       rotation: 0,
       scaleX: 1,
       scaleY: 1,
@@ -246,16 +249,13 @@ export class CanvasPlacementService {
       .afterClosed()
       .subscribe((result: CanvasTextDialogResult | undefined) => {
         if (!result) return;
+        const { color, ...edited } = result;
         this.saveChanges(obj, {
-          text: result.text,
-          fill: result.color,
+          ...edited,
+          fill: color,
           name:
             result.text === obj.text ? obj.name : result.text.substring(0, 30),
-          fontFamily: result.fontFamily,
-          fontStyle: result.fontStyle,
-          fontSize: result.fontSize,
-          lineHeight: result.lineHeight,
-          letterSpacing: result.letterSpacing,
+          width: editedTextWidth(obj, { ...obj, ...edited }),
         });
       });
   }
@@ -283,22 +283,16 @@ export class CanvasPlacementService {
       .subscribe((result: CanvasPinDialogResult | undefined) => {
         if (!result) return;
 
-        const oldLink = obj.linkedElementId;
         const newLink = result.linkedElementId;
         let relationshipId = obj.relationshipId;
-
-        if (oldLink !== newLink) {
-          if (oldLink && relationshipId) {
-            removePinRelationship(this.relationshipService, obj);
-            relationshipId = undefined;
-          }
-          if (newLink) {
-            relationshipId = createPinRelationship(
-              this.relationshipService,
-              elementId,
-              newLink
-            );
-          }
+        if (newLink !== obj.linkedElementId) {
+          relationshipId = newLink
+            ? createPinRelationship(
+                this.relationshipService,
+                elementId,
+                newLink
+              )
+            : undefined;
         }
 
         this.saveChanges(obj, {

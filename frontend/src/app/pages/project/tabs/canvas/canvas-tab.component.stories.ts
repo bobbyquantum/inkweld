@@ -169,6 +169,18 @@ export const Blank: Story = {
   decorators: [canvasTab([])],
 };
 
+/** The lists mark what an AI assistant has locked: the title and a pin. */
+export const LockedObjects: Story = {
+  decorators: [
+    canvasTab(
+      MAP.map(object => ({
+        ...object,
+        locked: ['title', 'pin-silverhollow'].includes(object.id),
+      }))
+    ),
+  ],
+};
+
 /** A viewer sees the map without the drawing tools. */
 export const ReadOnly: Story = {
   decorators: [canvasTab(MAP, { readOnly: true })],

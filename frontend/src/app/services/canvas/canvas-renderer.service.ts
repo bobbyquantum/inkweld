@@ -3,6 +3,7 @@ import {
   extractMediaId,
   isMediaUrl,
 } from '@components/image-paste/image-paste-plugin';
+import { canvasPinLabel } from '@inkweld/canvas';
 import {
   type CanvasFrame,
   type CanvasImage,
@@ -31,27 +32,35 @@ import {
   canvasFontQuery,
   canvasGradientBox,
   imageFitAttrs,
+  isCancelledGesture,
   isGradientFill,
   isMiddleOrRightButton,
   linearGradientLine,
   parseCssGradient,
 } from '../../pages/project/tabs/canvas/canvas-utils';
 import { buildInkOutline } from '../../pages/project/tabs/canvas/ink-stroke';
+import { fitHandles, isChangeable } from './canvas-handles';
+import { fadeLayer } from './canvas-layer-fade';
+import { textBeingWidened, widenTextsAtTheirSides } from './canvas-text-width';
+
+/** What a drag at the handles of an object changes about it. */
+export type CanvasTransform = Pick<
+  CanvasObject,
+  'x' | 'y' | 'scaleX' | 'scaleY' | 'rotation'
+> & {
+  /** Only when a side of a text was moved. */
+  width?: number;
+};
 
 export interface CanvasNodeHandlers {
   onSelect: (objId: string) => void;
   onSelectKonvaNode: (node: Konva.Node) => void;
   /** Fired once per node when a drag or transform gesture begins. */
   onGestureStart?: () => void;
+  /** Fired in place of the end of a gesture of which nothing is to be kept. */
+  onGestureCancel?: (objId: string) => void;
   onDragEnd: (objId: string, x: number, y: number) => void;
-  onTransformEnd: (
-    objId: string,
-    x: number,
-    y: number,
-    scaleX: number,
-    scaleY: number,
-    rotation: number
-  ) => void;
+  onTransformEnd: (objId: string, changes: CanvasTransform) => void;
   onDblClickText: (obj: CanvasText, textNode: Konva.Text) => void;
   /**
    * Fired when a linked object (pin or region shape) is double-clicked or
@@ -119,9 +128,15 @@ export class CanvasRendererService {
   private readonly _frameNodes = new Map<string, Konva.Group>();
   private _frameTransformer: Konva.Transformer | null = null;
   private _editingFrameId: string | null = null;
-  private readonly _objectStructures = new Map<string, string>();
+  /** What each node was drawn from last. */
+  private readonly _drawnObjects = new Map<string, CanvasObject>();
   private _resizeObserver: ResizeObserver | null = null;
   private _contentInteractive = true;
+  private _contentMovable = true;
+  /** The linked object under the pointer, whose element's name is shown. */
+  private _hoveredLink: Konva.Node | null = null;
+  /** Takes the name away that a tap has shown. */
+  private _tapLabelTimer?: ReturnType<typeof setTimeout>;
 
   get stage(): Konva.Stage | null {
     return this._stage;
@@ -179,8 +194,32 @@ export class CanvasRendererService {
     }
     // Annotations follow the same rule but are never layer-locked.
     this._annotationsLayer?.listening(interactive);
-    // A frame being edited must not swallow strokes from a creation tool.
-    this._framesLayer?.listening(interactive && this._editingFrameId !== null);
+    this.updateHandles();
+  }
+
+  /**
+   * Whether the pointer moves and resizes things. Turned off for the Pan tool,
+   * which still selects objects and opens what they are linked to.
+   */
+  setContentMovable(movable: boolean): void {
+    if (this._contentMovable === movable) return;
+    this._contentMovable = movable;
+    for (const node of this._konvaNodes.values()) this.updateDraggable(node);
+    this.updateHandles();
+  }
+
+  private updateDraggable(node: Konva.Node): void {
+    node.draggable(this._contentMovable && node.getAttr('inkMovable') === true);
+  }
+
+  /**
+   * The handles of a selection and of a frame that is being edited. A stroke or
+   * a pan that starts on one of them must not resize what they belong to.
+   */
+  private updateHandles(): void {
+    const usable = this._contentInteractive && this._contentMovable;
+    this._selectionLayer?.listening(usable);
+    this._framesLayer?.listening(usable && this._editingFrameId !== null);
   }
 
   initStage(
@@ -207,21 +246,12 @@ export class CanvasRendererService {
     this._selectionLayer = new Konva.Layer();
     this._transformer = new Konva.Transformer({
       anchorSize: transformerAnchorSize(),
-      rotateEnabled: true,
-      enabledAnchors: [
-        'top-left',
-        'top-right',
-        'bottom-left',
-        'bottom-right',
-        'middle-left',
-        'middle-right',
-        'top-center',
-        'bottom-center',
-      ],
     });
+    widenTextsAtTheirSides(this._transformer);
     this._selectionLayer.add(this._transformer);
 
-    this._framesLayer = new Konva.Layer({ listening: false });
+    this._framesLayer = new Konva.Layer();
+    this.updateHandles();
     this._annotationsLayer = new Konva.Layer({
       listening: this._contentInteractive,
     });
@@ -320,9 +350,9 @@ export class CanvasRendererService {
       const kLayer = new Konva.Layer({
         id: layerDef.id,
         visible: layerDef.visible,
-        opacity: layerDef.opacity,
         listening: this._contentInteractive && !layerDef.locked,
       });
+      fadeLayer(kLayer, layerDef.opacity);
       kLayer.setAttr('inkLocked', layerDef.locked);
       this._konvaLayers.set(layerDef.id, kLayer);
       this._stage.add(kLayer);
@@ -350,10 +380,7 @@ export class CanvasRendererService {
       const node = this.createKonvaNode(obj, handlers);
       if (node) {
         this._konvaNodes.set(obj.id, node);
-        this._objectStructures.set(
-          obj.id,
-          CanvasRendererService.getObjectStructure(obj)
-        );
+        this._drawnObjects.set(obj.id, obj);
         kLayer.add(node);
       }
     }
@@ -384,6 +411,8 @@ export class CanvasRendererService {
     this.syncLayers(layers);
     this.syncObjects(objects, handlers);
     this.applyObjectZOrder(objects);
+    // Konva sends no mouseleave for an object that went under the pointer.
+    if (this._hoveredLink && !this._hoveredLink.getStage()) this.endLinkHover();
 
     this._pageLayer?.moveToBottom();
     this._annotationsLayer?.moveToTop();
@@ -412,7 +441,7 @@ export class CanvasRendererService {
         if (node.getLayer() === kLayer) {
           this.detachFromTransformer(node);
           this._konvaNodes.delete(objId);
-          this._objectStructures.delete(objId);
+          this._drawnObjects.delete(objId);
           this._failedImages.delete(objId);
         }
       }
@@ -428,7 +457,7 @@ export class CanvasRendererService {
         this._stage.add(kLayer);
       }
       kLayer.visible(layerDef.visible);
-      kLayer.opacity(layerDef.opacity);
+      fadeLayer(kLayer, layerDef.opacity);
       kLayer.setAttr('inkLocked', layerDef.locked);
       kLayer.listening(this._contentInteractive && !layerDef.locked);
       // Bottom-to-top ordering; preview and selection are lifted afterwards.
@@ -454,7 +483,7 @@ export class CanvasRendererService {
       this.detachFromTransformer(node);
       node.destroy();
       this._konvaNodes.delete(id);
-      this._objectStructures.delete(id);
+      this._drawnObjects.delete(id);
       this._failedImages.delete(id);
     }
   }
@@ -469,10 +498,10 @@ export class CanvasRendererService {
     kLayer: Konva.Layer,
     handlers: CanvasNodeHandlers
   ): void {
-    const structure = CanvasRendererService.getObjectStructure(obj);
+    const drawn = this._drawnObjects.get(obj.id);
     let node = this._konvaNodes.get(obj.id) ?? null;
 
-    if (node && this._objectStructures.get(obj.id) !== structure) {
+    if (node && drawn && !CanvasRendererService.hasSameNode(drawn, obj)) {
       this.detachFromTransformer(node);
       node.destroy();
       this._konvaNodes.delete(obj.id);
@@ -484,7 +513,7 @@ export class CanvasRendererService {
       const created = this.createKonvaNode(obj, handlers);
       if (!created) return;
       this._konvaNodes.set(obj.id, created);
-      this._objectStructures.set(obj.id, structure);
+      this._drawnObjects.set(obj.id, obj);
       kLayer.add(created);
       return;
     }
@@ -496,7 +525,24 @@ export class CanvasRendererService {
       this.projectState.canWrite(),
       this.isInHand(node)
     );
+    this.updateDraggable(node);
+    // An object never changes in place, so the same one looks the same. With a
+    // thousand strokes, working out the ink of all takes longer than the rest.
+    if (drawn === obj) return;
     CanvasRendererService.applyStyle(node, obj);
+    this._drawnObjects.set(obj.id, obj);
+  }
+
+  /** Show an object where it is stored, after a gesture that was cancelled. */
+  putBack(obj: CanvasObject): void {
+    const node = this._konvaNodes.get(obj.id);
+    if (!node) return;
+    CanvasRendererService.applyCommonAttrs(
+      node,
+      obj,
+      this.projectState.canWrite()
+    );
+    this.updateDraggable(node);
   }
 
   /** Whether the user is dragging, resizing or turning this object now. */
@@ -697,13 +743,13 @@ export class CanvasRendererService {
     this._frameTransformer?.destroy();
     this._frameTransformer = null;
     this._editingFrameId = frameId;
-    layer.listening(frameId !== null && this._contentInteractive);
+    this.updateHandles();
 
     const group = frameId ? this._frameNodes.get(frameId) : undefined;
     const rect = group?.findOne<Konva.Rect>('.frameRect');
     if (!frameId || !group || !rect || !onChange) {
       this._editingFrameId = null;
-      layer.listening(false);
+      this.updateHandles();
       layer.batchDraw();
       return;
     }
@@ -722,7 +768,7 @@ export class CanvasRendererService {
       hitStrokeWidth: FRAME_GRAB_PX,
     });
 
-    rect.on('dragend.frameedit transformend.frameedit', () => {
+    rect.on('dragend.frameedit transformend.frameedit', e => {
       const next = {
         x: Math.round(group.x() + rect.x()),
         y: Math.round(group.y() + rect.y()),
@@ -731,7 +777,7 @@ export class CanvasRendererService {
       };
       rect.position({ x: 0, y: 0 });
       rect.scale({ x: 1, y: 1 });
-      onChange(frameId, next);
+      if (!isCancelledGesture(e)) onChange(frameId, next);
     });
 
     this._frameTransformer = new Konva.Transformer({
@@ -802,6 +848,28 @@ export class CanvasRendererService {
     label?.getText().text(frame.name);
   }
 
+  /**
+   * Put the frame with the handles around these objects, or take it away. What
+   * may not be changed isn't moved along with the rest; without a rest it gets
+   * a frame that has no handles.
+   */
+  attachHandles(nodes: readonly Konva.Node[]): void {
+    const transformer = this._transformer;
+    if (!transformer) return;
+
+    const changeable = nodes.filter(isChangeable);
+    const framed = changeable.length > 0 ? changeable : [...nodes];
+    const attached = new Set(transformer.nodes());
+    if (
+      attached.size !== framed.length ||
+      framed.some(node => !attached.has(node))
+    ) {
+      transformer.nodes(framed);
+    }
+    fitHandles(transformer);
+    this._selectionLayer?.batchDraw();
+  }
+
   /** Keep the transformer bound to the selected object across replacements. */
   private reattachTransformer(
     selectedObjectId: string | null,
@@ -823,9 +891,8 @@ export class CanvasRendererService {
       return;
     }
 
-    if (!transformer.nodes().includes(node)) {
-      handlers.onSelectKonvaNode(node);
-    }
+    if (transformer.nodes().includes(node)) fitHandles(transformer);
+    else handlers.onSelectKonvaNode(node);
   }
 
   rebuildAllKonvaNodes(
@@ -841,7 +908,7 @@ export class CanvasRendererService {
     this._annotationsLayer?.destroyChildren();
     this._konvaLayers.clear();
     this._konvaNodes.clear();
-    this._objectStructures.clear();
+    this._drawnObjects.clear();
     this._failedImages.clear();
 
     this.buildKonvaLayers(layers);
@@ -861,6 +928,15 @@ export class CanvasRendererService {
         this._selectionLayer?.batchDraw();
       }
     }
+  }
+
+  /** Whether an object can go on using the node it was drawn with before. */
+  private static hasSameNode(before: CanvasObject, now: CanvasObject): boolean {
+    return (
+      before === now ||
+      CanvasRendererService.getObjectStructure(before) ===
+        CanvasRendererService.getObjectStructure(now)
+    );
   }
 
   /**
@@ -904,15 +980,18 @@ export class CanvasRendererService {
     editable = true,
     inHand = false
   ): void {
-    const draggable = editable && !obj.locked && !isBackgroundImage(obj);
-    if (!inHand || !draggable) {
+    const movable = editable && !obj.locked && !isBackgroundImage(obj);
+    if (!inHand || !movable) {
       node.position({ x: obj.x, y: obj.y });
       node.rotation(obj.rotation);
       node.scale({ x: obj.scaleX, y: obj.scaleY });
+      if (obj.type === 'text') {
+        node.setAttrs(CanvasRendererService.textBoxAttrs(obj));
+      }
     }
     node.visible(obj.visible);
     node.opacity(obj.opacity ?? 1);
-    node.draggable(draggable);
+    node.setAttr('inkMovable', movable);
   }
 
   /** Konva attributes for an object's shadow and blend mode. */
@@ -1045,6 +1124,11 @@ export class CanvasRendererService {
     }
   }
 
+  /** The box of a text, which a handle at its side moves an edge of. */
+  private static textBoxAttrs(obj: CanvasText): Konva.NodeConfig {
+    return { width: obj.width || undefined };
+  }
+
   private static textAttrs(obj: CanvasText): Konva.TextConfig {
     return {
       text: obj.text,
@@ -1052,7 +1136,6 @@ export class CanvasRendererService {
       fontFamily: obj.fontFamily,
       fontStyle: obj.fontStyle,
       fill: obj.fill,
-      width: obj.width || undefined,
       align: obj.align,
       lineHeight: obj.lineHeight ?? 1,
       letterSpacing: obj.letterSpacing ?? 0,
@@ -1139,6 +1222,23 @@ export class CanvasRendererService {
   private static applyPinStyle(node: Konva.Group, obj: CanvasPin): void {
     node.findOne<Konva.Circle>('.pinMarker')?.fill(obj.color);
     CanvasRendererService.updatePinLinkIndicator(node, !!obj.linkedElementId);
+    CanvasRendererService.updatePinLabel(node, obj);
+  }
+
+  /** Write the name of a pin under its marker, as an SVG does. */
+  private static updatePinLabel(group: Konva.Group, obj: CanvasPin): void {
+    const label = canvasPinLabel(obj);
+    let node = group.findOne<Konva.Text>('.pinLabel');
+    if (!label) {
+      node?.destroy();
+      return;
+    }
+    if (!node) {
+      node = new Konva.Text({ name: 'pinLabel', x: label.x, y: label.y });
+      group.add(node);
+    }
+    node.setAttrs(CanvasRendererService.textAttrs(label));
+    node.offsetX(node.width() / 2);
   }
 
   createKonvaNode(
@@ -1146,6 +1246,7 @@ export class CanvasRendererService {
     handlers: CanvasNodeHandlers
   ): Konva.Group | Konva.Shape | null {
     const background = isBackgroundImage(obj);
+    const movable = this.projectState.canWrite() && !obj.locked && !background;
     const commonAttrs: Konva.NodeConfig = {
       id: obj.id,
       x: obj.x,
@@ -1155,7 +1256,8 @@ export class CanvasRendererService {
       scaleY: obj.scaleY,
       visible: obj.visible,
       opacity: obj.opacity ?? 1,
-      draggable: this.projectState.canWrite() && !obj.locked && !background,
+      inkMovable: movable,
+      draggable: movable && this._contentMovable,
       listening: !background,
     };
 
@@ -1212,20 +1314,28 @@ export class CanvasRendererService {
         handlers.onGestureStart?.();
       });
 
-      n.on('dragend', () => {
+      n.on('dragend', e => {
+        if (isCancelledGesture(e)) {
+          handlers.onGestureCancel?.(obj.id);
+          return;
+        }
         const pos = n.position();
         handlers.onDragEnd(obj.id, pos.x, pos.y);
       });
 
-      n.on('transformend', () => {
-        handlers.onTransformEnd(
-          obj.id,
-          n.x(),
-          n.y(),
-          n.scaleX(),
-          n.scaleY(),
-          n.rotation()
-        );
+      n.on('transformend', e => {
+        if (isCancelledGesture(e)) {
+          handlers.onGestureCancel?.(obj.id);
+          return;
+        }
+        const widened = textBeingWidened(this._transformer) === n;
+        handlers.onTransformEnd(obj.id, {
+          ...n.position(),
+          scaleX: n.scaleX(),
+          scaleY: n.scaleY(),
+          rotation: n.rotation(),
+          ...(widened && { width: n.width() }),
+        });
       });
     }
 
@@ -1243,16 +1353,14 @@ export class CanvasRendererService {
       if (!isMiddleOrRightButton(e)) handlers.onOpenLinkedObject?.(obj);
     });
     node.on('mouseenter', () => {
+      this._hoveredLink = node;
       this.setStageCursor('pointer');
       const name = obj.linkedElementId
         ? handlers.getElementName?.(obj.linkedElementId)
         : null;
       if (name) this.showHoverLabel(name);
     });
-    node.on('mouseleave', () => {
-      this.setStageCursor('');
-      this.hideHoverLabel();
-    });
+    node.on('mouseleave', () => this.endLinkHover());
     // Touch has no hover: a tap shows the target's name briefly instead.
     node.on('tap', () => {
       const name = obj.linkedElementId
@@ -1260,8 +1368,18 @@ export class CanvasRendererService {
         : null;
       if (!name) return;
       this.showHoverLabel(name);
-      setTimeout(() => this.hideHoverLabel(), LINK_TAP_LABEL_MS);
+      this._tapLabelTimer = setTimeout(
+        () => this.hideHoverLabel(),
+        LINK_TAP_LABEL_MS
+      );
     });
+  }
+
+  /** The pointer is on no linked object any more. */
+  private endLinkHover(): void {
+    this._hoveredLink = null;
+    this.setStageCursor('');
+    this.hideHoverLabel();
   }
 
   /** Show the linked element's name near the pointer, on the preview layer. */
@@ -1295,6 +1413,7 @@ export class CanvasRendererService {
   }
 
   private hideHoverLabel(): void {
+    clearTimeout(this._tapLabelTimer);
     const layer = this._previewLayer;
     if (!layer) return;
     layer.find('.linkHoverLabel').forEach(n => n.destroy());
@@ -1391,6 +1510,7 @@ export class CanvasRendererService {
   ): Konva.Text {
     const textNode = new Konva.Text({
       ...attrs,
+      ...CanvasRendererService.textBoxAttrs(obj),
       ...CanvasRendererService.textAttrs(obj),
       ...CanvasRendererService.effectAttrs(obj),
     });
@@ -1423,7 +1543,12 @@ export class CanvasRendererService {
   } {
     if (obj.pressures?.length) {
       return {
-        points: buildInkOutline(obj.points, obj.pressures, obj.strokeWidth),
+        points: buildInkOutline(
+          obj.points,
+          obj.pressures,
+          obj.strokeWidth,
+          obj.tension
+        ),
         stroke: undefined,
         strokeWidth: 0,
         closed: true,
@@ -1451,7 +1576,6 @@ export class CanvasRendererService {
       ...CanvasRendererService.pathAttrs(obj),
       lineCap: 'round',
       lineJoin: 'round',
-      perfectDrawEnabled: false,
       ...CanvasRendererService.effectAttrs(obj),
     });
   }
@@ -1572,6 +1696,7 @@ export class CanvasRendererService {
       group.add(linkIcon);
     }
 
+    CanvasRendererService.updatePinLabel(group, obj);
     return group;
   }
 
@@ -1619,7 +1744,7 @@ export class CanvasRendererService {
     }
     this._konvaLayers.clear();
     this._konvaNodes.clear();
-    this._objectStructures.clear();
+    this._drawnObjects.clear();
     this._frameNodes.clear();
     this._frameTransformer = null;
     this._editingFrameId = null;
@@ -1629,6 +1754,8 @@ export class CanvasRendererService {
     this._framesLayer = null;
     this._annotationsLayer = null;
     this._contentInteractive = true;
+    this._contentMovable = true;
+    this._hoveredLink = null;
     this._pendingImageLoads.clear();
     this._failedImages.clear();
   }

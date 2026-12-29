@@ -3,6 +3,7 @@ import { TestBed } from '@angular/core/testing';
 import { ElementType, type Project } from '@inkweld/index';
 import { TRASH_MAP_KEY } from '@models/trash';
 import { LoggerService } from '@services/core/logger.service';
+import { StorageContextService } from '@services/core/storage-context.service';
 import { LocalProjectService } from '@services/local/local-project.service';
 import {
   LocalSnapshotService,
@@ -16,6 +17,7 @@ import * as Y from 'yjs';
 import {
   CLOUD_SYNC_ORIGIN,
   CloudProjectMirrorService,
+  type RemoteMediaIndex,
 } from './cloud-project-mirror.service';
 import {
   documentDocId,
@@ -32,6 +34,12 @@ import {
   type CloudFileRecord,
   CloudSyncStateService,
 } from './cloud-sync-state.service';
+import {
+  RemoteConflictError,
+  RemoteFileError,
+  RemoteFileNotFoundError,
+  RemoteRateLimitError,
+} from './remote-store.interface';
 import { InMemoryRemoteStore } from './testing/in-memory-remote-store';
 import { type AcquiredDoc, YDocAccessService } from './ydoc-access.service';
 
@@ -70,6 +78,7 @@ describe('CloudProjectMirrorService', () => {
   let records: Map<string, CloudFileRecord>;
   let mediaBlobs: Map<string, { blob: Blob; filename?: string }>;
   let projects: Project[];
+  let profileId: string;
   let mediaSyncVersion: ReturnType<typeof signal<number>>;
   let snapshotStore: Map<string, StoredSnapshot>;
   let localProjects: {
@@ -101,6 +110,7 @@ describe('CloudProjectMirrorService', () => {
     records = new Map();
     mediaBlobs = new Map();
     projects = [makeProject()];
+    profileId = 'cloud-1';
     mediaSyncVersion = signal(0);
     snapshotStore = new Map();
 
@@ -223,6 +233,10 @@ describe('CloudProjectMirrorService', () => {
         { provide: LocalSnapshotService, useValue: snapshotsMock },
         { provide: CloudSyncStateService, useValue: stateMock },
         { provide: YDocAccessService, useValue: docAccessMock },
+        {
+          provide: StorageContextService,
+          useValue: { getActiveConfig: () => ({ id: profileId }) },
+        },
         { provide: LocalProjectService, useValue: localProjects },
         { provide: LocalStorageService, useValue: mediaMock },
         { provide: MediaSyncService, useValue: { mediaSyncVersion } },
@@ -240,12 +254,14 @@ describe('CloudProjectMirrorService', () => {
     service = TestBed.inject(CloudProjectMirrorService);
   });
 
-  function seedElements(items: { id: string; type: ElementType }[]): void {
+  function seedElements(
+    items: { id: string; type: ElementType; name?: string }[]
+  ): void {
     const doc = docs.doc(elementsId);
     doc.transact(() => {
       const arr = doc.getArray('elements');
       for (const item of items) {
-        arr.push([{ id: item.id, type: item.type, name: item.id }]);
+        arr.push([{ name: item.id, ...item }]);
       }
       doc.getMap<string>('projectMeta').set('coverMediaId', 'cover-1');
     });
@@ -351,13 +367,15 @@ describe('CloudProjectMirrorService', () => {
         .spyOn(store, 'get')
         .mockImplementation((path: string) =>
           path === documentPath(username, slug, 'e2')
-            ? Promise.reject(new Error('network down'))
+            ? Promise.reject(new Error('Answer 500'))
             : get(path)
         );
 
-      await expect(service.syncProject(store, username, slug)).rejects.toThrow(
-        'network down'
-      );
+      const { failures } = await service.syncProject(store, username, slug);
+
+      expect(failures).toMatchObject([
+        { kind: 'text', path: documentPath(username, slug, 'e2') },
+      ]);
       expect(records.has(marker)).toBe(false);
 
       failing.mockRestore();
@@ -596,6 +614,34 @@ describe('CloudProjectMirrorService', () => {
       expect(summary).toMatchObject({ pulled: 1, pushed: 1 });
     });
 
+    it('leaves a damaged one alone when there is a newer file', async () => {
+      seedElements([{ id: 'e1', type: ElementType.Item }]);
+      store.seed(newPath, Y.encodeStateAsUpdate(docWith('New build')));
+      store.seed(oldPath, new Uint8Array([1, 2, 3]));
+
+      const { failures } = await service.syncProject(store, username, slug);
+
+      expect(failures).toEqual([]);
+      expect(docs.doc(docId).getXmlFragment('prosemirror').toJSON()).toBe(
+        'New build'
+      );
+      const get = vi.spyOn(store, 'get');
+      await service.syncProject(store, username, slug);
+      expect(get.mock.calls.map(([path]) => path)).not.toContain(oldPath);
+    });
+
+    it('names a damaged one that is the only copy', async () => {
+      seedElements([{ id: 'e1', type: ElementType.Item }]);
+      store.seed(oldPath, new Uint8Array([1, 2, 3]));
+
+      const { failures } = await service.syncProject(store, username, slug);
+
+      expect(failures).toMatchObject([
+        { path: newPath, error: { problem: 'damaged' } },
+      ]);
+      expect(store.files.has(newPath)).toBe(false);
+    });
+
     it('reads it again when the local copy was lost before the move', async () => {
       seedElements([{ id: 'e1', type: ElementType.Item }]);
       const old = docWith('Written before');
@@ -696,6 +742,147 @@ describe('CloudProjectMirrorService', () => {
     expect(summary.title).toBe('Local Wins');
   });
 
+  describe('a project.json that another device wrote', () => {
+    const path = projectJsonPath(username, slug);
+
+    function writtenElsewhere(overrides: Record<string, unknown> = {}): void {
+      store.seed(
+        path,
+        JSON.stringify({
+          version: 1,
+          id: 'other',
+          slug,
+          title: 'My Novel',
+          description: 'A story',
+          createdDate: '2026-01-01T00:00:00.000Z',
+          updatedDate: '2026-01-02T00:00:00.000Z',
+          ...overrides,
+        })
+      );
+    }
+
+    it('is downloaded once when it says the same', async () => {
+      writtenElsewhere();
+      await service.syncProject(store, username, slug);
+      store.log.length = 0;
+
+      await service.syncProject(store, username, slug);
+
+      expect(store.log).not.toContain(`get ${path}`);
+      expect(store.log).not.toContain(`put ${path}`);
+    });
+
+    it('is replaced when it holds an older version', async () => {
+      await service.syncProject(store, username, slug);
+      writtenElsewhere({
+        title: 'Older title',
+        updatedDate: '2026-01-01T12:00:00.000Z',
+      });
+
+      await service.syncProject(store, username, slug);
+
+      expect(projects[0].title).toBe('My Novel');
+      expect(JSON.parse(store.text(path)!).title).toBe('My Novel');
+    });
+
+    it.each([
+      ['A title', 'My Novel'],
+      ['Zebra', 'Zebra'],
+    ])(
+      'with the same date and the title "%s" ends as "%s" on both sides',
+      async (title, expected) => {
+        writtenElsewhere({ title });
+
+        await service.syncProject(store, username, slug);
+
+        expect(projects[0].title).toBe(expected);
+        expect(JSON.parse(store.text(path)!).title).toBe(expected);
+      }
+    );
+
+    it('passes on its date when nothing else has changed', async () => {
+      const updatedDate = '2026-02-01T00:00:00.000Z';
+      writtenElsewhere({ updatedDate });
+
+      const summary = await service.syncProject(store, username, slug);
+
+      expect(projects[0]).toMatchObject({ id: 'p1', updatedDate });
+      expect(summary.pulled).toBe(0);
+    });
+  });
+
+  describe('the cover on the bookshelf', () => {
+    function shareCover(coverMediaId: string): void {
+      docs
+        .doc(elementsId)
+        .getMap('projectMeta')
+        .set('coverMediaId', coverMediaId);
+    }
+
+    it('is the one that was set on another device', async () => {
+      shareCover('cover-2');
+
+      const summary = await service.syncProject(store, username, slug);
+
+      expect(projects[0]).toMatchObject({
+        coverImage: 'cover-2',
+        updatedDate: '2026-01-02T00:00:00.000Z',
+      });
+      expect(summary.coverMediaId).toBe('cover-2');
+    });
+
+    it('goes when it was removed on another device', async () => {
+      projects[0] = makeProject({ coverImage: 'cover-1.jpg' });
+      shareCover('');
+
+      const summary = await service.syncProject(store, username, slug);
+
+      expect(projects[0].coverImage).toBeNull();
+      expect(summary.coverMediaId).toBe('');
+    });
+
+    it.each([
+      ['the project shares the same one', () => shareCover('cover-1')],
+      ['the project shares none, as in old projects', () => undefined],
+    ])('stays when %s', async (_, share) => {
+      projects[0] = makeProject({ coverImage: 'cover-1.jpg' });
+      share();
+
+      await service.syncProject(store, username, slug);
+
+      expect(projects[0].coverImage).toBe('cover-1.jpg');
+      expect(localProjects.importProjects).not.toHaveBeenCalled();
+    });
+
+    it('stays when it is set during the sync', async () => {
+      projects[0] = makeProject({ coverImage: 'cover-1.jpg' });
+      shareCover('cover-1');
+      const put = store.put.bind(store);
+      vi.spyOn(store, 'put').mockImplementation((path, content, options) => {
+        projects[0] = { ...projects[0], coverImage: 'cover-2.jpg' };
+        return put(path, content, options);
+      });
+
+      await service.syncProject(store, username, slug);
+
+      expect(projects[0].coverImage).toBe('cover-2.jpg');
+    });
+  });
+
+  it('pullCover stores nothing in a profile that became active meanwhile', async () => {
+    store.seed(mediaPath(username, slug, 'cover-1'), new Uint8Array([9]));
+    const slice = vi.spyOn(Blob.prototype, 'slice').mockImplementation(() => {
+      profileId = 'local';
+      return new Blob([]);
+    });
+
+    await service.pullCover(store, username, slug, 'cover-1');
+    slice.mockRestore();
+
+    expect(profileId).toBe('local');
+    expect(mediaBlobs.size).toBe(0);
+  });
+
   it('pullCover stores only the cover blob and bumps the media version', async () => {
     store.seed(mediaPath(username, slug, 'cover-1'), new Uint8Array([9]));
     store.seed(
@@ -723,6 +910,474 @@ describe('CloudProjectMirrorService', () => {
     expect(await service.pullCover(store, username, slug, 'nope')).toBe(false);
   });
 
+  describe('media and the list that describes it', () => {
+    const PNG = new Uint8Array([
+      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+    ]);
+    const key = `${username}/${slug}:img-1`;
+    const indexPath = mediaIndexPath(username, slug);
+
+    function seedIndex(entry: { mimeType: string; filename?: string }): void {
+      store.seed(
+        indexPath,
+        JSON.stringify({
+          version: 1,
+          items: {
+            'img-1': {
+              size: PNG.length,
+              createdAt: '2026-01-01T00:00:00.000Z',
+              ...entry,
+            },
+          },
+        })
+      );
+    }
+
+    function indexEntry(): { mimeType: string; filename?: string } {
+      const { items } = JSON.parse(store.text(indexPath)!) as {
+        items: Record<string, { mimeType: string; filename?: string }>;
+      };
+      return items['img-1'];
+    }
+
+    it('knows a picture by its bytes until its entry arrives', async () => {
+      // Another device is still uploading: the list comes last
+      store.seed(mediaPath(username, slug, 'img-1'), PNG);
+      await service.syncProject(store, username, slug);
+      expect(mediaBlobs.get(key)?.blob.type).toBe('image/png');
+      expect(mediaBlobs.get(key)?.filename).toBeUndefined();
+
+      seedIndex({ mimeType: 'image/png', filename: 'map.png' });
+      const shown = mediaSyncVersion();
+      await service.syncProject(store, username, slug);
+
+      expect(mediaBlobs.get(key)?.filename).toBe('map.png');
+      expect(mediaSyncVersion()).toBeGreaterThan(shown);
+    });
+
+    it('puts right what an earlier version stored without a type', async () => {
+      mediaBlobs.set(key, {
+        blob: new Blob(['????'], { type: 'application/octet-stream' }),
+      });
+      store.seed(mediaPath(username, slug, 'img-1'), '????');
+      seedIndex({ mimeType: 'image/avif', filename: 'map.avif' });
+
+      await service.syncProject(store, username, slug);
+
+      const stored = mediaBlobs.get(key);
+      expect(stored?.blob.type).toBe('image/avif');
+      expect(stored?.filename).toBe('map.avif');
+      expect(await stored?.blob.text()).toBe('????');
+    });
+
+    it('describes no picture of a profile that became active meanwhile', async () => {
+      mediaBlobs.set(key, { blob: new Blob([PNG]) });
+      store.seed(mediaPath(username, slug, 'img-1'), PNG);
+      seedIndex({ mimeType: 'image/png', filename: 'map.png' });
+      vi.mocked(
+        TestBed.inject(LocalStorageService).getMedia
+      ).mockImplementationOnce(() => {
+        profileId = 'local';
+        return Promise.resolve(mediaBlobs.get(key)!.blob);
+      });
+
+      await service.syncProject(store, username, slug);
+
+      expect(profileId).toBe('local');
+      expect(mediaBlobs.get(key)?.filename).toBeUndefined();
+    });
+
+    it('completes an entry that another device wrote without knowing', async () => {
+      mediaBlobs.set(key, {
+        blob: new Blob([PNG], { type: 'image/png' }),
+        filename: 'map.png',
+      });
+      store.seed(mediaPath(username, slug, 'img-1'), PNG);
+      seedIndex({ mimeType: 'application/octet-stream' });
+
+      await service.syncProject(store, username, slug);
+
+      expect(indexEntry()).toMatchObject({
+        mimeType: 'image/png',
+        filename: 'map.png',
+      });
+    });
+
+    it('leaves both alone when neither knows more', async () => {
+      mediaBlobs.set(key, { blob: new Blob([PNG], { type: 'image/png' }) });
+      store.seed(mediaPath(username, slug, 'img-1'), PNG);
+      seedIndex({ mimeType: 'image/png' });
+      const stored = mediaBlobs.get(key);
+
+      await service.syncProject(store, username, slug);
+
+      expect(mediaBlobs.get(key)).toBe(stored);
+      expect(store.log).not.toContain(`put ${indexPath}`);
+    });
+
+    it('ends the sync when the list cannot be read', async () => {
+      mediaBlobs.set(key, { blob: new Blob([PNG], { type: 'image/png' }) });
+      seedIndex({ mimeType: 'image/png', filename: 'map.png' });
+      const before = store.text(indexPath);
+      const get = store.get.bind(store);
+      vi.spyOn(store, 'get').mockImplementation(path =>
+        path === indexPath
+          ? Promise.reject(new RemoteRateLimitError(5000))
+          : get(path)
+      );
+
+      await expect(
+        service.syncProject(store, username, slug)
+      ).rejects.toBeInstanceOf(RemoteRateLimitError);
+      expect(store.text(indexPath)).toBe(before);
+    });
+  });
+
+  describe('a document that another device uploads during the sync', () => {
+    const path = elementsPath(username, slug);
+
+    /** Another device uploads its state just before this one does */
+    function uploadBetween(times: number, words: string[]): void {
+      const put = store.put.bind(store);
+      let left = times;
+      vi.spyOn(store, 'put').mockImplementation(async (target, content, o) => {
+        if (target === path && left > 0) {
+          left--;
+          const other = new Y.Doc();
+          Y.applyUpdate(other, store.files.get(path)!.content);
+          other.getText('note').insert(0, words[left]);
+          store.seed(path, Y.encodeStateAsUpdate(other));
+        }
+        return put(target, content, o);
+      });
+    }
+
+    function remoteText(): string {
+      const doc = new Y.Doc();
+      Y.applyUpdate(doc, store.files.get(path)!.content);
+      return doc.getText('note').toJSON();
+    }
+
+    beforeEach(async () => {
+      docs.doc(elementsId).getText('note').insert(0, 'start ');
+      await service.syncProject(store, username, slug);
+      docs.doc(elementsId).getText('note').insert(6, 'mine ');
+    });
+
+    it('is merged, and goes up with both changes', async () => {
+      uploadBetween(1, ['theirs ']);
+
+      await service.syncProject(store, username, slug);
+
+      expect(remoteText()).toContain('theirs ');
+      expect(remoteText()).toContain('mine ');
+      expect(docs.doc(elementsId).getText('note').toJSON()).toContain(
+        'theirs '
+      );
+      store.log.length = 0;
+      const next = await service.syncProject(store, username, slug);
+      expect(next.pushed + next.pulled).toBe(0);
+    });
+
+    it('is merged when it is the first upload of a text', async () => {
+      const chapter = documentPath(username, slug, 'e1');
+      docs
+        .doc(elementsId)
+        .getArray('elements')
+        .push([
+          {
+            id: 'e1',
+            name: 'Chapter 1',
+            type: ElementType.Item,
+            level: 0,
+            order: 0,
+            expandable: false,
+            version: 0,
+            metadata: {},
+          },
+        ]);
+      const mine = docs.doc(documentDocId(username, slug, 'e1'));
+      mine.getText('t').insert(0, 'mine ');
+      const put = store.put.bind(store);
+      vi.spyOn(store, 'put').mockImplementation(async (target, content, o) => {
+        if (target === chapter && !store.files.has(chapter)) {
+          const other = new Y.Doc();
+          other.getText('t').insert(0, 'theirs ');
+          store.seed(chapter, Y.encodeStateAsUpdate(other));
+        }
+        return put(target, content, o);
+      });
+
+      const { failures } = await service.syncProject(store, username, slug);
+
+      expect(failures).toEqual([]);
+      const inCloud = new Y.Doc();
+      Y.applyUpdate(inCloud, store.files.get(chapter)!.content);
+      expect(inCloud.getText('t').toJSON()).toContain('mine ');
+      expect(inCloud.getText('t').toJSON()).toContain('theirs ');
+    });
+
+    it('is merged when the storage hides the version of a download', async () => {
+      const get = store.get.bind(store);
+      vi.spyOn(store, 'get').mockImplementation(async target => ({
+        ...(await get(target)),
+        version: '',
+      }));
+      const early = new Y.Doc();
+      Y.applyUpdate(early, store.files.get(path)!.content);
+      early.getText('note').insert(0, 'early ');
+      store.seed(path, Y.encodeStateAsUpdate(early));
+      uploadBetween(1, ['late ']);
+
+      await service.syncProject(store, username, slug);
+
+      expect(remoteText()).toContain('early ');
+      expect(remoteText()).toContain('late ');
+      expect(remoteText()).toContain('mine ');
+    });
+
+    it('is a newer title, which stays', async () => {
+      const json = projectJsonPath(username, slug);
+      const put = store.put.bind(store);
+      const theirs = {
+        ...(JSON.parse(store.text(json)!) as object),
+        title: 'Theirs',
+        updatedDate: '2026-02-02T00:00:00.000Z',
+      };
+      let isFirst = true;
+      vi.spyOn(store, 'put').mockImplementation(async (target, content, o) => {
+        if (target === json && isFirst) {
+          isFirst = false;
+          store.seed(json, JSON.stringify(theirs));
+        }
+        return put(target, content, o);
+      });
+      projects = [
+        makeProject({
+          title: 'Mine',
+          updatedDate: '2026-02-01T00:00:00.000Z',
+        }),
+      ];
+
+      await service.syncProject(store, username, slug);
+
+      expect(JSON.parse(store.text(json)!)).toMatchObject({ title: 'Theirs' });
+      expect(projects[0].title).toBe('Theirs');
+    });
+
+    it('is left out when it keeps changing', async () => {
+      uploadBetween(3, ['a ', 'b ', 'c ']);
+
+      const { failures } = await service.syncProject(store, username, slug);
+
+      expect(failures).toMatchObject([{ kind: 'tree', isUpload: false }]);
+      expect(failures[0].error).toBeInstanceOf(RemoteConflictError);
+      expect(records.has(syncCompletePath(username, slug))).toBe(false);
+    });
+
+    it('is not put back when it was deleted meanwhile', async () => {
+      const put = store.put.bind(store);
+      vi.spyOn(store, 'put').mockImplementation(async (target, content, o) => {
+        await store.delete(`/projects/${username}/${slug}`);
+        return put(target, content, o);
+      });
+
+      await expect(
+        service.syncProject(store, username, slug)
+      ).rejects.toBeInstanceOf(RemoteFileNotFoundError);
+      expect(store.files.size).toBe(0);
+    });
+  });
+
+  describe('a file that fails while the storage works', () => {
+    const projectKey = `${username}/${slug}`;
+    const marker = syncCompletePath(username, slug);
+    const chapterPath = documentPath(username, slug, 'e1');
+
+    function write(elementId: string, text: string): void {
+      docs
+        .doc(documentDocId(username, slug, elementId))
+        .getXmlFragment('prosemirror')
+        .insert(0, [new Y.XmlText(text)]);
+    }
+
+    beforeEach(() => {
+      seedElements([
+        { id: 'e1', type: ElementType.Item, name: 'Chapter 1' },
+        { id: 'e2', type: ElementType.Item, name: 'Chapter 2' },
+      ]);
+      write('e1', 'One');
+      write('e2', 'Two');
+    });
+
+    it('keeps nothing else from being uploaded', async () => {
+      store.errors.set(
+        `put ${chapterPath}`,
+        new RemoteFileError(chapterPath, 'tooLarge')
+      );
+
+      const { failures } = await service.syncProject(store, username, slug);
+
+      expect(failures).toMatchObject([
+        { kind: 'text', name: 'Chapter 1', isUpload: true },
+      ]);
+      expect([...store.files.keys()]).toEqual([
+        elementsPath(username, slug),
+        documentPath(username, slug, 'e2'),
+        projectJsonPath(username, slug),
+      ]);
+      // Everything that the storage has is here
+      expect(records.has(marker)).toBe(true);
+    });
+
+    it('keeps nothing else from being downloaded', async () => {
+      await service.syncProject(store, username, slug);
+      docs.docs.clear();
+      records.clear();
+      store.errors.set(`get ${chapterPath}`, new Error('Answer 500'));
+
+      const { failures } = await service.syncProject(store, username, slug);
+
+      expect(failures).toMatchObject([
+        { kind: 'text', name: 'Chapter 1', isUpload: false },
+      ]);
+      const second = docs.doc(documentDocId(username, slug, 'e2'));
+      expect(second.getXmlFragment('prosemirror').toJSON()).toContain('Two');
+      expect(records.has(marker)).toBe(false);
+    });
+
+    it('can be the tree: the texts that are listed here still go up', async () => {
+      const path = elementsPath(username, slug);
+      store.seed(path, Y.encodeStateAsUpdate(new Y.Doc()));
+      store.errors.set(`get ${path}`, new Error('Answer 500'));
+
+      const summary = await service.syncProject(store, username, slug);
+
+      expect(summary.failures).toMatchObject([{ kind: 'tree' }]);
+      expect(summary.coverMediaId).toBeUndefined();
+      expect(store.files.has(chapterPath)).toBe(true);
+    });
+
+    it('can be a picture, in either direction', async () => {
+      const png = new Blob([new Uint8Array([1, 2, 3])], { type: 'image/png' });
+      mediaBlobs.set(`${projectKey}:own`, { blob: png, filename: 'map.png' });
+      mediaBlobs.set(`${projectKey}:own-2`, { blob: png, filename: 'b.png' });
+      const own = mediaPath(username, slug, 'own');
+      const theirs = mediaPath(username, slug, 'theirs');
+      store.seed(theirs, 'x');
+      store.errors.set(`put ${own}`, new RemoteFileError(own, 'storageFull'));
+      store.errors.set(`get ${theirs}`, new Error('Answer 500'));
+
+      const { failures } = await service.syncProject(store, username, slug);
+
+      expect(failures).toMatchObject([
+        { kind: 'file', name: 'map.png', path: own, isUpload: true },
+        { kind: 'file', path: theirs, isDownload: true },
+      ]);
+      const index = JSON.parse(
+        store.text(mediaIndexPath(username, slug))!
+      ) as RemoteMediaIndex;
+      expect(Object.keys(index.items)).toEqual(['own-2']);
+    });
+
+    it('is called the cover if it is that', async () => {
+      mediaBlobs.set(`${projectKey}:cover-1`, { blob: new Blob(['x']) });
+      const path = mediaPath(username, slug, 'cover-1');
+      store.errors.set(`put ${path}`, new RemoteFileError(path, 'tooLarge'));
+
+      const { failures } = await service.syncProject(store, username, slug);
+
+      expect(failures).toMatchObject([{ kind: 'cover', path }]);
+    });
+
+    it('can be the title: the list keeps the one that is here', async () => {
+      const path = projectJsonPath(username, slug);
+      store.errors.set(`put ${path}`, new RemoteFileError(path, 'storageFull'));
+
+      const summary = await service.syncProject(store, username, slug);
+
+      expect(summary.failures).toMatchObject([{ kind: 'details' }]);
+      expect(summary.title).toBe('My Novel');
+    });
+
+    it('ends the sync when the storage has gone', async () => {
+      store.errors.set(`get ${chapterPath}`, new TypeError('Failed to fetch'));
+      store.seed(chapterPath, 'x');
+      store.errors.set('list /', new TypeError('Failed to fetch'));
+
+      await expect(
+        service.syncProject(store, username, slug)
+      ).rejects.toBeInstanceOf(TypeError);
+      expect(store.files.has(documentPath(username, slug, 'e2'))).toBe(false);
+    });
+
+    it('ends the sync when the storage wants a pause', async () => {
+      store.errors.set(`put ${chapterPath}`, new RemoteRateLimitError(5000));
+
+      await expect(
+        service.syncProject(store, username, slug)
+      ).rejects.toBeInstanceOf(RemoteRateLimitError);
+    });
+  });
+
+  describe('a damaged file in the storage', () => {
+    const path = documentPath(username, slug, 'e1');
+
+    beforeEach(() => {
+      seedElements([{ id: 'e1', type: ElementType.Item, name: 'Chapter 1' }]);
+    });
+
+    it('is replaced with what this device has', async () => {
+      const doc = docs.doc(documentDocId(username, slug, 'e1'));
+      doc.getText('t').insert(0, 'Still here');
+      await service.syncProject(store, username, slug);
+      store.seed(path, new Uint8Array());
+
+      const { failures } = await service.syncProject(store, username, slug);
+
+      expect(failures).toEqual([]);
+      const remote = new Y.Doc();
+      Y.applyUpdate(remote, store.files.get(path)!.content);
+      expect(remote.getText('t').toJSON()).toBe('Still here');
+      store.log.length = 0;
+      await service.syncProject(store, username, slug);
+      expect(store.log.filter(entry => entry.endsWith(path))).toEqual([]);
+    });
+
+    it('is named when this device has nothing to replace it with', async () => {
+      store.seed(path, new Uint8Array([255, 1]));
+
+      const { failures } = await service.syncProject(store, username, slug);
+
+      expect(failures).toMatchObject([
+        { name: 'Chapter 1', error: { problem: 'damaged' } },
+      ]);
+      expect(store.files.get(path)?.content).toEqual(new Uint8Array([255, 1]));
+    });
+
+    it('can be the title, which is written again', async () => {
+      const jsonPath = projectJsonPath(username, slug);
+      await service.syncProject(store, username, slug);
+      store.seed(jsonPath, '');
+
+      const { failures } = await service.syncProject(store, username, slug);
+
+      expect(failures).toEqual([]);
+      expect(JSON.parse(store.text(jsonPath)!)).toMatchObject({
+        title: 'My Novel',
+      });
+    });
+
+    it('can be an earlier version, which is skipped', async () => {
+      store.seed(snapshotPath(username, slug, 'e1', 'cut'), '{"version":1,');
+
+      const { failures } = await service.syncProject(store, username, slug);
+
+      expect(failures).toEqual([]);
+      expect(snapshotStore.size).toBe(0);
+    });
+  });
+
   it('deleteRemoteProject removes the folder and forgets local records', async () => {
     seedElements([{ id: 'e1', type: ElementType.Item }]);
     await service.syncProject(store, username, slug);
@@ -733,6 +1388,18 @@ describe('CloudProjectMirrorService', () => {
     expect(store.files.size).toBe(0);
     expect(records.size).toBe(0);
   });
+
+  it('knows a project from its first sync until it is deleted', async () => {
+    seedElements([{ id: 'e1', type: ElementType.Item }]);
+    await expect(service.isKnownToCloud(username, slug)).resolves.toBe(false);
+
+    await service.syncProject(store, username, slug);
+    await expect(service.isKnownToCloud(username, slug)).resolves.toBe(true);
+
+    await service.deleteRemoteProject(store, username, slug);
+    await expect(service.isKnownToCloud(username, slug)).resolves.toBe(false);
+  });
+
   describe('snapshots', () => {
     const projectKey = `${username}/${slug}`;
 
@@ -766,6 +1433,33 @@ describe('CloudProjectMirrorService', () => {
       });
       // synced/serverId bookkeeping must not leak into the cloud copy
       expect(remote.synced).toBeUndefined();
+    });
+
+    it('names the folder after the element alone', async () => {
+      // Windows, and a Nextcloud set to suit it, allow no colon in a name
+      seedLocalSnapshot('s1', `${username}:${slug}:e1`);
+
+      await service.syncProject(store, username, slug);
+
+      const text = store.text(snapshotPath(username, slug, 'e1', 's1'));
+      expect(JSON.parse(text!)).toMatchObject({
+        documentId: `${username}:${slug}:e1`,
+      });
+      expect([...store.files.keys()].filter(p => p.includes(':'))).toEqual([]);
+    });
+
+    it('does not upload an entry again that an earlier version filed', async () => {
+      seedLocalSnapshot('s1', `${username}:${slug}:e1`);
+      store.seed(
+        `/projects/${username}/${slug}/snapshots/${username}:${slug}:e1/s1.json`,
+        '{}'
+      );
+
+      await service.syncProject(store, username, slug);
+
+      expect(store.files.has(snapshotPath(username, slug, 'e1', 's1'))).toBe(
+        false
+      );
     });
 
     it('pulls remote snapshots under their original id and is idempotent', async () => {

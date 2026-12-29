@@ -48,12 +48,33 @@ delta instead of a rewrite of the whole element array.
   so that SVG export and the server's renderer break lines where the app does.
   Check it when upgrading Konva. SVG and rendering code live in that package
   too, and take their fonts and images through `SvgOptions`.
+- **The handles at the sides of a text move the edge of its box**, they don't
+  scale it (`canvas-text-width.ts`). Whoever places a text asks `newTextWidth`
+  for its width. `0` means no box: a line ends where somebody typed a break.
 - **Konva does not redraw when a web font arrives**, so text in a shipped font
   redraws itself once it loads (`redrawWhenFontLoads`).
 - **Every change syncs every node**, somebody else's stroke too, and patches it
   in place. So an object in the user's hand keeps its place, size and turn
   (`isInHand`), and a node's handlers must not trust the object they were made
   with: pass its id on and look it up.
+- **A detailed map has thousands of strokes**, and what is done for all of them
+  after each one holds up the pen. So a node is only styled again when its object
+  is another one than before: never change an object in place. The tab's template
+  doesn't listen for movements of the pointer, or Angular checks the whole tab a
+  hundred times a second: that is up to `canvas-stage-events.service.ts`. And the
+  list of the objects only draws the rows that are near.
+- **Whether a node can be dragged is up to the renderer** (`updateDraggable`),
+  since the Pan tool holds everything in its place. Don't call `draggable()` on a
+  node elsewhere: note in `inkMovable` whether the object may be moved at all.
+- **The eraser goes by the objects, not by Konva's nodes** (`canvas-eraser.ts`):
+  the layers don't listen while a tool draws. A wipe takes the lines it touches,
+  a click also a filled shape or a picture. A new kind of object needs its lines
+  and its area there, or nobody can erase it.
+- **A freehand stroke is shown as it will be stored.** The preview and the
+  stroke itself go through `smoothPath` and the same tension, and ink that swells
+  is what a round pen covers (`buildInkOutline`, for the SVG and the server too).
+  Whoever thins its places needs `refineByCurve` as well, or straight walls swing
+  out beside every corner.
 - **What was cut or copied is kept in the root** (`CanvasClipboardContentsService`)
   because the other services here end with the open canvas. It is offered only in
   the project it comes from.

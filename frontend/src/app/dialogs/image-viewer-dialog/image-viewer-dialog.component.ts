@@ -30,6 +30,7 @@ import { MediaTagService } from '@services/media-tag/media-tag.service';
 import { MediaProjectTagService } from '@services/project/media-project-tag.service';
 import { ProjectStateService } from '@services/project/project-state.service';
 import { TagService } from '@services/tag/tag.service';
+import { wheelZoomFactor } from '@utils/wheel-zoom';
 
 export interface ImageViewerDialogData {
   imageUrl: string;
@@ -222,9 +223,8 @@ export class ImageViewerDialogComponent {
     const container = this.viewerContainer()?.nativeElement;
     if (!container) return;
 
-    const zoomFactor = event.deltaY > 0 ? 0.9 : 1.1;
     const oldZoom = this.zoomLevel();
-    const newZoom = this.clampZoom(oldZoom * zoomFactor);
+    const newZoom = this.clampZoom(oldZoom * wheelZoomFactor(event, 1.1));
 
     if (newZoom === oldZoom) return;
 

@@ -40,7 +40,6 @@ describe('CanvasLayerActionsService', () => {
     service = TestBed.inject(CanvasLayerActionsService);
 
     cb = {
-      getActiveLayerId: vi.fn(() => 'L1'),
       setActiveLayerId: vi.fn(),
       getSortedLayers: vi.fn(() => [
         { id: 'L1', order: 0 } as any,
@@ -79,21 +78,9 @@ describe('CanvasLayerActionsService', () => {
     expect(layer.duplicateLayer).toHaveBeenCalledWith('L1');
   });
 
-  it('delete: switches to first remaining when removing non-first', async () => {
-    (cb.getSortedLayers as any).mockReturnValueOnce([{ id: 'L1', order: 0 }]);
-    await service.delete('L2', cb);
-    expect(cb.setActiveLayerId).toHaveBeenCalledWith('L1');
-  });
-
-  it('delete: switches to second when first equals deleted id', async () => {
-    await service.delete('L1', cb);
-    expect(cb.setActiveLayerId).toHaveBeenCalledWith('L2');
-  });
-
-  it('delete: no-op when deleteLayer returns false', async () => {
-    layer.deleteLayer.mockResolvedValueOnce(false);
-    await service.delete('L1', cb);
-    expect(cb.setActiveLayerId).not.toHaveBeenCalled();
+  it('delete: delegates to canvasLayer', async () => {
+    await service.delete('L2');
+    expect(layer.deleteLayer).toHaveBeenCalledWith('L2');
   });
 
   describe('moveUp / moveDown', () => {
@@ -128,18 +115,19 @@ describe('CanvasLayerActionsService', () => {
 
   describe('setOpacity', () => {
     it('clamps to [0, 1] and updates the layer', () => {
-      service.setOpacity('L1', 0.5);
-      expect(canvasService.updateLayer).toHaveBeenLastCalledWith('L1', {
-        opacity: 0.5,
-      });
-      service.setOpacity('L1', -1);
-      expect(canvasService.updateLayer).toHaveBeenLastCalledWith('L1', {
-        opacity: 0,
-      });
-      service.setOpacity('L1', 5);
-      expect(canvasService.updateLayer).toHaveBeenLastCalledWith('L1', {
-        opacity: 1,
-      });
+      const step = { coalesceKey: 'slide-1' };
+      for (const [wanted, opacity] of [
+        [0.5, 0.5],
+        [-1, 0],
+        [5, 1],
+      ]) {
+        service.setOpacity('L1', wanted, step);
+        expect(canvasService.updateLayer).toHaveBeenLastCalledWith(
+          'L1',
+          { opacity },
+          step
+        );
+      }
     });
   });
 });

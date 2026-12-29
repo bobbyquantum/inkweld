@@ -1,11 +1,13 @@
 import { provideZonelessChangeDetection } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { type Project } from '@inkweld/index';
+import { CloudSyncAttemptsService } from '@services/cloud-sync/cloud-sync-attempts.service';
 import { CloudSyncEngineService } from '@services/cloud-sync/cloud-sync-engine.service';
 import {
   type CloudFileRecord,
   CloudSyncStateService,
 } from '@services/cloud-sync/cloud-sync-state.service';
+import { syncFailure } from '@services/cloud-sync/testing/sync-failure';
 import { type ProfileInfo } from '@services/core/profile-manager.service';
 import { SetupService } from '@services/core/setup.service';
 import { StorageContextService } from '@services/core/storage-context.service';
@@ -35,6 +37,7 @@ describe('LocalCopyCheckService', () => {
   let mode: 'local' | 'cloud' | 'server';
   let upload: MockProxy<ProjectUploadService>;
   let cloud: MockProxy<CloudSyncEngineService>;
+  let cloudAttempts: MockProxy<CloudSyncAttemptsService>;
   let cloudState: MockProxy<CloudSyncStateService>;
   let projectSync: MockProxy<ProjectSyncService>;
   let activated: string[];
@@ -69,7 +72,8 @@ describe('LocalCopyCheckService', () => {
     serverLacks({});
     cloud = mock<CloudSyncEngineService>();
     cloud.flushDirty.mockResolvedValue(undefined);
-    cloud.syncProject.mockResolvedValue(true);
+    cloud.syncProject.mockResolvedValue({ isDone: true, failures: [] });
+    cloudAttempts = mock<CloudSyncAttemptsService>();
     cloudState = mock<CloudSyncStateService>();
     cloudState.get.mockResolvedValue(null);
     projectSync = mock<ProjectSyncService>();
@@ -83,6 +87,7 @@ describe('LocalCopyCheckService', () => {
         { provide: SetupService, useValue: { getMode: () => mode } },
         { provide: ProjectUploadService, useValue: upload },
         { provide: CloudSyncEngineService, useValue: cloud },
+        { provide: CloudSyncAttemptsService, useValue: cloudAttempts },
         { provide: CloudSyncStateService, useValue: cloudState },
         { provide: ProjectSyncService, useValue: projectSync },
         {
@@ -195,7 +200,7 @@ describe('LocalCopyCheckService', () => {
     });
 
     it('wants a typed answer when they could not be saved', async () => {
-      cloud.syncProject.mockResolvedValue(false);
+      cloud.syncProject.mockResolvedValue({ isDone: false, failures: [] });
       cloudState.get.mockImplementation(path =>
         Promise.resolve(
           path === '/projects/vera/train/project.json'
@@ -211,8 +216,45 @@ describe('LocalCopyCheckService', () => {
       expect(question.requireConfirmationText).toBe('DELETE');
     });
 
+    it('names the files that the storage did not take', async () => {
+      cloud.syncProject.mockResolvedValue({
+        isDone: true,
+        failures: [
+          syncFailure('text', { name: 'Five' }),
+          syncFailure('file', { name: 'map.png' }),
+          // It is in the storage, and only this device doesn't have it
+          syncFailure('file', { name: 'ada.png', isDownload: true }),
+        ],
+      });
+
+      const question = await service.checkProject(project, onProgress);
+
+      expect(question.message).toContain('exists only on this device');
+      expect(question.details).toEqual(['Train: Five and map.png']);
+      expect(question.requireConfirmationText).toBe('DELETE');
+    });
+
+    it('leaves the question alone when only a download failed', async () => {
+      cloud.syncProject.mockResolvedValue({
+        isDone: true,
+        failures: [syncFailure('allFiles', { isDownload: true })],
+      });
+
+      await expect(service.checkProject(project, onProgress)).resolves.toEqual(
+        {}
+      );
+    });
+
+    it('sends a file again that failed a short while ago', async () => {
+      await service.checkProject(project, onProgress);
+
+      expect(cloudAttempts.retryAll.mock.invocationCallOrder[0]).toBeLessThan(
+        cloud.syncProject.mock.invocationCallOrder[0]
+      );
+    });
+
     it('does not play down a project that was never saved there', async () => {
-      cloud.syncProject.mockResolvedValue(false);
+      cloud.syncProject.mockResolvedValue({ isDone: false, failures: [] });
 
       const question = await service.checkProject(project, onProgress);
 

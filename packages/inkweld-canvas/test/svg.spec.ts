@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { linearGradientLine } from '../src/gradient';
+import { buildInkOutline, buildPathData, roundCoords } from '../src/ink-stroke';
 import {
   type CanvasConfig,
   type CanvasImage,
@@ -23,7 +24,6 @@ import {
   canvasShapeToSvg,
   canvasTextToSvg,
   computeSvgViewBox,
-  rectsOverlap,
 } from '../src/svg';
 import type { TextMeasurer } from '../src/text-layout';
 
@@ -161,9 +161,11 @@ describe('computeSvgViewBox', () => {
     };
     const config = makeConfig([obj]);
     const result = computeSvgViewBox(config, [defaultLayer]);
-    // Its head reaches 5 past its line, then 20 of padding.
-    expect(result.vX).toBe(-25);
-    expect(result.vY).toBe(-25);
+    // Half the line's width, then 20 of padding.
+    expect(result.vX).toBe(-20.5);
+    expect(result.vY).toBe(-20.5);
+    // The tip of its head ends 1.1 past the last point.
+    expect(result.vW).toBeCloseTo(141.5);
   });
 
   it('should factor in scaleX/scaleY for shapes', () => {
@@ -245,10 +247,29 @@ describe('computeSvgViewBox', () => {
     };
     const config = makeConfig([obj]);
     const result = computeSvgViewBox(config, [defaultLayer]);
-    // Pin: width/height not in object, defaults to 30
-    // min: (100, 200), max: (130, 230)
+    // 15 to each side of (100, 200) for the marker, and a margin of 20
     expect(result.vX).toBe(65);
     expect(result.vY).toBe(165);
+  });
+
+  it('should leave room for the name of a pin at the edge', () => {
+    const pin: CanvasPin = {
+      ...baseObj,
+      layerId: 'layer-1',
+      type: 'pin',
+      x: 100,
+      y: 200,
+      label: 'Old Harbour Gate',
+      icon: 'place',
+      color: '#f00',
+    };
+    const area = computeSvgViewBox(makeConfig([pin]), [defaultLayer], {
+      measureText: () => ({ width: 90, ascent: 10, descent: 2 }),
+    });
+    expect(area.vX).toBe(100 - 45 - 1.5 - 20);
+    expect(area.vX + area.vW).toBe(100 + 45 + 1.5 + 20);
+    // The name is one line of 12 that starts 14 under the pin's place
+    expect(area.vY + area.vH).toBe(200 + 14 + 12 + 1.5 + 20);
   });
 });
 
@@ -330,7 +351,7 @@ describe('canvasShapeToSvg', () => {
     expect(svg).toContain('fill="none"');
   });
 
-  it('should render an arrow with marker', () => {
+  it('should render an arrow as its line and its head', () => {
     const obj: CanvasShape = {
       ...baseObj,
       type: 'shape',
@@ -342,10 +363,10 @@ describe('canvasShapeToSvg', () => {
       strokeWidth: 2,
     };
     const svg = canvasShapeToSvg(obj, tf);
-    expect(svg).toContain('<defs>');
-    expect(svg).toContain('<marker');
-    expect(svg).toContain('marker-end="url(#');
-    expect(svg).toContain('fill="#333"');
+    expect(svg).toMatch(/<polyline [^>]*points="0,0 100,0" fill="none"/);
+    expect(svg).toMatch(
+      /<polygon [^>]*points="100,0 90,5 90,-5" fill="#333" stroke="#333" stroke-width="2"/,
+    );
   });
 
   it('should render a polygon', () => {
@@ -445,7 +466,7 @@ describe('canvasTextToSvg', () => {
     expect(svg).toContain('<text');
     expect(svg).toContain('fill="#000"');
     expect(svg).toContain('font-size="16"');
-    expect(svg).toContain('font-family="Arial"');
+    expect(svg).toContain('font-family="&#39;Arial&#39;"');
     expect(svg).toContain('text-anchor="start"');
     expect(svg).toContain('x="0"');
     expect(svg).toContain('>Hello</tspan></text>');
@@ -630,7 +651,7 @@ describe('canvasPathToSvg', () => {
       tension: 0.5,
     };
     const svg = canvasPathToSvg(obj, tf);
-    expect(svg).toContain('C ');
+    expect(svg).toContain('d="M 0,0 Q ');
     expect(svg).not.toContain('NaN');
     expect(svg).toContain('stroke-linecap="round"');
   });
@@ -650,6 +671,27 @@ describe('canvasPathToSvg', () => {
     expect(svg).toContain('fill="#123456"');
     expect(svg).toContain('stroke="none"');
     expect(svg).toContain('Z');
+  });
+
+  it('should smooth pressure ink like any other path', () => {
+    const points = [0, 0, 50, 50, 100, 0];
+    const pressures = [1, 0.5, 0.2];
+    const obj: CanvasPath = {
+      ...baseObj,
+      type: 'path',
+      points,
+      pressures,
+      stroke: '#123456',
+      strokeWidth: 10,
+      closed: false,
+      tension: 0.35,
+    };
+    const [, drawn] = /d="([^"]+)"/.exec(canvasPathToSvg(obj, tf)) ?? [];
+    const outline = buildInkOutline(points, pressures, 10, 0.35);
+    expect(drawn).toBe(buildPathData(roundCoords(outline), 0, true));
+    // Long numbers would make the file many times as large
+    expect(drawn).not.toMatch(/\.\d{3}/);
+    expect(outline).not.toEqual(buildInkOutline(points, pressures, 10));
   });
 
   it('should return empty string for paths with fewer than 4 points', () => {
@@ -722,7 +764,23 @@ describe('canvasPinToSvg', () => {
     expect(svg).toContain('<g');
     expect(svg).toContain('<circle r="12"');
     expect(svg).toContain('fill="#E53935"');
-    expect(svg).toContain('>Town</text>');
+    expect(svg).toContain('>Town</tspan></text>');
+  });
+
+  it('should centre the label under the marker, whatever the font', () => {
+    const obj: CanvasPin = {
+      ...baseObj,
+      type: 'pin',
+      label: 'Town',
+      icon: 'place',
+      color: '#E53935',
+    };
+    const svg = canvasPinToSvg(obj, tf, {
+      measureText: () => ({ width: 30, ascent: 10, descent: 2 }),
+    });
+    expect(svg).toContain('<text transform="translate(-15,14)"');
+    expect(svg).toContain('text-anchor="middle"');
+    expect(svg).toContain('<tspan x="15" y="10">Town</tspan>');
   });
 
   it('should omit label text when label is empty', () => {
@@ -1040,7 +1098,7 @@ describe('matching the canvas', () => {
         { ...text, letterSpacing: 3, stroke: '#fff', strokeWidth: 2 },
         tf,
       );
-      expect(svg).toContain('letter-spacing="3"');
+      expect(svg).toContain('letter-spacing="3" style="font-kerning:none"');
       expect(svg).toContain('stroke="#fff"');
       expect(svg).toContain('stroke-width="2"');
       expect(svg).toContain('paint-order="stroke"');
@@ -1049,6 +1107,7 @@ describe('matching the canvas', () => {
     it('leaves out spacing and outlines it does not have', () => {
       const svg = canvasTextToSvg(text, tf);
       expect(svg).not.toContain('letter-spacing');
+      expect(svg).not.toContain('font-kerning');
       expect(svg).not.toContain('stroke');
     });
 
@@ -1056,16 +1115,24 @@ describe('matching the canvas', () => {
       const svg = canvasTextToSvg(text, tf, {
         mapFontFamily: () => 'Lato Regular',
       });
-      expect(svg).toContain('font-family="Lato Regular"');
+      expect(svg).toContain('font-family="&#39;Lato Regular&#39;"');
+    });
+
+    it('quotes the names of fonts, or a number in one makes it no name', () => {
+      const svg = canvasTextToSvg(
+        { ...text, fontFamily: 'Source Sans 3, serif' },
+        tf,
+      );
+      expect(svg).toContain('font-family="&#39;Source Sans 3&#39;,serif"');
     });
 
     it('escapes what it writes', () => {
       const svg = canvasTextToSvg(
-        { ...text, text: '<b>', fontFamily: 'a"b', fill: '"><x' },
+        { ...text, text: '<b>', fontFamily: 'a"<b', fill: '"><x' },
         tf,
       );
       expect(svg).toContain('&lt;b&gt;');
-      expect(svg).toContain('font-family="a&quot;b"');
+      expect(svg).toContain('font-family="&#39;a&lt;b&#39;"');
       expect(svg).toContain('fill="&quot;&gt;&lt;x"');
     });
   });
@@ -1129,6 +1196,23 @@ describe('matching the canvas', () => {
       expect(svg).toContain('<clipPath');
       expect(svg).toContain('rx="12"');
       expect(svg).toContain('clip-path="url(#');
+    });
+
+    it('rounds the picture and not the box it is fitted into', () => {
+      const round: CanvasImage = { ...image, fit: 'contain', cornerRadius: 40 };
+      const imageSize = () => ({ width: 300, height: 300 });
+      const svg = canvasImageToSvg(round, tf, { resolveImage, imageSize });
+      expect(svg).toContain(
+        '<rect x="25" y="0" width="50" height="50" rx="25"/></clipPath>',
+      );
+      // It fills its box in any other case, and the box is all there is to go by
+      // when nobody knows the size.
+      const box = '<rect width="100" height="50" rx="25"/></clipPath>';
+      const cover = { ...round, fit: 'cover' } as const;
+      expect(
+        canvasImageToSvg(cover, tf, { resolveImage, imageSize }),
+      ).toContain(box);
+      expect(canvasImageToSvg(round, tf, { resolveImage })).toContain(box);
     });
   });
 
@@ -1197,6 +1281,16 @@ describe('matching the canvas', () => {
       expect(line['y1']).toBeCloseTo(start.y);
     });
 
+    it('leaves out what is no colour, so the others are drawn', () => {
+      const fill = 'linear-gradient(#002395 0% 33%, 40%, #ffff00000, tan)';
+      const svg = canvasShapeToSvg(shape({ fill }), '');
+      expect(svg.match(/<stop [^>]*>/g)).toEqual([
+        '<stop offset="0%" stop-color="#002395"/>',
+        '<stop offset="33%" stop-color="#002395"/>',
+        '<stop offset="100%" stop-color="tan"/>',
+      ]);
+    });
+
     it('reaches the corners with a radial gradient, as the canvas does', () => {
       const circle = attributes(
         canvasShapeToSvg(
@@ -1208,6 +1302,89 @@ describe('matching the canvas', () => {
       expect(circle['cx']).toBe(100);
       expect(circle['cy']).toBe(50);
       expect(circle['r']).toBeCloseTo(Math.hypot(200, 100) / 2);
+    });
+  });
+
+  describe('colours', () => {
+    const NEW = 'rgb(255 0 0 / 50%)';
+    const PLAIN = 'rgba(255, 0, 0, 0.5)';
+    const SIZE = { width: 50, height: 50 };
+    const path = { points: [0, 0, 50, 50, 0, 50], closed: true, tension: 0 };
+
+    it.each<[string, Record<string, unknown>, string[]]>([
+      [
+        'a shape',
+        { type: 'shape', shapeType: 'rect', ...SIZE, fill: NEW, stroke: NEW },
+        [`fill="${PLAIN}"`, `stroke="${PLAIN}"`],
+      ],
+      [
+        'an arrow',
+        { type: 'shape', shapeType: 'arrow', ...SIZE, stroke: NEW },
+        [`fill="${PLAIN}"`, `stroke="${PLAIN}"`],
+      ],
+      [
+        'a path',
+        { type: 'path', ...path, fill: NEW, stroke: NEW },
+        [`fill="${PLAIN}"`, `stroke="${PLAIN}"`],
+      ],
+      [
+        'ink',
+        { type: 'path', ...path, pressures: [1, 1, 1], stroke: NEW },
+        [`fill="${PLAIN}"`],
+      ],
+      [
+        'a text',
+        {
+          type: 'text',
+          text: 'a',
+          fontSize: 10,
+          fontFamily: 'Arial',
+          fontStyle: 'normal',
+          width: 0,
+          align: 'left',
+          fill: NEW,
+          stroke: NEW,
+        },
+        [`fill="${PLAIN}"`, `stroke="${PLAIN}"`],
+      ],
+      ['a pin', { type: 'pin', label: 'a', color: NEW }, [`fill="${PLAIN}"`]],
+      [
+        'a gradient',
+        {
+          type: 'shape',
+          shapeType: 'rect',
+          ...SIZE,
+          fill: `linear-gradient(#fff, ${NEW})`,
+          stroke: '#000',
+        },
+        [`stop-color="${PLAIN}"`],
+      ],
+      [
+        'a shadow',
+        {
+          type: 'shape',
+          shapeType: 'rect',
+          ...SIZE,
+          fill: '#fff',
+          stroke: '#000',
+          shadow: { color: NEW, blur: 0, offsetX: 5, offsetY: 5 },
+        },
+        [`flood-color="${PLAIN}"`],
+      ],
+    ])('writes that of %s for every program', (_, fields, attributes) => {
+      const object = { ...baseObj, strokeWidth: 2, ...fields };
+      const svg = buildSvgDocument(
+        makeConfig([
+          { ...object, layerId: 'layer-1' } as unknown as CanvasObject,
+        ]),
+      );
+      for (const attribute of attributes) expect(svg).toContain(attribute);
+      expect(svg).not.toContain(NEW);
+    });
+
+    it('writes that of the page for every program', () => {
+      const svg = buildSvgDocument({ ...makeConfig([]), background: NEW });
+      expect(svg).toContain(`fill="${PLAIN}"/>`);
     });
   });
 
@@ -1279,9 +1456,44 @@ describe('matching the canvas', () => {
       });
       expect(svg).toContain('flood-opacity="0.25"');
       expect(svg).toMatch(
-        /<g opacity="0\.5" filter="url\(#[^"]+\)" style="mix-blend-mode:screen">/,
+        /<g filter="url\(#[^"]+\)" style="mix-blend-mode:screen"><rect transform=/,
       );
     });
+
+    it('fades an object before its shadow falls, so the shadow shows through', () => {
+      const svg = canvasObjectToSvgElement({ ...rect, opacity: 0.5, shadow });
+      expect(svg).toMatch(
+        /<filter [^>]*color-interpolation-filters="sRGB"><feComponentTransfer result="faded"><feFuncA type="linear" slope="0\.5"\/><\/feComponentTransfer><feGaussianBlur in="faded" /,
+      );
+      expect(svg).not.toContain(' opacity=');
+      expect(canvasObjectToSvgElement({ ...rect, shadow })).not.toContain(
+        'feComponentTransfer',
+      );
+    });
+
+    it.each([
+      { scaleX: 2, scaleY: 3, dx: 4, dy: 9, blur: 16 },
+      { scaleX: 0.5, scaleY: 0.5, dx: 1, dy: 1.5, blur: 4 },
+      // One that is flipped either way counts as upside down, as on the canvas.
+      { scaleX: -1, scaleY: 1, dx: 2, dy: -3, blur: 8 },
+      { scaleX: 1, scaleY: -2, dx: 2, dy: -6, blur: 8 },
+      { scaleX: -1, scaleY: -1, dx: 2, dy: 3, blur: 8 },
+    ])(
+      'scales a shadow with its object: $scaleX by $scaleY',
+      ({ scaleX, scaleY, dx, dy, blur }) => {
+        const scaled = { ...rect, scaleX, scaleY, shadow };
+        expect(canvasObjectToSvgElement(scaled)).toContain(
+          `stdDeviation="${blur / 2}"/><feOffset dx="${dx}" dy="${dy}" `,
+        );
+        const ink = canvasObjectBounds(scaled);
+        const painted = canvasPaintedBounds(scaled);
+        const right = (area: typeof ink) => (area ? area.x + area.width : NaN);
+        expect(right(painted) - right(ink)).toBeCloseTo(dx + blur * 1.5);
+        expect((ink?.y ?? NaN) - (painted?.y ?? NaN)).toBeCloseTo(
+          blur * 1.5 - dy,
+        );
+      },
+    );
 
     it('gives pins none: they have a fixed look', () => {
       const pin: CanvasPin = {
@@ -1299,46 +1511,149 @@ describe('matching the canvas', () => {
     });
 
     it('keeps a blend mode to its layer, as on the canvas', () => {
-      const svg = buildSvgDocument(
-        makeConfig([{ ...rect, layerId: 'layer-1', blendMode: 'multiply' }]),
+      const plain = { ...rect, id: 'plain', layerId: 'layer-1' };
+      const mixed: CanvasShape = { ...plain, id: 'm', blendMode: 'multiply' };
+      expect(buildSvgDocument(makeConfig([plain, mixed]))).toContain(
+        '<g id="layer-1" opacity="1" style="isolation:isolate">',
       );
-      expect(svg).toContain('style="isolation:isolate"');
+      expect(buildSvgDocument(makeConfig([plain]))).toContain(
+        '<g id="layer-1" opacity="1">',
+      );
     });
   });
 
-  describe('pins', () => {
-    const pin: CanvasPin = {
+  describe('drawn as a picture of one area', () => {
+    const shown = { x: 500, y: 400, width: 100, height: 100 };
+    const shadow = { color: '#000', blur: 10, offsetX: 5, offsetY: -20 };
+    const land: CanvasShape = {
       ...baseObj,
-      type: 'pin',
-      label: 'Town',
-      icon: 'place',
-      color: '#f00',
+      id: 'land',
+      layerId: 'layer-1',
+      type: 'shape',
+      shapeType: 'rect',
+      width: 1400,
+      height: 1000,
+      stroke: 'none',
+      strokeWidth: 0,
     };
-
-    it('leaves it out to match the canvas, when asked', () => {
-      expect(canvasPinToSvg(pin, tf, { pinLabels: false })).not.toContain(
-        'Town',
+    const near = { ...land, x: 460, y: 360, width: 200, height: 200 };
+    const draw = (obj: CanvasObject, layer: Partial<CanvasLayer> = {}) =>
+      buildSvgDocument(
+        makeConfig([obj], [{ ...defaultLayer, ...layer }]),
+        shown,
+        { shown },
       );
+    const CUT = 'filter="url(#canvas-shown)"';
+
+    it('works out a shadow for that area and what falls into it', () => {
+      // 1.5 times the blur, and the offset, to either side
+      expect(draw({ ...land, shadow })).toContain(
+        'filterUnits="userSpaceOnUse" x="480" y="365" width="140" height="170"',
+      );
+    });
+
+    it('works out no more of a shadow than there is', () => {
+      const small = { ...land, x: 540, y: 440, width: 10, height: 10, shadow };
+      // The object with its shadow, and half of its longer side as a margin
+      expect(draw(small)).toContain('x="507.5" y="382.5"');
+    });
+
+    it('stays near the area for a shadow from far away', () => {
+      const far = { ...shadow, offsetX: 5000, offsetY: 5000 };
+      expect(draw({ ...land, shadow: far })).toContain(
+        'x="400" y="300" width="300" height="300"',
+      );
+    });
+
+    it.each<[string, Partial<CanvasShape>]>([
+      ['a faded object', { opacity: 0.5 }],
+      ['a blend mode', { blendMode: 'multiply' }],
+    ])('cuts the group of %s that reaches far past it', (_, effect) => {
+      expect(draw({ ...land, ...effect })).toContain(
+        '<filter id="canvas-shown" filterUnits="userSpaceOnUse" x="500" y="400" width="100" height="100"',
+      );
+      expect(draw({ ...land, ...effect })).toContain(CUT);
+      expect(draw({ ...near, ...effect })).not.toContain(CUT);
+    });
+
+    it('cuts a layer only if it is a group with an effect', () => {
+      expect(draw(land)).not.toContain(CUT);
+      expect(draw(land, { opacity: 0.5 })).toContain(
+        `<g id="layer-1" opacity="0.5" ${CUT}>`,
+      );
+      expect(draw(near, { opacity: 0.5 })).not.toContain(CUT);
+    });
+
+    it('leaves a file that people open whole', () => {
+      const faded = { ...land, opacity: 0.5, shadow };
+      const svg = buildSvgDocument(makeConfig([faded]), shown);
+      expect(svg).not.toContain('canvas-shown');
+      expect(svg).toContain('x="-725" y="-750" width="2860" height="2465"');
     });
   });
 
-  describe('arrows', () => {
-    it('keeps the head one size, whatever the stroke', () => {
-      const svg = canvasShapeToSvg(
-        {
-          ...baseObj,
-          type: 'shape',
-          shapeType: 'arrow',
-          width: 10,
-          height: 0,
-          points: [0, 0, 10, 0, 10, 10],
-          stroke: '#000',
-          strokeWidth: 6,
-        },
-        tf,
-      );
-      expect(svg).toContain('markerUnits="userSpaceOnUse"');
-      expect(svg).toContain('points="0,0 10,0 10,10"');
+  describe('lines and arrows', () => {
+    const arrow: CanvasShape = {
+      ...baseObj,
+      type: 'shape',
+      shapeType: 'arrow',
+      width: 10,
+      height: 0,
+      points: [0, 0, 100, 0, 100, 40],
+      stroke: '#000',
+      strokeWidth: 16,
+    };
+    const headOf = (shape: CanvasShape): number[] | undefined =>
+      /<polygon [^>]*points="([^"]*)"/
+        .exec(canvasShapeToSvg(shape, tf))?.[1]
+        .split(/[ ,]/)
+        .map((number) => Math.round(Number(number)));
+
+    it('turns the head to where the last piece of the line goes', () => {
+      expect(headOf(arrow)).toEqual([100, 40, 95, 30, 105, 30]);
+      const back = { ...arrow, points: [0, 0, -30, 0] };
+      expect(headOf(back)).toEqual([-30, 0, -20, -5, -20, 5]);
+    });
+
+    it('outlines the head as thick as the line, or a thick line would hide it', () => {
+      const svg = canvasShapeToSvg({ ...arrow, dash: [12, 6] }, tf);
+      expect(svg.match(/stroke-width="16"/g)).toHaveLength(2);
+      // Only the line has the dashes.
+      expect(svg.match(/stroke-dasharray/g)).toHaveLength(1);
+    });
+
+    it('passes over points in the same place', () => {
+      const double = { ...arrow, points: [0, 0, 0, 40, 0, 40] };
+      expect(headOf(double)).toEqual([0, 40, -5, 30, 5, 30]);
+      expect(headOf({ ...arrow, points: [7, 7, 7, 7] })?.slice(0, 2)).toEqual([
+        7, 7,
+      ]);
+    });
+
+    it('gives a line and a single point no head', () => {
+      expect(headOf({ ...arrow, shapeType: 'line' })).toBeUndefined();
+      expect(headOf({ ...arrow, points: [5, 5] })).toBeUndefined();
+    });
+
+    it('lets sharp corners stick out as far as the canvas does', () => {
+      const shapes = ['rect', 'ellipse', 'line', 'arrow', 'polygon'] as const;
+      for (const shapeType of shapes) {
+        const svg = canvasShapeToSvg({ ...arrow, shapeType }, tf);
+        expect(svg).toContain('stroke-miterlimit="10"');
+      }
+      const outlined = { ...text, stroke: '#fff', strokeWidth: 8 };
+      expect(canvasTextToSvg(outlined, tf)).toContain('stroke-miterlimit="2"');
+    });
+
+    it('rounds a box no further than to a pill', () => {
+      const pill: CanvasShape = {
+        ...arrow,
+        shapeType: 'rect',
+        width: 340,
+        height: 60,
+        cornerRadius: 999,
+      };
+      expect(canvasShapeToSvg(pill, tf)).toContain('rx="30"');
     });
   });
 
@@ -1475,12 +1790,42 @@ describe('matching the canvas', () => {
     });
 
     it('takes in the head of an arrow, however thin its line', () => {
-      expect(
-        canvasObjectBounds(shape({ shapeType: 'arrow', strokeWidth: 2 })),
-      ).toEqual({ x: -5, y: -5, width: 50, height: 10 });
-      expect(
-        canvasObjectBounds(shape({ shapeType: 'arrow', strokeWidth: 30 })),
-      ).toEqual({ x: -15, y: -15, width: 70, height: 30 });
+      const around = (strokeWidth: number) => {
+        const bounds = canvasObjectBounds(
+          shape({ shapeType: 'arrow', strokeWidth }),
+        );
+        return (
+          bounds && Object.values(bounds).map((n) => Math.round(n * 10) / 10)
+        );
+      };
+      // The head is 10 wide, and the outline adds to it
+      expect(around(0)).toEqual([0, -5, 40, 10]);
+      expect(around(2)).toEqual([-1, -6.6, 43.2, 13.2]);
+      expect(around(30)).toEqual([-15, -29.3, 88.5, 58.5]);
+    });
+
+    it('takes in the tips of sharp corners, unless they are cut off', () => {
+      const spike = (width: number) =>
+        canvasObjectBounds(
+          shape({
+            shapeType: 'polygon',
+            points: [0, 100, width / 2, 0, width, 100],
+            strokeWidth: 10,
+          }),
+        );
+      // Half the width divided by the sine of half the angle
+      const tip = 5 / Math.sin(Math.atan(20 / 100));
+      expect(spike(40)?.y).toBeCloseTo(-tip);
+      // Too sharp: the canvas cuts off a tip longer than ten times that
+      expect(spike(10)?.y).toBeCloseTo(-5);
+      // A line has no corner where it starts and ends
+      const line = shape({
+        shapeType: 'line',
+        points: [0, 0, 40, 0, 0, 30],
+        strokeWidth: 10,
+      });
+      expect(canvasObjectBounds(line)?.x).toBe(-5);
+      expect(canvasObjectBounds(line)?.width).toBeGreaterThan(55);
     });
 
     it('takes in the outline of text', () => {
@@ -1551,6 +1896,42 @@ describe('matching the canvas', () => {
       expect(canvasObjectBounds(untensioned)).toEqual(straight);
     });
 
+    it('takes in the curves of ink that swells', () => {
+      const ink: CanvasPath = {
+        ...baseObj,
+        type: 'path',
+        points: [0, 0, 100, 0, 100, 100],
+        pressures: [1, 1, 1],
+        stroke: '#000',
+        strokeWidth: 0,
+        tension: 1,
+        closed: false,
+      };
+      expect(canvasObjectBounds(ink)).toEqual({
+        x: 0,
+        y: -50,
+        width: 150,
+        height: 150,
+      });
+    });
+
+    it('takes in the curve back to the start of a closed path', () => {
+      const square: CanvasPath = {
+        ...baseObj,
+        type: 'path',
+        points: [0, 0, 100, 0, 100, 100, 0, 100],
+        stroke: '#000',
+        strokeWidth: 0,
+        tension: 1,
+        closed: false,
+      };
+      expect(canvasObjectBounds(square)?.x).toBe(0);
+      expect(canvasObjectBounds({ ...square, closed: true })?.x).toBe(-50);
+      // Ink that swells is never closed, whatever the path says
+      const ink = { ...square, closed: true, pressures: [1, 1, 1, 1] };
+      expect(canvasObjectBounds(ink)?.x).toBe(0);
+    });
+
     it('casts a shadow the same way, whatever the object has turned to', () => {
       const object = shape({
         rotation: 90,
@@ -1574,13 +1955,6 @@ describe('matching the canvas', () => {
       );
       expect(vX).toBe(-20);
       expect(vW).toBe(380);
-    });
-
-    it('tells overlapping areas from those that only touch', () => {
-      const area = { x: 0, y: 0, width: 10, height: 10 };
-      expect(rectsOverlap(area, { ...area, x: 9 })).toBe(true);
-      expect(rectsOverlap(area, { ...area, x: 10 })).toBe(false);
-      expect(rectsOverlap(area, { ...area, y: -10 })).toBe(false);
     });
 
     it('has nothing for a polygon without points', () => {

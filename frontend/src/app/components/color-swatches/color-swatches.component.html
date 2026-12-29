@@ -61,13 +61,13 @@
   </button>
   @if (pickerOpen()) {
     <!-- Propagation shield only: clicks inside a mat-menu close it, and
-         keystrokes in picker inputs must not reach canvas shortcuts. -->
+         it takes keystrokes in picker inputs for its own. -->
     <div
       class="picker-wrap"
       data-testid="custom-color-picker"
       tabindex="-1"
       (click)="$event.stopPropagation()"
-      (keydown)="$event.stopPropagation()">
+      (keydown)="keepKey($event)">
       <app-color-picker
         [value]="solidColor()"
         (valueChange)="onPickerChange($event)" />
@@ -75,13 +75,13 @@
   }
 } @else {
   <!-- Propagation shield only: clicks inside a mat-menu close it, and
-       keystrokes in designer inputs must not reach canvas shortcuts. -->
+       it takes keystrokes in designer inputs for its own. -->
   <div
     class="picker-wrap"
     data-testid="gradient-designer"
     tabindex="-1"
     (click)="$event.stopPropagation()"
-    (keydown)="$event.stopPropagation()">
+    (keydown)="keepKey($event)">
     <app-gradient-designer
       [value]="gradientValue()"
       (valueChange)="onGradientChange($event)" />

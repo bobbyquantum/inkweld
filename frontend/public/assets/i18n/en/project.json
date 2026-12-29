@@ -340,6 +340,7 @@
     "localMode": "Saved in this browser",
     "connected": "Connected",
     "offlineMode": "Offline",
+    "incomplete": "Not everything is synced",
     "connectionFailed": "Connection Failed",
     "unknown": "Unknown",
     "localTooltip": "Working in a Browser profile - changes saved to browser storage",

@@ -12,6 +12,7 @@ describe('browserTextMeasurer', () => {
   function stubContext(metrics: Partial<TextMetrics>) {
     const context = {
       font: '',
+      fontKerning: '',
       measureText: vi.fn(() => metrics),
     };
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(
@@ -35,8 +36,18 @@ describe('browserTextMeasurer', () => {
       italic: true,
     });
 
-    expect(context.font).toBe('italic bold 40px "EB Garamond"');
+    expect(context.font).toBe("italic bold 40px 'EB Garamond'");
     expect(result).toEqual({ width: 120, ascent: 30, descent: 8 });
+  });
+
+  it('measures spaced letters without kerning, as the canvas draws them', () => {
+    const context = stubContext({ width: 10 });
+    const measure = browserTextMeasurer();
+    const font = { family: 'Lato', size: 10, bold: false, italic: false };
+    measure?.('AV', { ...font, unkerned: true });
+    expect(context.fontKerning).toBe('none');
+    measure?.('AV', font);
+    expect(context.fontKerning).toBe('auto');
   });
 
   it('asks for a plain face when the text is plain', () => {
@@ -47,7 +58,7 @@ describe('browserTextMeasurer', () => {
       bold: false,
       italic: false,
     });
-    expect(context.font).toBe('normal normal 10px "Lato"');
+    expect(context.font).toBe("normal normal 10px 'Lato'");
   });
 
   it('estimates the height when the browser does not report it', () => {

@@ -24,6 +24,7 @@ import {
 } from '@models/trash';
 import {
   BehaviorSubject,
+  distinctUntilChanged,
   EMPTY,
   filter,
   map,
@@ -234,32 +235,54 @@ export class LocalElementSyncProvider implements IElementSyncProvider {
   private readonly canvasEchoGuard = new Set<string>();
 
   /**
+   * What was written to a canvas last, with the text it is stored as. Every
+   * stroke of a drawing is an edit, and to read a map of thousands of strokes
+   * again takes as long as to write it.
+   */
+  private lastWritten?: { stored: string; contents: CanvasContents };
+
+  /**
    * Local mode has a single writer, so there is nothing to merge: the canvas
    * stays a JSON blob on its element, which is also what archives and the
    * media-usage scan read.
    */
   getCanvasContents(canvasId: string): CanvasContents | null {
-    return this.readSnapshot(this.elementsSubject.getValue(), canvasId);
+    return parseCanvasContents(
+      this.readStoredCanvas(this.elementsSubject.getValue(), canvasId)
+    );
   }
 
-  private readSnapshot(
+  private contentsToEdit(
     elements: Element[],
     canvasId: string
-  ): CanvasContents | null {
+  ): CanvasContents {
+    const stored = this.readStoredCanvas(elements, canvasId);
+    if (stored !== undefined && stored === this.lastWritten?.stored) {
+      return this.lastWritten.contents;
+    }
+    return parseCanvasContents(stored) ?? emptyCanvasContents();
+  }
+
+  private readStoredCanvas(
+    elements: Element[],
+    canvasId: string
+  ): string | undefined {
     const { elementId } = parseCanvasId(canvasId);
     const element = elements.find(e => e.id === elementId);
-    return parseCanvasContents(
-      element?.metadata?.[canvasMetadataKey(canvasId)]
-    );
+    return element?.metadata?.[canvasMetadataKey(canvasId)];
   }
 
   canvasContents$(canvasId: string): Observable<CanvasContents> {
     return this.elements$.pipe(
+      map(elements => this.readStoredCanvas(elements, canvasId)),
+      // A change of anything else in the project is no news of this canvas. An
+      // editor would take it for somebody else's edit and drop its undo steps.
+      distinctUntilChanged(),
       // Our own write is already reflected in the editor's state; echoing it
       // back would hand every object a new identity and make the next edit
       // look like the whole canvas changed.
       filter(() => !this.canvasEchoGuard.has(canvasId)),
-      map(elements => this.readSnapshot(elements, canvasId)),
+      map(stored => parseCanvasContents(stored)),
       filter((contents): contents is CanvasContents => contents !== null)
     );
   }
@@ -281,16 +304,16 @@ export class LocalElementSyncProvider implements IElementSyncProvider {
     }
 
     const element = elements[index];
-    const current =
-      this.readSnapshot(elements, canvasId) ?? emptyCanvasContents();
-    const next = applyEdit(current, edit);
+    const next = applyEdit(this.contentsToEdit(elements, canvasId), edit);
+    const stored = JSON.stringify(next);
+    this.lastWritten = { stored, contents: next };
 
     const updated = [...elements];
     updated[index] = {
       ...element,
       metadata: {
         ...element.metadata,
-        [canvasMetadataKey(canvasId)]: JSON.stringify(next),
+        [canvasMetadataKey(canvasId)]: stored,
       },
     };
 
@@ -423,6 +446,7 @@ export class LocalElementSyncProvider implements IElementSyncProvider {
     this.currentSlug = null;
     this.connected = false;
     this.session++;
+    this.lastWritten = undefined;
 
     // Reset state
     this.elementsSubject.next([]);

@@ -3,6 +3,8 @@
  * builder. Pure.
  */
 
+import { DEGREES, isCssColor, plainColor, readCssNumber } from './color';
+
 // ─── Gradient fills ─────────────────────────────────────────────────────────
 //
 // Shape fills may hold a CSS gradient string (produced by the gradient
@@ -13,7 +15,7 @@
 export interface GradientStop {
   /** 0–1 position along the gradient */
   offset: number;
-  /** CSS color */
+  /** A colour that is safe to hand to a canvas and to an SVG */
   color: string;
 }
 
@@ -30,23 +32,17 @@ export function isGradientFill(fill: string | undefined): fill is string {
   return !!fill && /^(linear|radial)-gradient\(/.test(fill.trim());
 }
 
-/** Split a gradient body on top-level commas (rgba(...) commas don't count). */
-function splitStops(body: string): string[] {
-  const parts: string[] = [];
+/** Split a text at each separator that is not in brackets, as in `rgb(1, 2, 3)`. */
+function splitOutside(text: string, separator: RegExp): string[] {
+  const parts = [''];
   let depth = 0;
-  let current = '';
-  for (const char of body) {
+  for (const char of text) {
     if (char === '(') depth++;
     if (char === ')') depth--;
-    if (char === ',' && depth === 0) {
-      parts.push(current.trim());
-      current = '';
-      continue;
-    }
-    current += char;
+    if (depth === 0 && separator.test(char)) parts.push('');
+    else parts[parts.length - 1] += char;
   }
-  if (current.trim()) parts.push(current.trim());
-  return parts;
+  return parts.map((part) => part.trim()).filter((part) => part !== '');
 }
 
 /** A gradient stop whose position may still need to be inferred. */
@@ -72,50 +68,61 @@ const DIRECTION_ANGLES: Readonly<Record<string, number>> = {
 };
 
 /** The angle of a `to ...` direction, with its words in either order. */
-function directionAngle(direction: string): number {
-  const words = direction.toLowerCase().trim().split(/\s+/).slice(1);
+function directionAngle(direction: string): number | null {
+  const words = direction.split(/\s+/).slice(1);
   const vertical = words.filter((word) => word === 'top' || word === 'bottom');
   const horizontal = words.filter((word) => word === 'left' || word === 'right');
-  return DIRECTION_ANGLES[[...vertical, ...horizontal].join(' ')] ?? 180;
+  return DIRECTION_ANGLES[[...vertical, ...horizontal].join(' ')] ?? null;
 }
+
+/** CSS default: "to bottom" */
+const DOWN = 180;
 
 /** CSS angle from the first gradient argument, or null when it's a stop. */
-function parseGradientAngle(first: string | undefined): number | null {
-  if (!first) return null;
-  const angleMatch = /^(-?\d+(?:\.\d+)?)deg$/.exec(first);
-  if (angleMatch) return Number.parseFloat(angleMatch[1]);
-  if (/^to\s/i.test(first)) return directionAngle(first);
-  // Shape prefixes we don't model; skip the argument.
-  if (/^(circle|ellipse|closest|farthest|at )/.test(first)) return 180;
-  return null;
-}
-
-/** Parse `color [position%]` stop arguments. */
-function parseGradientStops(parts: string[]): PendingStop[] {
-  const stops: PendingStop[] = [];
-  for (const part of parts) {
-    if (!part) continue;
-    // Anchored suffix match keeps this linear (no backtracking through the
-    // color, which may itself contain digits and spaces).
-    const positionMatch = /\s(-?\d+(?:\.\d+)?)%$/.exec(part);
-    if (positionMatch) {
-      stops.push({
-        color: part.slice(0, positionMatch.index).trim(),
-        offset:
-          Math.min(Math.max(Number.parseFloat(positionMatch[1]), 0), 100) / 100,
-      });
-    } else {
-      stops.push({ color: part, offset: null });
-    }
+function readGradientAngle(first: string): number | null {
+  const text = first.toLowerCase();
+  if (/^to\s/.test(text)) return directionAngle(text);
+  // The shape of a radial gradient, which is always drawn as a round one.
+  if (/^(circle|ellipse|closest-|farthest-|at\s)[\w\s.%-]*$/.test(text)) {
+    return DOWN;
   }
-  return stops;
+  return readCssNumber(text, DEGREES);
 }
 
-/** Distribute stops without explicit positions evenly between neighbours. */
-function normalizeStopOffsets(stops: PendingStop[]): GradientStop[] {
+/** Where a stop stands, 0–1, or null for anything but a percentage. */
+function readPosition(text: string): number | null {
+  const percent = text === '0' ? 0 : readCssNumber(text, { '%': 1 });
+  return percent === null ? null : Math.min(Math.max(percent, 0), 100) / 100;
+}
+
+/** Read `color`, `color 20%` or `color 20% 40%`, which stands for two stops. */
+function readStop(part: string): { stops: PendingStop[]; complete: boolean } {
+  const [text, ...positions] = splitOutside(part, /\s/);
+  if (!isCssColor(text)) return { stops: [], complete: false };
+  const offsets = positions.map(readPosition);
+  const color = plainColor(text);
+  return {
+    stops: (offsets.length > 0 ? offsets : [null])
+      .slice(0, 2)
+      .map((offset) => ({ color, offset })),
+    complete: offsets.length <= 2 && !offsets.includes(null),
+  };
+}
+
+/**
+ * Give each stop its position as CSS does: none lies before the one ahead of
+ * it, and those that name none are spread evenly between their neighbours.
+ */
+function placeStops(stops: PendingStop[]): GradientStop[] {
   stops[0].offset ??= 0;
-  const last = stops.at(-1)!;
-  last.offset ??= 1;
+  const last = stops.at(-1);
+  if (last) last.offset ??= 1;
+  let reached = 0;
+  for (const stop of stops) {
+    if (stop.offset === null) continue;
+    reached = Math.max(reached, stop.offset);
+    stop.offset = reached;
+  }
   for (let i = 0; i < stops.length; i++) {
     if (stops[i].offset !== null) continue;
     let next = i;
@@ -130,26 +137,38 @@ function normalizeStopOffsets(stops: PendingStop[]): GradientStop[] {
 }
 
 /**
- * Parse a CSS `linear-gradient(...)` / `radial-gradient(...)` string.
- * Tolerant: prefixes it does not model (`circle at center`) are skipped,
- * stops without explicit positions are distributed evenly. Returns null for
- * anything that doesn't yield at least two stops.
+ * Read a CSS `linear-gradient(...)` / `radial-gradient(...)` string, and name
+ * the parts of it that are not drawn: a colour that is none, a position in
+ * pixels, a hint between two stops. The gradient does without them, and is
+ * null when no colour is left.
  */
-export function parseCssGradient(fill: string): ParsedGradient | null {
+export function readCssGradient(fill: string): {
+  gradient: ParsedGradient | null;
+  unread: string[];
+} {
   const match = /^(linear|radial)-gradient\((.*)\)$/s.exec(fill.trim());
-  if (!match) return null;
+  if (!match) return { gradient: null, unread: [fill] };
 
-  const type = match[1] as 'linear' | 'radial';
-  const parts = splitStops(match[2]);
+  const parts = splitOutside(match[2], /,/);
+  const angle = readGradientAngle(parts[0] ?? '');
+  const read = (angle === null ? parts : parts.slice(1)).map((part) => ({
+    part,
+    ...readStop(part),
+  }));
+  const unread = read.filter((stop) => !stop.complete).map((stop) => stop.part);
+  const stops = read.flatMap((stop) => stop.stops);
+  if (stops.length === 0) return { gradient: null, unread };
+  // One colour alone fills everything.
+  if (stops.length === 1) stops.push({ ...stops[0], offset: 1 });
 
-  const firstArgAngle = parseGradientAngle(parts[0]);
-  const angle = firstArgAngle ?? 180; // CSS default: "to bottom"
-  const stopParts = firstArgAngle === null ? parts : parts.slice(1);
+  const type = match[1] as ParsedGradient['type'];
+  const gradient = { type, angle: angle ?? DOWN, stops: placeStops(stops) };
+  return { gradient, unread };
+}
 
-  const stops = parseGradientStops(stopParts);
-  if (stops.length < 2) return null;
-
-  return { type, angle, stops: normalizeStopOffsets(stops) };
+/** The gradient in a CSS string, as far as it can be drawn. */
+export function parseCssGradient(fill: string): ParsedGradient | null {
+  return readCssGradient(fill).gradient;
 }
 
 /**
@@ -207,9 +226,21 @@ export function canvasGradientBox(shape: {
   };
 }
 
-/** Escape special XML/HTML characters for SVG output */
+/** What XML has no place for, such as the soft line breaks of a slide's title. */
+const NOT_IN_XML =
+  /[^\t\n\r\u{20}-\u{D7FF}\u{E000}-\u{FFFD}\u{10000}-\u{10FFFF}]/gu;
+
+/**
+ * Text with a space for every character that XML does not allow. A single one
+ * would make the whole document unreadable.
+ */
+export function xmlText(s: string): string {
+  return s.replaceAll(NOT_IN_XML, ' ');
+}
+
+/** Escape text for SVG output. */
 export function svgEsc(s: string): string {
-  return s.replaceAll(
+  return xmlText(s).replaceAll(
     /[&<>"']/g,
     (c) =>
       ({

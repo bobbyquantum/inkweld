@@ -218,6 +218,32 @@ export class RelationshipService {
   }
 
   /**
+   * Put relationships back as they were when they were removed, in one write.
+   * Those that are there again, or whose element is gone by now, are left out.
+   */
+  restoreRelationships(removed: readonly ElementRelationship[]): void {
+    const relationships = this.syncProvider.getRelationships();
+    const present = new Set(relationships.map(r => r.id));
+    const elementIds = new Set([
+      ...this.projectState.elements().map(e => e.id),
+      ...this.projectState.trashedElementIds(),
+    ]);
+    const missing = removed.filter(
+      r =>
+        !present.has(r.id) &&
+        elementIds.has(r.sourceElementId) &&
+        elementIds.has(r.targetElementId)
+    );
+    if (missing.length === 0) return;
+
+    this.syncProvider.updateRelationships([...relationships, ...missing]);
+    this.logger.debug(
+      'RelationshipService',
+      `Restored ${missing.length} relationship(s)`
+    );
+  }
+
+  /**
    * Remove a relationship by ID
    */
   removeRelationship(relationshipId: string): boolean {

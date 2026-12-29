@@ -1,3 +1,4 @@
+import { canvasTextFont, cssFont } from '@inkweld/canvas';
 import {
   type CanvasImage,
   type CanvasObject,
@@ -71,13 +72,19 @@ export function isMiddleOrRightButton({ evt }: { evt?: unknown }): boolean {
   return button === 1 || button === 2;
 }
 
+/**
+ * Whether a drag or resize ended because the fingers were taken away: by the
+ * system, or by a second finger that zooms. Nothing of it is to be kept.
+ */
+export function isCancelledGesture({ evt }: { evt?: unknown }): boolean {
+  return (evt as Partial<Event> | undefined)?.type === 'touchcancel';
+}
+
 /** The CSS font shorthand for a text object, as `document.fonts` wants it. */
 export function canvasFontQuery(
   obj: Pick<CanvasText, 'fontFamily' | 'fontSize' | 'fontStyle'>
 ): string {
-  const style = obj.fontStyle.includes('italic') ? 'italic' : 'normal';
-  const weight = obj.fontStyle.includes('bold') ? 'bold' : 'normal';
-  return `${style} ${weight} ${obj.fontSize}px "${obj.fontFamily}"`;
+  return cssFont(canvasTextFont(obj));
 }
 
 /** Where a picture sits in its box, and which part of it is drawn. */

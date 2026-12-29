@@ -254,9 +254,8 @@ imageRoutes.openapi(getCoverRoute, async (c) => {
   return c.body(uint8Array, 200, {
     'Content-Type': 'image/jpeg',
     'Content-Length': uint8Array.length.toString(),
-    'Cache-Control': c.get('publicProjectRead')
-      ? 'no-store'
-      : 'private, max-age=31536000, immutable',
+    // The next cover of the project has the same address
+    'Cache-Control': c.get('publicProjectRead') ? 'no-store' : 'private, no-cache',
   });
 });
 

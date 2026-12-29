@@ -4,6 +4,7 @@ import { type Project } from '@inkweld/index';
 import {
   CLOUD_MANIFEST_PATH,
   type CloudManifest,
+  type CloudManifestProject,
   createCloudManifest,
   parseCloudManifest,
 } from '@models/cloud-manifest';
@@ -31,6 +32,7 @@ import {
 import { mock, type MockProxy } from 'vitest-mock-extended';
 import * as Y from 'yjs';
 
+import { translocoTestProvider } from '../../../testing/transloco-test-provider';
 import {
   CLIENT_PROTOCOL_VERSION,
   onSyncVersionMismatch,
@@ -39,18 +41,25 @@ import {
   CloudProjectMirrorService,
   type ProjectSyncSummary,
 } from './cloud-project-mirror.service';
+import { CloudSyncAttemptsService } from './cloud-sync-attempts.service';
 import { CloudSyncConnectService } from './cloud-sync-connect.service';
 import { CloudSyncEngineService } from './cloud-sync-engine.service';
+import { type SyncFailure } from './cloud-sync-failures';
 import { CLOUD_SYNC_PROTOCOL_PATH } from './cloud-sync-protocol';
 import { GoogleDriveAuthService } from './google-drive/google-drive-auth.service';
 import {
   RemoteAuthError,
+  RemoteFileError,
   type RemoteFileInfo,
+  RemoteFileNotFoundError,
   RemoteRateLimitError,
   RemoteReauthRequiredError,
   type RemoteStore,
 } from './remote-store.interface';
 import { InMemoryRemoteStore } from './testing/in-memory-remote-store';
+
+const DONE = { isDone: true, failures: [] };
+const NOT_DONE = { isDone: false, failures: [] };
 
 describe('CloudSyncEngineService', () => {
   let engine: CloudSyncEngineService;
@@ -76,7 +85,10 @@ describe('CloudSyncEngineService', () => {
     >;
     indexFiles: (list: RemoteFileInfo[]) => Map<string, RemoteFileInfo>;
     pullCover: ReturnType<typeof vi.fn>;
-    deleteRemoteProject: Mock<(store: RemoteStore) => Promise<void>>;
+    isKnownToCloud: Mock<() => Promise<boolean>>;
+    deleteRemoteProject: Mock<
+      (store: RemoteStore, username: string, slug: string) => Promise<void>
+    >;
   };
   let googleAuth: {
     renewals: ReturnType<typeof signal<number>>;
@@ -89,14 +101,18 @@ describe('CloudSyncEngineService', () => {
   };
   let localProjects: {
     projects: ReturnType<typeof signal<Project[]>>;
+    getProject: (username: string, slug: string) => Project | null;
     importProjects: ReturnType<typeof vi.fn>;
     deleteProject: ReturnType<typeof vi.fn>;
   };
   let localProjectData: MockProxy<LocalProjectDataService>;
-  let activation: { isActivated: ReturnType<typeof vi.fn> };
+  let activation: {
+    initialize: Mock<() => Promise<void>>;
+    isActivated: ReturnType<typeof vi.fn>;
+  };
   let projectSync: {
     getAllTombstones: Mock<() => Promise<typeof tombstones>>;
-    removeTombstone: ReturnType<typeof vi.fn>;
+    removeTombstone: Mock<(key: string) => Promise<void>>;
   };
   let activeConfigId: string;
 
@@ -129,6 +145,7 @@ describe('CloudSyncEngineService', () => {
       projectKey: key,
       pushed: 1,
       pulled: 0,
+      failures: [],
       title: `Title ${key.split('/')[1]}`,
       coverMediaId: 'cover-1',
       updatedAt: '2026-01-02T00:00:00.000Z',
@@ -165,6 +182,7 @@ describe('CloudSyncEngineService', () => {
       ),
       indexFiles: list => new Map(list.map(f => [f.path, f])),
       pullCover: vi.fn().mockResolvedValue(true),
+      isKnownToCloud: vi.fn().mockResolvedValue(true),
       deleteRemoteProject: vi.fn().mockResolvedValue(undefined),
     };
     googleAuth = {
@@ -178,8 +196,14 @@ describe('CloudSyncEngineService', () => {
     };
     localProjects = {
       projects,
+      getProject: (username, slug) =>
+        projects().find(p => p.username === username && p.slug === slug) ??
+        null,
       importProjects: vi.fn((imported: Project[]) =>
-        projects.update(list => [...list, ...imported])
+        projects.update(list => [
+          ...list.filter(p => !imported.some(({ slug }) => slug === p.slug)),
+          ...imported,
+        ])
       ),
       deleteProject: vi.fn((_u: string, slug: string) =>
         projects.update(list => list.filter(p => p.slug !== slug))
@@ -188,6 +212,7 @@ describe('CloudSyncEngineService', () => {
     localProjectData = mock<LocalProjectDataService>();
     localProjectData.removeDeleted.mockResolvedValue(undefined);
     activation = {
+      initialize: vi.fn().mockResolvedValue(undefined),
       isActivated: vi.fn((key: string) => activated.has(key)),
     };
     projectSync = {
@@ -196,6 +221,7 @@ describe('CloudSyncEngineService', () => {
     };
 
     TestBed.configureTestingModule({
+      imports: [translocoTestProvider()],
       providers: [
         provideZonelessChangeDetection(),
         CloudSyncEngineService,
@@ -356,6 +382,113 @@ describe('CloudSyncEngineService', () => {
     ).toEqual(['bobby/from-phone', 'bobby/novel']);
   });
 
+  describe('a project that is only listed on this device', () => {
+    const listedHere = (overrides: Partial<Project> = {}) =>
+      project('storm', { title: 'Untitled Project', ...overrides });
+
+    function changedElsewhere(
+      overrides: Partial<CloudManifestProject> = {}
+    ): void {
+      const manifest = createCloudManifest(
+        { provider: 'dropbox', accountId: 'dbid:abc' },
+        { name: 'Bobby', username: 'bobby' }
+      );
+      manifest.projects.push({
+        key: 'bobby/storm',
+        slug: 'storm',
+        title: 'The Storm',
+        coverMediaId: 'cover-9',
+        createdAt: '2026-01-01T00:00:00.000Z',
+        updatedAt: '2026-01-03T00:00:00.000Z',
+        ...overrides,
+      });
+      store.seed(CLOUD_MANIFEST_PATH, JSON.stringify(manifest));
+      store.seed('/projects/bobby/storm/project.json', '{}');
+    }
+
+    beforeEach(() => {
+      localProjects.importProjects.mockImplementation((imported: Project[]) =>
+        projects.update(list => [
+          ...list.filter(p => !imported.some(i => i.slug === p.slug)),
+          ...imported,
+        ])
+      );
+      engine.initialize({ runStartupPass: false });
+    });
+
+    it('shows the title and cover it got on another device', async () => {
+      projects.set([listedHere()]);
+      changedElsewhere();
+
+      await engine.syncNow();
+
+      expect(projects()).toEqual([
+        {
+          ...listedHere(),
+          title: 'The Storm',
+          coverImage: 'cover-9',
+          updatedDate: '2026-01-03T00:00:00.000Z',
+        },
+      ]);
+      expect(mirror.pullCover).toHaveBeenCalledWith(
+        expect.anything(),
+        'bobby',
+        'storm',
+        'cover-9'
+      );
+
+      await engine.syncNow();
+      expect(localProjects.importProjects).toHaveBeenCalledOnce();
+    });
+
+    it('loses a cover that was removed on another device', async () => {
+      projects.set([listedHere({ coverImage: 'cover-9' })]);
+      changedElsewhere({ coverMediaId: '' });
+
+      await engine.syncNow();
+
+      expect(projects()[0].coverImage).toBeNull();
+      expect(mirror.pullCover).not.toHaveBeenCalled();
+    });
+
+    it('keeps what is newer here', async () => {
+      const newer = listedHere({ updatedDate: '2026-01-04T00:00:00.000Z' });
+      projects.set([newer]);
+      changedElsewhere();
+
+      await engine.syncNow();
+
+      expect(projects()).toEqual([newer]);
+    });
+
+    it('is left to its own files once it is downloaded', async () => {
+      projects.set([listedHere()]);
+      activated.add('bobby/storm');
+      changedElsewhere();
+
+      await engine.syncNow();
+
+      expect(localProjects.importProjects).not.toHaveBeenCalled();
+      expect(mirror.syncProject).toHaveBeenCalled();
+    });
+  });
+
+  it('lists a cover that got into the project after the date of the change', async () => {
+    engine.initialize({ runStartupPass: false });
+    mirror.syncProject.mockResolvedValueOnce({
+      ...summaryFor('bobby/novel'),
+      coverMediaId: undefined,
+    });
+    await engine.syncNow();
+    expect(remoteManifest()!.projects[0].coverMediaId).toBeUndefined();
+
+    await engine.syncNow();
+    expect(remoteManifest()!.projects[0]).toMatchObject({
+      coverMediaId: 'cover-1',
+      updatedAt: '2026-01-02T00:00:00.001Z',
+    });
+  });
+
   it('lists its new projects before it uploads them', async () => {
     projects.set([project('novel'), project('dormant')]);
     const during: unknown[] = [];
@@ -420,6 +553,206 @@ describe('CloudSyncEngineService', () => {
     expect(entry?.deletedAt).toBe('2026-03-01T00:00:00.000Z');
   });
 
+  describe('a project that was deleted', () => {
+    const deletedAt = '2026-03-01T00:00:00.000Z';
+
+    function listed(
+      slug: string,
+      overrides: Partial<CloudManifestProject> = {}
+    ): CloudManifestProject {
+      return {
+        key: `bobby/${slug}`,
+        slug,
+        title: `Title ${slug}`,
+        createdAt: '2026-01-01T00:00:00.000Z',
+        updatedAt: '2026-01-02T00:00:00.000Z',
+        ...overrides,
+      };
+    }
+
+    function seedCloud(...entries: CloudManifestProject[]): void {
+      const manifest = createCloudManifest(
+        { provider: 'dropbox', accountId: 'dbid:abc' },
+        { name: 'Bobby', username: 'bobby' }
+      );
+      manifest.projects.push(...entries);
+      store.seed(CLOUD_MANIFEST_PATH, JSON.stringify(manifest));
+      for (const { slug } of entries) {
+        store.seed(`/projects/bobby/${slug}/project.json`, '{}');
+      }
+    }
+
+    function deleteHere(slug: string): void {
+      projects.update(list => list.filter(p => p.slug !== slug));
+      tombstones.push({ projectKey: `bobby/${slug}`, deletedAt });
+    }
+
+    beforeEach(() => {
+      mirror.deleteRemoteProject.mockImplementation((cloud, _username, slug) =>
+        cloud.delete(`/projects/bobby/${slug}`)
+      );
+      projectSync.removeTombstone.mockImplementation(key => {
+        store.log.push(`forget the deletion of ${key}`);
+        tombstones = tombstones.filter(t => t.projectKey !== key);
+        return Promise.resolve();
+      });
+      engine.initialize({ runStartupPass: false });
+    });
+
+    it('is marked in the list before its files go, and before anything else', async () => {
+      seedCloud(listed('old'));
+      deleteHere('old');
+
+      await engine.syncNow();
+
+      const steps = store.log.filter(step => !step.startsWith('get'));
+      expect(steps.slice(0, 5)).toEqual([
+        // Whether this build may touch the folder at all comes first
+        `put ${CLOUD_SYNC_PROTOCOL_PATH}`,
+        `put ${CLOUD_MANIFEST_PATH}`,
+        'delete /projects/bobby/old',
+        'forget the deletion of bobby/old',
+        'list /projects -r',
+      ]);
+      // What a sync stored of it while it was being deleted goes as well
+      expect(localProjectData.removeDeleted).toHaveBeenCalledExactlyOnceWith(
+        'bobby',
+        'old'
+      );
+    });
+
+    it('stays deleted when the sync ends before its files are gone', async () => {
+      seedCloud(listed('old'));
+      deleteHere('old');
+      mirror.deleteRemoteProject.mockRejectedValueOnce(
+        new RemoteRateLimitError(5_000)
+      );
+
+      await engine.syncNow();
+      expect(remoteManifest()!.projects[0]).toMatchObject({
+        key: 'bobby/old',
+        deletedAt,
+      });
+      expect(projectSync.removeTombstone).not.toHaveBeenCalled();
+
+      await vi.advanceTimersByTimeAsync(5_100);
+      expect(store.files.has('/projects/bobby/old/project.json')).toBe(false);
+      expect(projectSync.removeTombstone).toHaveBeenCalledOnce();
+      expect(localProjects.importProjects).not.toHaveBeenCalled();
+    });
+
+    it('comes back with its files when it was changed on another device later', async () => {
+      seedCloud(listed('old', { updatedAt: '2026-03-02T00:00:00.000Z' }));
+      deleteHere('old');
+
+      await engine.syncNow();
+
+      expect(store.files.has('/projects/bobby/old/project.json')).toBe(true);
+      expect(projectSync.removeTombstone).toHaveBeenCalledOnce();
+      expect(localProjects.importProjects).toHaveBeenCalledExactlyOnceWith([
+        expect.objectContaining({ slug: 'old' }),
+      ]);
+    });
+
+    it('leaves nothing in the folder for a new project with its address', async () => {
+      seedCloud(listed('novel'));
+      deleteHere('novel');
+      projects.set([
+        project('novel', { updatedDate: '2026-03-02T00:00:00.000Z' }),
+      ]);
+      mirror.syncProject.mockImplementation(() => {
+        store.log.push('sync the new one');
+        return Promise.resolve({
+          ...summaryFor('bobby/novel'),
+          updatedAt: '2026-03-02T00:00:00.000Z',
+        });
+      });
+
+      await expect(engine.syncProject('bobby/novel')).resolves.toEqual(DONE);
+
+      expect(store.log.indexOf('delete /projects/bobby/novel')).toBeLessThan(
+        store.log.indexOf('sync the new one')
+      );
+      expect(localProjectData.removeDeleted).not.toHaveBeenCalled();
+      expect(remoteManifest()!.projects[0].deletedAt).toBeUndefined();
+    });
+
+    it('waits for a full pass while another project is synced', async () => {
+      seedCloud(listed('novel'), listed('old'));
+      deleteHere('old');
+
+      await engine.syncProject('bobby/novel');
+
+      expect(mirror.deleteRemoteProject).not.toHaveBeenCalled();
+      expect(tombstones).toHaveLength(1);
+    });
+
+    it('is not synced when that happens before its turn', async () => {
+      projects.set([project('novel'), project('second')]);
+      activated.add('bobby/second');
+      mirror.syncProject.mockImplementation((_s, username, slug) => {
+        deleteHere('second');
+        return Promise.resolve(summaryFor(`${username}/${slug}`));
+      });
+
+      await engine.syncNow();
+
+      expect(mirror.syncProject.mock.calls.map(c => c[2])).toEqual(['novel']);
+      expect(engine.status()).toBe('synced');
+    });
+
+    it('is not uploaded any further when that happens during its sync', async () => {
+      const chapter = '/projects/bobby/novel/documents/one.yjs';
+      projects.set([project('novel'), project('second')]);
+      activated.add('bobby/second');
+      mirror.syncProject.mockImplementation(async (cloud, username, slug) => {
+        if (slug === 'novel') {
+          deleteHere('novel');
+          await (cloud as RemoteStore).put(chapter, 'text');
+        }
+        return summaryFor(`${username}/${slug}`);
+      });
+
+      await engine.syncNow();
+
+      expect(store.files.has(chapter)).toBe(false);
+      // The others are still synced, and none of it counts as an error
+      expect(mirror.syncProject.mock.calls.map(c => c[2])).toEqual([
+        'novel',
+        'second',
+      ]);
+      expect(engine.status()).toBe('synced');
+      expect(
+        remoteManifest()!.projects.find(p => p.slug === 'novel')
+      ).not.toHaveProperty('coverMediaId');
+    });
+
+    it('is not taken over again when that happens during a pass', async () => {
+      seedCloud(listed('novel'));
+      const list = store.list.bind(store);
+      vi.spyOn(store, 'list').mockImplementationOnce((folder, options) => {
+        deleteHere('novel');
+        return list(folder, options);
+      });
+
+      await engine.syncNow();
+
+      expect(localProjects.importProjects).not.toHaveBeenCalled();
+    });
+
+    it('is not uploaded by a device that has not heard of it yet', async () => {
+      seedCloud(listed('novel', { updatedAt: deletedAt, deletedAt }));
+
+      await expect(engine.syncProject('bobby/novel')).resolves.toEqual(
+        NOT_DONE
+      );
+
+      expect(mirror.syncProject).not.toHaveBeenCalled();
+      expect(engine.status()).toBe('synced');
+      expect(remoteManifest()!.projects[0].deletedAt).toBe(deletedAt);
+    });
+  });
+
   it('applies a remote tombstone that is newer than the local project', async () => {
     projects.set([
       project('novel'),
@@ -450,6 +783,81 @@ describe('CloudSyncEngineService', () => {
       'gone'
     );
     expect(mirror.syncProject.mock.calls.map(c => c[2])).not.toContain('gone');
+  });
+
+  it('waits at the start of the app until it knows what is on the device', async () => {
+    activated.clear();
+    activation.initialize.mockImplementation(() => {
+      activated.add('bobby/novel');
+      return Promise.resolve();
+    });
+
+    engine.initialize();
+    await engine.syncNow();
+
+    expect(mirror.syncProject.mock.calls[0]?.[2]).toBe('novel');
+  });
+
+  describe('a new project at the address of one that a fast clock deleted', () => {
+    const updatedDate = '2026-02-01T00:00:00.000Z';
+    // The other device's clock was ahead
+    const deletedAt = '2026-02-01T01:00:00.000Z';
+
+    beforeEach(() => {
+      projects.set([project('novel', { id: 'local-1', updatedDate })]);
+      const manifest = createCloudManifest(
+        { provider: 'dropbox', accountId: 'dbid:abc' },
+        { name: 'Bobby', username: 'bobby' }
+      );
+      manifest.projects.push({
+        key: 'bobby/novel',
+        slug: 'novel',
+        title: '',
+        createdAt: '2026-01-01T00:00:00.000Z',
+        updatedAt: deletedAt,
+        deletedAt,
+      });
+      store.seed(CLOUD_MANIFEST_PATH, JSON.stringify(manifest));
+      mirror.isKnownToCloud.mockResolvedValue(false);
+      mirror.syncProject.mockImplementation((_s, username, slug) =>
+        Promise.resolve({
+          ...summaryFor(`${username}/${slug}`),
+          updatedAt: projects()[0].updatedDate,
+        })
+      );
+      engine.initialize({ runStartupPass: false });
+    });
+
+    it('stays, and is listed in the cloud after the first sync', async () => {
+      await engine.syncNow();
+
+      expect(localProjects.deleteProject).not.toHaveBeenCalled();
+      expect(localProjectData.removeDeleted).not.toHaveBeenCalled();
+      expect(projects()[0].updatedDate > deletedAt).toBe(true);
+      expect(mirror.syncProject.mock.calls.map(c => c[2])).toEqual(['novel']);
+      const [entry] = remoteManifest()!.projects;
+      expect(entry).toMatchObject({ slug: 'novel', title: 'Title novel' });
+      expect(entry.deletedAt).toBeUndefined();
+    });
+
+    it.each<[string, () => void]>([
+      [
+        'was synced before',
+        () => mirror.isKnownToCloud.mockResolvedValue(true),
+      ],
+      [
+        'came from the cloud and was not downloaded yet',
+        () => projects.set([project('novel', { id: 'cloud-1', updatedDate })]),
+      ],
+      ['is not on this device', () => activated.clear()],
+    ])('goes when it %s, so the deletion means it', async (_, change) => {
+      change();
+
+      await engine.syncNow();
+
+      expect(localProjects.deleteProject).toHaveBeenCalledOnce();
+      expect(remoteManifest()!.projects[0].deletedAt).toBe(deletedAt);
+    });
   });
 
   it('keeps a local project edited after the remote deletion', async () => {
@@ -528,6 +936,15 @@ describe('CloudSyncEngineService', () => {
     });
 
     it('stops in the middle of a project', async () => {
+      store.seed(
+        CLOUD_MANIFEST_PATH,
+        JSON.stringify(
+          createCloudManifest(
+            { provider: 'dropbox', accountId: 'dbid:abc' },
+            { name: 'Bobby', username: 'bobby' }
+          )
+        )
+      );
       const received: string[] = [];
       mirror.syncProject.mockImplementation(async cloud => {
         const answer = (cloud as RemoteStore).get(CLOUD_MANIFEST_PATH);
@@ -559,9 +976,37 @@ describe('CloudSyncEngineService', () => {
     expect(mirror.syncProject).toHaveBeenCalledWith(
       expect.anything(),
       'bobby',
-      'novel'
+      'novel',
+      undefined
     );
     expect(engine.pendingProjects().size).toBe(0);
+  });
+
+  it('sends what is typed while a sync is running', async () => {
+    engine.initialize({ runStartupPass: false });
+    // The chapter was uploaded already when the last words are typed
+    mirror.syncProject.mockImplementationOnce(() => {
+      localEdit$.next('bobby:novel:e1');
+      return Promise.resolve(summaryFor('bobby/novel'));
+    });
+    await engine.syncNow();
+    expect(mirror.syncProject).toHaveBeenCalledOnce();
+    expect(engine.pendingProjects().has('bobby/novel')).toBe(true);
+
+    await vi.advanceTimersByTimeAsync(4_500);
+
+    expect(mirror.syncProject).toHaveBeenCalledTimes(2);
+    expect(engine.pendingProjects().size).toBe(0);
+  });
+
+  it('still knows after a failed sync what was edited before it', async () => {
+    engine.initialize({ runStartupPass: false });
+    localEdit$.next('bobby:novel:e1');
+    vi.spyOn(store, 'list').mockRejectedValue(new TypeError('Failed to fetch'));
+
+    await engine.syncNow();
+
+    expect(engine.pendingProjects().has('bobby/novel')).toBe(true);
   });
 
   it('follows the open project: syncs it and watches its elements doc', async () => {
@@ -575,7 +1020,8 @@ describe('CloudSyncEngineService', () => {
     expect(mirror.syncProject).toHaveBeenCalledWith(
       expect.anything(),
       'bobby',
-      'novel'
+      'novel',
+      undefined
     );
 
     mirror.syncProject.mockClear();
@@ -755,33 +1201,444 @@ describe('CloudSyncEngineService', () => {
   });
 
   it('reports other failures without giving up credentials', async () => {
-    mirror.syncProject.mockRejectedValue(new Error('rate limited'));
+    mirror.syncProject.mockRejectedValue(new Error('timed out'));
+    store.errors.set('list /', new Error('timed out'));
     engine.initialize();
     await engine.syncNow();
 
     expect(engine.status()).toBe('error');
-    expect(engine.lastError()).toBe('rate limited');
+    expect(engine.lastError()).toBe('timed out');
+    expect(engine.failures().size).toBe(0);
     expect(connect.disconnect).not.toHaveBeenCalled();
   });
 
   it('says whether a project went through', async () => {
-    expect(await engine.syncProject('bobby/novel')).toBe(false);
+    expect(await engine.syncProject('bobby/novel')).toEqual(NOT_DONE);
 
     engine.initialize({ runStartupPass: false });
-    expect(await engine.syncProject('bobby/novel')).toBe(true);
+    expect(await engine.syncProject('bobby/novel')).toEqual(DONE);
 
     // Calls for a pause aren't an error for the status, but nothing is saved.
     mirror.syncProject.mockRejectedValueOnce(new RemoteRateLimitError(60_000));
-    expect(await engine.syncProject('bobby/novel')).toBe(false);
+    expect(await engine.syncProject('bobby/novel')).toEqual(NOT_DONE);
     expect(engine.status()).toBe('synced');
 
     // Without its entry in the manifest no other device finds the project.
-    vi.spyOn(store, 'put').mockRejectedValueOnce(new Error('folder full'));
+    store.errors.set(
+      `put ${CLOUD_MANIFEST_PATH}`,
+      new RemoteFileError(CLOUD_MANIFEST_PATH, 'storageFull')
+    );
     mirror.syncProject.mockResolvedValueOnce({
       ...summaryFor('bobby/novel'),
       updatedAt: '2026-01-03T00:00:00.000Z',
     });
-    expect(await engine.syncProject('bobby/novel')).toBe(false);
+    expect(await engine.syncProject('bobby/novel')).toEqual(NOT_DONE);
+    expect(engine.status()).toBe('error');
+    expect(engine.lastError()).toBe('Your cloud storage is full.');
+  });
+
+  describe('a file that a sync went on without', () => {
+    const picture: SyncFailure = {
+      path: '/projects/bobby/novel/media/map',
+      kind: 'file',
+      name: 'map.png',
+      error: new RemoteFileError('/x', 'tooLarge'),
+      isUpload: true,
+    };
+
+    function leaveOut(...failures: SyncFailure[]): void {
+      mirror.syncProject.mockImplementation((_s, username, slug) =>
+        Promise.resolve({
+          ...summaryFor(`${username}/${slug}`),
+          failures: slug === 'novel' ? failures : [],
+        })
+      );
+    }
+
+    beforeEach(() => {
+      projects.set([project('novel'), project('second')]);
+      activated.add('bobby/second');
+      engine.initialize({ runStartupPass: false });
+    });
+
+    it('is named, and everything else goes on', async () => {
+      leaveOut(picture);
+
+      await engine.syncNow();
+
+      expect(engine.status()).toBe('error');
+      expect(engine.lastError()).toBe(
+        'Title novel: map.png. The file is too large for your cloud storage.'
+      );
+      expect([...engine.failures()]).toEqual([['bobby/novel', [picture]]]);
+      expect(remoteManifest()!.projects.map(p => p.key)).toEqual([
+        'bobby/novel',
+        'bobby/second',
+      ]);
+    });
+
+    it('stays named until it is synced, whatever else is', async () => {
+      leaveOut(picture);
+      await engine.syncNow();
+
+      expect(await engine.syncProject('bobby/second')).toEqual(DONE);
+      expect(engine.status()).toBe('error');
+      expect(engine.failures().has('bobby/novel')).toBe(true);
+
+      leaveOut();
+      expect(await engine.syncProject('bobby/novel')).toEqual(DONE);
+      expect(engine.status()).toBe('synced');
+      expect(engine.lastError()).toBeNull();
+      expect(engine.failures().size).toBe(0);
+    });
+
+    it('is given to whoever asked for the sync', async () => {
+      leaveOut(picture);
+
+      expect(await engine.syncProject('bobby/novel')).toEqual({
+        isDone: true,
+        failures: [picture],
+      });
+    });
+
+    it('stays named while the storage wants a pause', async () => {
+      leaveOut(picture);
+      await engine.syncNow();
+      mirror.syncProject.mockRejectedValueOnce(new RemoteRateLimitError(5000));
+
+      await engine.syncProject('bobby/second');
+
+      expect(engine.status()).toBe('error');
+      expect(engine.lastError()).toContain('map.png');
+    });
+
+    it('is tried again at once after "Sync now"', async () => {
+      const retry = vi.spyOn(
+        TestBed.inject(CloudSyncAttemptsService),
+        'retryAll'
+      );
+
+      await engine.syncProject('bobby/novel');
+      expect(retry).not.toHaveBeenCalled();
+      await engine.syncNow();
+      expect(retry).toHaveBeenCalledOnce();
+    });
+
+    it('can be a whole project', async () => {
+      mirror.syncProject.mockImplementation((_s, username, slug) =>
+        slug === 'novel'
+          ? Promise.reject(new Error('Unsafe name'))
+          : Promise.resolve(summaryFor(`${username}/${slug}`))
+      );
+
+      await engine.syncNow();
+
+      expect(engine.lastError()).toBe(
+        'Title novel: the whole project. Unsafe name'
+      );
+      expect(mirror.syncProject.mock.calls.map(c => c[2])).toEqual([
+        'novel',
+        'second',
+      ]);
+      expect(await engine.syncProject('bobby/novel')).toEqual(NOT_DONE);
+    });
+
+    it('keeps the entry of a project whose tree cannot be read', async () => {
+      await engine.syncNow();
+      const before = remoteManifest()!.projects;
+      mirror.syncProject.mockResolvedValue({
+        ...summaryFor('bobby/novel'),
+        title: 'Older title',
+        coverMediaId: undefined,
+        updatedAt: '2026-01-09T00:00:00.000Z',
+        failures: [{ ...picture, kind: 'tree', isUpload: false }],
+      });
+
+      await engine.syncProject('bobby/novel');
+
+      expect(remoteManifest()!.projects).toEqual(before);
+    });
+
+    it('can be the cover of a project that is only listed here', async () => {
+      await engine.syncNow();
+      activated.delete('bobby/second');
+      const error = new RemoteFileError('/x', 'forbidden');
+      mirror.pullCover.mockRejectedValue(error);
+
+      await engine.syncNow();
+
+      expect(engine.lastError()).toBe(
+        'Title second: cover. Your cloud storage doesn’t allow it.'
+      );
+      expect(engine.failures().get('bobby/second')).toMatchObject([
+        { kind: 'cover', isDownload: true, error },
+      ]);
+    });
+
+    it('does not mean that the project was deleted on another device', async () => {
+      mirror.syncProject.mockRejectedValueOnce(
+        new RemoteFileNotFoundError('/projects/bobby/novel/elements.yjs')
+      );
+
+      await engine.syncNow();
+
+      expect(engine.status()).toBe('synced');
+      expect(remoteManifest()!.projects.map(p => p.key)).toContain(
+        'bobby/second'
+      );
+    });
+  });
+
+  describe('a deletion that the storage refuses', () => {
+    const refusal = new RemoteFileError('/projects/bobby/gone', 'forbidden');
+
+    beforeEach(() => {
+      tombstones = [
+        {
+          projectKey: 'bobby/gone',
+          deletedAt: '2026-03-01T00:00:00.000Z',
+        },
+      ];
+      mirror.deleteRemoteProject.mockRejectedValue(refusal);
+      engine.initialize({ runStartupPass: false });
+    });
+
+    it('is tried again later and holds nothing else back', async () => {
+      await engine.syncNow();
+
+      expect(projectSync.removeTombstone).not.toHaveBeenCalled();
+      expect(localProjectData.removeDeleted).toHaveBeenCalledWith(
+        'bobby',
+        'gone'
+      );
+      expect(mirror.syncProject).toHaveBeenCalled();
+      expect(engine.status()).toBe('synced');
+
+      mirror.deleteRemoteProject.mockResolvedValue(undefined);
+      await engine.syncNow();
+      expect(projectSync.removeTombstone).toHaveBeenCalledWith('bobby/gone');
+    });
+
+    it('holds only a new project with the address back', async () => {
+      projects.update(list => [
+        ...list,
+        project('gone', { updatedDate: '2026-03-02T00:00:00.000Z' }),
+      ]);
+      activated.add('bobby/gone');
+
+      await engine.syncNow();
+
+      expect(mirror.syncProject.mock.calls.map(c => c[2])).toEqual(['novel']);
+      expect(engine.problemsOf('bobby/gone')).toBe(
+        'Title gone: the whole project. Your cloud storage doesn’t allow it.'
+      );
+      const entry = remoteManifest()!.projects.find(
+        p => p.key === 'bobby/gone'
+      );
+      expect(entry?.deletedAt).toBeDefined();
+      expect(await engine.syncProject('bobby/gone')).toMatchObject({
+        isDone: false,
+        failures: [{ kind: 'wholeProject' }],
+      });
+
+      mirror.deleteRemoteProject.mockResolvedValue(undefined);
+      await engine.syncNow();
+      expect(mirror.syncProject.mock.calls.map(c => c[2])).toContain('gone');
+      expect(engine.status()).toBe('synced');
+    });
+  });
+
+  describe('a project list that the storage does not take', () => {
+    const write = `put ${CLOUD_MANIFEST_PATH}`;
+
+    beforeEach(async () => {
+      engine.initialize({ runStartupPass: false });
+      await engine.syncNow();
+      mirror.syncProject.mockClear();
+      tombstones = [
+        {
+          projectKey: 'bobby/gone',
+          deletedAt: '2026-03-01T00:00:00.000Z',
+        },
+      ];
+    });
+
+    it('is written once a deletion has made room for it', async () => {
+      store.errors.set(
+        write,
+        new RemoteFileError(CLOUD_MANIFEST_PATH, 'storageFull')
+      );
+      mirror.deleteRemoteProject.mockImplementation(() => {
+        store.errors.clear();
+        return Promise.resolve();
+      });
+
+      await engine.syncNow();
+
+      expect(mirror.syncProject).toHaveBeenCalled();
+      const entry = remoteManifest()!.projects.find(
+        p => p.key === 'bobby/gone'
+      );
+      expect(entry?.deletedAt).toBeDefined();
+      expect(projectSync.removeTombstone).not.toHaveBeenCalled();
+      expect(engine.status()).toBe('synced');
+
+      await engine.syncNow();
+      expect(projectSync.removeTombstone).toHaveBeenCalledWith('bobby/gone');
+    });
+
+    it('leaves the files of a deleted project there for any other reason', async () => {
+      const manifest = remoteManifest()!;
+      manifest.projects.push({
+        ...manifest.projects[0],
+        key: 'bobby/gone',
+        slug: 'gone',
+      });
+      store.seed(CLOUD_MANIFEST_PATH, JSON.stringify(manifest));
+      store.seed('/projects/bobby/gone/project.json', '{}');
+      store.errors.set(
+        write,
+        new RemoteFileError(CLOUD_MANIFEST_PATH, 'forbidden')
+      );
+
+      await engine.syncNow();
+
+      expect(mirror.deleteRemoteProject).not.toHaveBeenCalled();
+      expect(projectSync.removeTombstone).not.toHaveBeenCalled();
+      expect(mirror.syncProject).toHaveBeenCalled();
+      // The list in the cloud still has it, but it isn't taken over from there
+      expect(projects().map(p => p.slug)).toEqual(['novel']);
+      expect(engine.status()).toBe('error');
+    });
+
+    it('holds only projects back that are not listed yet', async () => {
+      tombstones = [];
+      projects.update(list => [...list, project('second')]);
+      activated.add('bobby/second');
+      store.errors.set(
+        write,
+        new RemoteFileError(CLOUD_MANIFEST_PATH, 'storageFull')
+      );
+
+      await engine.syncNow();
+
+      expect(mirror.syncProject.mock.calls.map(c => c[2])).toEqual(['novel']);
+      expect(engine.lastError()).toBe(
+        'Title second: the whole project. Your cloud storage is full.'
+      );
+    });
+  });
+
+  it('spares a new project that was created while the old files were deleted', async () => {
+    tombstones = [
+      { projectKey: 'bobby/again', deletedAt: '2026-03-01T00:00:00.000Z' },
+    ];
+    mirror.deleteRemoteProject.mockImplementation(() => {
+      projects.update(list => [
+        ...list,
+        project('again', { updatedDate: '2026-03-02T00:00:00.000Z' }),
+      ]);
+      return Promise.resolve();
+    });
+    engine.initialize({ runStartupPass: false });
+
+    await engine.syncNow();
+
+    expect(mirror.deleteRemoteProject).toHaveBeenCalledOnce();
+    expect(localProjectData.removeDeleted).not.toHaveBeenCalled();
+    expect(projectSync.removeTombstone).toHaveBeenCalledWith('bobby/again');
+  });
+
+  it('goes on when one project from the cloud cannot be stored here', async () => {
+    engine.initialize({ runStartupPass: false });
+    await engine.syncNow();
+    const manifest = remoteManifest()!;
+    manifest.projects.push({
+      ...manifest.projects[0],
+      key: 'bobby/other',
+      slug: 'other',
+    });
+    store.seed(CLOUD_MANIFEST_PATH, JSON.stringify(manifest));
+    store.seed('/projects/bobby/other/project.json', '{}');
+    localProjects.importProjects.mockImplementation(() => {
+      throw new Error('No room');
+    });
+    mirror.syncProject.mockClear();
+
+    await engine.syncNow();
+
+    expect(mirror.syncProject.mock.calls.map(c => c[2])).toEqual(['novel']);
+    expect(engine.failures().get('bobby/other')).toMatchObject([
+      { kind: 'wholeProject', isDownload: true },
+    ]);
+  });
+
+  it.each([
+    ['another profile', () => (activeConfigId = 'local')],
+    [
+      'a new project',
+      () => projects.set([project('novel', { id: 'p-another' })]),
+    ],
+  ])(
+    'carries a remote deletion out on the project it meant, not on %s',
+    async (_name, change) => {
+      engine.initialize({ runStartupPass: false });
+      await engine.syncNow();
+      const manifest = remoteManifest()!;
+      manifest.projects[0].deletedAt = '2026-03-01T00:00:00.000Z';
+      store.seed(CLOUD_MANIFEST_PATH, JSON.stringify(manifest));
+      mirror.isKnownToCloud.mockImplementationOnce(() => {
+        change();
+        return Promise.resolve(true);
+      });
+
+      await engine.syncNow();
+
+      expect(mirror.isKnownToCloud).toHaveBeenCalled();
+      expect(localProjects.deleteProject).not.toHaveBeenCalled();
+      expect(localProjectData.removeDeleted).not.toHaveBeenCalled();
+    }
+  );
+
+  it('remembers an edit whose file the storage refused', async () => {
+    engine.initialize({ runStartupPass: false });
+    mirror.syncProject.mockResolvedValue({
+      ...summaryFor('bobby/novel'),
+      failures: [
+        {
+          path: '/x',
+          kind: 'text',
+          name: 'Chapter 1',
+          error: new RemoteFileError('/x', 'storageFull'),
+          isUpload: true,
+        },
+      ],
+    });
+
+    engine.markDirty('bobby/novel');
+    await engine.syncNow();
+    expect([...engine.pendingProjects()]).toEqual(['bobby/novel']);
+    await engine.flushDirty();
+    expect([...engine.pendingProjects()]).toEqual(['bobby/novel']);
+
+    mirror.syncProject.mockResolvedValue(summaryFor('bobby/novel'));
+    await engine.flushDirty();
+    expect(engine.pendingProjects().size).toBe(0);
+  });
+
+  it('sends an edit when the page hides, after its sync has failed', async () => {
+    engine.initialize({ runStartupPass: false });
+    await engine.syncNow();
+    mirror.syncProject.mockRejectedValueOnce(new RemoteRateLimitError(60_000));
+    engine.markDirty('bobby/novel');
+    await engine.flushDirty();
+    expect([...engine.pendingProjects()]).toEqual(['bobby/novel']);
+
+    mirror.syncProject.mockClear();
+    await engine.flushDirty();
+
+    expect(mirror.syncProject).toHaveBeenCalledOnce();
+    expect(engine.pendingProjects().size).toBe(0);
   });
 
   it('does not push an unchanged manifest twice', async () => {

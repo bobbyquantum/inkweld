@@ -17,11 +17,13 @@ function makeLayer(
   children: MockNode[],
   { visible = true, locked = false } = {}
 ): MockLayer {
-  return {
+  const layer: MockLayer = {
     getChildren: () => children,
     visible: () => visible,
     getAttr: key => (key === 'inkLocked' ? locked : undefined),
   };
+  for (const child of children) child.getLayer = () => layer;
+  return layer;
 }
 
 interface MockNode {
@@ -30,6 +32,7 @@ interface MockNode {
   parent: MockNode | null;
   getClientRect?: () => { x: number; y: number; width: number; height: number };
   getAttr?: (key: string) => unknown;
+  getLayer?: () => MockLayer;
 }
 
 function makeNode(
@@ -41,42 +44,37 @@ function makeNode(
     id: () => id,
     parent,
     getClientRect: () => rect,
-    getAttr: () => undefined,
+    getAttr: key => key === 'inkMovable',
     visible: () => true,
   };
 }
 
 describe('CanvasSelectionService', () => {
   let service: CanvasSelectionService;
-  let transformerNodes: ReturnType<typeof vi.fn>;
-  let selectionBatchDraw: ReturnType<typeof vi.fn>;
+  let attachHandles: ReturnType<typeof vi.fn>;
   let removeObject: ReturnType<typeof vi.fn>;
   let getIntersection: ReturnType<typeof vi.fn>;
   let getPointerPosition: ReturnType<typeof vi.fn>;
   let konvaNodes: Map<string, MockNode>;
   let konvaLayers: Map<string, MockLayer>;
+  let annotationsLayer: MockLayer | null;
   let activeConfigSig: {
     layers?: { id: string; locked: boolean; visible: boolean }[];
-    objects: { id: string; type: string; layerId?: string }[];
+    objects: { id: string; type: string; layerId?: string; locked?: boolean }[];
   } | null;
 
   beforeEach(() => {
-    transformerNodes = vi.fn();
-    selectionBatchDraw = vi.fn();
+    attachHandles = vi.fn();
     removeObject = vi.fn();
     getIntersection = vi.fn();
     getPointerPosition = vi.fn();
     konvaNodes = new Map();
     konvaLayers = new Map();
+    annotationsLayer = null;
     activeConfigSig = { objects: [] };
 
     const renderer = {
-      get transformer() {
-        return { nodes: transformerNodes } as unknown as Konva.Transformer;
-      },
-      get selectionLayer() {
-        return { batchDraw: selectionBatchDraw } as unknown as Konva.Layer;
-      },
+      attachHandles,
       get stage() {
         return {
           getIntersection,
@@ -88,6 +86,9 @@ describe('CanvasSelectionService', () => {
       },
       get konvaLayers() {
         return konvaLayers;
+      },
+      get annotationsLayer() {
+        return annotationsLayer;
       },
     };
 
@@ -108,23 +109,22 @@ describe('CanvasSelectionService', () => {
     service = TestBed.inject(CanvasSelectionService);
   });
 
-  it('selectNode attaches transformer and redraws', () => {
+  it('selectNode gives the object handles', () => {
     const node = {
       id: () => 'n1',
       getAttr: () => undefined,
     } as unknown as Konva.Node;
     service.selectNode(node);
-    expect(transformerNodes).toHaveBeenCalledWith([node]);
-    expect(selectionBatchDraw).toHaveBeenCalled();
+    expect(attachHandles).toHaveBeenCalledWith([node]);
   });
 
-  it('selectNode skips transformer for background images', () => {
+  it('selectNode gives background images none', () => {
     const node = {
       id: () => 'bg1',
       getAttr: (key: string) => (key === 'inkBackground' ? true : undefined),
     } as unknown as Konva.Node;
     service.selectNode(node);
-    expect(transformerNodes).toHaveBeenCalledWith([]);
+    expect(attachHandles).toHaveBeenCalledWith([]);
   });
 
   it('selectNodesInRect with single match notifies onSingleSelected', () => {
@@ -137,7 +137,7 @@ describe('CanvasSelectionService', () => {
       { x: 0, y: 0, width: 5, height: 5 },
       { onSingleSelected, onMultiSelected, onCleared }
     );
-    expect(transformerNodes).toHaveBeenCalledWith([node]);
+    expect(attachHandles).toHaveBeenCalledWith([node]);
     expect(onSingleSelected).toHaveBeenCalledWith('a');
     expect(onCleared).not.toHaveBeenCalled();
   });
@@ -153,7 +153,7 @@ describe('CanvasSelectionService', () => {
       { x: 0, y: 0, width: 20, height: 20 },
       { onSingleSelected, onMultiSelected, onCleared }
     );
-    expect(transformerNodes).toHaveBeenCalledWith([a, b]);
+    expect(attachHandles).toHaveBeenCalledWith([a, b]);
     expect(onMultiSelected).toHaveBeenCalledWith(['a', 'b']);
     expect(onCleared).not.toHaveBeenCalled();
     expect(onSingleSelected).not.toHaveBeenCalled();
@@ -180,6 +180,32 @@ describe('CanvasSelectionService', () => {
     expect(callbacks.onMultiSelected).not.toHaveBeenCalled();
   });
 
+  it('selectAll takes everything that a rectangle could, and pins', () => {
+    const rect = { x: -500, y: 9000, width: 10, height: 10 };
+    const node = (id: string) => makeNode(id, rect);
+    const fixed = { ...node('locked or a backdrop'), getAttr: () => false };
+    const invisible = { ...node('invisible'), visible: () => false };
+    konvaLayers.set('one', makeLayer([fixed, node('a'), invisible]));
+    konvaLayers.set('hidden', makeLayer([node('b')], { visible: false }));
+    konvaLayers.set('locked', makeLayer([node('c')], { locked: true }));
+    konvaLayers.set('two', makeLayer([node('d')]));
+    annotationsLayer = makeLayer([node('pin')]);
+    const callbacks = {
+      onSingleSelected: vi.fn(),
+      onMultiSelected: vi.fn(),
+      onCleared: vi.fn(),
+    };
+
+    service.selectAll(callbacks);
+    expect(callbacks.onMultiSelected).toHaveBeenCalledWith(['a', 'd', 'pin']);
+
+    konvaLayers.clear();
+    annotationsLayer = null;
+    service.selectAll(callbacks);
+    expect(callbacks.onCleared).toHaveBeenCalledTimes(1);
+    expect(attachHandles).toHaveBeenLastCalledWith([]);
+  });
+
   it('selectNodesInRect with no match notifies onCleared and clears nodes', () => {
     konvaLayers.set('layer-1', makeLayer([]));
     const onSingleSelected = vi.fn();
@@ -189,12 +215,12 @@ describe('CanvasSelectionService', () => {
       { x: 0, y: 0, width: 1, height: 1 },
       { onSingleSelected, onMultiSelected, onCleared }
     );
-    expect(transformerNodes).toHaveBeenCalledWith([]);
+    expect(attachHandles).toHaveBeenCalledWith([]);
     expect(onCleared).toHaveBeenCalled();
   });
 
   it('selectObjectAtPointer invokes onSelect when intersection is known', () => {
-    const node = { id: () => 'obj-1', parent: null } as unknown as Konva.Node;
+    const node: MockNode = { id: () => 'obj-1', parent: null };
     konvaNodes.set('obj-1', node);
     getPointerPosition.mockReturnValue({ x: 1, y: 1 });
     getIntersection.mockReturnValue(node);
@@ -218,10 +244,9 @@ describe('CanvasSelectionService', () => {
     expect(onSelect).not.toHaveBeenCalled();
   });
 
-  it('clearSelection clears transformer nodes and redraws', () => {
+  it('clearSelection takes the handles away', () => {
     service.clearSelection();
-    expect(transformerNodes).toHaveBeenCalledWith([]);
-    expect(selectionBatchDraw).toHaveBeenCalled();
+    expect(attachHandles).toHaveBeenCalledWith([]);
   });
 
   it('deleteObject removes the object', () => {
@@ -236,7 +261,7 @@ describe('CanvasSelectionService', () => {
     expect(removeObject).toHaveBeenCalledWith('missing');
   });
 
-  it('leaves out objects on locked or hidden layers, but never pins', () => {
+  it('leaves out what is locked or on a locked or hidden layer', () => {
     activeConfigSig = {
       layers: [
         { id: 'open', locked: false, visible: true },
@@ -247,9 +272,13 @@ describe('CanvasSelectionService', () => {
         { id: 'a', type: 'shape', layerId: 'open' },
         { id: 'b', type: 'shape', layerId: 'locked' },
         { id: 'c', type: 'image', layerId: 'hidden' },
+        // A layer never holds pins, whatever they say.
         { id: 'd', type: 'pin', layerId: 'locked' },
+        { id: 'e', type: 'pin', layerId: 'open', locked: true },
+        { id: 'f', type: 'text', layerId: 'open', locked: true },
       ],
     };
-    expect(service.editableIds(['a', 'b', 'c', 'd'])).toEqual(['a', 'd']);
+    const all = ['a', 'b', 'c', 'd', 'e', 'f'];
+    expect(service.editableIds(all)).toEqual(['a', 'd']);
   });
 });

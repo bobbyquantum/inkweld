@@ -433,5 +433,14 @@ describe('ProjectSyncService', () => {
       expect(tombstones[0].deletedAt >= before).toBe(true);
       expect(tombstones[0].deletedAt <= after).toBe(true);
     });
+
+    it('should keep the date it is given', async () => {
+      const deletedAt = '2026-03-01T00:00:00.000Z';
+      await service.createTombstone(TEST_PROJECT_KEY, deletedAt);
+
+      await expect(service.getAllTombstones()).resolves.toEqual([
+        { projectKey: TEST_PROJECT_KEY, deletedAt },
+      ]);
+    });
   });
 });

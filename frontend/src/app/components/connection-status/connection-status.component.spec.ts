@@ -210,6 +210,19 @@ describe('ConnectionStatusComponent', () => {
       expect(component.syncTooltip()).toContain('Last error: WebSocket error');
     });
 
+    it('says that not everything is synced, and what', async () => {
+      const missing = 'Train: map.png. The file is too large.';
+      fixture.componentRef.setInput('syncState', DocumentSyncState.Local);
+      fixture.componentRef.setInput('incomplete', true);
+      fixture.componentRef.setInput('lastError', missing);
+      await fixture.whenStable();
+
+      expect(component.syncStatusText()).toBe('Not everything is synced');
+      expect(component.syncIcon()).toBe('sync_problem');
+      // Not "Working offline", which it isn't
+      expect(component.syncTooltip()).toBe(missing);
+    });
+
     it('should include last error in sync tooltip when collapsed and unavailable', async () => {
       fixture.componentRef.setInput('syncState', DocumentSyncState.Unavailable);
       fixture.componentRef.setInput('collapsed', true);

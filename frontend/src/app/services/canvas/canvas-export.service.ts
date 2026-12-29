@@ -1,6 +1,11 @@
 import { inject, Injectable } from '@angular/core';
 import { forEachConcurrent } from '@inkweld/async';
-import { mayHideImagePart, type SvgImagePart } from '@inkweld/canvas';
+import {
+  hasPictureCorners,
+  type ImageSize,
+  mayHideImagePart,
+  type SvgImagePart,
+} from '@inkweld/canvas';
 import {
   type CanvasConfig,
   type CanvasFrame,
@@ -22,7 +27,7 @@ import {
   type SvgExportRegion,
 } from '../../pages/project/tabs/canvas/canvas-svg-export';
 import { layersContentBounds } from './canvas-bounds';
-import { cutImages } from './canvas-image-cut';
+import { cutImages, imageFileSize } from './canvas-image-cut';
 import {
   clampPixelRatio,
   dataUrlToBlob,
@@ -169,6 +174,7 @@ export class CanvasExportService {
     const embedded = {
       whole: new Map<string, string>(),
       parts: new Map<string, SvgImagePart | null>(),
+      sizes: new Map<string, ImageSize>(),
     };
     // Another project can be opened while the images are still being read.
     const project = this.projectState.project();
@@ -195,10 +201,15 @@ export class CanvasExportService {
     embedded: {
       whole: Map<string, string>;
       parts: Map<string, SvgImagePart | null>;
+      sizes: Map<string, ImageSize>;
     },
     region?: ExportRect
   ): Promise<void> {
     const addParts = async (fileUrl: string, type: string): Promise<void> => {
+      if (images.some(hasPictureCorners)) {
+        const size = await imageFileSize(fileUrl);
+        if (size) embedded.sizes.set(src, size);
+      }
       if (!region) return;
       const cut = images.filter(image => mayHideImagePart(image, region));
       if (cut.length === 0) return;

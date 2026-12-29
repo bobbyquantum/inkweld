@@ -69,6 +69,8 @@ Layers let you organize objects independently, similar to illustration software.
 | **Add a background image** | Click **⋮** → **Add background image…** (see [Interactive Maps](./interactive-maps#background-images))            |
 | **Delete a layer**         | Click **⋮** → **Delete** (requires at least 2 layers). After you confirm, the layer's objects are deleted with it |
 
+What you draw goes on the selected layer. A canvas opens with the backmost layer that is visible and not locked, so you can draw right away when the base map is locked. When the selected layer is deleted, the next one behind it is selected.
+
 When the layers of a canvas are changed on two devices at once, for example while one of them is offline, only one of the two layer lists is kept. The drawings are not lost: whatever is on a layer that is missing from that list appears on a **Recovered layer**, in front of the others, or behind them when a background image is on it. Rename it, move it or delete it like any other layer.
 
 This works with an Inkweld Server. With **Cloud Sync** a canvas is stored in one piece. When it is changed on two devices before they sync, only the canvas of one device is kept, and what was drawn on the other is lost. Let one device finish syncing before you draw on the other.
@@ -78,8 +80,10 @@ This works with an Inkweld Server. With **Cloud Sync** a canvas is stored in one
 Each layer row has quick controls:
 
 - **Eye** (👁) — hide or show all objects on that layer
-- **Lock** (🔒) — prevent accidental edits to objects on that layer
+- **Lock** (🔒) — protect the objects on that layer. You can still pick one in the Objects list: a frame shows where it is, but nothing changes it
 - **Opacity** — a slider on the selected layer's row that fades the whole layer, useful for blending one map style over another
+
+An [AI assistant](../ai-mcp/mcp-clients) can also lock a single object. The Objects list then shows a lock beside it. To change it, right-click it on the canvas and choose **Unlock**.
 
 Objects on hidden layers are not exported. Pins are the exception: they live on their own overlay above every layer (see [Pins](#pins)), so hiding or deleting a layer never hides its pins.
 
@@ -96,7 +100,7 @@ Objects on hidden layers are not exported. Pins are the exception: they live on 
 | -------------------- | -------- | -------------------------------------------------------------------------------------- |
 | **Select**           | `V`      | Click to select and move objects                                                       |
 | **Rectangle Select** | `R`      | Drag to select multiple objects, then move them with the Select tool, which takes over |
-| **Pan**              | `H`      | Click and drag to scroll the canvas                                                    |
+| **Pan**              | `H`      | Click and drag to scroll the canvas; nothing on it moves                               |
 
 ### Creation Tools
 
@@ -107,14 +111,20 @@ Creation tools are enabled when a layer is active. Objects are added to whicheve
 | **Pin**           | `P`      | Drop a location marker, optionally linked to an element                    |
 | **Image**         | —        | Upload an image, or pick one from the media library, and place it          |
 | **Text**          | `T`      | Click on the canvas to add a text label                                    |
-| **Freehand Draw** | `D`      | Draw freely with the pointer                                               |
-| **Eraser**        | `E`      | Drag across strokes and objects to remove them (pins are never erased)     |
+| **Freehand Draw** | `D`      | Draw freely with the pointer; a tap makes a dot                            |
+| **Eraser**        | `E`      | Drag across lines and text to remove them (see [below](#using-the-eraser)) |
 | **Line**          | `L`      | Click and drag to draw a straight line                                     |
 | **Shape**         | `S`      | Draw a shape — click the button to pick Rectangle, Ellipse, Arrow, or Line |
 | **Region pen**    | `G`      | Click to place vertices one at a time; close the loop to make a polygon    |
 
 Drawing tools work on top of whatever is already on the canvas, so you can
 annotate directly over a placed map without selecting it by mistake.
+
+#### Using the Eraser
+
+A drag removes every stroke, line, arrow, outline and text that it touches. The inside of a filled shape and pictures stay, so you can rub out a road without losing the map under it. To remove a filled shape or a picture, click it.
+
+Pins, background images and anything that is locked or hidden are never erased.
 
 #### Using the Region Pen
 
@@ -124,6 +134,8 @@ The region pen is made for tracing irregular areas — a kingdom's border, a for
 2. Keep clicking to add vertices; a dashed preview follows your pointer
 3. Close the loop by clicking the **first vertex** again, or by clicking the **last vertex** a second time
 4. Press `Esc` at any point to abandon the loop
+
+While you trace, `Ctrl+Z` / `Cmd+Z`, `Backspace` or the **Undo** button takes back the last vertex, and **Redo** sets it again. To reach the rest of a long border, hold **Space** and drag the map, or scroll.
 
 The result is an ordinary polygon shape: it takes the current stroke and fill settings, can be recoloured later, and can be [linked to an element](./interactive-maps#linked-regions) to become a clickable region.
 
@@ -150,16 +162,19 @@ the canvas's default ink each time you open it.
 | **Stroke width**  | Six presets plus a slider — `[` and `]` step through the presets while you draw |
 | **Brush options** | Pressure, smoothing, opacity, and eraser size                                   |
 
-The colour choosers are the same ones used for worldbuilding appearance: pick from the swatches, or expand **Custom color** for a full picker. The fill chooser also has a **Gradient** mode — choose linear or radial, set the angle, and add colour stops to fill shapes with a gradient. Gradients survive export to SVG.
+The colour choosers are the same ones used for worldbuilding appearance: pick from the swatches, or expand **Custom color** for a full picker. The fill chooser also has a **Gradient** mode. It starts from the solid colour that was chosen before; choose linear or radial, set the angle, and add, move, or recolour the stops. Gradients survive export to SVG.
 
 With an object selected, picking a colour recolours it immediately — no dialog
 needed.
 
 **Pressure & speed** makes freehand strokes vary in width: a stylus uses real
 pen pressure, and a mouse or trackpad uses drawing speed, so quick strokes taper
-the way ink does. Turn it off for a uniform line. **Smoothing** rounds off the
-corners in a hand-drawn line; **opacity** is useful for highlighter-style
-annotation over a map.
+the way ink does. Turn it off for a uniform line. **Smoothing** sets how closely
+a freehand line follows your hand, with either kind of line. At the left end it
+runs straight from place to place. Where it starts out, it draws round curves
+and keeps your corners. Further to the right it also evens out a shaky hand,
+which rounds off corners and small letters. **Opacity** is useful for
+highlighter-style annotation over a map.
 
 ### Other Controls
 
@@ -213,7 +228,7 @@ Images on the canvas are references to your media library — they don't duplica
 
 ## Pins
 
-The **Pin** tool (`P`) drops a location marker on the canvas. When you place one, a small dialog asks for a label, a colour, and optionally an element to link it to.
+The **Pin** tool (`P`) drops a location marker on the canvas. When you place one, a small dialog asks for a label, a colour, and optionally an element to link it to. The label shows under the marker, on the canvas and in exports.
 
 Pins are annotations rather than artwork: they sit on their own overlay above every layer, so they stay visible whatever layers you hide, and deleting a layer never deletes its pins. The **Pins** section of the sidebar lists every pin on the canvas; click one to select it on the stage.
 
@@ -265,7 +280,8 @@ Right-click anywhere on the canvas (or on a selected object) to open the context
 | **Cut** / **Copy** / **Paste**                     | Standard clipboard operations                                               |
 | **Duplicate**                                      | Make a copy of the selected object, slightly offset                         |
 | **Delete**                                         | Remove the selected object                                                  |
-| **Bring / Send** (front, back…)                    | Change the object's order within its layer                                  |
+| **Unlock**                                         | Release an object that is locked by itself, not by its layer                |
+| **Bring / Send** (front, back…)                    | Change the object's order in its layer, or that of a pin among the pins     |
 | **Effects…**                                       | Shadow, blend mode and more (see [Effects](#effects))                       |
 | **Send to Layer**                                  | Move the selected object to a different layer (when there is more than one) |
 | **Set as background** / **Detach from background** | Toggle whether an image is a map backdrop (images only)                     |
@@ -273,13 +289,15 @@ Right-click anywhere on the canvas (or on a selected object) to open the context
 | **Edit pin…**                                      | Change a pin's label, colour, or linked element                             |
 | **Open linked element**                            | Open the element a pin or region points at                                  |
 
-Standard keyboard shortcuts also work: `Ctrl+C` / `Cmd+C` to copy, `Ctrl+X` / `Cmd+X` to cut, `Ctrl+V` / `Cmd+V` to paste, `Ctrl+D` / `Cmd+D` to duplicate, and `Delete` or `Backspace` to remove. With several objects selected by **Rectangle Select**, these commands, **Send to Layer** and dragging act on all of them, and one undo takes the whole action back. The other context menu actions need a single selected object.
+Standard keyboard shortcuts also work: `Ctrl+C` / `Cmd+C` to copy, `Ctrl+X` / `Cmd+X` to cut, `Ctrl+V` / `Cmd+V` to paste, `Ctrl+D` / `Cmd+D` to duplicate, `Ctrl+A` / `Cmd+A` to select everything on the visible, unlocked layers, and `Delete` or `Backspace` to remove. With several objects selected, these commands, **Send to Layer** and dragging act on all of them, and one undo takes the whole action back. The other context menu actions need a single selected object. When one of several objects is turned, they can only be resized together at the corners.
 
 What you cut or copy stays ready to paste, on the same canvas or on another one of the project, until you cut or copy something else or reload the page.
 
 ## Text
 
 Click with the **Text** tool to add text, and double-click it later to change it. Besides the words and the colour you can set the font, style, size, line height and letter spacing.
+
+A new text takes the room it needs. Its lines only go on below when they would get wider than the page, or longer than about 50 letters. To choose where they end, select the text and drag the handle in the middle of its left or right side: the words flow into the new width, and the letters keep their size. The handles at the corners make the whole text larger or smaller.
 
 The first fonts in the list ship with Inkweld, so they look the same on every device. The others are whatever the device showing the canvas has installed, so text in them can wrap differently from one screen to the next. Use a shipped font for anything with a careful layout, like a cover.
 
@@ -300,10 +318,10 @@ Right-click an object and choose **Effects…**:
 `Ctrl+Z` / `Cmd+Z` steps back through your canvas edits, and `Ctrl+Shift+Z` /
 `Cmd+Shift+Z` (or `Ctrl+Y`) steps forward again. The toolbar has buttons for
 both. A continuous gesture — dragging an object, sweeping the eraser across
-several strokes — counts as a single step, so one undo takes back the whole
-action rather than unpicking it piece by piece.
+several strokes, dragging through a colour field — counts as a single step, so
+one undo takes back the whole action rather than unpicking it piece by piece.
 
-Undo restores objects and their positions. If you delete a linked pin or region and undo, the pin comes back with its link, but the relationship entry shown on the element's Relationships tab is not recreated — re-link it if you need the backlink.
+Undo restores objects, their positions and their links. The entry on the element's **Relationships** tab goes and comes back together with the linked pin or region.
 
 A change made by someone else clears your undo history for that canvas, because undoing an older step could remove their work. That includes AI tools. To go back after an AI tool has edited a canvas, ask it to reverse the edit. It is given what it needs to do so, unless the edit was very large.
 

@@ -18,6 +18,8 @@ import { ActivatedRoute, NavigationEnd, Router } from '@angular/router';
 import { type Element, ElementType, type Project } from '@inkweld/index';
 import { type CoverSource } from '@models/cover-source';
 import { CloudSyncEngineService } from '@services/cloud-sync/cloud-sync-engine.service';
+import { type SyncFailures } from '@services/cloud-sync/cloud-sync-failures';
+import { syncFailure } from '@services/cloud-sync/testing/sync-failure';
 import { CommandRegistryService } from '@services/core/command-registry.service';
 import { FindInDocumentService } from '@services/core/find-in-document.service';
 import { LoggerService } from '@services/core/logger.service';
@@ -116,6 +118,7 @@ describe('ProjectComponent', () => {
   const cloudMode = signal(false);
   const cloudStatus = signal('disabled');
   const cloudLastError = signal<string | null>(null);
+  const cloudFailures = signal<SyncFailures>(new Map());
   const cloudFolderOutdated = signal(false);
   let fixture: ComponentFixture<ProjectComponent>;
   let projectStateService: Partial<ProjectStateService>;
@@ -314,6 +317,8 @@ describe('ProjectComponent', () => {
           useValue: {
             status: cloudStatus,
             lastError: cloudLastError,
+            failures: cloudFailures,
+            problemsOf: (key: string) => `Problems of ${key}`,
             folderOutdated: cloudFolderOutdated,
             initialize: () => undefined,
             syncNow: () => Promise.resolve(),
@@ -491,7 +496,69 @@ describe('ProjectComponent', () => {
       cloudMode.set(false);
       cloudStatus.set('disabled');
       cloudLastError.set(null);
+      cloudFailures.set(new Map());
       cloudFolderOutdated.set(false);
+    });
+
+    it('stays up while files of this project are not synced', () => {
+      const strip = component as unknown as {
+        stripSyncState: () => string;
+        stripIncomplete: () => boolean;
+        stripLastError: () => string | null;
+      };
+      const { username, slug } = mockProject;
+      const failures: SyncFailures = new Map([
+        [`${username}/${slug}`, [syncFailure('file', { name: 'map.png' })]],
+      ]);
+      cloudMode.set(true);
+      cloudStatus.set('error');
+      cloudFailures.set(failures);
+      cloudLastError.set('What is wrong with all projects');
+      expect(strip.stripSyncState()).toBe(DocumentSyncState.Local);
+      expect(strip.stripIncomplete()).toBe(true);
+      expect(strip.stripLastError()).toBe(`Problems of ${username}/${slug}`);
+
+      // It would go away and come back with each sync otherwise
+      cloudStatus.set('syncing');
+      expect(strip.stripSyncState()).toBe(DocumentSyncState.Local);
+      expect(strip.stripIncomplete()).toBe(true);
+
+      // Being offline matters more
+      cloudStatus.set('offline');
+      expect(strip.stripSyncState()).toBe(DocumentSyncState.Local);
+      expect(strip.stripIncomplete()).toBe(false);
+
+      cloudStatus.set('synced');
+      cloudFailures.set(new Map());
+      expect(strip.stripSyncState()).toBe(DocumentSyncState.Synced);
+      expect(strip.stripIncomplete()).toBe(false);
+    });
+
+    it('asks for the storage stats of a server only', () => {
+      const strip = component as unknown as {
+        elementsDocId: () => string | null;
+      };
+      const { username, slug } = mockProject;
+      expect(strip.elementsDocId()).toBe(`${username}:${slug}:elements`);
+
+      cloudMode.set(true);
+      expect(strip.elementsDocId()).toBeNull();
+    });
+
+    it('leaves files of other projects to the menu', () => {
+      const strip = component as unknown as { stripSyncState: () => string };
+      cloudMode.set(true);
+      cloudStatus.set('error');
+      cloudFailures.set(new Map([['someone/else', [syncFailure('file')]]]));
+      expect(strip.stripSyncState()).toBe(DocumentSyncState.Synced);
+
+      // The list of projects is about this one, too
+      cloudFailures.set(new Map([['', [syncFailure('projectList')]]]));
+      expect(strip.stripSyncState()).toBe(DocumentSyncState.Local);
+
+      // Nothing at all was synced
+      cloudFailures.set(new Map());
+      expect(strip.stripSyncState()).toBe(DocumentSyncState.Local);
     });
 
     it('explains an outdated folder in the app language, not the engine message', () => {

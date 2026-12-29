@@ -504,13 +504,13 @@ export class ProjectSyncService {
    * Create a tombstone for a deleted project.
    * Call this when deleting a project to prevent re-upload from offline devices.
    */
-  async createTombstone(projectKey: string): Promise<void> {
+  async createTombstone(
+    projectKey: string,
+    deletedAt = new Date().toISOString()
+  ): Promise<void> {
     try {
       const db = await this.ensureDb();
-      const tombstone: LocalTombstone = {
-        projectKey,
-        deletedAt: new Date().toISOString(),
-      };
+      const tombstone: LocalTombstone = { projectKey, deletedAt };
       await this.storageService.put(db, TOMBSTONE_STORE_NAME, tombstone);
     } catch (error) {
       console.error(`Failed to create tombstone for ${projectKey}:`, error);

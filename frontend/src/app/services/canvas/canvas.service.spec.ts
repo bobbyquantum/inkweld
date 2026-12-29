@@ -7,6 +7,7 @@ import {
   type CanvasEdit,
   emptyCanvasContents,
 } from '@models/canvas-edit';
+import type { ElementRelationship } from '@models/element-ref.model';
 import { CoverSourceService } from '@services/project/cover-source.service';
 import { Subject } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -15,7 +16,9 @@ import { createCoverSourceMock } from '../../../testing/cover-source.mock';
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
 import {
   type CanvasFrame,
+  type CanvasObject,
   type CanvasPin,
+  type CanvasShape,
   type CanvasText,
   createDefaultCanvasConfig,
   firstCanvasLayer,
@@ -87,6 +90,28 @@ function makePinObject(overrides: Partial<CanvasPin> = {}): CanvasPin {
   };
 }
 
+function makeRegion(overrides: Partial<CanvasShape> = {}): CanvasShape {
+  return {
+    id: 'obj-region-1',
+    layerId: 'layer-1',
+    type: 'shape',
+    shapeType: 'polygon',
+    x: 0,
+    y: 0,
+    width: 40,
+    height: 30,
+    points: [0, 0, 40, 0, 40, 30],
+    rotation: 0,
+    scaleX: 1,
+    scaleY: 1,
+    visible: true,
+    locked: false,
+    stroke: '#333333',
+    strokeWidth: 2,
+    ...overrides,
+  };
+}
+
 /** Find a localStorage key by substring (keys are context-prefixed). */
 function findStorageKey(fragment: string): string | undefined {
   for (let i = 0; i < localStorage.length; i++) {
@@ -152,9 +177,16 @@ describe('CanvasService', () => {
 
   const coverSourceMock = createCoverSourceMock();
 
+  /** The relationships of the project. */
+  let relationships: ElementRelationship[];
   const mockRelationships = {
-    removeRelationship: vi.fn(),
-    removeRelationships: vi.fn(),
+    getAllRelationships: vi.fn(() => relationships),
+    removeRelationships: vi.fn((ids: readonly string[]) => {
+      relationships = relationships.filter(r => !ids.includes(r.id));
+    }),
+    restoreRelationships: vi.fn((back: readonly ElementRelationship[]) => {
+      relationships = [...relationships, ...back];
+    }),
   };
 
   beforeEach(() => {
@@ -175,6 +207,7 @@ describe('CanvasService', () => {
     mockTrashedIds.set(new Set());
     canvasStore.clear();
     canvasStreams.clear();
+    relationships = [];
     vi.clearAllMocks();
     localStorage.clear();
   });
@@ -443,6 +476,26 @@ describe('CanvasService', () => {
       TestBed.flushEffects();
 
       expect(service.activeConfig()!.objects.map(o => o.id)).toEqual(['late']);
+    });
+
+    it('says when a stored canvas takes the place of the empty one', () => {
+      mockElements.set([]);
+      service.loadConfig('canvas-1');
+      const before = service.loadCount();
+
+      mockElements.set([makeElement({ id: 'canvas-1' })]);
+      TestBed.flushEffects();
+      expect(service.loadCount()).toBe(before + 1);
+
+      const contents = { layers: [layer('Rivers')], objects: [] };
+      canvasStream('canvas-1').next(contents);
+      expect(service.loadCount()).toBe(before + 2);
+      // From here on it is only somebody else's change.
+      canvasStream('canvas-1').next({
+        ...contents,
+        objects: [makeTextObject()],
+      });
+      expect(service.loadCount()).toBe(before + 2);
     });
 
     it('stores an imported canvas with its first change, not by showing it', () => {
@@ -785,6 +838,79 @@ describe('CanvasService', () => {
     });
   });
 
+  describe('duplicateLayer', () => {
+    /** A canvas whose only layer holds a text and a linked region and pin. */
+    function forest(): string {
+      mockElements.set([makeElement(), makeElement({ id: 'wood' })]);
+      const layerId = service.loadConfig('canvas-1').layers[0].id;
+      const linked = { linkedElementId: 'wood', relationshipId: 'rel' };
+      service.updateLayer(layerId, { name: 'Forest', opacity: 0.4 });
+      service.addObjects([
+        makeTextObject({ id: 'text', layerId, x: 7 }),
+        makeRegion({ id: 'region', layerId, ...linked }),
+        makePinObject({ id: 'pin', layerId, ...linked }),
+      ]);
+      return layerId;
+    }
+
+    it('copies a layer with its artwork, but not its pins', () => {
+      const layerId = forest();
+
+      service.duplicateLayer(layerId, 'Forest (copy)');
+
+      const { layers, objects } = service.activeConfig()!;
+      expect(layers[1]).toMatchObject({ name: 'Forest (copy)', order: 1 });
+      expect(layers[1].id).not.toBe(layerId);
+      expect(objects.slice(0, 3).map(o => o.id)).toEqual([
+        'text',
+        'region',
+        'pin',
+      ]);
+      expect(objects.slice(3)).toMatchObject([
+        { type: 'text', layerId: layers[1].id, x: 7 },
+        { type: 'shape', layerId: layers[1].id },
+      ]);
+      expect(new Set(objects.map(o => o.id)).size).toBe(5);
+    });
+
+    it('leaves the link of a region to the original', () => {
+      service.duplicateLayer(forest(), 'Copy');
+
+      const [region, copy] = service
+        .activeConfig()!
+        .objects.filter(o => o.type === 'shape');
+      expect(region).toMatchObject({ linkedElementId: 'wood' });
+      expect(copy.linkedElementId).toBeUndefined();
+      expect(copy.relationshipId).toBeUndefined();
+    });
+
+    it('fades the copy like the original', () => {
+      service.duplicateLayer(forest(), 'Copy');
+      expect(service.activeConfig()!.layers.map(l => l.opacity)).toEqual([
+        0.4, 0.4,
+      ]);
+    });
+
+    it('is one undo step and one write', () => {
+      const layerId = forest();
+      const before = service.activeConfig();
+      mockProjectState.applyCanvasEdit.mockClear();
+
+      service.duplicateLayer(layerId, 'Copy');
+      expect(mockProjectState.applyCanvasEdit).toHaveBeenCalledTimes(1);
+
+      service.undo();
+      expect(service.activeConfig()).toBe(before);
+    });
+
+    it('does nothing for a layer that is gone', () => {
+      forest();
+      const before = service.activeConfig();
+      service.duplicateLayer('missing', 'Copy');
+      expect(service.activeConfig()).toBe(before);
+    });
+  });
+
   describe('dangling element links', () => {
     it('unlinks objects whose element disappears from the project', () => {
       mockElements.set([
@@ -1087,6 +1213,50 @@ describe('CanvasService', () => {
       expect(ids).toEqual(['b', 'x', 'c', 'a']);
     });
 
+    describe('on a map with a backdrop and pins', () => {
+      const ids = () => service.activeConfig()!.objects.map(o => o.id);
+
+      beforeEach(() => {
+        const { layer1: layerId, layer2 } = setupReorderFixture();
+        const backdrop = { ...makeTextObject(), type: 'image' };
+        service.saveConfig({
+          ...service.activeConfig()!,
+          objects: [
+            makeTextObject({ id: 'a', layerId }),
+            makePinObject({ id: 'pin-1', layerId }),
+            { ...backdrop, id: 'map', layerId, isBackground: true },
+            makeTextObject({ id: 'b', layerId }),
+            makePinObject({ id: 'pin-2', layerId: layer2 }),
+            makeTextObject({ id: 'c', layerId }),
+          ] as CanvasObject[],
+        });
+      });
+
+      it.each([
+        ['a', 'forward', 'b pin-1 map a pin-2 c'],
+        ['c', 'backward', 'a pin-1 map c pin-2 b'],
+        ['a', 'front', 'pin-1 map b pin-2 c a'],
+        ['c', 'back', 'c a pin-1 map b pin-2'],
+        // Pins lie in one pile, whatever layer they were placed on
+        ['pin-1', 'forward', 'a pin-2 map b pin-1 c'],
+        ['pin-2', 'back', 'a pin-2 pin-1 map b c'],
+      ] as const)('%s, %s: changes what is seen', (id, direction, order) => {
+        service.reorderObject(id, direction);
+        expect(ids().join(' ')).toBe(order);
+      });
+
+      it.each([
+        ['map', 'forward'],
+        ['map', 'back'],
+        ['a', 'backward'],
+        ['pin-2', 'front'],
+      ] as const)('%s, %s: is no step to undo', (id, direction) => {
+        mockProjectState.applyCanvasEdit.mockClear();
+        service.reorderObject(id, direction);
+        expect(mockProjectState.applyCanvasEdit).not.toHaveBeenCalled();
+      });
+    });
+
     it('is a no-op at the front edge', () => {
       setupReorderFixture();
       const before = service.activeConfig()!.objects.map(o => o.id);
@@ -1227,6 +1397,80 @@ describe('CanvasService', () => {
       expect(service.canUndo()).toBe(false);
     });
 
+    describe('of a linked pin', () => {
+      const linkedPin = makePinObject({
+        id: 'p1',
+        linkedElementId: 'harbour',
+        relationshipId: 'rel-1',
+      });
+      const link: ElementRelationship = {
+        id: 'rel-1',
+        sourceElementId: 'canvas-1',
+        targetElementId: 'harbour',
+        relationshipTypeId: 'canvas-pin',
+        createdAt: '',
+        updatedAt: '',
+      };
+      const objects = () => service.activeConfig()!.objects;
+
+      beforeEach(() => {
+        mockElements.set([
+          makeElement({ id: 'canvas-1', type: ElementType.Canvas }),
+          makeElement({ id: 'harbour' }),
+        ]);
+        relationships = [link];
+        service.addObject(linkedPin);
+      });
+
+      it('takes its relationship away, and redo brings it back', () => {
+        service.undo();
+        expect(objects()).toEqual([]);
+        expect(relationships).toEqual([]);
+
+        service.redo();
+        expect(objects()).toEqual([linkedPin]);
+        expect(relationships).toEqual([link]);
+      });
+
+      it('brings its relationship back with a deleted pin', () => {
+        service.removeObjects(['p1']);
+        expect(relationships).toEqual([]);
+
+        service.undo();
+        expect(relationships).toEqual([link]);
+
+        service.redo();
+        expect(relationships).toEqual([]);
+      });
+
+      it('drops the link when its element is gone by now', () => {
+        service.removeObjects(['p1']);
+        mockElements.set([
+          makeElement({ id: 'canvas-1', type: ElementType.Canvas }),
+        ]);
+
+        service.undo();
+        expect(objects()).toEqual([
+          {
+            ...linkedPin,
+            linkedElementId: undefined,
+            relationshipId: undefined,
+          },
+        ]);
+        expect(canvasStore.get('canvas-1')?.objects).toEqual(objects());
+      });
+
+      it('forgets the relationship once someone else changes the canvas', () => {
+        service.removeObjects(['p1']);
+        canvasStream('canvas-1').next(canvasStore.get('canvas-1')!);
+
+        expect(service.undo()).toBe(false);
+        // The pin is pasted from an earlier export, for example
+        service.addObject(linkedPin);
+        expect(relationships).toEqual([]);
+      });
+    });
+
     it('drops the redo branch once a new edit lands', () => {
       service.addObject(makeTextObject({ id: 'a' }));
       service.undo();
@@ -1243,6 +1487,18 @@ describe('CanvasService', () => {
 
       service.undo();
       expect(service.activeConfig()?.objects[0].x).toBe(0);
+    });
+
+    it('takes back a whole slide of a layer opacity at once', () => {
+      const layerId = service.activeConfig()!.layers[0].id;
+      [0.9, 0.6, 0.3].forEach(opacity =>
+        service.updateLayer(layerId, { opacity }, { coalesceKey: 'slide-1' })
+      );
+      expect(service.activeConfig()?.layers[0].opacity).toBe(0.3);
+
+      service.undo();
+      expect(service.activeConfig()?.layers[0].opacity).toBe(1);
+      expect(service.canUndo()).toBe(false);
     });
 
     it('keeps separate gestures separately undoable', () => {

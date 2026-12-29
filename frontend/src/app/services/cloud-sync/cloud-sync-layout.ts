@@ -9,7 +9,7 @@
  * /projects/<username>/<slug>/documents-2/<id>.yjs  prose documents (ITEM elements)
  * /projects/<username>/<slug>/documents/<id>.yjs  the same, from before sync protocol 2: read, never written
  * /projects/<username>/<slug>/worldbuilding/<id>.yjs
- * /projects/<username>/<slug>/snapshots/<docId>/<snapshotId>.json  immutable version-history entries
+ * /projects/<username>/<slug>/snapshots/<id>/<snapshotId>.json  immutable version-history entries
  * /projects/<username>/<slug>/media.json          media index (union merge)
  * /projects/<username>/<slug>/media/<mediaId>     raw blob bytes
  * ```
@@ -95,13 +95,18 @@ export function snapshotsFolder(username: string, slug: string): string {
   return `${projectFolder(username, slug)}/snapshots`;
 }
 
+/**
+ * Earlier versions named the folder `username:slug:elementId`. Windows allows no
+ * colon in a name, and a Nextcloud can be set to refuse such names. Their files
+ * stay where they are: an entry is found by its own id.
+ */
 export function snapshotPath(
   username: string,
   slug: string,
-  documentId: string,
+  elementId: string,
   snapshotId: string
 ): string {
-  return `${snapshotsFolder(username, slug)}/${safePathSegment(documentId)}/${safePathSegment(snapshotId)}.json`;
+  return `${snapshotsFolder(username, slug)}/${safePathSegment(elementId)}/${safePathSegment(snapshotId)}.json`;
 }
 
 export function mediaIndexPath(username: string, slug: string): string {
