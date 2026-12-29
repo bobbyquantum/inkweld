@@ -1,8 +1,11 @@
 import { inject, signal, untracked } from '@angular/core';
 import { type Project } from '@inkweld/index';
+import { TranslocoService } from '@jsverse/transloco';
 import { CloudSyncEngineService } from '@services/cloud-sync/cloud-sync-engine.service';
 import { projectKeyOf } from '@services/cloud-sync/cloud-sync-layout';
+import { LoggerService } from '@services/core/logger.service';
 import { SetupService } from '@services/core/setup.service';
+import { DocumentService } from '@services/project/document.service';
 import { ProjectStateService } from '@services/project/project-state.service';
 import { SyncQueueService } from '@services/sync/sync-queue.service';
 
@@ -15,11 +18,17 @@ import { SyncQueueService } from '@services/sync/sync-queue.service';
  */
 export class DocumentSyncService {
   private readonly projectState = inject(ProjectStateService);
+  private readonly documentService = inject(DocumentService);
   private readonly syncQueueService = inject(SyncQueueService);
   private readonly setupService = inject(SetupService);
   private readonly cloudSync = inject(CloudSyncEngineService);
+  private readonly transloco = inject(TranslocoService);
+  private readonly logger = inject(LoggerService);
 
   private availabilityCheckToken = 0;
+
+  /** Counts the syncs: only the latest one reports how it went. */
+  private latestSync = 0;
 
   /**
    * Tracks the element ID for which auto-sync has been attempted.
@@ -85,19 +94,21 @@ export class DocumentSyncService {
     docType: 'document' | 'worldbuilding',
     availabilityToken: number
   ): Promise<void> {
-    if (this.syncing()) return;
     if (this.autoSyncAttemptedFor === elementId) return;
     if (!navigator.onLine) return;
     const mode = this.setupService.getMode();
     if (mode !== 'server' && mode !== 'cloud') return;
+    // Cloud Sync brings the whole project. From a server only one document is
+    // fetched, so the next one can't rely on a sync that is running.
+    if (mode === 'cloud' && this.syncing()) return;
 
     this.autoSyncAttemptedFor = elementId;
     await this.triggerSync(elementId, docType, availabilityToken);
   }
 
   /**
-   * Trigger a sync for the current project, then re-check document availability.
-   * The document being synced is prioritized so it downloads first.
+   * Fetch a document, then re-check its availability. With a server nothing
+   * else is waited for: the rest of the project follows in the background.
    *
    * @param availabilityToken - Optional token from checkAvailability. When provided,
    *   the post-sync re-check uses this token instead of creating a new one, preventing
@@ -109,22 +120,21 @@ export class DocumentSyncService {
     availabilityToken?: number
   ): Promise<void> {
     const project = this.projectState.project();
-    if (!project) return;
+    if (!project || !elementId) return;
 
+    const sync = ++this.latestSync;
     this.syncing.set(true);
     this.syncError.set(null);
 
-    // Build the full document ID for prioritization
-    const priorityDocumentId = elementId
-      ? `${project.username}:${project.slug}:${elementId}`
-      : undefined;
-
-    const isSynced =
-      this.setupService.getMode() === 'cloud'
-        ? await this.syncWithCloud(project, availabilityToken === undefined)
-        : await this.syncWithServer(project, priorityDocumentId);
+    const isCloud = this.setupService.getMode() === 'cloud';
+    const isSynced = isCloud
+      ? await this.syncWithCloud(project, availabilityToken === undefined)
+      : await this.fetchFromServer(project, elementId, docType);
+    if (sync !== this.latestSync) return;
     if (!isSynced) {
-      this.syncError.set('Sync failed. Check your connection and try again.');
+      this.syncError.set(
+        this.transloco.translate('project.documentTab.syncFailed')
+      );
       this.syncing.set(false);
       return;
     }
@@ -132,31 +142,53 @@ export class DocumentSyncService {
     // Re-check availability after sync.
     // Use the provided token (from auto-sync) or create a new one (manual sync).
     // This prevents an older document's sync from overwriting newer state.
-    if (elementId) {
-      const token = availabilityToken ?? ++this.availabilityCheckToken;
-      const unavailable = await this.projectState.isDocumentUnavailable(
-        elementId,
-        docType
-      );
-      if (token === this.availabilityCheckToken) {
-        this.documentUnavailable.set(unavailable);
-      }
+    const token = availabilityToken ?? ++this.availabilityCheckToken;
+    const unavailable = await this.projectState.isDocumentUnavailable(
+      elementId,
+      docType
+    );
+    if (sync !== this.latestSync) return;
+    if (token === this.availabilityCheckToken) {
+      this.documentUnavailable.set(unavailable);
     }
 
     if (this.documentUnavailable()) {
-      this.syncError.set('Document still unavailable after sync. Try again.');
+      this.syncError.set(
+        this.transloco.translate('project.documentTab.stillUnavailable')
+      );
     }
 
     this.syncing.set(false);
+
+    // Not awaited: it takes longer the more the project holds. It does nothing
+    // while another project sync is running.
+    if (!isCloud) void this.syncQueueService.syncAllProjects([project]);
   }
 
-  private async syncWithServer(
-    project: Project,
-    priorityDocumentId?: string
+  /** Whether the server gave the document, or has none under this id. */
+  private async fetchFromServer(
+    { username, slug }: Project,
+    elementId: string,
+    docType: 'document' | 'worldbuilding'
   ): Promise<boolean> {
-    await this.syncQueueService.syncAllProjects([project], priorityDocumentId);
-    // syncAllProjects swallows errors internally; inspect queue state for failures
-    return this.syncQueueService.queueState().failedProjects === 0;
+    const documentId = `${username}:${slug}:${elementId}`;
+    try {
+      const digest =
+        docType === 'worldbuilding'
+          ? await this.documentService.syncWorldbuildingToServer(
+              `worldbuilding:${documentId}`
+            )
+          : await this.documentService.syncDocumentToServer(documentId);
+      // Without a server or a sign-in nothing was asked.
+      return digest !== null;
+    } catch (error) {
+      this.logger.warn(
+        'DocumentSyncService',
+        `Could not fetch ${documentId}`,
+        error
+      );
+      return false;
+    }
   }
 
   private async syncWithCloud(
