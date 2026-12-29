@@ -1,7 +1,7 @@
 /**
  * Visual Novel Screenshot Tests
  *
- * The story map, a chapter in the editor and the player, taken from the demo
+ * The story map, the look, a chapter in the editor and the player, taken from the demo
  * project in both color schemes.
  */
 import { type Page } from '@playwright/test';
@@ -32,23 +32,31 @@ test.describe('Visual Novel Screenshots', () => {
     await page.goto('/');
     await createProjectWithTwoSteps(
       page,
-      'Unclaimed',
-      'unclaimed',
+      'The Dragon',
+      'the-dragon',
       undefined,
       'visual-novel-demo'
     );
     await dismissToastIfPresent(page);
 
     await test.step('map', async () => {
-      await page.getByTestId('element-Unclaimed').click();
+      await page.getByTestId('element-The Dragon Would Like a Word').click();
       await expect(page.getByTestId('novel-lane')).toHaveCount(3);
       await shoot('map');
+    });
+
+    await test.step('look', async () => {
+      await page.getByTestId('novel-view-look').click();
+      await expect(page.getByTestId('novel-start')).toBeVisible();
+      await page.waitForFunction(() => document.fonts.status === 'loaded');
+      await shoot('look');
+      await page.getByTestId('novel-view-map').click();
     });
 
     await test.step('play', async () => {
       await page
         .getByTestId('novel-card')
-        .filter({ hasText: 'When she lost it' })
+        .filter({ hasText: 'The complaint' })
         .getByTestId('novel-card-play')
         .click();
       const menu = page.getByTestId('novel-menu');
@@ -62,11 +70,13 @@ test.describe('Visual Novel Screenshots', () => {
     await test.step('editor', async () => {
       await page.getByTestId('novel-view-map').click();
       await page
-        .locator('[data-id="chapter-1#questions"]')
+        .locator('[data-id="chapter-2#questions"]')
         .getByTestId('novel-card-open')
         .click();
       await expect(
-        page.locator('.story-choice', { hasText: 'When did you lose it?' })
+        page.locator('.story-choice', {
+          hasText: 'What did you want a word about?',
+        })
       ).toBeInViewport();
       await shoot('editor');
     });

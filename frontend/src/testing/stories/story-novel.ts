@@ -7,7 +7,7 @@ import { applicationConfig } from '@storybook/angular-vite';
 import { storyApp, type StoryAppOptions } from './story-app';
 
 /** The visual novel of the `visual-novel-demo` project. */
-export const DEMO_NOVEL = 'novel-unclaimed';
+export const DEMO_NOVEL = 'novel-dragon';
 
 /** Takes everything out of the demo novel, as if it was just created. */
 export function emptyDemoNovel(): void {

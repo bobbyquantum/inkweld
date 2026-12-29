@@ -105,7 +105,7 @@
     {
       "id": "visual-novel-demo",
       "name": "Visual Novel (Demo)",
-      "description": "Unclaimed, a short illustrated visual novel in three chapters: branching conversations, state, conditions and six endings, ready to play and to export.",
+      "description": "The Dragon Would Like a Word, a funny illustrated visual novel in three chapters: branching conversations, state, conditions and six endings, ready to play and to publish.",
       "icon": "alt_route",
       "folder": "visual-novel-demo",
       "group": "visual-novel",

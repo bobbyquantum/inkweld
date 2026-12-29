@@ -1,40 +1,81 @@
 [
   {
-    "elementId": "cast-ines",
+    "elementId": "cast-pell",
     "schemaId": "cast-member-v1",
     "data": {
-      "image": "media://vn-ines-plain",
-      "description": "Came for a red suitcase, twenty-two years late.",
-      "fullName": "Ines Duarte",
-      "roleType": "Lead",
-      "age": "28",
-      "summary": "She was six when she was left on the last number nine tram with a suitcase she had been told not to let go of.",
-      "want": "To find out what was in it.",
-      "obstacle": "She has no legible ticket, no description of the contents and ten minutes.",
-      "arc": "Learns that the suitcase was packed for her.",
-      "voice.manner": "Plain and a little wry. Answers the question she was asked.",
+      "image": "media://vn-pell-plain",
+      "description": "Undaunted, mostly because he has not been told.",
+      "fullName": "Sir Pell the Undaunted",
+      "roleType": "Supporting",
+      "age": "41",
+      "summary": "Has been on eleven quests and come back from all of them, usually by lunchtime. He is brave, loud and never cross for long.",
+      "want": "To slay a dragon and be in a song.",
+      "obstacle": "He likes nearly everybody he meets.",
+      "arc": "Learns to lift the flap.",
+      "voice.manner": "Announces things. Uses \"thee\" when he is nervous. Speaks to the back row.",
       "voice.lines": [
-        "Well. I did look."
+        "Have at thee, slot!",
+        "I brought the string, in the sense that I brought the squire."
       ]
     }
   },
   {
-    "elementId": "cast-crane",
+    "elementId": "cast-brannoch",
     "schemaId": "cast-member-v1",
     "data": {
-      "image": "media://vn-crane-plain",
-      "description": "Has run the lost property office for longer than its ledgers go back.",
-      "fullName": "Arthur Crane",
-      "roleType": "Supporting",
-      "age": "70s",
-      "summary": "Senior clerk. Has renewed the hold on one red suitcase every year for twenty-two years.",
-      "want": "For somebody to come back for it.",
-      "obstacle": "He would have to admit that he has been waiting.",
-      "arc": "Hands over the ledger, and the pen.",
-      "voice.manner": "Formal, exact, quietly kind. Hides behind the rules.",
+      "image": "media://vn-brannoch-plain",
+      "description": "Terror of the Nine Valleys, according to the Nine Valleys.",
+      "fullName": "Brannoch the Red",
+      "roleType": "Lead",
+      "age": "About nine hundred",
+      "summary": "A dragon with a nice dry cave, until somebody put a castle on the roof. She has written forty-one letters about it.",
+      "want": "For the drip to stop.",
+      "obstacle": "Every time she writes to the castle, it sends a knight.",
+      "arc": "Gets a letter back.",
+      "voice.manner": "A chatty neighbour with a form for everything. Calls knights \"love\" once they have lost.",
       "voice.lines": [
-        "I have been discreet.",
-        "They were only egg."
+        "Slaying’s by appointment. Thursdays, two till four.",
+        "It was like biting a cupboard."
+      ]
+    }
+  },
+  {
+    "elementId": "cast-odile",
+    "schemaId": "cast-member-v1",
+    "data": {
+      "image": "media://vn-odile-plain",
+      "description": "Not kidnapped. On four crowns an hour, plus pudding.",
+      "fullName": "Princess Odile of the Upper Hill",
+      "roleType": "Supporting",
+      "age": "24",
+      "summary": "Does the dragon’s accounts on Tuesdays, which has got her out of four balls, a regatta and her own wedding.",
+      "want": "To get to the end of G to M without being rescued.",
+      "obstacle": "People keep rescuing her.",
+      "arc": "Is told, loudly, that she was right.",
+      "voice.manner": "Fast, exact and rude to interruptions. Counts out loud. Leans on one word per sentence.",
+      "voice.lines": [
+        "It has not just been counted. It’s being counted.",
+        "He’s seen every single Saturday. You people just don’t shop."
+      ]
+    }
+  },
+  {
+    "elementId": "cast-king",
+    "schemaId": "cast-member-v1",
+    "data": {
+      "image": "media://vn-king-plain",
+      "description": "Known as the Comfortable. Owns nineteen bathrooms.",
+      "fullName": "King Osbert the Comfortable",
+      "roleType": "Supporting",
+      "age": "66",
+      "summary": "A friendly man who has never opened an envelope that looked cross.",
+      "want": "A quiet life and a warm bath.",
+      "obstacle": "The bath.",
+      "arc": "Reads his post.",
+      "voice.manner": "Rambles, forgets names, and is delighted or horrified with nothing in between.",
+      "voice.lines": [
+        "I am well! How nice. Nobody’s asked me that since the coronation.",
+        "What am I sitting on?"
       ]
     }
   }

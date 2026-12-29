@@ -25,27 +25,27 @@ test.describe('Visual novel designer', () => {
   }, testInfo) => {
     await createProjectWithTwoSteps(
       page,
-      'Unclaimed',
-      'unclaimed',
+      'The Dragon',
+      'the-dragon',
       undefined,
       'visual-novel-demo'
     );
-    await page.getByTestId('element-Unclaimed').click();
+    await page.getByTestId('element-The Dragon Would Like a Word').click();
     await expect(page.getByTestId('novel-map')).toBeVisible();
     await expect(page.getByTestId('novel-lane')).toHaveCount(3);
     await expect(page.getByTestId('novel-ending')).toHaveCount(6);
     await expect(page.getByTestId('novel-issues-toggle')).toBeHidden();
 
     // A passage's play button starts the story there.
-    const passage = page.locator('[data-id="chapter-1#questions"]');
+    const passage = page.locator('[data-id="chapter-2#drains"]');
     await passage.getByTestId('novel-card-play').click();
     await readToChoices(page);
     await page
       .getByTestId('novel-choice')
-      .filter({ hasText: 'When did you lose it?' })
+      .filter({ hasText: 'You poor thing.' })
       .click();
     await expect(page.getByTestId('novel-live-state')).toContainText(
-      /Minutes to midnight\s*8/
+      /Brannoch’s patience\s*4/
     );
 
     // The demo comes with a plan, and every file it makes is kept.
@@ -63,8 +63,10 @@ test.describe('Visual novel designer', () => {
     const downloading = page.waitForEvent('download');
     await page.getByTestId('download-button').click();
     const download = await downloading;
-    expect(download.suggestedFilename()).toBe('unclaimed.html');
-    const file = testInfo.outputPath('unclaimed.html');
+    expect(download.suggestedFilename()).toBe(
+      'the-dragon-would-like-a-word.html'
+    );
+    const file = testInfo.outputPath('the-dragon-would-like-a-word.html');
     await download.saveAs(file);
     await page.keyboard.press('Escape');
     await expect(page.getByTestId('published-item')).toHaveCount(1);
@@ -80,10 +82,10 @@ test.describe('Visual novel designer', () => {
     await reader.getByTestId('novel-answer').fill('Sam');
     await reader.getByTestId('novel-begin').click();
     await readToChoices(reader);
-    await expect(reader.getByTestId('novel-line')).toContainText('postcard');
+    await expect(reader.getByTestId('novel-line')).toContainText('frightened');
     await reader.getByTestId('novel-log').click();
     await expect(reader.getByTestId('novel-panel')).toContainText(
-      'Your first night, Sam'
+      'Behold, Sam!'
     );
     // It remembers where the reader was.
     await reader.reload();
@@ -97,18 +99,18 @@ test.describe('Visual novel designer', () => {
   }) => {
     await createProjectWithTwoSteps(
       page,
-      'Unclaimed',
-      'unclaimed-map',
+      'The Dragon',
+      'the-dragon-map',
       undefined,
       'visual-novel-demo'
     );
-    await page.getByTestId('element-Unclaimed').click();
+    await page.getByTestId('element-The Dragon Would Like a Word').click();
     await page
-      .locator('[data-id="chapter-1#aisle"]')
+      .locator('[data-id="chapter-2#pack"]')
       .getByTestId('novel-card-open')
       .click();
     await expect(
-      page.locator('.story-passage', { hasText: 'Into the back' })
+      page.locator('.story-passage', { hasText: 'Pack for the castle' })
     ).toBeInViewport();
   });
 

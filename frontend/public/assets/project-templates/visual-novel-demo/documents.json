@@ -12,7 +12,7 @@
           "content": [
             {
               "type": "text",
-              "text": "Unclaimed: a visual novel demo"
+              "text": "The Dragon Would Like a Word"
             }
           ]
         },
@@ -21,7 +21,20 @@
           "content": [
             {
               "type": "text",
-              "text": "A short visual novel in three chapters with six endings. The chapters are ordinary conversations; the element called Unclaimed ties them together."
+              "text": "A visual novel about a knight, a dragon and nineteen bathrooms. It has three chapters and six endings. The chapters are ordinary conversations, and the element called "
+            },
+            {
+              "type": "text",
+              "text": "The Dragon Would Like a Word",
+              "marks": [
+                {
+                  "type": "em"
+                }
+              ]
+            },
+            {
+              "type": "text",
+              "text": " ties them together."
             }
           ]
         },
@@ -52,7 +65,7 @@
                     },
                     {
                       "type": "text",
-                      "text": "Unclaimed",
+                      "text": "The Dragon Would Like a Word",
                       "marks": [
                         {
                           "type": "em"
@@ -61,7 +74,7 @@
                     },
                     {
                       "type": "text",
-                      "text": " and read the story in the Play tab."
+                      "text": " and read the story in the Play tab. Then stab the letterbox a third time."
                     }
                   ]
                 }
@@ -75,7 +88,21 @@
                   "content": [
                     {
                       "type": "text",
-                      "text": "Look at its story map. Every passage is a card, and every line is a choice or a jump. Click a card to open that place in its chapter."
+                      "text": "Open the Look tab and pick another theme. Horror suits Sir Pell better than you’d think. Every theme can be changed: the colours, the lettering, the text box and the choices are yours."
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "list_item",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "Look at the story map. Every passage is a card, and every line is a choice or a jump. Click a card to open that place in its chapter."
                     }
                   ]
                 }
@@ -93,7 +120,7 @@
                     },
                     {
                       "type": "text",
-                      "text": "Ten to Midnight",
+                      "text": "The Letterbox",
                       "marks": [
                         {
                           "type": "em"
@@ -102,7 +129,7 @@
                     },
                     {
                       "type": "text",
-                      "text": " and select a choice. You can set where it leads, when it is available, and what it changes."
+                      "text": " and select a choice. You can set where it leads, when it is available and what it changes."
                     }
                   ]
                 }
@@ -155,7 +182,16 @@
           "content": [
             {
               "type": "text",
-              "text": "Every question costs time and some answers earn trust. Both are variables, listed in the State tab. The question about the door needs two points of trust, so it is greyed out until then."
+              "text": "Brannoch starts with three points of patience. Being polite adds to it, and stabbing her things takes it away. At nothing, the door shuts. At four or more, she’ll show you the drawer marked RENT, and until then that question is greyed out."
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "The basket holds two things. What you pack in the second chapter decides what you can show the king in the third."
             }
           ]
         }
@@ -171,7 +207,7 @@
           "type": "story_step",
           "attrs": {
             "kind": "background",
-            "src": "media://vn-counter"
+            "src": "media://vn-hill"
           }
         },
         {
@@ -179,109 +215,15 @@
           "content": [
             {
               "type": "text",
-              "text": "It has rained since Tuesday, and people leave more behind in the rain. Umbrellas, mostly. One trombone."
+              "text": "Sir Pell the Undaunted has been walking towards this hill since breakfast, and telling you about it since Sunday. You are his squire. You are carrying his lance, his spare lance, a folding stool and the lunch."
             }
           ]
         },
         {
           "type": "speech",
           "attrs": {
-            "speakerId": "cast-crane",
-            "speakerName": "Mr Crane"
-          },
-          "content": [
-            {
-              "type": "dialogue",
-              "content": [
-                {
-                  "type": "text",
-                  "text": "Your first night, {clerk}, and it is the last of the year. I am sorry about that."
-                }
-              ]
-            }
-          ]
-        },
-        {
-          "type": "speech",
-          "attrs": {
-            "speakerId": "cast-crane",
-            "speakerName": "Mr Crane"
-          },
-          "content": [
-            {
-              "type": "dialogue",
-              "content": [
-                {
-                  "type": "text",
-                  "text": "The rule fits on a postcard. Whatever nobody has claimed by midnight goes to auction. The van is already on its way."
-                }
-              ]
-            }
-          ]
-        },
-        {
-          "type": "choice",
-          "attrs": {
-            "target": "one-minute-past"
-          },
-          "content": [
-            {
-              "type": "text",
-              "text": "What if somebody comes at one minute past?"
-            }
-          ]
-        },
-        {
-          "type": "choice",
-          "attrs": {
-            "target": "last-night"
-          },
-          "content": [
-            {
-              "type": "text",
-              "text": "Has anybody ever come on the last night?"
-            }
-          ]
-        },
-        {
-          "type": "speech",
-          "attrs": {
-            "speakerId": "cast-crane",
-            "speakerName": "Mr Crane"
-          },
-          "content": [
-            {
-              "type": "dialogue",
-              "content": [
-                {
-                  "type": "text",
-                  "text": "I shall be in the back with the labels. Ring if it is a trombone."
-                }
-              ]
-            }
-          ]
-        },
-        {
-          "type": "story_step",
-          "attrs": {
-            "kind": "background",
-            "src": "media://vn-counter"
-          }
-        },
-        {
-          "type": "paragraph",
-          "content": [
-            {
-              "type": "text",
-              "text": "He goes. The clock above the door says ten to twelve. Then the bell rings, and a woman comes in with most of the rain."
-            }
-          ]
-        },
-        {
-          "type": "speech",
-          "attrs": {
-            "speakerId": "cast-ines",
-            "speakerName": "Ines Duarte"
+            "speakerId": "cast-pell",
+            "speakerName": "Sir Pell"
           },
           "content": [
             {
@@ -289,7 +231,7 @@
               "content": [
                 {
                   "type": "text",
-                  "text": "tired"
+                  "text": "heroic"
                 }
               ]
             },
@@ -298,17 +240,73 @@
               "content": [
                 {
                   "type": "text",
-                  "text": "You are still open. I got off at the wrong stop and ran."
+                  "text": "Behold, {squire}! The lair of Brannoch the Red, Terror of the Nine Valleys!"
                 }
               ]
             }
           ]
         },
         {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "The lair has a green front door. In front of it is a sign that says NO KNIGHTS."
+            }
+          ]
+        },
+        {
           "type": "speech",
           "attrs": {
-            "speakerId": "cast-ines",
-            "speakerName": "Ines Duarte"
+            "speakerId": "cast-pell",
+            "speakerName": "Sir Pell"
+          },
+          "content": [
+            {
+              "type": "parenthetical",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "delighted"
+                }
+              ]
+            },
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Ha! It knows we’re coming and it’s already frightened!"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "choice",
+          "attrs": {},
+          "content": [
+            {
+              "type": "text",
+              "text": "I think the sign means us, sir."
+            }
+          ]
+        },
+        {
+          "type": "choice",
+          "attrs": {},
+          "content": [
+            {
+              "type": "text",
+              "text": "Shall I go and ring the bell, sir?"
+            }
+          ]
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-pell",
+            "speakerName": "Sir Pell"
           },
           "content": [
             {
@@ -316,36 +314,69 @@
               "content": [
                 {
                   "type": "text",
-                  "text": "A suitcase. Small, red, brass locks. I should think it has been here a while."
+                  "text": "Dear boy, dear girl, dear whoever you are under all that luggage. Heroes don’t ring. You hold the lunch, and I shall announce myself with my sword!"
                 }
               ]
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "He does. There is a clang. Then there is another clang, because he wasn’t happy with the first one."
             }
           ]
         },
         {
           "type": "story_step",
           "attrs": {
-            "kind": "jump",
-            "target": "questions"
+            "kind": "background",
+            "src": "media://vn-door"
           }
         },
         {
-          "type": "passage",
+          "type": "speech",
           "attrs": {
-            "id": "one-minute-past"
+            "speakerId": "cast-pell",
+            "speakerName": "Sir Pell"
           },
           "content": [
             {
+              "type": "parenthetical",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "heroic"
+                }
+              ]
+            },
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Foul beast! I am come to end your reign of terror!"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
               "type": "text",
-              "text": "One minute past"
+              "text": "Something very heavy comes down a hallway in slippers. The door opens as far as the chain lets it, and a pair of yellow eyes puts on a pair of glasses."
             }
           ]
         },
         {
           "type": "speech",
           "attrs": {
-            "speakerId": "cast-crane",
-            "speakerName": "Mr Crane"
+            "speakerId": "cast-brannoch",
+            "speakerName": "Brannoch"
           },
           "content": [
             {
@@ -353,29 +384,177 @@
               "content": [
                 {
                   "type": "text",
-                  "text": "Then they may bid for it, like anybody else."
+                  "text": "Lovely. Before you do, someone has stabbed my letterbox. Twice. Was that you?"
                 }
               ]
             }
           ]
         },
         {
-          "type": "passage",
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "Sir Pell looks at the letterbox. He looks at his sword, which is still in it. Then he looks at you."
+            }
+          ]
+        },
+        {
+          "type": "choice",
           "attrs": {
-            "id": "last-night"
+            "target": "deny",
+            "effects": "patience -= 1"
           },
           "content": [
             {
               "type": "text",
-              "text": "The last night"
+              "text": "Deny everything."
+            }
+          ]
+        },
+        {
+          "type": "choice",
+          "attrs": {
+            "target": "mend",
+            "effects": "patience += 1"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "Offer to mend it."
+            }
+          ]
+        },
+        {
+          "type": "choice",
+          "attrs": {
+            "target": "stab",
+            "effects": "patience -= 2"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "Stab it a third time."
             }
           ]
         },
         {
           "type": "speech",
           "attrs": {
-            "speakerId": "cast-crane",
-            "speakerName": "Mr Crane"
+            "speakerId": "cast-brannoch",
+            "speakerName": "Brannoch"
+          },
+          "content": [
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Now, which of you is the knight? No, don’t tell me, he’s the one shouting. I’ve a form for this. Purpose of visit?"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "She really does have a form. She licks the end of the pencil and waits."
+            }
+          ]
+        },
+        {
+          "type": "choice",
+          "attrs": {
+            "target": "slaying",
+            "effects": "patience -= 1"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "Slaying."
+            }
+          ]
+        },
+        {
+          "type": "choice",
+          "attrs": {
+            "target": "rescuing"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "Rescuing a princess."
+            }
+          ]
+        },
+        {
+          "type": "choice",
+          "attrs": {
+            "target": "lunch",
+            "effects": "patience += 1"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "Lunch. We brought our own."
+            }
+          ]
+        },
+        {
+          "type": "story_step",
+          "attrs": {
+            "kind": "if",
+            "when": "patience <= 0"
+          }
+        },
+        {
+          "type": "story_step",
+          "attrs": {
+            "kind": "jump",
+            "target": "shut-out"
+          }
+        },
+        {
+          "type": "story_step",
+          "attrs": {
+            "kind": "endif"
+          }
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "The chain comes off. The door turns out to be the small part of the entrance, and the rest of it folds back like a barn."
+            }
+          ]
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-brannoch",
+            "speakerName": "Brannoch"
+          },
+          "content": [
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Feet."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-pell",
+            "speakerName": "Sir Pell"
           },
           "content": [
             {
@@ -392,7 +571,25 @@
               "content": [
                 {
                   "type": "text",
-                  "text": "Once. Not for an umbrella."
+                  "text": "I beg your pardon?"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-brannoch",
+            "speakerName": "Brannoch"
+          },
+          "content": [
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "There’s a mat. It’s got writing on it."
                 }
               ]
             }
@@ -403,524 +600,7 @@
           "content": [
             {
               "type": "text",
-              "text": "He seems about to say more, and straightens a pencil instead."
-            }
-          ]
-        },
-        {
-          "type": "story_step",
-          "attrs": {
-            "kind": "set",
-            "effects": "asked_crane"
-          }
-        },
-        {
-          "type": "passage",
-          "attrs": {
-            "id": "questions"
-          },
-          "content": [
-            {
-              "type": "text",
-              "text": "Ask about the suitcase"
-            }
-          ]
-        },
-        {
-          "type": "story_step",
-          "attrs": {
-            "kind": "if",
-            "when": "minutes <= 4"
-          }
-        },
-        {
-          "type": "paragraph",
-          "content": [
-            {
-              "type": "text",
-              "text": "The minute hand clicks. If the suitcase is here at all, it is on a shelf the van is about to empty."
-            }
-          ]
-        },
-        {
-          "type": "story_step",
-          "attrs": {
-            "kind": "jump",
-            "target": "aisle"
-          }
-        },
-        {
-          "type": "story_step",
-          "attrs": {
-            "kind": "endif"
-          }
-        },
-        {
-          "type": "choice",
-          "attrs": {
-            "target": "when-lost",
-            "once": "true"
-          },
-          "content": [
-            {
-              "type": "text",
-              "text": "When did you lose it?"
-            }
-          ]
-        },
-        {
-          "type": "choice",
-          "attrs": {
-            "target": "contents",
-            "once": "true"
-          },
-          "content": [
-            {
-              "type": "text",
-              "text": "What is in it?"
-            }
-          ]
-        },
-        {
-          "type": "choice",
-          "attrs": {
-            "target": "ticket",
-            "once": "true"
-          },
-          "content": [
-            {
-              "type": "text",
-              "text": "Do you have the ticket?"
-            }
-          ]
-        },
-        {
-          "type": "choice",
-          "attrs": {
-            "target": "the-door",
-            "when": "trust >= 2",
-            "once": "true"
-          },
-          "content": [
-            {
-              "type": "text",
-              "text": "You keep looking at the door to the back."
-            }
-          ]
-        },
-        {
-          "type": "choice",
-          "attrs": {
-            "target": "aisle"
-          },
-          "content": [
-            {
-              "type": "text",
-              "text": "Come round the counter. We will look together."
-            }
-          ]
-        },
-        {
-          "type": "passage",
-          "attrs": {
-            "id": "when-lost"
-          },
-          "content": [
-            {
-              "type": "text",
-              "text": "When she lost it"
-            }
-          ]
-        },
-        {
-          "type": "story_step",
-          "attrs": {
-            "kind": "set",
-            "effects": "minutes -= 2"
-          }
-        },
-        {
-          "type": "speech",
-          "attrs": {
-            "speakerId": "cast-ines",
-            "speakerName": "Ines Duarte"
-          },
-          "content": [
-            {
-              "type": "dialogue",
-              "content": [
-                {
-                  "type": "text",
-                  "text": "Twenty-two years ago. On the number nine, the last tram of the night."
-                }
-              ]
-            }
-          ]
-        },
-        {
-          "type": "paragraph",
-          "content": [
-            {
-              "type": "text",
-              "text": "You look at the ledger. It goes back one."
-            }
-          ]
-        },
-        {
-          "type": "choice",
-          "attrs": {
-            "effects": "trust += 1"
-          },
-          "content": [
-            {
-              "type": "text",
-              "text": "That is a long time to wait for a suitcase."
-            }
-          ]
-        },
-        {
-          "type": "choice",
-          "attrs": {},
-          "content": [
-            {
-              "type": "text",
-              "text": "Nothing stays here for twenty-two years."
-            }
-          ]
-        },
-        {
-          "type": "speech",
-          "attrs": {
-            "speakerId": "cast-ines",
-            "speakerName": "Ines Duarte"
-          },
-          "content": [
-            {
-              "type": "parenthetical",
-              "content": [
-                {
-                  "type": "text",
-                  "text": "soft"
-                }
-              ]
-            },
-            {
-              "type": "dialogue",
-              "content": [
-                {
-                  "type": "text",
-                  "text": "I know how it sounds. I would still like to look."
-                }
-              ]
-            }
-          ]
-        },
-        {
-          "type": "story_step",
-          "attrs": {
-            "kind": "jump",
-            "target": "questions"
-          }
-        },
-        {
-          "type": "passage",
-          "attrs": {
-            "id": "contents"
-          },
-          "content": [
-            {
-              "type": "text",
-              "text": "What is in it"
-            }
-          ]
-        },
-        {
-          "type": "story_step",
-          "attrs": {
-            "kind": "set",
-            "effects": "minutes -= 2"
-          }
-        },
-        {
-          "type": "speech",
-          "attrs": {
-            "speakerId": "cast-ines",
-            "speakerName": "Ines Duarte"
-          },
-          "content": [
-            {
-              "type": "dialogue",
-              "content": [
-                {
-                  "type": "text",
-                  "text": "I don’t know. I was never allowed to open it."
-                }
-              ]
-            }
-          ]
-        },
-        {
-          "type": "choice",
-          "attrs": {},
-          "content": [
-            {
-              "type": "text",
-              "text": "Then how will we know it is yours?"
-            }
-          ]
-        },
-        {
-          "type": "choice",
-          "attrs": {
-            "effects": "trust += 1"
-          },
-          "content": [
-            {
-              "type": "text",
-              "text": "Were you afraid of what was in it?"
-            }
-          ]
-        },
-        {
-          "type": "speech",
-          "attrs": {
-            "speakerId": "cast-ines",
-            "speakerName": "Ines Duarte"
-          },
-          "content": [
-            {
-              "type": "dialogue",
-              "content": [
-                {
-                  "type": "text",
-                  "text": "I carried it. That was my job. She said, "
-                },
-                {
-                  "type": "text",
-                  "text": "hold on to this, and don’t let go of it",
-                  "marks": [
-                    {
-                      "type": "em"
-                    }
-                  ]
-                },
-                {
-                  "type": "text",
-                  "text": ". So of course I let go of it."
-                }
-              ]
-            }
-          ]
-        },
-        {
-          "type": "story_step",
-          "attrs": {
-            "kind": "jump",
-            "target": "questions"
-          }
-        },
-        {
-          "type": "passage",
-          "attrs": {
-            "id": "ticket"
-          },
-          "content": [
-            {
-              "type": "text",
-              "text": "The ticket"
-            }
-          ]
-        },
-        {
-          "type": "story_step",
-          "attrs": {
-            "kind": "set",
-            "effects": "minutes -= 2"
-          }
-        },
-        {
-          "type": "paragraph",
-          "content": [
-            {
-              "type": "text",
-              "text": "She turns out her pockets. A tram ticket, a boiled sweet, a cloakroom stub so old that the number has worn away."
-            }
-          ]
-        },
-        {
-          "type": "speech",
-          "attrs": {
-            "speakerId": "cast-ines",
-            "speakerName": "Ines Duarte"
-          },
-          "content": [
-            {
-              "type": "dialogue",
-              "content": [
-                {
-                  "type": "text",
-                  "text": "That is all they gave me."
-                }
-              ]
-            }
-          ]
-        },
-        {
-          "type": "choice",
-          "attrs": {
-            "effects": "trust += 1; has_stub"
-          },
-          "content": [
-            {
-              "type": "text",
-              "text": "It will do. (Write it in the ledger.)"
-            }
-          ]
-        },
-        {
-          "type": "choice",
-          "attrs": {
-            "effects": "has_stub"
-          },
-          "content": [
-            {
-              "type": "text",
-              "text": "I can’t read the number."
-            }
-          ]
-        },
-        {
-          "type": "speech",
-          "attrs": {
-            "speakerId": "cast-ines",
-            "speakerName": "Ines Duarte"
-          },
-          "content": [
-            {
-              "type": "dialogue",
-              "content": [
-                {
-                  "type": "text",
-                  "text": "No. Neither could I, after the first few years."
-                }
-              ]
-            }
-          ]
-        },
-        {
-          "type": "story_step",
-          "attrs": {
-            "kind": "jump",
-            "target": "questions"
-          }
-        },
-        {
-          "type": "passage",
-          "attrs": {
-            "id": "the-door"
-          },
-          "content": [
-            {
-              "type": "text",
-              "text": "The door to the back"
-            }
-          ]
-        },
-        {
-          "type": "story_step",
-          "attrs": {
-            "kind": "set",
-            "effects": "minutes -= 1; trust += 1; been_before"
-          }
-        },
-        {
-          "type": "speech",
-          "attrs": {
-            "speakerId": "cast-ines",
-            "speakerName": "Ines Duarte"
-          },
-          "content": [
-            {
-              "type": "parenthetical",
-              "content": [
-                {
-                  "type": "text",
-                  "text": "smile"
-                }
-              ]
-            },
-            {
-              "type": "dialogue",
-              "content": [
-                {
-                  "type": "text",
-                  "text": "It used to be green. There was a bench beside it, and a man who gave me his sandwiches."
-                }
-              ]
-            }
-          ]
-        },
-        {
-          "type": "paragraph",
-          "content": [
-            {
-              "type": "text",
-              "text": "The door is brown. Near the hinge, where the paint has chipped, it is green."
-            }
-          ]
-        },
-        {
-          "type": "story_step",
-          "attrs": {
-            "kind": "jump",
-            "target": "questions"
-          }
-        },
-        {
-          "type": "passage",
-          "attrs": {
-            "id": "aisle"
-          },
-          "content": [
-            {
-              "type": "text",
-              "text": "Into the back"
-            }
-          ]
-        },
-        {
-          "type": "speech",
-          "attrs": {
-            "speakerId": "cast-ines",
-            "speakerName": "Ines Duarte"
-          },
-          "content": [
-            {
-              "type": "parenthetical",
-              "content": [
-                {
-                  "type": "text",
-                  "text": "soft"
-                }
-              ]
-            },
-            {
-              "type": "dialogue",
-              "content": [
-                {
-                  "type": "text",
-                  "text": "Thank you, {clerk}."
-                }
-              ]
-            }
-          ]
-        },
-        {
-          "type": "paragraph",
-          "content": [
-            {
-              "type": "text",
-              "text": "You lift the flap in the counter. It is the first rule you have broken, and it squeaks."
+              "text": "Sir Pell the Undaunted wipes his feet."
             }
           ]
         },
@@ -929,6 +609,615 @@
           "attrs": {
             "kind": "jump",
             "target": "@next"
+          }
+        },
+        {
+          "type": "passage",
+          "attrs": {
+            "id": "deny"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "Deny everything"
+            }
+          ]
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-pell",
+            "speakerName": "Sir Pell"
+          },
+          "content": [
+            {
+              "type": "parenthetical",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "worried"
+                }
+              ]
+            },
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "It was like that when we got here!"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-brannoch",
+            "speakerName": "Brannoch"
+          },
+          "content": [
+            {
+              "type": "parenthetical",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "cross"
+                }
+              ]
+            },
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "There’s a sword in it. It says PELL on the handle, and then a little drawing of a star."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-pell",
+            "speakerName": "Sir Pell"
+          },
+          "content": [
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "It’s a very common name."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-brannoch",
+            "speakerName": "Brannoch"
+          },
+          "content": [
+            {
+              "type": "parenthetical",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "cross"
+                }
+              ]
+            },
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "And a very common star, I expect. I’ll put \"denies everything\", shall I? There’s a box for it."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "passage",
+          "attrs": {
+            "id": "mend"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "Mend the letterbox"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "You put down both lances and go through your pockets. You have some string, a bent nail and the wax off the lunch cheese. Ten minutes later the flap flaps again, more or less."
+            }
+          ]
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-brannoch",
+            "speakerName": "Brannoch"
+          },
+          "content": [
+            {
+              "type": "parenthetical",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "pleased"
+                }
+              ]
+            },
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Well, look at that! Nine hundred years at this address and you’re the first to bring string."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-pell",
+            "speakerName": "Sir Pell"
+          },
+          "content": [
+            {
+              "type": "parenthetical",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "delighted"
+                }
+              ]
+            },
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "My squire, madam! I brought the string, in the sense that I brought the squire."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "passage",
+          "attrs": {
+            "id": "stab"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "A third time"
+            }
+          ]
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-pell",
+            "speakerName": "Sir Pell"
+          },
+          "content": [
+            {
+              "type": "parenthetical",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "heroic"
+                }
+              ]
+            },
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Have at thee, slot!"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "The letterbox falls off on the inside. It lands on a foot. From the noise, it’s a big foot and it wasn’t expecting anything."
+            }
+          ]
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-brannoch",
+            "speakerName": "Brannoch"
+          },
+          "content": [
+            {
+              "type": "parenthetical",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "cross"
+                }
+              ]
+            },
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "That was brass! That was my mother’s!"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-pell",
+            "speakerName": "Sir Pell"
+          },
+          "content": [
+            {
+              "type": "parenthetical",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "worried"
+                }
+              ]
+            },
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "I believe I’ve wounded it, {squire}. Is that good? It doesn’t feel good."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "passage",
+          "attrs": {
+            "id": "slaying"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "Purpose: slaying"
+            }
+          ]
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-brannoch",
+            "speakerName": "Brannoch"
+          },
+          "content": [
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Slaying’s by appointment. Thursdays, two till four. Today I can only do you as \"Other\"."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-pell",
+            "speakerName": "Sir Pell"
+          },
+          "content": [
+            {
+              "type": "parenthetical",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "worried"
+                }
+              ]
+            },
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "I have never once been \"Other\"."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-brannoch",
+            "speakerName": "Brannoch"
+          },
+          "content": [
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "It’s a nice wide box. There’s room for your hat."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "passage",
+          "attrs": {
+            "id": "rescuing"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "Purpose: rescuing"
+            }
+          ]
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-brannoch",
+            "speakerName": "Brannoch"
+          },
+          "content": [
+            {
+              "type": "parenthetical",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "puzzled"
+                }
+              ]
+            },
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Rescuing her from what? She comes in on Tuesdays. She’s got her own key."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-pell",
+            "speakerName": "Sir Pell"
+          },
+          "content": [
+            {
+              "type": "parenthetical",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "heroic"
+                }
+              ]
+            },
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "You hear that, {squire}? The fiend has given her a "
+                },
+                {
+                  "type": "text",
+                  "text": "key",
+                  "marks": [
+                    {
+                      "type": "em"
+                    }
+                  ]
+                },
+                {
+                  "type": "text",
+                  "text": "!"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "passage",
+          "attrs": {
+            "id": "lunch"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "Purpose: lunch"
+            }
+          ]
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-brannoch",
+            "speakerName": "Brannoch"
+          },
+          "content": [
+            {
+              "type": "parenthetical",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "puzzled"
+                }
+              ]
+            },
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "What sort of lunch?"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "You look in the basket. It’s egg and cress, and a pickled onion that Sir Pell has been calling \"the reserves\"."
+            }
+          ]
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-brannoch",
+            "speakerName": "Brannoch"
+          },
+          "content": [
+            {
+              "type": "parenthetical",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "pleased"
+                }
+              ]
+            },
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Egg and cress! Oh, you’d better come in, then. Him as well, I suppose, if he came with it."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "passage",
+          "attrs": {
+            "id": "shut-out"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "The door shuts"
+            }
+          ]
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-brannoch",
+            "speakerName": "Brannoch"
+          },
+          "content": [
+            {
+              "type": "parenthetical",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "cross"
+                }
+              ]
+            },
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "No. That’s the letterbox, the shouting and the attitude, and I haven’t even had my elevenses. Come back on Thursday, and bring a different one of him."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "The door shuts. After a moment a little card comes out of the hole where the letterbox was. It says: WE CALLED ON YOU BUT YOU WERE RUDE."
+            }
+          ]
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-pell",
+            "speakerName": "Sir Pell"
+          },
+          "content": [
+            {
+              "type": "parenthetical",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "delighted"
+                }
+              ]
+            },
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "It has fled, {squire}! The beast has fled into its own house! Write that down!"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "You write that down. It’s a long walk home, and he sings for most of it."
+            }
+          ]
+        },
+        {
+          "type": "story_step",
+          "attrs": {
+            "kind": "jump",
+            "target": "@end",
+            "label": "Come Back on Thursday"
           }
         }
       ]
@@ -943,7 +1232,7 @@
           "type": "story_step",
           "attrs": {
             "kind": "background",
-            "src": "media://vn-shelves"
+            "src": "media://vn-study"
           }
         },
         {
@@ -951,22 +1240,15 @@
           "content": [
             {
               "type": "text",
-              "text": "The aisles are numbered after the tram lines. Nine is at the end, where the lamp does not quite reach."
+              "text": "You had heard about the hoard. Everybody has heard about the hoard. Nobody ever mentioned the filing cabinets."
             }
           ]
         },
         {
-          "type": "story_step",
-          "attrs": {
-            "kind": "if",
-            "when": "been_before"
-          }
-        },
-        {
           "type": "speech",
           "attrs": {
-            "speakerId": "cast-ines",
-            "speakerName": "Ines Duarte"
+            "speakerId": "cast-brannoch",
+            "speakerName": "Brannoch"
           },
           "content": [
             {
@@ -974,7 +1256,177 @@
               "content": [
                 {
                   "type": "text",
-                  "text": "It was all much taller."
+                  "text": "Sit anywhere that isn’t gold. It’s just been counted."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-odile",
+            "speakerName": "Princess Odile"
+          },
+          "content": [
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "It has "
+                },
+                {
+                  "type": "text",
+                  "text": "not",
+                  "marks": [
+                    {
+                      "type": "em"
+                    }
+                  ]
+                },
+                {
+                  "type": "text",
+                  "text": " just been counted. It’s "
+                },
+                {
+                  "type": "text",
+                  "text": "being",
+                  "marks": [
+                    {
+                      "type": "em"
+                    }
+                  ]
+                },
+                {
+                  "type": "text",
+                  "text": " counted. Four hundred and six, four hundred and seven, nobody speak, four hundred and eight..."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-pell",
+            "speakerName": "Sir Pell"
+          },
+          "content": [
+            {
+              "type": "parenthetical",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "heroic"
+                }
+              ]
+            },
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "PRINCESS ODILE! FEAR NOT! YOUR CAPTIVITY IS AT AN END!"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-odile",
+            "speakerName": "Princess Odile"
+          },
+          "content": [
+            {
+              "type": "parenthetical",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "cross"
+                }
+              ]
+            },
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Four hundred and... oh, well done. Brilliant. That’s the whole of G to M again. Who’s this?"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-brannoch",
+            "speakerName": "Brannoch"
+          },
+          "content": [
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "He’s a knight. He did the letterbox."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-odile",
+            "speakerName": "Princess Odile"
+          },
+          "content": [
+            {
+              "type": "parenthetical",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "surprised"
+                }
+              ]
+            },
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "You’re not here to rescue me, are you? I’m on four crowns an hour! Plus pudding!"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "Sir Pell sits down on the stool. You didn’t even see yourself unfold it."
+            }
+          ]
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-brannoch",
+            "speakerName": "Brannoch"
+          },
+          "content": [
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "All I wanted was a word with somebody from the castle. I put it in writing and everything. So go on, ask me things. I’ll do a pot of tea."
                 }
               ]
             }
@@ -983,14 +1435,104 @@
         {
           "type": "story_step",
           "attrs": {
-            "kind": "else"
+            "kind": "jump",
+            "target": "questions"
           }
+        },
+        {
+          "type": "passage",
+          "attrs": {
+            "id": "questions"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "Ask around"
+            }
+          ]
+        },
+        {
+          "type": "choice",
+          "attrs": {
+            "target": "drains",
+            "once": "true"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "What did you want a word about?"
+            }
+          ]
+        },
+        {
+          "type": "choice",
+          "attrs": {
+            "target": "knights",
+            "once": "true"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "What happened to all the other knights?"
+            }
+          ]
+        },
+        {
+          "type": "choice",
+          "attrs": {
+            "target": "job",
+            "once": "true"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "Princess, does your father know you work here?"
+            }
+          ]
+        },
+        {
+          "type": "choice",
+          "attrs": {
+            "target": "rent",
+            "once": "true",
+            "when": "patience >= 4"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "What’s in the drawer marked RENT?"
+            }
+          ]
+        },
+        {
+          "type": "choice",
+          "attrs": {
+            "target": "decide"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "I think we’ve heard enough."
+            }
+          ]
+        },
+        {
+          "type": "passage",
+          "attrs": {
+            "id": "drains"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "The complaint"
+            }
+          ]
         },
         {
           "type": "speech",
           "attrs": {
-            "speakerId": "cast-ines",
-            "speakerName": "Ines Duarte"
+            "speakerId": "cast-brannoch",
+            "speakerName": "Brannoch"
           },
           "content": [
             {
@@ -998,32 +1540,17 @@
               "content": [
                 {
                   "type": "text",
-                  "text": "How do you ever find anything?"
+                  "text": "Drains."
                 }
               ]
             }
           ]
         },
         {
-          "type": "story_step",
-          "attrs": {
-            "kind": "endif"
-          }
-        },
-        {
-          "type": "paragraph",
-          "content": [
-            {
-              "type": "text",
-              "text": "And there it is. Small, red, brass locks. It is not dusty. Everything else on the shelf is dusty."
-            }
-          ]
-        },
-        {
           "type": "speech",
           "attrs": {
-            "speakerId": "cast-crane",
-            "speakerName": "Mr Crane"
+            "speakerId": "cast-pell",
+            "speakerName": "Sir Pell"
           },
           "content": [
             {
@@ -1040,130 +1567,44 @@
               "content": [
                 {
                   "type": "text",
-                  "text": "Ah."
+                  "text": "Is that a curse?"
                 }
               ]
-            }
-          ]
-        },
-        {
-          "type": "paragraph",
-          "content": [
-            {
-              "type": "text",
-              "text": "Mr Crane is standing at the end of the aisle with a fistful of labels."
-            }
-          ]
-        },
-        {
-          "type": "choice",
-          "attrs": {
-            "target": "renewed"
-          },
-          "content": [
-            {
-              "type": "text",
-              "text": "You knew this was here."
-            }
-          ]
-        },
-        {
-          "type": "choice",
-          "attrs": {
-            "target": "renewed",
-            "effects": "noticed_dust"
-          },
-          "content": [
-            {
-              "type": "text",
-              "text": "Somebody has been dusting it."
-            }
-          ]
-        },
-        {
-          "type": "choice",
-          "attrs": {
-            "target": "label"
-          },
-          "content": [
-            {
-              "type": "text",
-              "text": "(Say nothing, and read the label.)"
-            }
-          ]
-        },
-        {
-          "type": "story_step",
-          "attrs": {
-            "kind": "jump",
-            "target": "decide"
-          }
-        },
-        {
-          "type": "passage",
-          "attrs": {
-            "id": "label"
-          },
-          "content": [
-            {
-              "type": "text",
-              "text": "The label"
-            }
-          ]
-        },
-        {
-          "type": "paragraph",
-          "content": [
-            {
-              "type": "text",
-              "text": "The label has been written over so many times that it is soft as cloth. "
-            },
-            {
-              "type": "text",
-              "text": "Held one more year. A. Crane.",
-              "marks": [
-                {
-                  "type": "em"
-                }
-              ]
-            },
-            {
-              "type": "text",
-              "text": " Twenty-two times, in the same hand."
-            }
-          ]
-        },
-        {
-          "type": "story_step",
-          "attrs": {
-            "kind": "set",
-            "effects": "read_label"
-          }
-        },
-        {
-          "type": "story_step",
-          "attrs": {
-            "kind": "jump",
-            "target": "renewed"
-          }
-        },
-        {
-          "type": "passage",
-          "attrs": {
-            "id": "renewed"
-          },
-          "content": [
-            {
-              "type": "text",
-              "text": "One more year"
             }
           ]
         },
         {
           "type": "speech",
           "attrs": {
-            "speakerId": "cast-crane",
-            "speakerName": "Mr Crane"
+            "speakerId": "cast-brannoch",
+            "speakerName": "Brannoch"
+          },
+          "content": [
+            {
+              "type": "parenthetical",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "cross"
+                }
+              ]
+            },
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "It is when they’re his! I’m sat here nine hundred years with a nice dry cave. Up comes your king and puts a castle on my roof, and did I say anything? I did not. Then he put in the bathrooms."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-odile",
+            "speakerName": "Princess Odile"
           },
           "content": [
             {
@@ -1171,9 +1612,553 @@
               "content": [
                 {
                   "type": "text",
-                  "text": "An item may be held for one more year at the discretion of the clerk. I have been discreet."
+                  "text": "Nineteen. One of them’s for the swans."
                 }
               ]
+            }
+          ]
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-brannoch",
+            "speakerName": "Brannoch"
+          },
+          "content": [
+            {
+              "type": "parenthetical",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "cross"
+                }
+              ]
+            },
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "And where does he think it goes, all that water? Down! Everything goes down! "
+                },
+                {
+                  "type": "text",
+                  "text": "I’m",
+                  "marks": [
+                    {
+                      "type": "em"
+                    }
+                  ]
+                },
+                {
+                  "type": "text",
+                  "text": " down!"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "Something drips on the back of your neck. You decide it’s tea."
+            }
+          ]
+        },
+        {
+          "type": "choice",
+          "attrs": {
+            "effects": "patience += 1"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "That’s disgusting. You poor thing."
+            }
+          ]
+        },
+        {
+          "type": "choice",
+          "attrs": {},
+          "content": [
+            {
+              "type": "text",
+              "text": "Have you tried writing to him?"
+            }
+          ]
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-brannoch",
+            "speakerName": "Brannoch"
+          },
+          "content": [
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Forty-one letters I’ve sent, in my best handwriting. And every time, back comes a man with a sword. I thought it was a very odd sort of plumber."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "story_step",
+          "attrs": {
+            "kind": "jump",
+            "target": "questions"
+          }
+        },
+        {
+          "type": "passage",
+          "attrs": {
+            "id": "knights"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "The other knights"
+            }
+          ]
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-brannoch",
+            "speakerName": "Brannoch"
+          },
+          "content": [
+            {
+              "type": "parenthetical",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "puzzled"
+                }
+              ]
+            },
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "How d’you mean, happened to them? You can’t get rid of them. Two of them do my gutters."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-pell",
+            "speakerName": "Sir Pell"
+          },
+          "content": [
+            {
+              "type": "parenthetical",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "worried"
+                }
+              ]
+            },
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "But Sir Gawen the Grim rode up this very hill in March! He was never seen again!"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-brannoch",
+            "speakerName": "Brannoch"
+          },
+          "content": [
+            {
+              "type": "parenthetical",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "pleased"
+                }
+              ]
+            },
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Gawen? Lovely lad. He’s got the candle stall now, by the church. Does a lavender one."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-odile",
+            "speakerName": "Princess Odile"
+          },
+          "content": [
+            {
+              "type": "parenthetical",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "smug"
+                }
+              ]
+            },
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "He’s seen every single Saturday. You people just don’t shop."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-pell",
+            "speakerName": "Sir Pell"
+          },
+          "content": [
+            {
+              "type": "parenthetical",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "worried"
+                }
+              ]
+            },
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "And you’ve never, forgive me, "
+                },
+                {
+                  "type": "text",
+                  "text": "eaten",
+                  "marks": [
+                    {
+                      "type": "em"
+                    }
+                  ]
+                },
+                {
+                  "type": "text",
+                  "text": " one?"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-brannoch",
+            "speakerName": "Brannoch"
+          },
+          "content": [
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "One. Years ago. It was like biting a cupboard."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "story_step",
+          "attrs": {
+            "kind": "jump",
+            "target": "questions"
+          }
+        },
+        {
+          "type": "passage",
+          "attrs": {
+            "id": "job"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "The captive"
+            }
+          ]
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-odile",
+            "speakerName": "Princess Odile"
+          },
+          "content": [
+            {
+              "type": "parenthetical",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "smug"
+                }
+              ]
+            },
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Daddy’s told everybody I’ve been carried off. It has got me out of four balls, a regatta and a wedding."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-pell",
+            "speakerName": "Sir Pell"
+          },
+          "content": [
+            {
+              "type": "parenthetical",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "worried"
+                }
+              ]
+            },
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Whose wedding?"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-odile",
+            "speakerName": "Princess Odile"
+          },
+          "content": [
+            {
+              "type": "parenthetical",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "smug"
+                }
+              ]
+            },
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Mine!"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-odile",
+            "speakerName": "Princess Odile"
+          },
+          "content": [
+            {
+              "type": "parenthetical",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "cross"
+                }
+              ]
+            },
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "And he had the WANTED BACK posters printed before I’d been gone an hour, so somebody had those "
+                },
+                {
+                  "type": "text",
+                  "text": "ready",
+                  "marks": [
+                    {
+                      "type": "em"
+                    }
+                  ]
+                },
+                {
+                  "type": "text",
+                  "text": ". Look at the nose they’ve given me."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "It’s quite a nose. They’ve had to use a second sheet of paper."
+            }
+          ]
+        },
+        {
+          "type": "choice",
+          "attrs": {
+            "target": "deal"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "Would you come and explain it to him yourself?"
+            }
+          ]
+        },
+        {
+          "type": "choice",
+          "attrs": {},
+          "content": [
+            {
+              "type": "text",
+              "text": "It’s a very good nose, Your Highness."
+            }
+          ]
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-odile",
+            "speakerName": "Princess Odile"
+          },
+          "content": [
+            {
+              "type": "parenthetical",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "surprised"
+                }
+              ]
+            },
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "It’s a "
+                },
+                {
+                  "type": "text",
+                  "text": "shelf",
+                  "marks": [
+                    {
+                      "type": "em"
+                    }
+                  ]
+                },
+                {
+                  "type": "text",
+                  "text": ". You could keep a plant on it."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "story_step",
+          "attrs": {
+            "kind": "jump",
+            "target": "questions"
+          }
+        },
+        {
+          "type": "passage",
+          "attrs": {
+            "id": "deal"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "A price"
+            }
+          ]
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-odile",
+            "speakerName": "Princess Odile"
+          },
+          "content": [
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "To the castle? That’s an hour with travel. And I want somebody to say \"Princess Odile was right\" in front of the entire court. Loudly."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "choice",
+          "attrs": {
+            "effects": "odile_comes"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "Sir Pell can do loudly."
+            }
+          ]
+        },
+        {
+          "type": "choice",
+          "attrs": {},
+          "content": [
+            {
+              "type": "text",
+              "text": "I’m not sure I can promise that."
             }
           ]
         },
@@ -1181,22 +2166,58 @@
           "type": "story_step",
           "attrs": {
             "kind": "if",
-            "when": "asked_crane"
+            "when": "odile_comes"
           }
         },
         {
           "type": "speech",
           "attrs": {
-            "speakerId": "cast-crane",
-            "speakerName": "Mr Crane"
+            "speakerId": "cast-pell",
+            "speakerName": "Sir Pell"
           },
           "content": [
+            {
+              "type": "parenthetical",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "delighted"
+                }
+              ]
+            },
             {
               "type": "dialogue",
               "content": [
                 {
                   "type": "text",
-                  "text": "I told you that somebody came once, on the last night. Nobody came. She was left."
+                  "text": "I can do it now, if you like!"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-odile",
+            "speakerName": "Princess Odile"
+          },
+          "content": [
+            {
+              "type": "parenthetical",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "smug"
+                }
+              ]
+            },
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Save it for the acoustics."
                 }
               ]
             }
@@ -1211,8 +2232,8 @@
         {
           "type": "speech",
           "attrs": {
-            "speakerId": "cast-crane",
-            "speakerName": "Mr Crane"
+            "speakerId": "cast-odile",
+            "speakerName": "Princess Odile"
           },
           "content": [
             {
@@ -1220,7 +2241,7 @@
               "content": [
                 {
                   "type": "text",
-                  "text": "The number nine came in on the last night of the year with two things on it. A red suitcase, and a girl of six."
+                  "text": "Then I’m not sure I can leave G to M."
                 }
               ]
             }
@@ -1233,27 +2254,64 @@
           }
         },
         {
-          "type": "speech",
+          "type": "story_step",
           "attrs": {
-            "speakerId": "cast-crane",
-            "speakerName": "Mr Crane"
+            "kind": "jump",
+            "target": "questions"
+          }
+        },
+        {
+          "type": "passage",
+          "attrs": {
+            "id": "rent"
           },
           "content": [
             {
-              "type": "parenthetical",
-              "content": [
-                {
-                  "type": "text",
-                  "text": "soft"
-                }
-              ]
-            },
+              "type": "text",
+              "text": "The drawer marked RENT"
+            }
+          ]
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-brannoch",
+            "speakerName": "Brannoch"
+          },
+          "content": [
             {
               "type": "dialogue",
               "content": [
                 {
                   "type": "text",
-                  "text": "The girl was collected in the morning, by an aunt. Nobody thought to ask about the suitcase. I thought she might want to do that herself."
+                  "text": "Now, I don’t show this to everybody. But you’ve got manners, {squire}, and you must have got them somewhere else, because it wasn’t off him."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "She takes out a roll of parchment with a seal on it the size of a dinner plate."
+            }
+          ]
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-brannoch",
+            "speakerName": "Brannoch"
+          },
+          "content": [
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "That’s the lease. Your king’s great-great-grandfather signed it. The hill’s mine, he gets to put a castle on it, and I get one goose a year."
                 }
               ]
             }
@@ -1262,8 +2320,8 @@
         {
           "type": "speech",
           "attrs": {
-            "speakerId": "cast-ines",
-            "speakerName": "Ines Duarte"
+            "speakerId": "cast-odile",
+            "speakerName": "Princess Odile"
           },
           "content": [
             {
@@ -1271,7 +2329,7 @@
               "content": [
                 {
                   "type": "text",
-                  "text": "soft"
+                  "text": "surprised"
                 }
               ]
             },
@@ -1280,7 +2338,20 @@
               "content": [
                 {
                   "type": "text",
-                  "text": "You gave me your sandwiches."
+                  "text": "One "
+                },
+                {
+                  "type": "text",
+                  "text": "goose",
+                  "marks": [
+                    {
+                      "type": "em"
+                    }
+                  ]
+                },
+                {
+                  "type": "text",
+                  "text": "? When was the last goose?"
                 }
               ]
             }
@@ -1289,20 +2360,43 @@
         {
           "type": "speech",
           "attrs": {
-            "speakerId": "cast-crane",
-            "speakerName": "Mr Crane"
+            "speakerId": "cast-brannoch",
+            "speakerName": "Brannoch"
           },
           "content": [
+            {
+              "type": "parenthetical",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "cross"
+                }
+              ]
+            },
             {
               "type": "dialogue",
               "content": [
                 {
                   "type": "text",
-                  "text": "They were only egg."
+                  "text": "There’s never been a goose!"
                 }
               ]
             }
           ]
+        },
+        {
+          "type": "story_step",
+          "attrs": {
+            "kind": "set",
+            "effects": "has_lease"
+          }
+        },
+        {
+          "type": "story_step",
+          "attrs": {
+            "kind": "jump",
+            "target": "questions"
+          }
         },
         {
           "type": "passage",
@@ -1312,7 +2406,61 @@
           "content": [
             {
               "type": "text",
-              "text": "Open it or not"
+              "text": "What now?"
+            }
+          ]
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-pell",
+            "speakerName": "Sir Pell"
+          },
+          "content": [
+            {
+              "type": "parenthetical",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "heroic"
+                }
+              ]
+            },
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Madam, I’ve listened carefully and I’ve had three biscuits. But I’m a knight, and you’re a dragon, and I’ve got it on my business cards."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-brannoch",
+            "speakerName": "Brannoch"
+          },
+          "content": [
+            {
+              "type": "parenthetical",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "puzzled"
+                }
+              ]
+            },
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "What, now? I’ve only just done the floor."
+                }
+              ]
             }
           ]
         },
@@ -1321,75 +2469,56 @@
           "content": [
             {
               "type": "text",
-              "text": "Out in the street, an engine turns over and stops. The van is early."
+              "text": "Then everybody turns and looks at you. You’ve been a squire for nine days. So far it has mostly been carrying."
             }
           ]
         },
         {
           "type": "choice",
           "attrs": {
-            "target": "open",
-            "when": "trust >= 2"
+            "target": "pack"
           },
           "content": [
             {
               "type": "text",
-              "text": "Open it, Ines. You have waited long enough."
+              "text": "Let’s take her complaint to the king, sir."
             }
           ]
         },
         {
           "type": "choice",
           "attrs": {
-            "target": "closed"
+            "target": "slay"
           },
           "content": [
             {
               "type": "text",
-              "text": "It isn’t for us to open. Take it to the door."
+              "text": "It’s a quest, sir. You’d better slay her."
             }
           ]
         },
         {
           "type": "choice",
           "attrs": {
-            "target": "rules",
-            "once": "true"
+            "target": "hired",
+            "when": "patience >= 4"
           },
           "content": [
             {
               "type": "text",
-              "text": "What do the rules say, Mr Crane?"
+              "text": "Actually, are you hiring?"
             }
           ]
         },
         {
           "type": "passage",
           "attrs": {
-            "id": "rules"
+            "id": "pack"
           },
           "content": [
             {
               "type": "text",
-              "text": "What the rules say"
-            }
-          ]
-        },
-        {
-          "type": "speech",
-          "attrs": {
-            "speakerId": "cast-crane",
-            "speakerName": "Mr Crane"
-          },
-          "content": [
-            {
-              "type": "dialogue",
-              "content": [
-                {
-                  "type": "text",
-                  "text": "That a claimant must describe the contents. She can’t. That a claimant must have a ticket."
-                }
-              ]
+              "text": "Pack for the castle"
             }
           ]
         },
@@ -1397,99 +2526,14 @@
           "type": "story_step",
           "attrs": {
             "kind": "if",
-            "when": "has_stub"
-          }
-        },
-        {
-          "type": "speech",
-          "attrs": {
-            "speakerId": "cast-crane",
-            "speakerName": "Mr Crane"
-          },
-          "content": [
-            {
-              "type": "dialogue",
-              "content": [
-                {
-                  "type": "text",
-                  "text": "A legible ticket is not specified. I have always thought that an oversight."
-                }
-              ]
-            }
-          ]
-        },
-        {
-          "type": "story_step",
-          "attrs": {
-            "kind": "set",
-            "effects": "rules_bent"
+            "when": "packed >= 2"
           }
         },
         {
           "type": "story_step",
           "attrs": {
-            "kind": "else"
-          }
-        },
-        {
-          "type": "speech",
-          "attrs": {
-            "speakerId": "cast-crane",
-            "speakerName": "Mr Crane"
-          },
-          "content": [
-            {
-              "type": "dialogue",
-              "content": [
-                {
-                  "type": "text",
-                  "text": "Has she a ticket?"
-                }
-              ]
-            }
-          ]
-        },
-        {
-          "type": "speech",
-          "attrs": {
-            "speakerId": "cast-ines",
-            "speakerName": "Ines Duarte"
-          },
-          "content": [
-            {
-              "type": "dialogue",
-              "content": [
-                {
-                  "type": "text",
-                  "text": "A stub. You can’t read the number."
-                }
-              ]
-            }
-          ]
-        },
-        {
-          "type": "speech",
-          "attrs": {
-            "speakerId": "cast-crane",
-            "speakerName": "Mr Crane"
-          },
-          "content": [
-            {
-              "type": "dialogue",
-              "content": [
-                {
-                  "type": "text",
-                  "text": "Nobody ever says that you must."
-                }
-              ]
-            }
-          ]
-        },
-        {
-          "type": "story_step",
-          "attrs": {
-            "kind": "set",
-            "effects": "has_stub; rules_bent"
+            "kind": "jump",
+            "target": "off-we-go"
           }
         },
         {
@@ -1501,69 +2545,419 @@
         {
           "type": "story_step",
           "attrs": {
-            "kind": "jump",
-            "target": "@choices"
+            "kind": "if",
+            "when": "packed == 0"
           }
         },
         {
-          "type": "passage",
+          "type": "speech",
           "attrs": {
-            "id": "open"
+            "speakerId": "cast-brannoch",
+            "speakerName": "Brannoch"
           },
           "content": [
             {
-              "type": "text",
-              "text": "Open the suitcase"
+              "type": "parenthetical",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "pleased"
+                }
+              ]
+            },
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "You’d do that? Oh, that’s kind. Take what you need, but you’ve only got the two hands, and he’ll want his stool."
+                }
+              ]
             }
           ]
         },
         {
           "type": "story_step",
           "attrs": {
-            "kind": "set",
-            "effects": "opened"
+            "kind": "endif"
           }
+        },
+        {
+          "type": "choice",
+          "attrs": {
+            "target": "take-letters",
+            "once": "true",
+            "effects": "packed += 1; has_letters"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "Take the forty-one letters."
+            }
+          ]
+        },
+        {
+          "type": "choice",
+          "attrs": {
+            "target": "take-jar",
+            "once": "true",
+            "effects": "packed += 1; has_jar"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "Take a jar from under the drip."
+            }
+          ]
+        },
+        {
+          "type": "choice",
+          "attrs": {
+            "target": "take-lease",
+            "once": "true",
+            "effects": "packed += 1; took_lease",
+            "when": "has_lease",
+            "locked": "hide"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "Take the lease."
+            }
+          ]
+        },
+        {
+          "type": "choice",
+          "attrs": {
+            "target": "take-biscuits",
+            "once": "true",
+            "effects": "packed += 1"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "Take the rest of the biscuits."
+            }
+          ]
+        },
+        {
+          "type": "passage",
+          "attrs": {
+            "id": "take-letters"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "The letters"
+            }
+          ]
         },
         {
           "type": "paragraph",
           "content": [
             {
               "type": "text",
-              "text": "The locks are stiff, and then they are not. A child’s winter coat, folded small. A pair of shoes in the next size up. An envelope with "
-            },
+              "text": "She keeps copies, tied up with ribbon. The first one starts \"Dear Sir, I hope you are well\". The last one just starts \"Sir\"."
+            }
+          ]
+        },
+        {
+          "type": "story_step",
+          "attrs": {
+            "kind": "jump",
+            "target": "pack"
+          }
+        },
+        {
+          "type": "passage",
+          "attrs": {
+            "id": "take-jar"
+          },
+          "content": [
             {
               "type": "text",
-              "text": "Ines",
-              "marks": [
-                {
-                  "type": "em"
-                }
-              ]
-            },
+              "text": "The jar"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
             {
               "type": "text",
-              "text": " on it, and under that, "
-            },
+              "text": "You hold the jar at arm’s length. Sir Pell asks if you could hold it at somebody else’s arm’s length."
+            }
+          ]
+        },
+        {
+          "type": "story_step",
+          "attrs": {
+            "kind": "jump",
+            "target": "pack"
+          }
+        },
+        {
+          "type": "passage",
+          "attrs": {
+            "id": "take-lease"
+          },
+          "content": [
             {
               "type": "text",
-              "text": "for when you are older",
-              "marks": [
-                {
-                  "type": "em"
-                }
-              ]
-            },
+              "text": "The lease"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
             {
               "type": "text",
-              "text": "."
+              "text": "It takes two of you to roll it up again, and it still sticks out of the basket at both ends."
+            }
+          ]
+        },
+        {
+          "type": "story_step",
+          "attrs": {
+            "kind": "jump",
+            "target": "pack"
+          }
+        },
+        {
+          "type": "passage",
+          "attrs": {
+            "id": "take-biscuits"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "The biscuits"
             }
           ]
         },
         {
           "type": "speech",
           "attrs": {
-            "speakerId": "cast-ines",
-            "speakerName": "Ines Duarte"
+            "speakerId": "cast-pell",
+            "speakerName": "Sir Pell"
+          },
+          "content": [
+            {
+              "type": "parenthetical",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "delighted"
+                }
+              ]
+            },
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Now "
+                },
+                {
+                  "type": "text",
+                  "text": "that",
+                  "marks": [
+                    {
+                      "type": "em"
+                    }
+                  ]
+                },
+                {
+                  "type": "text",
+                  "text": " is what I call evidence!"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "story_step",
+          "attrs": {
+            "kind": "jump",
+            "target": "pack"
+          }
+        },
+        {
+          "type": "passage",
+          "attrs": {
+            "id": "off-we-go"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "Off to the castle"
+            }
+          ]
+        },
+        {
+          "type": "story_step",
+          "attrs": {
+            "kind": "if",
+            "when": "odile_comes"
+          }
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-odile",
+            "speakerName": "Princess Odile"
+          },
+          "content": [
+            {
+              "type": "parenthetical",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "smug"
+                }
+              ]
+            },
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "I’ll get my coat. You’re paying from when you sat down, by the way."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "story_step",
+          "attrs": {
+            "kind": "endif"
+          }
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-brannoch",
+            "speakerName": "Brannoch"
+          },
+          "content": [
+            {
+              "type": "parenthetical",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "pleased"
+                }
+              ]
+            },
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Mind how you go! And tell him I’ve not eaten anybody. He’ll ask. They always ask."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "story_step",
+          "attrs": {
+            "kind": "jump",
+            "target": "@next"
+          }
+        },
+        {
+          "type": "passage",
+          "attrs": {
+            "id": "slay"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "The Battle of the Study"
+            }
+          ]
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-pell",
+            "speakerName": "Sir Pell"
+          },
+          "content": [
+            {
+              "type": "parenthetical",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "heroic"
+                }
+              ]
+            },
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "HAVE AT THEE!"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "In the song, the battle lasts for three days and two nights. The song was written by Sir Pell. What really happens is that his feather goes up her nose."
+            }
+          ]
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-brannoch",
+            "speakerName": "Brannoch"
+          },
+          "content": [
+            {
+              "type": "parenthetical",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "puzzled"
+                }
+              ]
+            },
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Oh, now, wait, I’m going to... mind the cabinets, I’m..."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "She sneezes. When the smoke clears, Sir Pell is standing where he was, in the same pose, and he’s lightly toasted all over. The stool is gone."
+            }
+          ]
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-pell",
+            "speakerName": "Sir Pell"
           },
           "content": [
             {
@@ -1580,7 +2974,7 @@
               "content": [
                 {
                   "type": "text",
-                  "text": "These aren’t her things."
+                  "text": "I yield."
                 }
               ]
             }
@@ -1589,8 +2983,26 @@
         {
           "type": "speech",
           "attrs": {
-            "speakerId": "cast-ines",
-            "speakerName": "Ines Duarte"
+            "speakerId": "cast-brannoch",
+            "speakerName": "Brannoch"
+          },
+          "content": [
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Course you do, love. Are you any good with gutters?"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-odile",
+            "speakerName": "Princess Odile"
           },
           "content": [
             {
@@ -1598,7 +3010,7 @@
               "content": [
                 {
                   "type": "text",
-                  "text": "soft"
+                  "text": "smug"
                 }
               ]
             },
@@ -1607,7 +3019,81 @@
               "content": [
                 {
                   "type": "text",
-                  "text": "I always thought she had left her suitcase behind, and me with it. She packed it for me."
+                  "text": "I’ll start him a folder. What are we putting, \"Pell comma Undaunted\"?"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-pell",
+            "speakerName": "Sir Pell"
+          },
+          "content": [
+            {
+              "type": "parenthetical",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "worried"
+                }
+              ]
+            },
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Just \"Pell\"."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "story_step",
+          "attrs": {
+            "kind": "jump",
+            "target": "@end",
+            "label": "Filed Under Knights"
+          }
+        },
+        {
+          "type": "passage",
+          "attrs": {
+            "id": "hired"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "A vacancy"
+            }
+          ]
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-odile",
+            "speakerName": "Princess Odile"
+          },
+          "content": [
+            {
+              "type": "parenthetical",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "surprised"
+                }
+              ]
+            },
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Can you count?"
                 }
               ]
             }
@@ -1618,42 +3104,61 @@
           "content": [
             {
               "type": "text",
-              "text": "Nobody says anything for a while. Mr Crane polishes his glasses, which are clean."
+              "text": "There’s a shelf of gold cups next to you, so you count it. You get to thirty. The label says thirty-one."
             }
           ]
         },
         {
-          "type": "story_step",
-          "attrs": {
-            "kind": "jump",
-            "target": "@next"
-          }
-        },
-        {
-          "type": "passage",
-          "attrs": {
-            "id": "closed"
-          },
+          "type": "choice",
+          "attrs": {},
           "content": [
             {
               "type": "text",
-              "text": "Leave it closed"
+              "text": "There’s one behind the teapot."
+            }
+          ]
+        },
+        {
+          "type": "choice",
+          "attrs": {},
+          "content": [
+            {
+              "type": "text",
+              "text": "Somebody’s drinking out of the other one."
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "Brannoch slowly puts down her tea."
             }
           ]
         },
         {
           "type": "speech",
           "attrs": {
-            "speakerId": "cast-ines",
-            "speakerName": "Ines Duarte"
+            "speakerId": "cast-odile",
+            "speakerName": "Princess Odile"
           },
           "content": [
+            {
+              "type": "parenthetical",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "smug"
+                }
+              ]
+            },
             {
               "type": "dialogue",
               "content": [
                 {
                   "type": "text",
-                  "text": "It’s lighter than I remember."
+                  "text": "Three YEARS I’ve been one short on that shelf! Three years! Hire this person!"
                 }
               ]
             }
@@ -1662,16 +3167,79 @@
         {
           "type": "speech",
           "attrs": {
-            "speakerId": "cast-crane",
-            "speakerName": "Mr Crane"
+            "speakerId": "cast-brannoch",
+            "speakerName": "Brannoch"
           },
           "content": [
+            {
+              "type": "parenthetical",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "pleased"
+                }
+              ]
+            },
             {
               "type": "dialogue",
               "content": [
                 {
                   "type": "text",
-                  "text": "You were smaller."
+                  "text": "Assistant, Grade Two. Tuesdays and Fridays, and there’s a hat."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-pell",
+            "speakerName": "Sir Pell"
+          },
+          "content": [
+            {
+              "type": "parenthetical",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "delighted"
+                }
+              ]
+            },
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "My own squire, promoted in the field! I’m so proud! I’m..."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-pell",
+            "speakerName": "Sir Pell"
+          },
+          "content": [
+            {
+              "type": "parenthetical",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "worried"
+                }
+              ]
+            },
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Who’s going to carry the stool?"
                 }
               ]
             }
@@ -1681,7 +3249,8 @@
           "type": "story_step",
           "attrs": {
             "kind": "jump",
-            "target": "@next"
+            "target": "@end",
+            "label": "Assistant, Grade Two"
           }
         }
       ]
@@ -1696,7 +3265,7 @@
           "type": "story_step",
           "attrs": {
             "kind": "background",
-            "src": "media://vn-street"
+            "src": "media://vn-throne"
           }
         },
         {
@@ -1704,24 +3273,15 @@
           "content": [
             {
               "type": "text",
-              "text": "The van stands at the kerb with its doors open. The driver has a list, and the list has a line on it that says "
-            },
-            {
-              "type": "text",
-              "text": "Aisle nine, all.",
-              "marks": [
-                {
-                  "type": "em"
-                }
-              ]
+              "text": "King Osbert the Comfortable sees visitors from eleven o’clock until he’s had enough, which is usually about five past."
             }
           ]
         },
         {
           "type": "speech",
           "attrs": {
-            "speakerId": "cast-crane",
-            "speakerName": "Mr Crane"
+            "speakerId": "cast-king",
+            "speakerName": "King Osbert"
           },
           "content": [
             {
@@ -1729,95 +3289,17 @@
               "content": [
                 {
                   "type": "text",
-                  "text": "It is your ledger tonight, {clerk}. What did we do with the red suitcase?"
+                  "text": "Aha, it’s Sir... don’t tell me. Begins with a P. And a small one with a basket! Well? Is it dead?"
                 }
               ]
             }
           ]
-        },
-        {
-          "type": "choice",
-          "attrs": {
-            "target": "claimed",
-            "when": "has_stub"
-          },
-          "content": [
-            {
-              "type": "text",
-              "text": "Claimed. (Sign it over to Ines.)"
-            }
-          ]
-        },
-        {
-          "type": "choice",
-          "attrs": {
-            "target": "held"
-          },
-          "content": [
-            {
-              "type": "text",
-              "text": "Held. One more year."
-            }
-          ]
-        },
-        {
-          "type": "choice",
-          "attrs": {
-            "target": "auction"
-          },
-          "content": [
-            {
-              "type": "text",
-              "text": "Rules are rules. (Let the van have it.)"
-            }
-          ]
-        },
-        {
-          "type": "passage",
-          "attrs": {
-            "id": "claimed"
-          },
-          "content": [
-            {
-              "type": "text",
-              "text": "Claimed"
-            }
-          ]
-        },
-        {
-          "type": "paragraph",
-          "content": [
-            {
-              "type": "text",
-              "text": "You write "
-            },
-            {
-              "type": "text",
-              "text": "claimed",
-              "marks": [
-                {
-                  "type": "em"
-                }
-              ]
-            },
-            {
-              "type": "text",
-              "text": ", and the date, and the time, which is one minute to twelve. The pen is Mr Crane’s. He does not ask for it back."
-            }
-          ]
-        },
-        {
-          "type": "story_step",
-          "attrs": {
-            "kind": "if",
-            "when": "opened"
-          }
         },
         {
           "type": "speech",
           "attrs": {
-            "speakerId": "cast-ines",
-            "speakerName": "Ines Duarte"
+            "speakerId": "cast-pell",
+            "speakerName": "Sir Pell"
           },
           "content": [
             {
@@ -1825,7 +3307,7 @@
               "content": [
                 {
                   "type": "text",
-                  "text": "smile"
+                  "text": "heroic"
                 }
               ]
             },
@@ -1834,31 +3316,17 @@
               "content": [
                 {
                   "type": "text",
-                  "text": "I’m going to read it on the tram. All the way to the end of the line, and back again."
+                  "text": "Sire! I have looked the beast in the eye!"
                 }
               ]
             }
           ]
         },
         {
-          "type": "story_step",
-          "attrs": {
-            "kind": "jump",
-            "target": "@end",
-            "label": "For when you are older"
-          }
-        },
-        {
-          "type": "story_step",
-          "attrs": {
-            "kind": "endif"
-          }
-        },
-        {
           "type": "speech",
           "attrs": {
-            "speakerId": "cast-ines",
-            "speakerName": "Ines Duarte"
+            "speakerId": "cast-king",
+            "speakerName": "King Osbert"
           },
           "content": [
             {
@@ -1866,7 +3334,7 @@
               "content": [
                 {
                   "type": "text",
-                  "text": "soft"
+                  "text": "beaming"
                 }
               ]
             },
@@ -1875,7 +3343,65 @@
               "content": [
                 {
                   "type": "text",
-                  "text": "I’ll open it at home, I think. I’ve got used to not knowing. I’d like one more night of it."
+                  "text": "And then what?"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-pell",
+            "speakerName": "Sir Pell"
+          },
+          "content": [
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Then she put the kettle on, sire."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-king",
+            "speakerName": "King Osbert"
+          },
+          "content": [
+            {
+              "type": "parenthetical",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "alarmed"
+                }
+              ]
+            },
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "The "
+                },
+                {
+                  "type": "text",
+                  "text": "kettle",
+                  "marks": [
+                    {
+                      "type": "em"
+                    }
+                  ]
+                },
+                {
+                  "type": "text",
+                  "text": "? But it’s a monster! It writes to me! Great big envelopes! I don’t open them, obviously, I’m not mad. I just send another knight."
                 }
               ]
             }
@@ -1885,14 +3411,14 @@
           "type": "story_step",
           "attrs": {
             "kind": "if",
-            "when": "trust >= 3"
+            "when": "odile_comes"
           }
         },
         {
           "type": "speech",
           "attrs": {
-            "speakerId": "cast-ines",
-            "speakerName": "Ines Duarte"
+            "speakerId": "cast-odile",
+            "speakerName": "Princess Odile"
           },
           "content": [
             {
@@ -1900,7 +3426,7 @@
               "content": [
                 {
                   "type": "text",
-                  "text": "smile"
+                  "text": "cross"
                 }
               ]
             },
@@ -1909,7 +3435,133 @@
               "content": [
                 {
                   "type": "text",
-                  "text": "Come and have an egg sandwich some time, {clerk}. Both of you."
+                  "text": "Hello, Daddy."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-king",
+            "speakerName": "King Osbert"
+          },
+          "content": [
+            {
+              "type": "parenthetical",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "alarmed"
+                }
+              ]
+            },
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "ODILE! You’ve escaped!"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-odile",
+            "speakerName": "Princess Odile"
+          },
+          "content": [
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "I’ve taken an early lunch. Go on, then, Sir Pell. Loudly."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-pell",
+            "speakerName": "Sir Pell"
+          },
+          "content": [
+            {
+              "type": "parenthetical",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "heroic"
+                }
+              ]
+            },
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "PRINCESS ODILE WAS RIGHT!"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "It’s a wonderful room for it. It comes back twice, and the second time a few of the courtiers join in."
+            }
+          ]
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-king",
+            "speakerName": "King Osbert"
+          },
+          "content": [
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Right about what, though?"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-odile",
+            "speakerName": "Princess Odile"
+          },
+          "content": [
+            {
+              "type": "parenthetical",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "smug"
+                }
+              ]
+            },
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "You’ll see."
                 }
               ]
             }
@@ -1918,10 +3570,60 @@
         {
           "type": "story_step",
           "attrs": {
-            "kind": "jump",
-            "target": "@end",
-            "label": "Both of you"
+            "kind": "set",
+            "effects": "convinced += 1"
           }
+        },
+        {
+          "type": "story_step",
+          "attrs": {
+            "kind": "else"
+          }
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-king",
+            "speakerName": "King Osbert"
+          },
+          "content": [
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "And where’s my poor Odile? Weeping, is she?"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-pell",
+            "speakerName": "Sir Pell"
+          },
+          "content": [
+            {
+              "type": "parenthetical",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "worried"
+                }
+              ]
+            },
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Counting, sire. We didn’t like to interrupt."
+                }
+              ]
+            }
+          ]
         },
         {
           "type": "story_step",
@@ -1933,19 +3635,103 @@
           "type": "story_step",
           "attrs": {
             "kind": "jump",
-            "target": "@end",
-            "label": "Claimed"
+            "target": "audience"
           }
         },
         {
           "type": "passage",
           "attrs": {
-            "id": "held"
+            "id": "audience"
           },
           "content": [
             {
               "type": "text",
-              "text": "One more year"
+              "text": "Make your case"
+            }
+          ]
+        },
+        {
+          "type": "choice",
+          "attrs": {
+            "target": "read-letter",
+            "once": "true",
+            "when": "has_letters",
+            "locked": "hide",
+            "effects": "convinced += 1"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "Read him a letter."
+            }
+          ]
+        },
+        {
+          "type": "choice",
+          "attrs": {
+            "target": "open-jar",
+            "once": "true",
+            "when": "has_jar",
+            "locked": "hide",
+            "effects": "convinced += 1"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "Open the jar."
+            }
+          ]
+        },
+        {
+          "type": "choice",
+          "attrs": {
+            "target": "show-lease",
+            "once": "true",
+            "when": "took_lease",
+            "locked": "hide",
+            "effects": "convinced += 1"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "Unroll the lease."
+            }
+          ]
+        },
+        {
+          "type": "choice",
+          "attrs": {
+            "target": "pell-explains",
+            "once": "true"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "Let Sir Pell explain."
+            }
+          ]
+        },
+        {
+          "type": "choice",
+          "attrs": {
+            "target": "verdict"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "So, what will you do, Your Majesty?"
+            }
+          ]
+        },
+        {
+          "type": "passage",
+          "attrs": {
+            "id": "read-letter"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "Letter number one"
             }
           ]
         },
@@ -1954,15 +3740,15 @@
           "content": [
             {
               "type": "text",
-              "text": "You turn the label over, but there is no room left on it. Mr Crane hands you a new one. He has had it in his pocket all night."
+              "text": "You clear your throat. \"Dear Sir, I hope you are well. I am writing about the smell.\""
             }
           ]
         },
         {
           "type": "speech",
           "attrs": {
-            "speakerId": "cast-ines",
-            "speakerName": "Ines Duarte"
+            "speakerId": "cast-king",
+            "speakerName": "King Osbert"
           },
           "content": [
             {
@@ -1970,7 +3756,7 @@
               "content": [
                 {
                   "type": "text",
-                  "text": "tired"
+                  "text": "beaming"
                 }
               ]
             },
@@ -1979,36 +3765,31 @@
               "content": [
                 {
                   "type": "text",
-                  "text": "Next year, then. I’ll get off at the right stop."
+                  "text": "I "
+                },
+                {
+                  "type": "text",
+                  "text": "am",
+                  "marks": [
+                    {
+                      "type": "em"
+                    }
+                  ]
+                },
+                {
+                  "type": "text",
+                  "text": " well! How nice. D’you know, nobody’s asked me that since the coronation."
                 }
               ]
             }
           ]
         },
         {
-          "type": "speech",
-          "attrs": {
-            "speakerId": "cast-crane",
-            "speakerName": "Mr Crane"
-          },
+          "type": "paragraph",
           "content": [
             {
-              "type": "parenthetical",
-              "content": [
-                {
-                  "type": "text",
-                  "text": "soft"
-                }
-              ]
-            },
-            {
-              "type": "dialogue",
-              "content": [
-                {
-                  "type": "text",
-                  "text": "We shall leave the lamp on."
-                }
-              ]
+              "type": "text",
+              "text": "There are forty more. He makes you read him nine of them, and by the end he’s asking after her knees."
             }
           ]
         },
@@ -2016,19 +3797,18 @@
           "type": "story_step",
           "attrs": {
             "kind": "jump",
-            "target": "@end",
-            "label": "One more year"
+            "target": "audience"
           }
         },
         {
           "type": "passage",
           "attrs": {
-            "id": "auction"
+            "id": "open-jar"
           },
           "content": [
             {
               "type": "text",
-              "text": "Lot 214"
+              "text": "The jar"
             }
           ]
         },
@@ -2037,7 +3817,65 @@
           "content": [
             {
               "type": "text",
-              "text": "The driver chalks a number on the red lid: 214."
+              "text": "You open the jar. A tapestry curls up at one corner. Two courtiers leave the room, and a third one is carried."
+            }
+          ]
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-king",
+            "speakerName": "King Osbert"
+          },
+          "content": [
+            {
+              "type": "parenthetical",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "alarmed"
+                }
+              ]
+            },
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Good grief! What "
+                },
+                {
+                  "type": "text",
+                  "text": "is",
+                  "marks": [
+                    {
+                      "type": "em"
+                    }
+                  ]
+                },
+                {
+                  "type": "text",
+                  "text": " that?"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-pell",
+            "speakerName": "Sir Pell"
+          },
+          "content": [
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "That’s you, sire."
+                }
+              ]
             }
           ]
         },
@@ -2045,22 +3883,83 @@
           "type": "story_step",
           "attrs": {
             "kind": "if",
-            "when": "trust >= 2"
+            "when": "odile_comes"
           }
         },
         {
           "type": "speech",
           "attrs": {
-            "speakerId": "cast-ines",
-            "speakerName": "Ines Duarte"
+            "speakerId": "cast-odile",
+            "speakerName": "Princess Odile"
           },
           "content": [
+            {
+              "type": "parenthetical",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "smug"
+                }
+              ]
+            },
             {
               "type": "dialogue",
               "content": [
                 {
                   "type": "text",
-                  "text": "When is the auction?"
+                  "text": "Tuesday’s, mostly. And a bit of swan."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "story_step",
+          "attrs": {
+            "kind": "endif"
+          }
+        },
+        {
+          "type": "story_step",
+          "attrs": {
+            "kind": "jump",
+            "target": "audience"
+          }
+        },
+        {
+          "type": "passage",
+          "attrs": {
+            "id": "show-lease"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "The lease"
+            }
+          ]
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-king",
+            "speakerName": "King Osbert"
+          },
+          "content": [
+            {
+              "type": "parenthetical",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "beaming"
+                }
+              ]
+            },
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Great-great-grandpapa’s signature! Look, he’s put a little crown on the \"i\". Now, what does it say? \"The hill, being the property of\"..."
                 }
               ]
             }
@@ -2069,8 +3968,44 @@
         {
           "type": "speech",
           "attrs": {
-            "speakerId": "cast-crane",
-            "speakerName": "Mr Crane"
+            "speakerId": "cast-king",
+            "speakerName": "King Osbert"
+          },
+          "content": [
+            {
+              "type": "parenthetical",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "alarmed"
+                }
+              ]
+            },
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Hers",
+                  "marks": [
+                    {
+                      "type": "em"
+                    }
+                  ]
+                },
+                {
+                  "type": "text",
+                  "text": "? But I’m on it! I’m on it right now! What am I sitting on?"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-pell",
+            "speakerName": "Sir Pell"
           },
           "content": [
             {
@@ -2078,7 +4013,7 @@
               "content": [
                 {
                   "type": "text",
-                  "text": "Thursday. I shall be bidding, and I should warn everybody that I have saved up."
+                  "text": "That’s a chair, sire. It’s the hill underneath that you want to worry about."
                 }
               ]
             }
@@ -2088,21 +4023,26 @@
           "type": "story_step",
           "attrs": {
             "kind": "jump",
-            "target": "@end",
-            "label": "Thursday"
+            "target": "audience"
           }
         },
         {
-          "type": "story_step",
+          "type": "passage",
           "attrs": {
-            "kind": "endif"
-          }
+            "id": "pell-explains"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "Sir Pell explains"
+            }
+          ]
         },
         {
           "type": "speech",
           "attrs": {
-            "speakerId": "cast-ines",
-            "speakerName": "Ines Duarte"
+            "speakerId": "cast-pell",
+            "speakerName": "Sir Pell"
           },
           "content": [
             {
@@ -2110,7 +4050,7 @@
               "content": [
                 {
                   "type": "text",
-                  "text": "tired"
+                  "text": "heroic"
                 }
               ]
             },
@@ -2119,7 +4059,25 @@
               "content": [
                 {
                   "type": "text",
-                  "text": "Well. I did look."
+                  "text": "Sire, it’s perfectly simple! The letterbox was stabbed by a person or persons unknown, the gutters are in good hands, and there are swans in the lady’s parlour!"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-king",
+            "speakerName": "King Osbert"
+          },
+          "content": [
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "I see."
                 }
               ]
             }
@@ -2130,7 +4088,262 @@
           "content": [
             {
               "type": "text",
-              "text": "She walks to the stop. When the number nine comes, she lets it go by, and waits for the next."
+              "text": "He doesn’t. Neither does anybody else, but there’s some applause."
+            }
+          ]
+        },
+        {
+          "type": "story_step",
+          "attrs": {
+            "kind": "jump",
+            "target": "audience"
+          }
+        },
+        {
+          "type": "passage",
+          "attrs": {
+            "id": "verdict"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "His Majesty decides"
+            }
+          ]
+        },
+        {
+          "type": "story_step",
+          "attrs": {
+            "kind": "if",
+            "when": "seen(\"show-lease\") and convinced >= 2"
+          }
+        },
+        {
+          "type": "story_step",
+          "attrs": {
+            "kind": "jump",
+            "target": "landlady"
+          }
+        },
+        {
+          "type": "story_step",
+          "attrs": {
+            "kind": "elseif",
+            "when": "convinced >= 2"
+          }
+        },
+        {
+          "type": "story_step",
+          "attrs": {
+            "kind": "jump",
+            "target": "reply"
+          }
+        },
+        {
+          "type": "story_step",
+          "attrs": {
+            "kind": "else"
+          }
+        },
+        {
+          "type": "story_step",
+          "attrs": {
+            "kind": "jump",
+            "target": "committee"
+          }
+        },
+        {
+          "type": "story_step",
+          "attrs": {
+            "kind": "endif"
+          }
+        },
+        {
+          "type": "passage",
+          "attrs": {
+            "id": "landlady"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "Paying the rent"
+            }
+          ]
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-king",
+            "speakerName": "King Osbert"
+          },
+          "content": [
+            {
+              "type": "parenthetical",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "alarmed"
+                }
+              ]
+            },
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "A hundred and twelve years! That’s a hundred and twelve "
+                },
+                {
+                  "type": "text",
+                  "text": "geese",
+                  "marks": [
+                    {
+                      "type": "em"
+                    }
+                  ]
+                },
+                {
+                  "type": "text",
+                  "text": "!"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "story_step",
+          "attrs": {
+            "kind": "background",
+            "src": "media://vn-hill"
+          }
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "Have you ever moved a hundred and twelve geese up a hill? It takes nine knights, two days and all of the biscuits. Sir Pell still has the marks."
+            }
+          ]
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-brannoch",
+            "speakerName": "Brannoch"
+          },
+          "content": [
+            {
+              "type": "parenthetical",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "puzzled"
+                }
+              ]
+            },
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "One would’ve been fine. I’d have been happy with a card."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-odile",
+            "speakerName": "Princess Odile"
+          },
+          "content": [
+            {
+              "type": "parenthetical",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "smug"
+                }
+              ]
+            },
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Too late, I’ve filed them. Goose A to Goose G, and then it gets silly."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-brannoch",
+            "speakerName": "Brannoch"
+          },
+          "content": [
+            {
+              "type": "parenthetical",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "pleased"
+                }
+              ]
+            },
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "And I haven’t had a drip since Sunday, {squire}. He’s had the whole lot dug up and pointed at his brother’s."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-pell",
+            "speakerName": "Sir Pell"
+          },
+          "content": [
+            {
+              "type": "parenthetical",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "delighted"
+                }
+              ]
+            },
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "She says I can come back on Thursday! Two till four! I’m in the "
+                },
+                {
+                  "type": "text",
+                  "text": "book",
+                  "marks": [
+                    {
+                      "type": "em"
+                    }
+                  ]
+                },
+                {
+                  "type": "text",
+                  "text": "!"
+                }
+              ]
             }
           ]
         },
@@ -2139,7 +4352,273 @@
           "attrs": {
             "kind": "jump",
             "target": "@end",
-            "label": "Lot 214"
+            "label": "The Landlady"
+          }
+        },
+        {
+          "type": "passage",
+          "attrs": {
+            "id": "reply"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "A letter back"
+            }
+          ]
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-king",
+            "speakerName": "King Osbert"
+          },
+          "content": [
+            {
+              "type": "parenthetical",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "beaming"
+                }
+              ]
+            },
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Well, why didn’t she "
+                },
+                {
+                  "type": "text",
+                  "text": "say",
+                  "marks": [
+                    {
+                      "type": "em"
+                    }
+                  ]
+                },
+                {
+                  "type": "text",
+                  "text": " so? Turn the pipes round! Point them at my brother’s!"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "story_step",
+          "attrs": {
+            "kind": "background",
+            "src": "media://vn-hill"
+          }
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "A week later there’s a new letterbox in the green door. It’s brass, and somebody has polished it. Sir Pell has been given a letter to deliver, and strict instructions."
+            }
+          ]
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-pell",
+            "speakerName": "Sir Pell"
+          },
+          "content": [
+            {
+              "type": "parenthetical",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "delighted"
+                }
+              ]
+            },
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "I lifted the flap, {squire}! I lifted the flap and I "
+                },
+                {
+                  "type": "text",
+                  "text": "put it in",
+                  "marks": [
+                    {
+                      "type": "em"
+                    }
+                  ]
+                },
+                {
+                  "type": "text",
+                  "text": "!"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-brannoch",
+            "speakerName": "Brannoch"
+          },
+          "content": [
+            {
+              "type": "parenthetical",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "pleased"
+                }
+              ]
+            },
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "\"Dear Madam, I hope you are well.\" Oh, isn’t that nice. He’s done a drawing of a swan."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-brannoch",
+            "speakerName": "Brannoch"
+          },
+          "content": [
+            {
+              "type": "parenthetical",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "puzzled"
+                }
+              ]
+            },
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "At least, I hope it’s a swan."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "story_step",
+          "attrs": {
+            "kind": "jump",
+            "target": "@end",
+            "label": "Dear Madam"
+          }
+        },
+        {
+          "type": "passage",
+          "attrs": {
+            "id": "committee"
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "Further thought"
+            }
+          ]
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-king",
+            "speakerName": "King Osbert"
+          },
+          "content": [
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "Hm. Yes. This wants thinking about, so I shall form a committee."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "The Royal Committee on Damp sits every second Wednesday. Sir Pell is on it. You’re on it. In the spring there’s going to be a vote on whether water goes down."
+            }
+          ]
+        },
+        {
+          "type": "speech",
+          "attrs": {
+            "speakerId": "cast-pell",
+            "speakerName": "Sir Pell"
+          },
+          "content": [
+            {
+              "type": "parenthetical",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "worried"
+                }
+              ]
+            },
+            {
+              "type": "dialogue",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "They told me about dragons, {squire}. Nobody ever told me about "
+                },
+                {
+                  "type": "text",
+                  "text": "minutes",
+                  "marks": [
+                    {
+                      "type": "em"
+                    }
+                  ]
+                },
+                {
+                  "type": "text",
+                  "text": "."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "On the hill, somebody sharpens a pencil and starts on letter forty-two."
+            }
+          ]
+        },
+        {
+          "type": "story_step",
+          "attrs": {
+            "kind": "jump",
+            "target": "@end",
+            "label": "Letter Forty-Two"
           }
         }
       ]
