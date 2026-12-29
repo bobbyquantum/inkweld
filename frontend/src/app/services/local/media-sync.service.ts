@@ -277,6 +277,38 @@ export class MediaSyncService {
   }
 
   /**
+   * The local media that take part in sync. An upload names the server file
+   * after the id, so only ids that are a single plain path segment (every id
+   * this app creates) do.
+   */
+  private localById(media: readonly MediaInfo[]): Map<string, MediaInfo> {
+    return new Map(
+      media
+        .filter(
+          item =>
+            hasContent(item) &&
+            isSafeMediaFilename(item.mediaId) &&
+            !isPublishedOutput(item.mediaId, item.mimeType)
+        )
+        .map(item => [item.mediaId, item])
+    );
+  }
+
+  /** The server's media that take part in sync. */
+  private serverById(
+    media: readonly ServerMediaItem[]
+  ): Map<string, ServerMediaItem> {
+    const byId = new Map<string, ServerMediaItem>();
+    for (const item of media) {
+      const mediaId = this.filenameToMediaId(item.filename);
+      if (hasContent(item) && !isPublishedOutput(mediaId, item.mimeType)) {
+        byId.set(mediaId, item);
+      }
+    }
+    return byId;
+  }
+
+  /**
    * Check the sync status between local and server
    */
   async checkSyncStatus(projectKey: string): Promise<MediaSyncState> {
@@ -293,28 +325,8 @@ export class MediaSyncService {
       // Fetch local media list
       const localMedia = await this.localStorage.listMedia(projectKey);
 
-      // Build a map of local media by ID. An upload names the server file
-      // after the id, so only ids that are a single plain path segment
-      // (every id this app creates) take part in sync.
-      const localMap = new Map<string, MediaInfo>();
-      for (const item of localMedia) {
-        if (
-          hasContent(item) &&
-          isSafeMediaFilename(item.mediaId) &&
-          !isPublishedOutput(item.mediaId, item.mimeType)
-        ) {
-          localMap.set(item.mediaId, item);
-        }
-      }
-
-      // Build a map of server media by ID
-      const serverMap = new Map<string, ServerMediaItem>();
-      for (const item of serverResponse.items) {
-        const mediaId = this.filenameToMediaId(item.filename);
-        if (hasContent(item) && !isPublishedOutput(mediaId, item.mimeType)) {
-          serverMap.set(mediaId, item);
-        }
-      }
+      const localMap = this.localById(localMedia);
+      const serverMap = this.serverById(serverResponse.items);
 
       // Combine into unified list with sync status
       const allMediaIds = new Set([...localMap.keys(), ...serverMap.keys()]);

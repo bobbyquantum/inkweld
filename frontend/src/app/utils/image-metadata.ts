@@ -42,7 +42,7 @@ const EXIF = 0xe1;
 const COLOR_PROFILE = 0xe2;
 const CREDENTIALS = 0xeb;
 /** Of what applications add: the density, and how the colours are stored. */
-const NEEDED_TO_SHOW = [0xe0, 0xee];
+const NEEDED_TO_SHOW = new Set([0xe0, 0xee]);
 
 /** Letters at the start of a camera's notes, about how numbers are written. */
 const LITTLE_ENDIAN = 0x4949;
@@ -50,7 +50,7 @@ const ORIENTATION_TAG = 0x0112;
 const EXIF_ENTRY_BYTES = 12;
 
 const PNG_START_BYTES = 8;
-const PNG_TEXTS = ['tEXt', 'zTXt', 'iTXt', 'tIME'];
+const PNG_TEXTS = new Set(['tEXt', 'zTXt', 'iTXt', 'tIME']);
 /** Titles under which photo programs store their notes as a text. */
 const PHOTO_TEXTS = ['XML:com.adobe.xmp', 'Raw profile type '];
 
@@ -187,7 +187,7 @@ function jpegKind(file: ImageFile, at: number): PartKind {
   if (marker === COLOR_PROFILE && title === 'ICC_') return { kind: 'picture' };
   if (marker === CREDENTIALS) return { kind: 'signature' };
   const isFromApplication = marker >= 0xe0 && marker <= 0xef;
-  const isNote = isFromApplication && !NEEDED_TO_SHOW.includes(marker);
+  const isNote = isFromApplication && !NEEDED_TO_SHOW.has(marker);
   return { kind: isNote || marker === COMMENT ? 'note' : 'picture' };
 }
 
@@ -221,15 +221,15 @@ function joinJpeg([start, ...rest]: Bytes[], orientation: number): Bytes[] {
 /** The shortest notes of a camera there can be: only how to turn the photo. */
 function orientationNote(orientation: number): Bytes {
   const notes = [
-    ...[0xff, EXIF, 0, 34],
-    ...new TextEncoder().encode('Exif\0\0MM\0*\0\0\0\b'),
+    [0xff, EXIF, 0, 34],
+    [...new TextEncoder().encode('Exif\0\0MM\0*\0\0\0\b')],
     // A list of one: the tag, a number of two bytes, once, and the number
-    ...[0, 1],
-    ...[ORIENTATION_TAG >> 8, ORIENTATION_TAG & 0xff, 0, 3, 0, 0, 0, 1],
-    ...[0, orientation, 0, 0],
-    ...[0, 0, 0, 0],
+    [0, 1],
+    [ORIENTATION_TAG >> 8, ORIENTATION_TAG & 0xff, 0, 3, 0, 0, 0, 1],
+    [0, orientation, 0, 0],
+    [0, 0, 0, 0],
   ];
-  return Uint8Array.from(notes);
+  return Uint8Array.from(notes.flat());
 }
 
 /** A chunk is how long it is, its name, the content, and a checksum. */
@@ -252,7 +252,7 @@ function* pngParts(file: ImageFile): Generator<FilePart> {
 function pngKind(file: ImageFile, name: string, content: number): PartKind {
   if (name === 'eXIf') return { kind: 'note', exif: content };
   if (name === 'caBX') return { kind: 'signature' };
-  if (!PNG_TEXTS.includes(name)) return { kind: 'picture' };
+  if (!PNG_TEXTS.has(name)) return { kind: 'picture' };
   const isFromPhoto = PHOTO_TEXTS.some(
     title => lettersAt(file, content, title.length) === title
   );

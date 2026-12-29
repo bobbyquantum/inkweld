@@ -2,7 +2,7 @@
 const QUALITY = 0.92;
 
 /** A photo keeps its type, since as a PNG it would be many times as large. */
-const PHOTO_TYPES = ['image/jpeg', 'image/webp'];
+const PHOTO_TYPES = new Set(['image/jpeg', 'image/webp']);
 
 export interface PixelSize {
   width: number;
@@ -69,7 +69,7 @@ export async function drawImagePart(
     height
   );
   const drawn = await new Promise<Blob | null>(resolve => {
-    const drawnType = PHOTO_TYPES.includes(type) ? type : 'image/png';
+    const drawnType = PHOTO_TYPES.has(type) ? type : 'image/png';
     canvas.toBlob(resolve, drawnType, QUALITY);
   });
   // Safari keeps a canvas's memory until the canvas is emptied
