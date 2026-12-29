@@ -676,13 +676,14 @@ WARNING: Every element that is not in the list is deleted.`,
         },
       });
 
+      const removedList = removed.map(({ id, name }) => `\n- "${name}" (${id})`).join('');
       return {
         content: [
           {
             type: 'text',
             text:
               `Replaced the element tree: ${kept} elements kept their contents, ${added} added, ` +
-              `${removed.length} deleted${removed.map(({ id, name }) => `\n- "${name}" (${id})`).join('')}`,
+              `${removed.length} deleted${removedList}`,
           },
         ],
         structuredContent: {
@@ -702,6 +703,22 @@ WARNING: Every element that is not in the list is deleted.`,
 // ============================================
 // update_element tool
 // ============================================
+
+/** The name and the type that `update_element` is asked for, or what is wrong with them. */
+function requestedChanges(args: Record<string, unknown>): {
+  newName?: string;
+  newType?: ElementType;
+  problem?: string;
+} {
+  const newName = typeof args.name === 'string' ? args.name.trim() : undefined;
+  const newType = typeof args.type === 'string' ? (args.type as ElementType) : undefined;
+  if (newType && !ELEMENT_TYPES.includes(newType)) return { problem: `invalid type "${newType}"` };
+  if (newName === '') return { problem: 'name cannot be empty' };
+  if (newName === undefined && newType === undefined) {
+    return { problem: 'at least one of name or type must be provided' };
+  }
+  return { newName, newType };
+}
 
 registerTool({
   tool: {
@@ -746,31 +763,9 @@ This tool only updates name and type without changing position.`,
     const { username, slug } = result.project;
 
     const elementId = String(args.elementId);
-    const newName = typeof args.name === 'string' ? args.name.trim() : undefined;
-    const newType = typeof args.type === 'string' ? (args.type as ElementType) : undefined;
-
-    if (!elementId) {
-      return {
-        content: [{ type: 'text', text: 'Error: elementId is required' }],
-        isError: true,
-      };
-    }
-
-    if (newType && !ELEMENT_TYPES.includes(newType)) {
-      return {
-        content: [{ type: 'text', text: `Error: invalid type "${newType}"` }],
-        isError: true,
-      };
-    }
-
-    if (newName === '') return toErrorResult('Error: name cannot be empty');
-
-    if (newName === undefined && newType === undefined) {
-      return {
-        content: [{ type: 'text', text: 'Error: at least one of name or type must be provided' }],
-        isError: true,
-      };
-    }
+    if (!elementId) return toErrorResult('Error: elementId is required');
+    const { newName, newType, problem } = requestedChanges(args);
+    if (problem) return toErrorResult(`Error: ${problem}`);
 
     try {
       if (newType) {
