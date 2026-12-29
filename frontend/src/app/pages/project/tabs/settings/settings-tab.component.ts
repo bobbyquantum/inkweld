@@ -30,6 +30,7 @@ import {
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { ActivatedRoute, Router } from '@angular/router';
+import { McpEndpointComponent } from '@components/mcp-endpoint/mcp-endpoint.component';
 import { RelationshipsTabComponent } from '@components/relationships-tab/relationships-tab.component';
 import { TagsTabComponent } from '@components/tags-tab/tags-tab.component';
 import { TemplatesTabComponent } from '@components/templates-tab/templates-tab.component';
@@ -115,6 +116,7 @@ function serverErrorMessage(error: unknown): string | null {
     MatTooltipModule,
     NgTemplateOutlet,
     TranslocoModule,
+    McpEndpointComponent,
     RelationshipsTabComponent,
     TagsTabComponent,
     TemplatesTabComponent,
@@ -433,39 +435,6 @@ export class SettingsTabComponent implements OnDestroy {
         danger: this.dangerExpanded,
       };
     map[key]?.set(true);
-  }
-
-  // =====================
-  // MCP
-  // =====================
-
-  getMcpEndpointUrl(): string {
-    const serverUrl = this.setupService.getServerUrl() || '';
-    return `${serverUrl}/api/v1/ai/mcp`;
-  }
-
-  copyMcpUrl(): void {
-    const url = this.getMcpEndpointUrl();
-    navigator.clipboard.writeText(url).then(
-      () => {
-        this.snackBar.open(
-          this.transloco.translate('settings.mcp.urlCopied'),
-          this.transloco.translate('close'),
-          {
-            duration: 2000,
-          }
-        );
-      },
-      () => {
-        this.snackBar.open(
-          this.transloco.translate('settings.mcp.copyFailed'),
-          this.transloco.translate('close'),
-          {
-            duration: 2000,
-          }
-        );
-      }
-    );
   }
 
   // =====================

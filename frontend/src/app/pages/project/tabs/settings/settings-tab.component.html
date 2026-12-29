@@ -1130,31 +1130,7 @@
         </mat-card-content>
       </mat-card>
     } @else if (currentMode === 'server') {
-      <!-- MCP Endpoint Instructions -->
-      <mat-card class="info-card mcp-instructions-card">
-        <mat-card-content>
-          <div class="info-content">
-            <mat-icon>link</mat-icon>
-            <div>
-              <strong>{{ 'settings.mcp.endpointTitle' | transloco }}</strong>
-              <p class="mcp-instructions-text">
-                {{ 'settings.mcp.endpointDesc' | transloco }}
-              </p>
-              <div class="mcp-url-display" data-testid="mcp-url-display">
-                <code class="mcp-url">{{ getMcpEndpointUrl() }}</code>
-                <button
-                  mat-icon-button
-                  appTooltipAriaLabel
-                  [matTooltip]="'copyUrl' | transloco"
-                  (click)="copyMcpUrl()"
-                  data-testid="copy-mcp-url-button">
-                  <mat-icon>content_copy</mat-icon>
-                </button>
-              </div>
-            </div>
-          </div>
-        </mat-card-content>
-      </mat-card>
+      <app-mcp-endpoint />
     } @else {
       <mat-card class="info-card">
         <mat-card-content>

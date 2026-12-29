@@ -1,0 +1,21 @@
+<mat-card class="endpoint-card">
+  <mat-card-content>
+    <mat-icon>link</mat-icon>
+    <div class="endpoint-text">
+      <strong>{{ 'settings.mcp.endpointTitle' | transloco }}</strong>
+      <p>{{ 'settings.mcp.endpointDesc' | transloco }}</p>
+      <div class="mcp-url-display" data-testid="mcp-url-display">
+        <code>{{ url() }}</code>
+        <button
+          mat-icon-button
+          type="button"
+          appTooltipAriaLabel
+          [matTooltip]="'copyUrl' | transloco"
+          (click)="copyUrl()"
+          data-testid="copy-mcp-url-button">
+          <mat-icon>content_copy</mat-icon>
+        </button>
+      </div>
+    </div>
+  </mat-card-content>
+</mat-card>

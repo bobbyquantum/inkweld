@@ -17,7 +17,9 @@ import {
   type PublicOAuthSession,
 } from '@inkweld/index';
 import { DialogGatewayService } from '@services/core/dialog-gateway.service';
+import { SetupService } from '@services/core/setup.service';
 import { StorageContextService } from '@services/core/storage-context.service';
+import { SystemConfigService } from '@services/core/system-config.service';
 import { of, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -80,9 +82,13 @@ describe('AuthorizedAppsComponent', () => {
   };
   let snackBarMock: { open: ReturnType<typeof vi.fn> };
   const isServerMode = signal(true);
+  const isMcpEnabled = signal(true);
+  const isAiOffForUser = signal(false);
 
   beforeEach(async () => {
     isServerMode.set(true);
+    isMcpEnabled.set(true);
+    isAiOffForUser.set(false);
     oauthServiceMock = {
       listOAuthSessions: vi.fn().mockReturnValue(of([])),
       getOAuthSessionDetails: vi
@@ -126,6 +132,14 @@ describe('AuthorizedAppsComponent', () => {
         { provide: DialogGatewayService, useValue: dialogGatewayMock },
         { provide: MatSnackBar, useValue: snackBarMock },
         { provide: StorageContextService, useValue: { isServerMode } },
+        {
+          provide: SystemConfigService,
+          useValue: { isMcpEnabled, isAiOffForUser },
+        },
+        {
+          provide: SetupService,
+          useValue: { getServerUrl: () => 'https://inkweld.test' },
+        },
       ],
     }).compileComponents();
 
@@ -142,6 +156,36 @@ describe('AuthorizedAppsComponent', () => {
     expect(oauthServiceMock.listOAuthSessions).not.toHaveBeenCalled();
     expect(snackBarMock.open).not.toHaveBeenCalled();
     expect(component.sessions()).toEqual([]);
+  });
+
+  const shows = (testId: string) =>
+    (fixture.nativeElement as HTMLElement).querySelector(
+      `[data-testid="${testId}"]`
+    ) !== null;
+
+  it('shows the MCP address before any app is connected', () => {
+    fixture.detectChanges();
+
+    expect(shows('mcp-url-display')).toBe(true);
+  });
+
+  it.each([
+    ['the server has MCP off', () => isMcpEnabled.set(false)],
+    ['AI is off for the user', () => isAiOffForUser.set(true)],
+  ])('hides the MCP address when %s', (_name, turnOff) => {
+    turnOff();
+    fixture.detectChanges();
+
+    expect(shows('mcp-url-display')).toBe(false);
+  });
+
+  it('says that apps need a server in a Browser or Cloud Sync profile', () => {
+    isServerMode.set(false);
+    fixture.detectChanges();
+
+    expect(shows('authorized-apps-needs-server')).toBe(true);
+    expect(shows('mcp-url-display')).toBe(false);
+    expect(shows('authorized-apps-empty')).toBe(false);
   });
 
   it('should load sessions on init', async () => {

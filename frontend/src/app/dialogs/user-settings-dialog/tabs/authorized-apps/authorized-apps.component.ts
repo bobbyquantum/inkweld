@@ -14,6 +14,7 @@ import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatSelectModule } from '@angular/material/select';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatTooltipModule } from '@angular/material/tooltip';
+import { McpEndpointComponent } from '@components/mcp-endpoint/mcp-endpoint.component';
 import {
   type GrantRole,
   ProjectGrantListComponent,
@@ -35,6 +36,7 @@ import {
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { DialogGatewayService } from '@services/core/dialog-gateway.service';
 import { StorageContextService } from '@services/core/storage-context.service';
+import { SystemConfigService } from '@services/core/system-config.service';
 import { firstValueFrom } from 'rxjs';
 
 @Component({
@@ -47,6 +49,7 @@ import { firstValueFrom } from 'rxjs';
     MatSelectModule,
     MatTooltipModule,
     TranslocoModule,
+    McpEndpointComponent,
     ProjectGrantListComponent,
   ],
   templateUrl: './authorized-apps.component.html',
@@ -70,6 +73,17 @@ export class AuthorizedAppsComponent implements OnInit {
   private readonly snackBar = inject(MatSnackBar);
   private readonly transloco = inject(TranslocoService);
   private readonly storageContext = inject(StorageContextService);
+
+  private readonly systemConfig = inject(SystemConfigService);
+
+  protected readonly isServerMode = this.storageContext.isServerMode;
+  /** Hidden like the MCP section of the project settings. */
+  protected readonly showMcpEndpoint = computed(
+    () =>
+      this.isServerMode() &&
+      this.systemConfig.isMcpEnabled() &&
+      !this.systemConfig.isAiOffForUser()
+  );
 
   readonly sessions = signal<PublicOAuthSession[]>([]);
   readonly expandedSession = signal<OAuthSessionDetails | null>(null);
