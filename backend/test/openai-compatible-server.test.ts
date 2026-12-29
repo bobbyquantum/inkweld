@@ -8,7 +8,11 @@ import { getDatabase } from '../src/db/index';
 import { configService } from '../src/services/config.service';
 import { imageGenerationService } from '../src/services/image-generation.service';
 import { OpenAIImageProvider } from '../src/services/image-providers/openai-provider';
-import type { ReferenceImage, ResolvedImageRequest } from '../src/types/image-generation';
+import {
+  NO_REFERENCES_MESSAGE,
+  type ReferenceImage,
+  type ResolvedImageRequest,
+} from '../src/types/image-generation';
 import { TEST_API_KEYS } from './test-credentials';
 
 const PNG = Buffer.from('a drawn picture');
@@ -21,12 +25,18 @@ describe('OpenAI-compatible image servers', () => {
     await Promise.all(servers.splice(0).map((server) => server.stop(true)));
   });
 
-  function serve(answer: (path: string, authorization: string | null) => Response): string {
+  type Answer = (
+    path: string,
+    authorization: string | null,
+    request: Request
+  ) => Response | Promise<Response>;
+
+  function serve(answer: Answer): string {
     const server = Bun.serve({
       port: 0,
       hostname: '127.0.0.1',
       fetch: (request) =>
-        answer(new URL(request.url).pathname, request.headers.get('authorization')),
+        answer(new URL(request.url).pathname, request.headers.get('authorization'), request),
     });
     servers.push(server);
     return `http://127.0.0.1:${server.port}`;
@@ -132,6 +142,78 @@ describe('OpenAI-compatible image servers', () => {
     const generate = providerFor(`${endpoint}/v1`).generate({ ...request, referenceImages });
     await expect(generate).rejects.toThrow('busy');
     expect(asked).toEqual([address]);
+  });
+
+  it.each([
+    ['a sentence', 'Image model "my-flux" was not found', 400],
+    ['a list', [{ loc: ['body', 'n'], msg: 'Input should be a valid integer' }], 422],
+  ])("tells Open WebUI's reason, given as %s", async (_form, detail, status) => {
+    const endpoint = serve(() => Response.json({ detail }, { status }));
+    const reason = typeof detail === 'string' ? detail : detail[0].msg;
+    await expect(providerFor(endpoint).generate(request)).rejects.toThrow(
+      `Failed to generate image with the configured server: ${status} ${reason}`
+    );
+  });
+
+  describe('with reference images', () => {
+    const withElara = { ...request, n: 2, referenceImages: [elara] };
+    const notAllowed = () => Response.json({ detail: 'Method Not Allowed' }, { status: 405 });
+
+    it.each([
+      ['1024x1536', { size: '1024x1536' }],
+      ['auto', {}],
+    ])('asks Open WebUI at its own address for the size %s', async (size, sent) => {
+      const bodies: unknown[] = [];
+      const endpoint = serve(async (path, authorization, received) => {
+        if (path === '/api/v1/files/f1/content') {
+          return new Response(PNG, { headers: { 'Content-Type': 'image/png' } });
+        }
+        if (path !== '/api/v1/images/edit' || authorization !== KEY) return notAllowed();
+        bodies.push(await received.json());
+        return Response.json([{ id: 'f1', url: '/api/v1/files/f1/content' }]);
+      });
+      const provider = providerFor(`${endpoint}/api/v1`);
+      const result = await provider.generate({ ...withElara, size } as ResolvedImageRequest);
+
+      expect(result.data).toMatchObject([{ b64Json: PNG.toString('base64'), index: 0 }]);
+      expect(bodies).toEqual([
+        {
+          model: 'my-flux',
+          prompt: expect.stringContaining('a castle'),
+          n: 2,
+          image: [`data:image/png;base64,${elara.data}`],
+          ...sent,
+        },
+      ]);
+    });
+
+    it('tells why Open WebUI refuses them', async () => {
+      const detail = 'Image model "my-flux" cannot be used for image edit';
+      const endpoint = serve((path) =>
+        path === '/images/edit' ? Response.json({ detail }, { status: 400 }) : notAllowed()
+      );
+      await expect(providerFor(endpoint).generate(withElara)).rejects.toThrow(`400 ${detail}`);
+    });
+
+    it("says that a server can't use them", async () => {
+      const endpoint = serve(() => new Response('404 page not found', { status: 404 }));
+      await expect(providerFor(endpoint).generate(withElara)).rejects.toThrow(
+        NO_REFERENCES_MESSAGE
+      );
+    });
+  });
+
+  it("switches off Bun's own limit of five minutes, which is too short for a slow computer", async () => {
+    const fetched = spyOn(globalThis, 'fetch');
+    try {
+      await providerFor(`${openWebUi()}/api/v1`).generate(request);
+      expect(fetched.mock.calls[0]).toEqual([
+        expect.stringMatching(/images\/generations$/),
+        expect.objectContaining({ timeout: false, signal: expect.any(AbortSignal) }),
+      ]);
+    } finally {
+      fetched.mockRestore();
+    }
   });
 
   it('refuses to generate when the endpoint cannot be read, instead of using OpenAI', async () => {

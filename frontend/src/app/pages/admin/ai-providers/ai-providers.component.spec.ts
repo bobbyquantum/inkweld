@@ -248,8 +248,9 @@ describe('AdminAiProvidersComponent', () => {
       expect(refreshSystemFeatures).toHaveBeenCalled();
     });
 
-    it('should say which form the one of a WebUI has', async () => {
+    it('should say what to enter for a server of your own', async () => {
       await click('openai', 'update-key-openai');
+      await click('openrouter', 'add-key-openrouter');
       await click('stable-diffusion', 'add-key-stable-diffusion');
 
       const fields = [
@@ -258,6 +259,7 @@ describe('AdminAiProvidersComponent', () => {
         ),
       ].map(field => field.querySelector('mat-hint')?.textContent);
       expect(fields).toEqual([
+        expect.stringContaining('such as Ollama, enter any text'),
         undefined,
         expect.stringContaining('--api-auth, enter user:password'),
       ]);

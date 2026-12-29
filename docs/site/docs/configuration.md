@@ -960,7 +960,8 @@ AI_TEXT_ENABLED=true   # AI review and image prompt optimisation
 
 `OPENAI_API_BASE` points the OpenAI provider at an OpenAI-compatible endpoint
 (default `https://api.openai.com/v1`). Give the whole address: for an Ollama on
-the same machine that is `http://localhost:11434/v1`. For AI review, choose one
+the same machine that is `http://localhost:11434/v1`. Ollama asks for no key, but
+Inkweld needs one, so write any text for `OPENAI_API_KEY`. For AI review, choose one
 of that endpoint's models as well (`AI_TEXT_LINT_MODEL`, or **Admin → AI
 Text**): the default is a model of OpenAI. **Admin → AI Text** also says when
 the endpoint can't be reached, or sends no list of models.

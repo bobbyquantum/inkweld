@@ -1292,7 +1292,7 @@ export class AdminAiSettingsComponent implements OnInit {
   private async loadOpenaiModelIds(): Promise<void> {
     try {
       const { models } = await firstValueFrom(
-        this.providersService.getOpenaiCompatibleModels()
+        this.providersService.getOpenaiImageModels()
       );
       this.openaiModelIds.set(
         models.length > 0 ? new Set(models.map(({ id }) => id)) : null

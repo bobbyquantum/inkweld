@@ -4,7 +4,7 @@ import {
   type AdminListImageProviders200ResponseInner,
   type CustomSizesResponse,
   type DefaultTextToImageModelsResponse,
-  type OpenaiCompatibleModelsResponse,
+  type ImageModelsResponse,
   type ProvidersStatusResponse,
 } from '@inkweld/index';
 import { type ConfigValue } from '@services/admin/admin-config.service';
@@ -148,10 +148,16 @@ export const ModelGone: Story = {
           modelId: 'gpt-image-2.6-flare',
         }),
       ],
-      'GET /api/v1/ai/providers/openai/models': {
+      'GET /api/v1/ai/providers/openai/image-models': {
         cached: false,
-        models: [{ id: 'gpt-image-2.6-flare', name: 'gpt-image-2.6-flare' }],
-      } satisfies OpenaiCompatibleModelsResponse,
+        models: [
+          {
+            id: 'gpt-image-2.6-flare',
+            name: 'gpt-image-2.6-flare',
+            provider: 'openai',
+          },
+        ],
+      } satisfies ImageModelsResponse,
     }),
   ],
   play: async ({ canvasElement }) => {

@@ -79,6 +79,12 @@ const ENDPOINT_EXAMPLES: Record<string, string | undefined> = {
   comfyui: 'admin.aiProviders.endpointPlaceholderComfyui',
 };
 
+/** What to know about the key of a server of one's own. */
+const KEY_HINTS: Record<string, string | undefined> = {
+  openai: 'admin.aiProviders.apiKeyHintOpenai',
+  'stable-diffusion': 'admin.aiProviders.apiKeyHintStableDiffusion',
+};
+
 /** What a provider can be used for, each with a switch of its own. */
 const USES = {
   images: {
@@ -393,11 +399,7 @@ export class AdminAiProvidersComponent implements OnInit {
     setting: SettingState
   ): string | null {
     if (setting.fromEnvironment) return 'admin.aiProviders.environmentHint';
-    if (setting.name === 'apiKey') {
-      return provider.id === 'stable-diffusion'
-        ? 'admin.aiProviders.apiKeyHintStableDiffusion'
-        : null;
-    }
+    if (setting.name === 'apiKey') return KEY_HINTS[provider.id] ?? null;
     // Without an address OpenAI itself is asked.
     if (setting.name === 'endpoint' && provider.id === 'openai') {
       return 'admin.aiProviders.endpointHintOpenai';

@@ -19,6 +19,7 @@ import {
 } from '../../types/image-generation';
 import { applyProfileOptions, BaseImageProvider } from './base-provider';
 import { fetchImageAsBase64 } from './fetch-image';
+import { fetchFromServer, openWebUiEdit } from './openai-compatible';
 import { logger } from '../logger.service';
 import { isOpenAiEndpoint } from '../openai-lint.service';
 
@@ -52,16 +53,6 @@ function asFiles(images: ReferenceImage[]): File[] {
 function lacksEditing(error: unknown): boolean {
   const { status, code } = error as { status?: number; code?: string | null };
   return !code && (status === 404 || status === 405 || status === 501);
-}
-
-/** Word a failure for the person who asked for the image. */
-function explain(error: unknown, hasReferences: boolean): Error {
-  const { code, message } = error as { code?: string | null; message?: string };
-  if (code === 'moderation_blocked') return new Error(blockedMessage('OpenAI'), { cause: error });
-  if (hasReferences && lacksEditing(error)) return new BadRequestError(NO_REFERENCES_MESSAGE);
-  return new Error(`Failed to generate image with OpenAI: ${message || 'Unknown error'}`, {
-    cause: error,
-  });
 }
 
 /**
@@ -111,11 +102,11 @@ export class OpenAIImageProvider extends BaseImageProvider {
 
   private initializeClient(): void {
     if (this.apiKey) {
-      const options: { apiKey: string; baseURL?: string } = { apiKey: this.apiKey };
-      if (this.endpoint) {
-        options.baseURL = this.endpoint;
-      }
-      this.client = new OpenAI(options);
+      this.client = new OpenAI({
+        apiKey: this.apiKey,
+        ...(this.endpoint && { baseURL: this.endpoint }),
+        ...(this.usesOtherServer && { fetch: fetchFromServer }),
+      });
     } else {
       this.client = null;
     }
@@ -147,6 +138,32 @@ export class OpenAIImageProvider extends BaseImageProvider {
   /** Whether requests go to another server than OpenAI's own. */
   private get usesOtherServer(): boolean {
     return !isOpenAiEndpoint(this.endpoint ?? undefined);
+  }
+
+  /** Word a failure for the person who asked for the image. */
+  private explain(error: unknown, hasReferences: boolean): Error {
+    const { code, message } = error as { code?: string | null; message?: string };
+    if (code === 'moderation_blocked') return new Error(blockedMessage('OpenAI'), { cause: error });
+    if (hasReferences && lacksEditing(error)) return new BadRequestError(NO_REFERENCES_MESSAGE);
+    const service = this.usesOtherServer ? 'the configured server' : 'OpenAI';
+    return new Error(`Failed to generate image with ${service}: ${message || 'Unknown error'}`, {
+      cause: error,
+    });
+  }
+
+  /** Make an image from reference images. */
+  private async edit(
+    client: OpenAI,
+    params: ReturnType<OpenAIImageProvider['buildParams']> & { n: number },
+    references: ReferenceImage[],
+    options: OpenAI.RequestOptions
+  ): Promise<OpenAI.ImagesResponse> {
+    try {
+      return await client.images.edit({ ...params, image: asFiles(references) }, options);
+    } catch (error) {
+      if (!this.usesOtherServer || !lacksEditing(error)) throw error;
+      return client.post('/images/edit', { ...options, body: openWebUiEdit(params, references) });
+    }
   }
 
   /**
@@ -227,30 +244,27 @@ export class OpenAIImageProvider extends BaseImageProvider {
 
     // Model comes from the profile - no validation needed
     const params = { ...this.buildParams(request), n: request.n || 1 };
-    const image = asFiles(request.referenceImages ?? []);
+    const references = request.referenceImages ?? [];
 
     oaiLog.info(`Generating image`, {
       model: params.model,
       size: params.size,
       n: params.n,
-      referenceImages: image.length,
+      referenceImages: references.length,
     });
 
-    const { images } = this.client;
+    const limitMs = this.usesOtherServer ? OTHER_SERVER_TIMEOUT_MS : OPENAI_TIMEOUT_MS;
     const controller = new AbortController();
-    const timeoutId = setTimeout(
-      () => controller.abort(),
-      this.usesOtherServer ? OTHER_SERVER_TIMEOUT_MS : OPENAI_TIMEOUT_MS
-    );
+    const timeoutId = setTimeout(() => controller.abort(), limitMs);
     const options = {
       signal: controller.signal,
       // A second try would draw the picture twice on somebody's own hardware
       ...(this.usesOtherServer && { maxRetries: 0 }),
     };
     try {
-      const response = await (image.length > 0
-        ? images.edit({ ...params, image }, options)
-        : images.generate(params, options));
+      const response = await (references.length > 0
+        ? this.edit(this.client, params, references, options)
+        : this.client.images.generate(params, options));
 
       oaiLog.info(`Image generated successfully`, { created: response.created });
 
@@ -262,10 +276,12 @@ export class OpenAIImageProvider extends BaseImageProvider {
     } catch (error: unknown) {
       const err = error as { message?: string };
       if (controller.signal.aborted) {
-        throw new Error('OpenAI image generation timed out', { cause: error });
+        throw new Error(`Image generation timed out after ${limitMs / 60_000} minutes`, {
+          cause: error,
+        });
       }
       oaiLog.error(`Error generating image: ${err.message || 'Unknown error'}`);
-      throw explain(error, image.length > 0);
+      throw this.explain(error, references.length > 0);
     } finally {
       clearTimeout(timeoutId);
     }
@@ -345,7 +361,7 @@ export class OpenAIImageProvider extends BaseImageProvider {
         yield { type: 'error', error: STREAM_TIMED_OUT };
       } else {
         oaiLog.error(`Streaming error: ${err.message || 'Unknown error'}`);
-        yield { type: 'error', error: explain(error, image.length > 0).message };
+        yield { type: 'error', error: this.explain(error, image.length > 0).message };
       }
     } finally {
       clearTimeout(timeoutId);

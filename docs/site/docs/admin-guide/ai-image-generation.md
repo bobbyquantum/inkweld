@@ -104,7 +104,7 @@ With **Supports Image Input** on, people can send the images of the elements the
 
 | Provider             | What it does with the images                                                                                                                                                                        |
 | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **OpenAI**           | Takes up to 16, at the API's address for editing (`/images/edits`). A server of your own may not have it: switch **Supports Image Input** off then.                                                 |
+| **OpenAI**           | Takes up to 16, at the API's address for editing (`/images/edits`, or `/images/edit` in Open WebUI). A server of your own may have neither: switch **Supports Image Input** off then.               |
 | **OpenRouter**       | Takes up to 16 beside the prompt.                                                                                                                                                                   |
 | **Fal.ai**           | The model takes them itself. For one that only reads a prompt, such as `fal-ai/flux-2-pro`, Inkweld asks its variant for editing, `fal-ai/flux-2-pro/edit`. How many it takes depends on the model. |
 | **ComfyUI**          | Takes one, in a workflow of yours that has `%reference_image%` in it, see [below](#comfyui). The simple workflow uses none.                                                                         |
@@ -177,7 +177,9 @@ Open WebUI passes images on to the engine it is set up with (ComfyUI, AUTOMATIC1
 
 1. In Open WebUI, turn on image generation in its admin settings and create an API key for an account that may generate images.
 2. In Inkweld, on **Admin → AI Providers**, set the endpoint of the **OpenAI Compatible** card to `http://your-open-webui:3000/api/v1` and add that API key.
-3. On **Admin → AI Images**, create a profile with the provider **OpenAI Compatible** and type the image model's ID as Open WebUI shows it.
+3. On **Admin → AI Images**, create a profile with the provider **OpenAI Compatible** and choose the model from the list. Open WebUI lists its image models with the connection each one comes from. When the list is empty, image generation is off there, or the account of the API key may not use it.
+
+Choosing a model also sets **Supports Image Input**, which is on for a model that Open WebUI can edit images with. [Reference images](#reference-images) then go to Open WebUI's own address for editing (`/images/edit`), as long as image editing is on in its admin settings.
 
 The same endpoint serves Open WebUI's chat models, so Auto-Review and **Improve with AI** in the image dialog use it too. There is one endpoint and one key for this provider: it is either OpenAI or your own server.
 

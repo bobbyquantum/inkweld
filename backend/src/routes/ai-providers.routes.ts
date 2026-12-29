@@ -15,7 +15,12 @@ import {
   type ParsedFalModelInfo,
 } from '../services/fal-model-metadata.service';
 import { hasEditVariant } from '../services/image-providers/falai-references';
-import { fetchModelList, LONG_LIST_TIMEOUT_MS, ModelListError } from '../services/ai-model-list';
+import {
+  fetchModelList,
+  fetchOpenWebUiImageModels,
+  LONG_LIST_TIMEOUT_MS,
+  ModelListError,
+} from '../services/ai-model-list';
 import { webUiAuthorization, webUiUrl } from '../services/image-providers/sd-webui';
 import { logger } from '../services/logger.service';
 import { isOpenAiEndpoint } from '../services/openai-lint.service';
@@ -701,55 +706,124 @@ const getOpenaiCompatibleModelsRoute = createRoute({
   },
 });
 
+/** The server for the OpenAI-compatible provider, or undefined when it has no key. */
+async function readOpenAiServer(db: DatabaseInstance) {
+  const { AI_OPENAI_API_KEY: key, AI_OPENAI_ENDPOINT: address } = await configService.getMany(db, [
+    'AI_OPENAI_API_KEY',
+    'AI_OPENAI_ENDPOINT',
+  ]);
+  if (!key.value.trim()) return undefined;
+
+  const endpoint = stripTrailingSlashes(address.value || 'https://api.openai.com/v1');
+  const isOpenAi = isOpenAiEndpoint(endpoint);
+  return {
+    endpoint,
+    isOpenAi,
+    /** What it is called in a sentence for the administrator */
+    name: isOpenAi ? 'OpenAI' : 'The server',
+    /** The address and the key, for telling whether the settings have changed */
+    source: `${endpoint} ${key.value}`,
+    headers: { Authorization: `Bearer ${key.value}`, 'Content-Type': 'application/json' },
+  };
+}
+
+type OpenAiServer = NonNullable<Awaited<ReturnType<typeof readOpenAiServer>>>;
+
+/** All models of the OpenAI-compatible provider, whatever they make. */
+async function listOpenAiModels({ endpoint, isOpenAi, name, source, headers }: OpenAiServer) {
+  const cache = openaiModelsCache;
+  if (cache?.source === source && Date.now() - cache.timestamp < CACHE_TTL_MS) {
+    return {
+      models: cache.models,
+      cached: true,
+      lastUpdated: new Date(cache.timestamp).toISOString(),
+    };
+  }
+
+  const listed = await fetchModelList<{ id?: string; name?: string }>(
+    name,
+    `${endpoint}/models`,
+    headers
+  );
+
+  // Ollama's own API has only a name: { models: [{ name: "llama3:latest", ... }] }
+  const models = listed
+    .map((model) => model.id ?? model.name)
+    .filter((id) => id !== undefined)
+    .map((id) => ({ id, name: id }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+
+  // On a server of one's own, a model that was just installed shows up at once
+  if (isOpenAi) openaiModelsCache = { source, models, timestamp: Date.now() };
+
+  return { models, cached: false, lastUpdated: new Date().toISOString() };
+}
+
 aiProvidersRoutes.openapi(getOpenaiCompatibleModelsRoute, async (c) => {
-  const { AI_OPENAI_API_KEY: keyCfg, AI_OPENAI_ENDPOINT: endpointCfg } =
-    await configService.getMany(c.get('db'), ['AI_OPENAI_API_KEY', 'AI_OPENAI_ENDPOINT']);
-  const apiKey = keyCfg.value;
-  const endpoint = endpointCfg.value || 'https://api.openai.com/v1';
-
-  if (!apiKey.trim()) {
-    return c.json({ error: 'OpenAI-compatible API key not configured' }, 400);
-  }
-
-  const source = `${endpoint} ${apiKey}`;
-  if (
-    openaiModelsCache?.source === source &&
-    Date.now() - openaiModelsCache.timestamp < CACHE_TTL_MS
-  ) {
-    return c.json(
-      {
-        models: openaiModelsCache.models,
-        cached: true,
-        lastUpdated: new Date(openaiModelsCache.timestamp).toISOString(),
-      },
-      200
-    );
-  }
+  const server = await readOpenAiServer(c.get('db'));
+  if (!server) return c.json({ error: 'OpenAI-compatible API key not configured' }, 400);
 
   try {
-    const isOpenAi = isOpenAiEndpoint(endpoint);
-    const listed = await fetchModelList<{ id?: string; name?: string }>(
-      isOpenAi ? 'OpenAI' : 'The server',
-      `${stripTrailingSlashes(endpoint)}/models`,
-      { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' }
-    );
+    return c.json(await listOpenAiModels(server), 200);
+  } catch (err) {
+    return c.json(missingModels(err), 502);
+  }
+});
 
-    // Ollama's own API has only a name: { models: [{ name: "llama3:latest", ... }] }
-    const models = listed
-      .map((model) => model.id ?? model.name)
-      .filter((id) => id !== undefined)
-      .map((id) => ({ id, name: id }))
-      .sort((a, b) => a.name.localeCompare(b.name));
+// Get the picture models of the OpenAI-compatible provider (admin only: it can be a server of one's own)
+const getOpenaiImageModelsRoute = createRoute({
+  method: 'get',
+  path: '/openai/image-models',
+  tags: ['AI Providers'],
+  summary: 'Get OpenAI-compatible image models',
+  description:
+    'Fetch the models for images from the configured OpenAI-compatible endpoint (OpenAI API, Open WebUI, LocalAI, etc.). Every model is listed when the server does not say which of them make images. The list of OpenAI is cached for 1 hour, another server is asked each time.',
+  operationId: 'getOpenaiImageModels',
+  responses: {
+    200: {
+      description: 'List of available image models',
+      content: { 'application/json': { schema: ImageModelsResponseSchema } },
+    },
+    400: {
+      description: 'OpenAI-compatible API key not configured',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    401: {
+      description: 'Unauthorized',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    403: {
+      description: 'Admin access required',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    502: {
+      description: 'Failed to fetch from endpoint',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+  },
+});
 
-    // On a server of one's own, a model that was just installed shows up at once
-    if (isOpenAi) openaiModelsCache = { source, models, timestamp: Date.now() };
+/** The models that make pictures. OpenAI lists the ones for texts as well, other servers use names of their own. */
+async function listOpenAiImageModels(server: OpenAiServer) {
+  const own =
+    !server.isOpenAi &&
+    (await fetchOpenWebUiImageModels(server.name, server.endpoint, server.headers));
+  if (own) return { models: own, cached: false, lastUpdated: new Date().toISOString() };
 
+  const list = await listOpenAiModels(server);
+  const pictures = list.models.filter(({ id }) => /image|dall-e/i.test(id));
+  return pictures.length > 0 ? { ...list, models: pictures } : list;
+}
+
+aiProvidersRoutes.use('/openai/image-models', requireAdmin);
+aiProvidersRoutes.openapi(getOpenaiImageModelsRoute, async (c) => {
+  const server = await readOpenAiServer(c.get('db'));
+  if (!server) return c.json({ error: 'OpenAI-compatible API key not configured' }, 400);
+
+  try {
+    const { models, ...rest } = await listOpenAiImageModels(server);
     return c.json(
-      {
-        models,
-        cached: false,
-        lastUpdated: new Date().toISOString(),
-      },
+      { ...rest, models: models.map((model) => ({ ...model, provider: 'openai' })) },
       200
     );
   } catch (err) {

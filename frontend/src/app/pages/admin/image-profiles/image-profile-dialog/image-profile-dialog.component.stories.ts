@@ -8,7 +8,6 @@ import {
   FalaiModelMetadataStatus,
   type ImageModelsResponse,
   ImageProviderType,
-  type OpenaiCompatibleModelsResponse,
 } from '@inkweld/index';
 import { type Meta, type StoryObj } from '@storybook/angular-vite';
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test';
@@ -104,15 +103,33 @@ const OPENAI_NAMED: DefaultTextToImageModelsResponseProvidersOpenai = {
   })),
 };
 
-/** What OpenAI lists itself, text models included. */
-const OPENAI_LISTED: OpenaiCompatibleModelsResponse = {
+/** The picture models that OpenAI lists itself. */
+const OPENAI_LISTED: ImageModelsResponse = {
+  cached: false,
+  models: ['gpt-image-2', 'gpt-image-2.6-flare', 'gpt-image-2.6-sunburst'].map(
+    id => ({ id, name: id, provider: 'openai' })
+  ),
+};
+
+/** The picture models of an Open WebUI, by the connections they come from. */
+const OPEN_WEBUI_MODELS: ImageModelsResponse = {
   cached: false,
   models: [
-    'gpt-6-luna',
-    'gpt-image-2',
-    'gpt-image-2.6-flare',
-    'gpt-image-2.6-sunburst',
-  ].map(id => ({ id, name: id })),
+    {
+      id: 'flux1-dev-fp8.safetensors',
+      name: 'flux1-dev-fp8.safetensors',
+      description: 'ComfyUI in the study',
+      provider: 'openai',
+      supportsImageInput: true,
+    },
+    {
+      id: '0f0b7a1e-5c0e-4a5e-9f43-6c1d2b7c8e90:',
+      name: 'AUTOMATIC1111',
+      description: 'AUTOMATIC1111',
+      provider: 'openai',
+      supportsImageInput: false,
+    },
+  ],
 };
 
 /** What is installed in a Stable Diffusion WebUI. */
@@ -127,6 +144,8 @@ const WEBUI_MODELS: ImageModelsResponse = {
 
 /** What the WebUI answers in the open story. */
 let webUi: unknown;
+/** What the OpenAI-compatible server answers in the open story. */
+let openAi: unknown;
 
 const opened = (
   data: Omit<ImageProfileDialogData, 'providers'>
@@ -145,6 +164,7 @@ const meta: Meta = {
   title: 'Admin/Image Profile Dialog',
   beforeEach: () => {
     webUi = WEBUI_MODELS;
+    openAi = OPENAI_LISTED;
   },
   decorators: [
     storyApp({
@@ -153,7 +173,7 @@ const meta: Meta = {
       api: {
         'GET /api/v1/ai/providers/falai/models': FAL_MODELS,
         'GET /api/v1/ai/providers/falai/models/*/metadata': FAL_METADATA,
-        'GET /api/v1/ai/providers/openai/models': OPENAI_LISTED,
+        'GET /api/v1/ai/providers/openai/image-models': () => openAi,
         'GET /api/v1/ai/providers/openrouter/image-models': apiError(
           400,
           'OpenRouter API key not configured'
@@ -220,6 +240,28 @@ export const TypedModel: Story = {
     );
     const hint = await screen.findByText(/Not in the provider's list/);
     await waitFor(() => expect(hint).toBeVisible());
+  },
+};
+
+/** An Open WebUI says where its models come from and which take images. */
+export const OpenWebUi: Story = {
+  beforeEach: () => {
+    openAi = OPEN_WEBUI_MODELS;
+  },
+  ...dialogStory(
+    ImageProfileDialogComponent,
+    opened({
+      mode: 'create',
+      ownServers: { openai: 'http://192.168.1.20:3000/api/v1' },
+    })
+  ),
+  play: async () => {
+    await chooseProvider('OpenAI Compatible');
+    await userEvent.click(screen.getByTestId('profile-model-input'));
+    const option = await screen.findByRole('option', { name: /in the study/ });
+    await waitFor(() => expect(option).toBeVisible());
+    const list = within(option.closest<HTMLElement>('[role="listbox"]')!);
+    await expect(list.getAllByRole('option')).toHaveLength(2);
   },
 };
 

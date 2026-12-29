@@ -410,6 +410,7 @@
     "apiKeyLabel": "API Key",
     "apiKeyPlaceholder": "Enter API key",
     "apiKeyAria": "API key",
+    "apiKeyHintOpenai": "For a server of your own that needs no key, such as Ollama, enter any text.",
     "apiKeyHintStableDiffusion": "Only if your WebUI asks for one. When it was started with --api-auth, enter user:password.",
     "endpointLabel": "Endpoint URL",
     "endpointPlaceholder": "http://192.168.1.20:7860",

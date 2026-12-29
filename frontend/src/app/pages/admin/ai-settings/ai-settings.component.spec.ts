@@ -252,7 +252,7 @@ describe('AdminAiSettingsComponent', () => {
           ],
         })
       ),
-      getOpenaiCompatibleModels: vi
+      getOpenaiImageModels: vi
         .fn()
         .mockReturnValue(of({ models: [], cached: false })),
     } as unknown as MockedObject<AIProvidersService>;
@@ -1181,7 +1181,7 @@ describe('AdminAiSettingsComponent', () => {
       const { Openai, Falai } = AdminImageModelProfileProvider;
 
       it('should mark the profiles whose model OpenAI no longer lists', async () => {
-        mockProvidersService.getOpenaiCompatibleModels.mockReturnValue(
+        mockProvidersService.getOpenaiImageModels.mockReturnValue(
           of({
             models: [
               { id: 'gpt-image-2.6-flare', name: 'gpt-image-2.6-flare' },
@@ -1201,20 +1201,18 @@ describe('AdminAiSettingsComponent', () => {
         ['answers with an error', throwError(() => new Error('502'))],
         ['lists nothing', of({ models: [], cached: false })],
       ])('should mark none when the provider %s', async (_, answer) => {
-        mockProvidersService.getOpenaiCompatibleModels.mockReturnValue(
+        mockProvidersService.getOpenaiImageModels.mockReturnValue(
           answer as never
         );
         const marked = await load(profile('old', Openai, 'gpt-image-1'));
-        expect(
-          mockProvidersService.getOpenaiCompatibleModels
-        ).toHaveBeenCalled();
+        expect(mockProvidersService.getOpenaiImageModels).toHaveBeenCalled();
         expect(marked).toEqual([]);
       });
 
       it('should not ask OpenAI for models that no profile needs', async () => {
         await load(profile('fal', Falai, 'fal-ai/flux/dev'));
         expect(
-          mockProvidersService.getOpenaiCompatibleModels
+          mockProvidersService.getOpenaiImageModels
         ).not.toHaveBeenCalled();
       });
     });

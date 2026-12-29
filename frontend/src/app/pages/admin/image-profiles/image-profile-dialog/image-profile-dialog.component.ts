@@ -531,22 +531,23 @@ export class ImageProfileDialogComponent {
   private async openAiModels(): Promise<ModelList> {
     const [{ models: known }, { models: listed, error }] = await Promise.all([
       this.namedModels(),
-      readList(this.aiProvidersService.getOpenaiCompatibleModels()),
+      readList(this.aiProvidersService.getOpenaiImageModels()),
     ]);
     if (listed.length === 0) {
       // Another server than OpenAI's has none of its models
       return { models: this.data.ownServers?.['openai'] ? [] : known, error };
     }
-
-    // OpenAI lists its text models as well. Other servers use names of their own.
-    const pictures = listed.filter(({ id }) => /image|dall-e/i.test(id));
-    const offered = pictures.length > 0 ? pictures : listed;
     return {
       models: [
-        ...known.filter(model => offered.some(({ id }) => id === model.id)),
-        ...offered
+        ...known.filter(model => listed.some(({ id }) => id === model.id)),
+        ...listed
           .filter(({ id }) => !known.some(model => model.id === id))
-          .map(({ id, name }) => ({ id, name, supportsImageInput: true })),
+          .map(({ id, name, description, supportsImageInput = true }) => ({
+            id,
+            name,
+            description,
+            supportsImageInput,
+          })),
       ],
     };
   }

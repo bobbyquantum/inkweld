@@ -36,7 +36,7 @@ describe('ImageProfileDialogComponent', () => {
     getDefaultTextToImageModels: ReturnType<typeof vi.fn>;
   };
   let mockAiProvidersService: {
-    getOpenaiCompatibleModels: ReturnType<typeof vi.fn>;
+    getOpenaiImageModels: ReturnType<typeof vi.fn>;
     getOpenRouterImageModels: ReturnType<typeof vi.fn>;
     getFalaiModels: ReturnType<typeof vi.fn>;
     getWorkersAiImageModels: ReturnType<typeof vi.fn>;
@@ -121,11 +121,9 @@ describe('ImageProfileDialogComponent', () => {
       provider: m.provider,
     }));
     mockAiProvidersService = {
-      getOpenaiCompatibleModels: vi
+      getOpenaiImageModels: vi
         .fn()
-        .mockReturnValue(
-          listedModels('gpt-6-luna', 'gpt-image-2', 'gpt-image-2.6-flare')
-        ),
+        .mockReturnValue(listedModels('gpt-image-2', 'gpt-image-2.6-flare')),
       getOpenRouterImageModels: vi
         .fn()
         .mockReturnValue(of({ models: mockImageModels, cached: false })),
@@ -604,11 +602,7 @@ describe('ImageProfileDialogComponent', () => {
       ['falai', 'getFalaiModels', []],
       ['workersai', 'getWorkersAiImageModels', []],
       // Its models are known by name
-      [
-        'openai',
-        'getOpenaiCompatibleModels',
-        OPENAI_MODELS.map(({ id }) => id),
-      ],
+      ['openai', 'getOpenaiImageModels', OPENAI_MODELS.map(({ id }) => id)],
     ] as const)('should say why for %s', async (provider, list, ids) => {
       mockAiProvidersService[list].mockReturnValue(
         answered('It answered 401 Unauthorized.')
@@ -674,7 +668,7 @@ describe('ImageProfileDialogComponent', () => {
       });
 
       it("should not offer OpenAI's models in its place", async () => {
-        mockAiProvidersService.getOpenaiCompatibleModels.mockReturnValue(
+        mockAiProvidersService.getOpenaiImageModels.mockReturnValue(
           answered('The server answered 404 Not Found.')
         );
         await choose('openai');
@@ -687,7 +681,7 @@ describe('ImageProfileDialogComponent', () => {
       });
 
       it('should be no problem when it only has none', async () => {
-        mockAiProvidersService.getOpenaiCompatibleModels.mockReturnValue(
+        mockAiProvidersService.getOpenaiImageModels.mockReturnValue(
           listedModels()
         );
         await choose('openai');
@@ -743,7 +737,7 @@ describe('ImageProfileDialogComponent', () => {
     it('should offer the picture models that OpenAI lists now, named ones first', async () => {
       await component.loadModelsForProvider();
 
-      // Without the text model, and without the named one that isn't listed
+      // Without the named one that isn't listed
       expect(component.availableModels()).toEqual([
         {
           id: 'gpt-image-2.6-flare',
@@ -755,12 +749,26 @@ describe('ImageProfileDialogComponent', () => {
       ]);
     });
 
-    it('should offer everything when no name says that it makes pictures', async () => {
-      mockAiProvidersService.getOpenaiCompatibleModels.mockReturnValue(
-        listedModels('flux.1-schnell', 'llama-5')
+    it('should take over what Open WebUI says about its models', async () => {
+      const laptop = {
+        id: 'laptop:flux-dev',
+        name: 'flux-dev',
+        description: 'The laptop',
+        supportsImageInput: false,
+      };
+      mockAiProvidersService.getOpenaiImageModels.mockReturnValue(
+        of({ models: [{ ...laptop, provider: 'openai' }], cached: false })
       );
+      component.onProviderChange();
       await component.loadModelsForProvider();
-      expect(offered()).toEqual(['flux.1-schnell', 'llama-5']);
+      expect(component.availableModels()).toEqual([laptop]);
+
+      component.selectModel(laptop.id);
+      expect(component.model()).toMatchObject({
+        name: 'flux-dev',
+        modelId: laptop.id,
+        supportsImageInput: false,
+      });
     });
 
     it.each([
@@ -770,9 +778,7 @@ describe('ImageProfileDialogComponent', () => {
       'should offer the named models when the server %s',
       async (_, answer) => {
         vi.spyOn(console, 'error').mockImplementation(() => undefined);
-        mockAiProvidersService.getOpenaiCompatibleModels.mockReturnValue(
-          answer
-        );
+        mockAiProvidersService.getOpenaiImageModels.mockReturnValue(answer);
         await component.loadModelsForProvider();
         expect(offered()).toEqual(OPENAI_MODELS.map(({ id }) => id));
       }

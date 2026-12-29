@@ -377,6 +377,16 @@ describe('AI provider settings', () => {
       expect(asked).toHaveLength(2);
     });
 
+    it('of OpenAI are read once, for texts and for images', async () => {
+      // A key that no other test has asked OpenAI with
+      await configService.set(db, 'AI_OPENAI_API_KEY', TEST_API_KEYS.GENERIC);
+
+      await models('openai/image-models');
+      await models('openai/models');
+
+      expect(asked.map(({ url }) => url)).toEqual(['https://api.openai.com/v1/models']);
+    });
+
     it('are gone with the key', async () => {
       await configService.set(db, 'AI_OPENROUTER_API_KEY', TEST_API_KEYS.GENERIC);
       expect(await models('openrouter/models')).toEqual([200, 'model of openrouter.ai']);
@@ -531,6 +541,141 @@ describe('AI provider settings', () => {
           lastUpdated: expect.any(String),
         },
       ]);
+    });
+  });
+
+  describe('the image models of an OpenAI-compatible server', () => {
+    let asked: string[];
+    let answers: Record<string, () => Response | Promise<Response>>;
+    let own: ReturnType<typeof Bun.serve>;
+
+    beforeEach(async () => {
+      asked = [];
+      answers = {};
+      own = Bun.serve({
+        port: 0,
+        fetch: ({ url }) => {
+          const path = new URL(url).pathname;
+          asked.push(path);
+          return answers[path]?.() ?? new Response('404 page not found', { status: 404 });
+        },
+      });
+      await configService.set(db, 'AI_OPENAI_API_KEY', TEST_API_KEYS.OPENAI);
+      await configService.set(db, 'AI_OPENAI_ENDPOINT', `${own.url.origin}/v1/`);
+    });
+
+    afterEach(() => own.stop(true));
+
+    const list = async (client = admin) => {
+      const { response, json } = await client.request('/api/v1/ai/providers/openai/image-models');
+      return [response.status, await json()];
+    };
+
+    /** The models that are listed, or the reason why none are. */
+    const listed = async () => {
+      const [, { models, error }] = (await list()) as [
+        number,
+        { models?: object[]; error?: string },
+      ];
+      return models?.map((model) => ({ ...model, provider: undefined })) ?? error;
+    };
+
+    /** A model in Open WebUI's list. */
+    const model = (connection: string, id: string, can: object = {}) => ({
+      id: `${connection}:${id}`,
+      name: id || `The ${connection}`,
+      model: id,
+      connection_id: connection,
+      connection_name: `The ${connection}`,
+      image_generation: true,
+      image_edit: false,
+      ...can,
+    });
+
+    it('are those that Open WebUI has besides its chat models', async () => {
+      answers['/v1/models'] = () => Response.json({ data: [{ id: 'llama3.1:8b' }] });
+      answers['/v1/images/models'] = () =>
+        Response.json([
+          model('tower', 'flux-dev'),
+          model('laptop', 'flux-dev', { image_edit: true }),
+          model('old', ''),
+          model('tower', 'retouch', { image_generation: false, image_edit: true }),
+        ]);
+
+      const provider = 'openai';
+      expect(await list()).toEqual([
+        200,
+        {
+          models: [
+            // Its own ID is enough for the first one. The next needs the connection's as well.
+            {
+              id: 'flux-dev',
+              name: 'flux-dev',
+              description: 'The tower',
+              supportsImageInput: false,
+            },
+            {
+              id: 'laptop:flux-dev',
+              name: 'flux-dev',
+              description: 'The laptop',
+              supportsImageInput: true,
+            },
+            { id: 'old:', name: 'The old', description: 'The old', supportsImageInput: false },
+          ].map((entry) => ({ ...entry, provider })),
+          cached: false,
+          lastUpdated: expect.any(String),
+        },
+      ]);
+      expect(asked).toEqual(['/v1/images/models']);
+    });
+
+    it('are those of an older Open WebUI, which only gives names', async () => {
+      const models = [{ id: 'sd_xl_base_1.0.safetensors', name: 'SDXL' }];
+      answers['/v1/images/models'] = () => Response.json(models);
+
+      expect(await listed()).toEqual(models);
+    });
+
+    it('have a reason when Open WebUI offers none', async () => {
+      answers['/v1/models'] = () => Response.json({ data: [{ id: 'llama3.1:8b' }] });
+      answers['/v1/images/models'] = () => Response.json([]);
+
+      expect(await listed()).toBe(
+        'The server offers no models for images to the account of this API key, or image generation is off there.'
+      );
+    });
+
+    it.each([
+      ['refuses', () => new Response('404 page not found', { status: 404 })],
+      ['answers politely', () => Response.json({ error: 'Unexpected endpoint' })],
+      ['shows a page', () => new Response('<h1>Hello</h1>')],
+    ])('are looked for among all others when the server %s', async (_how, answer) => {
+      answers['/v1/images/models'] = answer;
+      const ids = ['llama3.1:8b', 'my-flux'];
+      answers['/v1/models'] = () => Response.json({ data: ids.map((id) => ({ id })) });
+      expect(await listed()).toEqual(ids.map((id) => ({ id, name: id })));
+
+      ids.push('gpt-image-9');
+      expect(await listed()).toEqual([{ id: 'gpt-image-9', name: 'gpt-image-9' }]);
+    });
+
+    it('have a reason after one look at a silent server', async () => {
+      const timeout = AbortSignal.timeout.bind(AbortSignal);
+      const timeoutSpy = spyOn(AbortSignal, 'timeout').mockImplementation((ms) => timeout(ms / 50));
+      answers['/v1/images/models'] = () => new Promise(() => {});
+      try {
+        expect(await listed()).toBe('The server gave no answer within 5 seconds.');
+        expect(asked).toEqual(['/v1/images/models']);
+      } finally {
+        timeoutSpy.mockRestore();
+      }
+    });
+
+    it('are for administrators, and need the key', async () => {
+      expect((await list(writer))[0]).toBe(403);
+      await configService.delete(db, 'AI_OPENAI_API_KEY');
+      expect((await list())[0]).toBe(400);
+      expect(asked).toEqual([]);
     });
   });
 

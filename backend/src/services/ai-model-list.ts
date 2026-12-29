@@ -88,3 +88,72 @@ export async function fetchModelList<T>(
   listLog.error('No list of models in the answer', { service });
   throw new ModelListError(`${service} answered without a list of models.`);
 }
+
+/** A picture model in Open WebUI's list. Its older versions name only `id` and `name`. */
+interface OpenWebUiImageModel {
+  /** The connection's ID, a colon and the model's own ID */
+  id: string;
+  name: string;
+  /** The model's own ID. Empty for a connection without a list of models. */
+  model?: string;
+  connection_name?: string;
+  image_generation?: boolean;
+  image_edit?: boolean;
+}
+
+/** What a server has at the address where Open WebUI lists its picture models. */
+async function askOpenWebUi(
+  service: string,
+  url: string,
+  headers: Record<string, string>
+): Promise<OpenWebUiImageModel[] | undefined> {
+  try {
+    const response = await fetch(url, { headers, signal: AbortSignal.timeout(TIMEOUT_MS) });
+    const answer: unknown = response.ok ? await response.json() : undefined;
+    return Array.isArray(answer) ? answer : undefined;
+  } catch (error) {
+    // Asking a silent server for its other list would take as long again
+    if (error instanceof Error && error.name === 'TimeoutError') {
+      throw missingList(service, error, TIMEOUT_MS);
+    }
+    return undefined;
+  }
+}
+
+/**
+ * The ID to ask Open WebUI for. A model's own ID is enough for the first
+ * connection that has it, and tells people more than the connection's.
+ */
+function openWebUiId({ id, model }: OpenWebUiImageModel, listed: OpenWebUiImageModel[]): string {
+  const first = listed.find((other) => other.model === model);
+  return model && first?.id === id ? model : id;
+}
+
+/**
+ * The picture models of an Open WebUI, which its list of models leaves out.
+ * `endpoint` is the address of a server with OpenAI's API.
+ *
+ * @returns undefined when the server isn't an Open WebUI
+ * @throws {ModelListError} when it gives no answer, or has no such model for the account
+ */
+export async function fetchOpenWebUiImageModels(
+  service: string,
+  endpoint: string,
+  headers: Record<string, string>
+) {
+  const listed = await askOpenWebUi(service, `${endpoint}/images/models`, headers);
+  if (!listed) return undefined;
+
+  const models = listed.filter(({ image_generation }) => image_generation !== false);
+  if (models.length === 0) {
+    throw new ModelListError(
+      `${service} offers no models for images to the account of this API key, or image generation is off there.`
+    );
+  }
+  return models.map((model) => ({
+    id: openWebUiId(model, listed),
+    name: model.name || model.id,
+    description: model.connection_name,
+    supportsImageInput: model.image_edit,
+  }));
+}
