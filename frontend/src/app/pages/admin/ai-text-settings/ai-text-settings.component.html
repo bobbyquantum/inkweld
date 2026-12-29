@@ -147,7 +147,8 @@
               <mat-select
                 [value]="lintModel()"
                 (selectionChange)="saveLintModel($event.value)"
-                (opened)="lintModelSearch.set('')"
+                (openedChange)="lintModelSearch.set('')"
+                data-testid="lint-model-select"
                 [disabled]="isSaving()">
                 <div class="model-search-container">
                   <mat-icon>search</mat-icon>
@@ -173,9 +174,31 @@
                   }
                 </div>
                 <mat-divider></mat-divider>
-                <mat-option value="">{{
-                  'admin.aiText.useDefault' | transloco
-                }}</mat-option>
+                <mat-option value="">
+                  @if (defaultLintModel(); as model) {
+                    {{
+                      'admin.aiText.useDefaultModel'
+                        | transloco: { model: model.name }
+                    }}
+                    @if (isMissingLintModel(model.id)) {
+                      <span class="provider-badge">{{
+                        'admin.aiText.notInList' | transloco
+                      }}</span>
+                    }
+                  } @else {
+                    {{ 'admin.aiText.useDefault' | transloco }}
+                  }
+                </mat-option>
+                @if (unlistedLintModel(); as model) {
+                  <mat-option [value]="model">
+                    {{ model }}
+                    @if (isMissingLintModel(model)) {
+                      <span class="provider-badge">{{
+                        'admin.aiText.notInList' | transloco
+                      }}</span>
+                    }
+                  </mat-option>
+                }
                 @for (model of filteredLintModels(); track model.id) {
                   <mat-option [value]="model.id">
                     {{ model.name }}
@@ -183,10 +206,19 @@
                   </mat-option>
                 } @empty {
                   <mat-option disabled class="no-results-option">
-                    {{
-                      'admin.aiText.noModelsMatch'
-                        | transloco: { query: lintModelSearch() }
-                    }}
+                    @if (lintModelSearch()) {
+                      {{
+                        'admin.aiText.noModelsMatch'
+                          | transloco: { query: lintModelSearch() }
+                      }}
+                    } @else {
+                      {{ 'admin.aiText.noModelsWithoutKey' | transloco }}
+                    }
+                  </mat-option>
+                }
+                @if (typedLintModel(); as model) {
+                  <mat-option [value]="model" data-testid="lint-model-typed">
+                    {{ 'admin.aiText.useTypedModel' | transloco: { model } }}
                   </mat-option>
                 }
               </mat-select>

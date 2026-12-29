@@ -25,6 +25,7 @@ import {
   WebAuthnAbortService,
 } from '@simplewebauthn/browser';
 import { appUrl } from '@utils/app-base';
+import { takeReturnUrlForNewProfile } from '@utils/return-url';
 import { firstValueFrom } from 'rxjs';
 
 import { REQUEST_AUTH_TOKEN } from '../../interceptors/auth.interceptor';
@@ -253,7 +254,7 @@ export class PasskeyService {
     if (!bound.forkedFrom) return;
     this.authTokenService.moveToken(bound.forkedFrom, bound.config.id);
     if (reloadOnProfileChange) {
-      globalThis.location.assign(appUrl('/'));
+      globalThis.location.assign(appUrl(takeReturnUrlForNewProfile()));
     }
   }
 

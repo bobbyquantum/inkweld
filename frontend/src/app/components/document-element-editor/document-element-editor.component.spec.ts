@@ -46,6 +46,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
 import { DocumentSyncState } from '../../models/document-sync-state';
+import { AutoReviewPopoverService } from '../auto-review-panel/auto-review-popover.service';
 import { type CommentMarkAttrs } from '../comment-mark/comment-mark-schema';
 import { ElementRefService } from '../element-ref/element-ref.service';
 import { extendedSchema } from '../element-ref/extended-schema';
@@ -247,23 +248,88 @@ describe('DocumentElementEditorComponent', () => {
   });
 
   describe('auto-review suggestion clicks', () => {
-    function clickSuggestion(): AutoReviewApiService {
+    // The editor is a mock, without a text to look the words up in
+    beforeEach(() => {
+      vi.spyOn(
+        TestBed.inject(AutoReviewPopoverService),
+        'describe'
+      ).mockImplementation((_view, attrs) => ({ ...attrs, original: 'teh' }));
+    });
+
+    function clickSuggestion(suggestion = 'the'): AutoReviewApiService {
       const api = TestBed.inject(AutoReviewApiService);
       fixture.detectChanges();
       api.clickEvent.set({
-        attrs: { id: 'r1', message: 'Typo' } as never,
+        attrs: { id: 'r1', message: 'Typo', suggestion } as never,
         coords: { x: 10, y: 20 },
       });
       TestBed.tick();
       return api;
     }
 
-    it('open the suggestion', () => {
+    function box(): HTMLElement | null {
+      return (fixture.nativeElement as HTMLElement).querySelector(
+        '[data-testid="auto-review-popover"]'
+      );
+    }
+
+    it('open the suggestion, with the words it is for', () => {
       const api = clickSuggestion();
       expect(component.autoReviewPopoverAttrs()).toEqual(
-        expect.objectContaining({ id: 'r1' })
+        expect.objectContaining({ id: 'r1', original: 'teh' })
       );
       expect(api.clickEvent()).toBeNull();
+
+      fixture.detectChanges();
+      expect(
+        box()!.querySelector('[data-testid="auto-review-popover-original"]')!
+          .textContent
+      ).toBe('teh');
+    });
+
+    it.each([
+      ['accept', true],
+      ['reject', true],
+      ['accept', false],
+    ] as const)(
+      '%s it, and close the box once the server has done it (%s)',
+      async (action, done) => {
+        component.documentId = 'testuser:test-project:chapter-1';
+        const resolve = vi
+          .spyOn(TestBed.inject(AutoReviewPopoverService), 'resolve')
+          .mockResolvedValue(done);
+        clickSuggestion();
+        fixture.detectChanges();
+
+        box()!
+          .querySelector<HTMLElement>(
+            `[data-testid="auto-review-popover-${action}"]`
+          )!
+          .click();
+        await fixture.whenStable();
+        fixture.detectChanges();
+
+        expect(resolve).toHaveBeenCalledExactlyOnceWith(
+          action,
+          expect.objectContaining({ id: 'r1', suggestion: 'the' }),
+          { username: 'testuser', slug: 'test-project', docId: 'chapter-1' },
+          component.editor.view
+        );
+        expect(box() === null).toBe(done);
+      }
+    );
+
+    it('offer no Accept for a remark, which has no text to put in', () => {
+      clickSuggestion('');
+      fixture.detectChanges();
+
+      const actions = [...box()!.querySelectorAll('button')].map(
+        ({ dataset }) => dataset['testid']
+      );
+      expect(actions).toEqual([
+        'auto-review-popover-reject',
+        'auto-review-popover-close',
+      ]);
     });
 
     it('open nothing for someone who cannot accept it', () => {

@@ -130,6 +130,7 @@
     "description": "These are third-party applications that have been granted access to your projects. You can review permissions or disconnect them at any time.",
     "noApps": "No authorized applications",
     "noAppsHint": "When you authorize third-party apps to access your projects, they will appear here.",
+    "needsServer": "Connecting apps needs an Inkweld Server. Switch to a server profile to use it.",
     "connectedPrefix": "Connected {{date}}",
     "project": "project",
     "projects": "projects",

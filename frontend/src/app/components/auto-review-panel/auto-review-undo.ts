@@ -14,6 +14,7 @@ import {
 } from '@inkweld/prosemirror/schema';
 import { type Mark, type Node, type Slice } from 'prosemirror-model';
 import { type EditorState, type Transaction } from 'prosemirror-state';
+import { type EditorView } from 'prosemirror-view';
 
 /** A suggestion's text and mark as they were before it was resolved. */
 export interface CapturedSuggestion {
@@ -126,6 +127,28 @@ export function restoreSuggestion(
   return captured.current === captured.original
     ? state.tr.addMark(from, to, captured.mark)
     : state.tr.replace(from, to, captured.slice);
+}
+
+/** Why an Undo did nothing. Each has a text in `editor.autoReview.undoFailed`. */
+export type UndoFailure = 'changed' | 'early' | 'readOnly';
+
+/**
+ * Bring a resolved suggestion back in an open text. The answer is null, or
+ * what kept it from being done.
+ */
+export function undoResolved(
+  view: EditorView,
+  captured: CapturedSuggestion
+): UndoFailure | null {
+  if (!view.editable) return 'readOnly';
+  const tr = restoreSuggestion(view.state, captured);
+  if (tr?.docChanged) {
+    view.dispatch(tr);
+    return null;
+  }
+  // As long as it is marked, what the server did hasn't reached this text
+  const { id } = captured.mark.attrs as AutoReviewMarkAttrs;
+  return tr || captureSuggestion(view.state, id) ? 'early' : 'changed';
 }
 
 type Texts = Pick<CapturedSuggestion, 'before' | 'after' | 'current'>;

@@ -11,7 +11,7 @@
           appTooltipAriaLabel
           [matTooltip]="'editor.autoReview.reReview' | transloco"
           [disabled]="reviewing()"
-          (click)="onRereview()"
+          (click)="onReview()"
           data-testid="auto-review-rereview-btn">
           @if (reviewing()) {
             <mat-spinner
@@ -211,23 +211,26 @@
                   @if (canWrite()) {
                     <div class="auto-review-panel__actions">
                       @if (s.resolved === null) {
-                        <button
-                          mat-stroked-button
-                          class="auto-review-panel__accept-btn"
-                          [disabled]="processingId() === s.id"
-                          (click)="onAccept(s, $event)"
-                          data-testid="auto-review-accept-btn">
-                          @if (processingId() === s.id) {
-                            <mat-spinner
-                              diameter="16"
-                              [attr.aria-label]="
-                                'loading' | transloco
-                              "></mat-spinner>
-                          } @else {
-                            <mat-icon>check</mat-icon>
-                          }
-                          {{ 'editor.autoReview.accept' | transloco }}
-                        </button>
+                        <!-- A remark has no text to put in: the author acts on it -->
+                        @if (s.suggestion) {
+                          <button
+                            mat-stroked-button
+                            class="auto-review-panel__accept-btn"
+                            [disabled]="processingId() === s.id"
+                            (click)="onAccept(s, $event)"
+                            data-testid="auto-review-accept-btn">
+                            @if (processingId() === s.id) {
+                              <mat-spinner
+                                diameter="16"
+                                [attr.aria-label]="
+                                  'loading' | transloco
+                                "></mat-spinner>
+                            } @else {
+                              <mat-icon>check</mat-icon>
+                            }
+                            {{ 'editor.autoReview.accept' | transloco }}
+                          </button>
+                        }
                         <button
                           mat-stroked-button
                           class="auto-review-panel__reject-btn"

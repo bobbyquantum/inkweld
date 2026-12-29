@@ -1,3 +1,4 @@
+import { Location } from '@angular/common';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -21,6 +22,7 @@ import {
   StorageContextService,
 } from '@services/core/storage-context.service';
 import { appUrl } from '@utils/app-base';
+import { saveReturnUrl } from '@utils/return-url';
 
 import { ThemeService } from '../themes/theme.service';
 import { PolicyAcceptanceService } from './services/auth/policy-acceptance.service';
@@ -87,6 +89,7 @@ export class AppComponent implements OnInit {
   private readonly globalCommands = inject(GlobalCommandsService);
   private readonly globalShortcuts = inject(GlobalShortcutService);
   protected readonly router = inject(Router);
+  private readonly location = inject(Location);
 
   // Track if we ever had a real authenticated user session
   private hadRealUser = false;
@@ -235,6 +238,12 @@ export class AppComponent implements OnInit {
       const isConfigured = this.setupService.checkConfiguration();
 
       if (!isConfigured && !isCloudSyncCallback && !isPublicProject) {
+        // An application's request for access goes on once a server is set up
+        // and somebody has signed in. This redirect comes before the guard of
+        // that page, so nothing else remembers it.
+        if (currentPath.endsWith('/oauth/authorize')) {
+          saveReturnUrl(this.location.path());
+        }
         // Redirect to setup if not configured
         await this.router.navigate(['/setup']);
         return;

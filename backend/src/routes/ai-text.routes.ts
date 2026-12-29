@@ -11,6 +11,7 @@ import { requireAiEnabled } from '../utils/ai-kill-switch';
 import { configService } from '../services/config.service';
 import { logger } from '../services/logger.service';
 import { resolveImagePromptModel } from '../services/image-prompt-model';
+import { isOpenAiEndpoint } from '../services/openai-lint.service';
 import { stripTrailingSlashes } from '../utils/string-utils';
 import {
   DEFAULT_OPENAI_TEXT_MODELS,
@@ -455,7 +456,13 @@ ${body.maxLength ? 'Maximum length: approximately ' + body.maxLength + ' charact
 
 // ============================================================================
 // Provider API Helpers
+//
+// No request sets a temperature: the current models of OpenAI and Anthropic
+// answer 400 to any value but their own.
 // ============================================================================
+
+/** Enough for a long prompt and for what the model thinks before it writes it. */
+const MAX_ANSWER_TOKENS = 4000;
 
 /** A local server may load the model first. */
 const TEXT_TIMEOUT_MS = 3 * 60 * 1000;
@@ -489,8 +496,10 @@ async function callOpenAI(
         { role: 'system', content: systemPrompt },
         { role: 'user', content: userInput },
       ],
-      max_tokens: 1000,
-      temperature: 0.7,
+      // Other servers know this limit by one name or by another: none is sent
+      ...(isOpenAiEndpoint(endpoint ?? undefined) && {
+        max_completion_tokens: MAX_ANSWER_TOKENS,
+      }),
     }),
   });
 
@@ -525,8 +534,7 @@ async function callOpenRouter(
         { role: 'system', content: systemPrompt },
         { role: 'user', content: userInput },
       ],
-      max_tokens: 1000,
-      temperature: 0.7,
+      max_tokens: MAX_ANSWER_TOKENS,
     }),
   });
 
@@ -554,7 +562,7 @@ async function callAnthropic(
     },
     body: JSON.stringify({
       model,
-      max_tokens: 1000,
+      max_tokens: MAX_ANSWER_TOKENS,
       system: systemPrompt,
       messages: [{ role: 'user', content: userInput }],
     }),

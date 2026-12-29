@@ -24,6 +24,7 @@ import { configService } from '../src/services/config.service';
 import { yjsService } from '../src/services/yjs.service';
 import { projectService } from '../src/services/project.service';
 import { autoReviewRejectionService } from '../src/services/auto-review-rejection.service';
+import { autoReviewService } from '../src/services/auto-review.service';
 
 describe('Lint Review Routes', () => {
   let ownerClient: TestClient;
@@ -96,7 +97,6 @@ describe('Lint Review Routes', () => {
     isAiEnabledSpy = spyOn(openAILintService, 'isAiEnabled').mockResolvedValue(true);
     processDocSpy = spyOn(openAILintService, 'processDocument').mockResolvedValue({
       corrections: [],
-      style_recommendations: [],
       source: 'openai',
     } as never);
     getRejectionsSpy = spyOn(autoReviewRejectionService, 'getRejections').mockResolvedValue([]);
@@ -162,7 +162,6 @@ describe('Lint Review Routes', () => {
           recommendation: 'Subject-verb agreement',
         },
       ],
-      style_recommendations: [],
       source: 'openai',
     } as never);
 
@@ -178,6 +177,22 @@ describe('Lint Review Routes', () => {
     const body = (await json()) as { suggestions: unknown[]; clearedMarks: number };
     expect(body.suggestions).toBeInstanceOf(Array);
     expect(body.clearedMarks).toBeDefined();
+  });
+
+  it('should say so when the AI fails', async () => {
+    processDocSpy.mockRejectedValueOnce(new Error('Failed to process document with lint API'));
+
+    const { response, json } = await ownerClient.request(
+      `/api/v1/projects/${ownerUsername}/${projectSlug}/docs/doc-1/auto-review/review`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ style: 'general', level: 'medium' }),
+      }
+    );
+
+    expect(response.status).toBe(503);
+    expect(await json()).toEqual({ error: 'Failed to process document with lint API' });
   });
 
   it('should clear all lint marks', async () => {
@@ -207,6 +222,80 @@ describe('Lint Review Routes', () => {
     // Should return 404 since the suggestion doesn't exist
     expect(response.status).toBe(404);
   });
+
+  it('should refuse to accept a suggestion for text that has changed since', async () => {
+    const acceptSpy = spyOn(autoReviewService, 'acceptSuggestion').mockResolvedValue('changed');
+    try {
+      const { response } = await ownerClient.request(
+        `/api/v1/projects/${ownerUsername}/${projectSlug}/docs/doc-1/auto-review/accept`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ suggestionId: 'sug-1', replacement: 'test' }),
+        }
+      );
+      expect(response.status).toBe(409);
+    } finally {
+      acceptSpy.mockRestore();
+    }
+  });
+
+  it("refuses to accept a remark, which has nothing to put in the words' place", async () => {
+    const acceptSpy = spyOn(autoReviewService, 'acceptSuggestion');
+    try {
+      const { response } = await ownerClient.request(
+        `/api/v1/projects/${ownerUsername}/${projectSlug}/docs/doc-1/auto-review/accept`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ suggestionId: 'sug-1', replacement: '' }),
+        }
+      );
+      expect(response.status).toBe(400);
+      expect(acceptSpy).not.toHaveBeenCalled();
+    } finally {
+      acceptSpy.mockRestore();
+    }
+  });
+
+  it.each([
+    ['accept', { suggestionId: 'sug-1', replacement: "doesn't" }],
+    ['reject', { suggestionId: 'sug-1' }],
+  ])(
+    'tells of the changed text after an %s, even when the note for later reviews fails',
+    async (action, body) => {
+      const spies = [
+        spyOn(autoReviewService, 'getSuggestionInfo').mockResolvedValue({
+          message: 'agreement',
+          suggestion: "doesn't",
+          category: 'grammar',
+          originalText: 'dont',
+        }),
+        spyOn(autoReviewService, 'acceptSuggestion').mockResolvedValue('accepted'),
+        spyOn(autoReviewService, 'rejectSuggestion').mockResolvedValue(true),
+        spyOn(autoReviewRejectionService, 'deleteMatchingRejections').mockRejectedValue(
+          new Error('database is locked')
+        ),
+        spyOn(autoReviewRejectionService, 'addRejection').mockRejectedValue(
+          new Error('database is locked')
+        ),
+      ];
+      try {
+        const { response, json } = await ownerClient.request(
+          `/api/v1/projects/${ownerUsername}/${projectSlug}/docs/doc-1/auto-review/${action}`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body),
+          }
+        );
+        expect(response.status).toBe(200);
+        expect(await json()).toEqual({ success: true });
+      } finally {
+        for (const spy of spies) spy.mockRestore();
+      }
+    }
+  );
 
   it('should reject a suggestion', async () => {
     const { response } = await ownerClient.request(

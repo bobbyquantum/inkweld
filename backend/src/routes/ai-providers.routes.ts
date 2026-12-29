@@ -726,7 +726,7 @@ aiProvidersRoutes.openapi(getOpenaiCompatibleModelsRoute, async (c) => {
     // Normalize both OpenAI and Ollama response formats
     let models: Array<{ id: string; name: string }>;
     if (data.data && Array.isArray(data.data)) {
-      // OpenAI format: { data: [{ id: "gpt-4o", ... }] }
+      // OpenAI format: { data: [{ id: "gpt-6-luna", ... }] }
       models = data.data.map((m) => ({
         id: m.id,
         name: m.id,

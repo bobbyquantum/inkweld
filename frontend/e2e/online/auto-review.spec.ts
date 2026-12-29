@@ -16,12 +16,13 @@
  * corrections, so the full backend pipeline — Yjs mark insertion, sync,
  * accept/reject — runs for real.
  *
- * Only the online suite has the mock LLM, so the Wrangler and Docker configs
- * leave this spec out.
+ * `wrangler-setup.ts` starts the same mock, so this spec covers the Worker and
+ * its Durable Object too. The Docker config has none and leaves it out.
  */
 
 import { expect, type Page } from '@playwright/test';
 
+import { OUT_OF_CREDIT, TAKE_YOUR_TIME } from '../common/mock-llm-server';
 import { TEST_PASSWORDS } from '../common/test-credentials';
 import { test } from './fixtures';
 
@@ -214,23 +215,117 @@ test.describe('AI Auto-Review — Online Mode', () => {
     await expect(page.locator('.ProseMirror')).toContainText('This is a test.');
   });
 
-  test('rejecting from the popover keeps the text', async ({
+  test('what was typed next to a suggestion stays when it is accepted, and undone', async ({
+    authenticatedPage: page,
+  }) => {
+    await createProjectAndOpenEditor(page, `auto-review-typing-${Date.now()}`);
+    await openPanel(page);
+    await fillEditorAndReview(page, 'This are');
+    const editor = page.locator('.ProseMirror');
+    const highlight = page.getByTestId('auto-review-highlight');
+
+    await test.step('go on writing right behind the marked words', async () => {
+      await editor.click();
+      await page.keyboard.press('Control+End');
+      await page.keyboard.type(' a test of the whole paragraph.');
+      await expect(editor).toHaveText(
+        'This are a test of the whole paragraph.'
+      );
+      await expect(highlight).toHaveText('This are');
+    });
+
+    await test.step('accept: only the reviewed words are replaced', async () => {
+      await highlight.click();
+      await expect(page.getByTestId('auto-review-popover-original')).toHaveText(
+        'This are'
+      );
+      await page.getByTestId('auto-review-popover-accept').click();
+      await expectNoHighlights(page);
+      await expect(editor).toHaveText('This is a test of the whole paragraph.');
+    });
+
+    await test.step('undo in the message puts them back', async () => {
+      await page.getByRole('button', { name: 'Undo', exact: true }).click();
+      await expect(editor).toHaveText(
+        'This are a test of the whole paragraph.'
+      );
+      await expect(highlight).toHaveText('This are');
+    });
+
+    await test.step('words that were changed since are left alone', async () => {
+      // The click also puts the cursor in the middle of the marked words
+      await highlight.click();
+      await page.getByTestId('auto-review-popover-close').click();
+      await editor.focus();
+      await page.keyboard.type('new');
+      await expect(highlight).toHaveText(/^T.*new.*e$/);
+      const changed = await editor.innerText();
+
+      await highlight.click();
+      await page.getByTestId('auto-review-popover-accept').click();
+      await expect(page.getByText('Nothing was replaced')).toBeVisible();
+      await expect(editor).toHaveText(changed);
+    });
+  });
+
+  test('suggestions stay on their words while someone goes on writing', async ({
     authenticatedPage: page,
   }) => {
     await createProjectAndOpenEditor(
       page,
-      `auto-review-popover-reject-${Date.now()}`
+      `auto-review-meanwhile-${Date.now()}`
     );
     await openPanel(page);
-    await fillEditorAndReview(page, 'This are a test.');
+    const text = `This are a test. ${TAKE_YOUR_TIME}`;
+    await replaceEditorText(page, text);
+    const editor = page.locator('.ProseMirror');
+    const highlight = page.getByTestId('auto-review-highlight');
 
-    await page.getByTestId('auto-review-highlight').first().click();
-    await page.getByTestId('auto-review-popover-reject').click();
+    await test.step('write in front of the words that are being reviewed', async () => {
+      await page.getByTestId('auto-review-btn').click();
+      await expect(page.getByTestId('auto-review-panel-loading')).toBeVisible();
+      const start = { x: 1, y: 10 };
+      await editor.locator('p').first().click({ position: start });
+      await page.keyboard.type('Chapter one. ');
+      await expect(editor).toHaveText(`Chapter one. ${text}`);
+      await expect(highlight).toHaveText('This are');
+    });
+
+    await test.step('accept: the reviewed words are replaced', async () => {
+      await highlight.click();
+      await page.getByTestId('auto-review-popover-accept').click();
+      await expectNoHighlights(page);
+      await expect(editor).toHaveText(
+        `Chapter one. This is a test. ${TAKE_YOUR_TIME}`
+      );
+    });
+  });
+
+  test("a remark can't be accepted, and rejecting it keeps the text", async ({
+    authenticatedPage: page,
+  }) => {
+    await createProjectAndOpenEditor(page, `auto-review-remark-${Date.now()}`);
+    await openPanel(page);
+    await fillEditorAndReview(page, 'He was sad.');
+
+    await test.step('in the panel', async () => {
+      await page.getByTestId('auto-review-panel-suggestion').click();
+      await expect(page.getByTestId('auto-review-reject-btn')).toBeVisible();
+      await expect(page.getByTestId('auto-review-accept-btn')).toHaveCount(0);
+    });
+
+    await test.step('in the popover', async () => {
+      await page.getByTestId('auto-review-highlight').click();
+      const popover = page.getByTestId('auto-review-popover');
+      await expect(popover).toContainText('This tells the reader');
+      await expect(page.getByTestId('auto-review-popover-accept')).toHaveCount(
+        0
+      );
+      await page.getByTestId('auto-review-popover-reject').click();
+    });
 
     await expectNoHighlights(page);
-    await expect(page.locator('.ProseMirror')).toContainText(
-      'This are a test.'
-    );
+    await expect(page.locator('.ProseMirror')).toHaveText('He was sad.');
   });
 
   test('a second review replaces the marks, and dismissing removes them', async ({
@@ -262,6 +357,40 @@ test.describe('AI Auto-Review — Online Mode', () => {
       await page.getByTestId('auto-review-dismiss-header-btn').click();
       await expectNoHighlights(page);
       await expect(page.getByTestId('auto-review-panel-form')).toBeVisible();
+    });
+  });
+
+  test('a review that fails says so, and keeps the open suggestions', async ({
+    authenticatedPage: page,
+  }) => {
+    await createProjectAndOpenEditor(page, `auto-review-fails-${Date.now()}`);
+    await openPanel(page);
+    const failure = page.getByText("The review couldn't be run");
+
+    await test.step('the first review', async () => {
+      await replaceEditorText(page, OUT_OF_CREDIT);
+      await page.getByTestId('auto-review-btn').click();
+      await expect(failure).toBeVisible();
+      await expect(page.getByTestId('auto-review-panel-form')).toBeVisible();
+      await page.getByRole('button', { name: 'Dismiss' }).click();
+      await expect(failure).not.toBeVisible();
+    });
+
+    await test.step('a later one', async () => {
+      await fillEditorAndReview(page, 'This are a test.');
+      const highlight = page.getByTestId('auto-review-highlight');
+      const id = await highlight.getAttribute('data-auto-review-id');
+      await page.locator('.ProseMirror').click();
+      await page.keyboard.press('Control+End');
+      await page.keyboard.type(` ${OUT_OF_CREDIT}`);
+
+      await page.getByTestId('auto-review-rereview-btn').click();
+      await expect(failure).toBeVisible();
+      await expect(highlight).toHaveText('This are');
+      await expect(highlight).toHaveAttribute('data-auto-review-id', id!);
+      await expect(
+        page.getByTestId('auto-review-panel-suggestion')
+      ).toHaveCount(1);
     });
   });
 

@@ -8,6 +8,7 @@ import {
 import { isLocalOrCloudMode } from '@services/core/storage-context.service';
 import { saveReturnUrl } from '@utils/return-url';
 
+import { AuthTokenService } from '../services/auth/auth-token.service';
 import { SetupService } from '../services/core/setup.service';
 import { UnifiedUserService } from '../services/user/unified-user.service';
 
@@ -27,6 +28,7 @@ export const authGuard: CanActivateFn = async (
   const router = inject(Router);
   const setupService = inject(SetupService);
   const unifiedUserService = inject(UnifiedUserService);
+  const authTokenService = inject(AuthTokenService);
 
   // Whose session it is, so that the page is only given back to them
   let username: string | null = null;
@@ -43,9 +45,6 @@ export const authGuard: CanActivateFn = async (
   // Check if app is configured first
   const isConfigured = setupService.checkConfiguration();
   if (!isConfigured) {
-    // Whoever sets up a server and signs in goes on to the page they opened,
-    // such as an application's request for access
-    if (state.url && state.url !== '/') saveReturnUrl(state.url);
     return router.createUrlTree(['/setup']);
   }
 
@@ -64,7 +63,9 @@ export const authGuard: CanActivateFn = async (
   if (mode === 'server') {
     // Read now: initialize() forgets the user of an expired session
     username = await signedInUsername(unifiedUserService);
-    if (!username) {
+    // A session without a known user is one that has just moved to a profile
+    // of its own; it still counts
+    if (!username && !authTokenService.hasToken()) {
       // Nobody was signed in: go to the home page, which offers the login
       return redirectToHome();
     }

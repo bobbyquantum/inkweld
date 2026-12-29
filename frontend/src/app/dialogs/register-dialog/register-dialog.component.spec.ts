@@ -15,6 +15,7 @@ import { PasskeyError, PasskeyService } from '@services/auth/passkey.service';
 import { SetupService } from '@services/core/setup.service';
 import { SystemConfigService } from '@services/core/system-config.service';
 import { UserService } from '@services/user/user.service';
+import { saveReturnUrl } from '@utils/return-url';
 import { of } from 'rxjs';
 import {
   beforeEach,
@@ -187,6 +188,24 @@ describe('RegisterDialogComponent', () => {
         },
       });
     });
+  });
+
+  it('goes back to the page that asked for a sign-in', async () => {
+    saveReturnUrl('/oauth/authorize?client_id=app');
+    const navigateByUrl = vi
+      .spyOn(router, 'navigateByUrl')
+      .mockResolvedValue(true);
+
+    await component.onRegistered({
+      user: { id: '1', username: 'testuser', enabled: true },
+      token: 'test-token',
+      requiresApproval: false,
+    });
+
+    expect(navigateByUrl).toHaveBeenCalledWith(
+      '/oauth/authorize?client_id=app'
+    );
+    expect(router.navigate).not.toHaveBeenCalled();
   });
 
   describe('onRegistrationError', () => {

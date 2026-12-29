@@ -959,7 +959,9 @@ AI_TEXT_ENABLED=true   # AI review and image prompt optimisation
 ```
 
 `OPENAI_API_BASE` points the OpenAI provider at an OpenAI-compatible endpoint
-(default `https://api.openai.com/v1`).
+(default `https://api.openai.com/v1`). For AI review, choose one of that
+endpoint's models as well (`AI_TEXT_LINT_MODEL`, or **Admin → AI Text**): the
+default is a model of OpenAI.
 
 Other providers (OpenRouter, Anthropic, Fal.ai, Stable Diffusion, ComfyUI, Cloudflare
 Workers AI) and the model lists are easiest to set up in **Admin → AI
@@ -1123,10 +1125,10 @@ wrangler secret put SESSION_SECRET --env production
 | `AI_IMAGE_*_MODELS`                                                 | -                                   | JSON array of models offered per provider (empty = built-in list)                                                                                           |
 | `AI_IMAGE_CUSTOM_SIZES`                                             | -                                   | JSON array of custom image size profiles                                                                                                                    |
 | `AI_TEXT_ENABLED`                                                   | `false`                             | Enable text AI features (AI review, prompt optimisation)                                                                                                    |
-| `AI_TEXT_DEFAULT_PROVIDER`                                          | `openai`                            | `openai`, `openrouter` or `anthropic`                                                                                                                       |
-| `AI_TEXT_LINT_MODEL`                                                | -                                   | Model used for AI review                                                                                                                                    |
+| `AI_TEXT_DEFAULT_PROVIDER`                                          | `openai`                            | `openai`, `openrouter` or `anthropic`: runs AI review                                                                                                       |
+| `AI_TEXT_LINT_MODEL`                                                | -                                   | Model of the default provider used for AI review (empty = a small model of that provider)                                                                   |
 | `AI_TEXT_LINT_PROMPT`                                               | -                                   | Custom system prompt for AI review                                                                                                                          |
-| `AI_TEXT_IMAGE_PROMPT_MODEL`                                        | -                                   | Model used to optimise image prompts                                                                                                                        |
+| `AI_TEXT_IMAGE_PROMPT_MODEL`                                        | -                                   | Model used to optimise image prompts (empty = a small model of the default provider, or the Auto-Review model of your own server)                           |
 | `AI_TEXT_IMAGE_PROMPT_TEMPLATE`                                     | -                                   | Custom system prompt for image prompt optimisation                                                                                                          |
 | `AI_TEXT_OPENAI_ENABLED / _OPENROUTER_ENABLED / _ANTHROPIC_ENABLED` | `false`                             | Enable each text provider                                                                                                                                   |
 | `AI_TEXT_*_MODELS`                                                  | -                                   | JSON array of text models offered per provider                                                                                                              |

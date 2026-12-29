@@ -9,6 +9,7 @@ import {
   AUTO_REVIEW_MARK_NAME,
   type AutoReviewMarkAttrs,
 } from '@inkweld/prosemirror/schema';
+import { type Mark, type ResolvedPos } from 'prosemirror-model';
 import { Plugin, PluginKey } from 'prosemirror-state';
 import { type EditorView } from 'prosemirror-view';
 
@@ -25,6 +26,30 @@ export interface AutoReviewPluginCallbacks {
     attrs: AutoReviewMarkAttrs,
     coords: { x: number; y: number }
   ) => void;
+}
+
+/**
+ * The suggestion on the text that was clicked, if any. A click on the outer
+ * half of its first or last letter falls next to that letter, where the mark
+ * has ended, so the highlight under the pointer decides.
+ */
+function clickedSuggestion(
+  $pos: ResolvedPos,
+  event: MouseEvent
+): Mark | undefined {
+  const highlight =
+    event.target instanceof Element
+      ? event.target.closest<HTMLElement>('[data-auto-review-id]')
+      : null;
+  const id = highlight?.dataset['autoReviewId'];
+  const marks = id
+    ? [$pos.nodeBefore, $pos.nodeAfter].flatMap(node => node?.marks ?? [])
+    : $pos.marks();
+  return marks.find(
+    mark =>
+      mark.type.name === AUTO_REVIEW_MARK_NAME &&
+      (!id || mark.attrs['id'] === id)
+  );
 }
 
 export function createAutoReviewPlugin(
@@ -50,12 +75,7 @@ export function createAutoReviewPlugin(
     props: {
       handleClick(view: EditorView, pos: number, event: MouseEvent): boolean {
         const { state } = view;
-        const $pos = state.doc.resolve(pos);
-        const markType = state.schema.marks[AUTO_REVIEW_MARK_NAME];
-        if (!markType) return false;
-
-        const marks = $pos.marks();
-        const reviewMark = marks.find(m => m.type === markType);
+        const reviewMark = clickedSuggestion(state.doc.resolve(pos), event);
 
         if (reviewMark) {
           const attrs = reviewMark.attrs as AutoReviewMarkAttrs;

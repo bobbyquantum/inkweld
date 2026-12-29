@@ -66,6 +66,33 @@ interface UnifiedModel {
   costTier?: number;
 }
 
+/** A model as the drop-down lists show it. */
+interface OfferedModel {
+  id: string;
+  name: string;
+  provider: string;
+}
+
+/** The provider that the server asks for a stored setting: anything unknown means OpenAI. */
+function asTextProvider(provider: string): TextProvider {
+  return provider === 'openrouter' || provider === 'anthropic'
+    ? provider
+    : 'openai';
+}
+
+function matchingModels(
+  models: OfferedModel[],
+  searchText: string
+): OfferedModel[] {
+  const search = searchText.toLowerCase().trim();
+  if (!search) return models;
+  return models.filter(model =>
+    [model.name, model.id, model.provider].some(text =>
+      text.toLowerCase().includes(search)
+    )
+  );
+}
+
 import { settleToggle } from '@utils/settle-toggle';
 
 @Component({
@@ -261,80 +288,98 @@ export class AdminAiTextSettingsComponent implements OnInit {
       .sort((a, b) => a.providerName.localeCompare(b.providerName));
   });
 
-  // Computed: available models for lint and image prompt dropdowns
-  // Shows all models from providers that have API keys configured
-  readonly availableModels = computed(() => {
-    const models: { id: string; name: string; provider: string }[] = [];
+  /**
+   * The models of each provider that has an API key: its live list when it
+   * could be fetched (OpenAI, Ollama, LM Studio, OpenRouter), else the
+   * built-in one.
+   */
+  private readonly offeredModels = computed<
+    Record<TextProvider, OfferedModel[]>
+  >(() => {
+    const offered = (
+      hasApiKey: boolean,
+      provider: string,
+      models: { id: string; name: string }[]
+    ): OfferedModel[] =>
+      hasApiKey ? models.map(({ id, name }) => ({ id, name, provider })) : [];
+    const liveOpenai = this.dynamicOpenaiModels();
+    const liveOpenrouter = this.dynamicOpenrouterModels();
 
-    if (this.openaiConfig().hasApiKey) {
-      // Use dynamic models from the configured endpoint (Ollama, LM Studio,
-      // OpenAI API) when available, falling back to the static stored list.
-      const dynamicModels = this.dynamicOpenaiModels();
-      if (dynamicModels.length > 0) {
-        dynamicModels.forEach(m =>
-          models.push({ id: m.id, name: m.name, provider: 'OpenAI Compatible' })
-        );
-      } else {
-        this.openaiModels().forEach(m =>
-          models.push({ id: m.id, name: m.name, provider: 'OpenAI Compatible' })
-        );
-      }
-    }
-
-    if (this.openrouterConfig().hasApiKey) {
-      // Use dynamic models if available, fall back to static models
-      const dynamicModels = this.dynamicOpenrouterModels();
-      if (dynamicModels.length > 0) {
-        dynamicModels.forEach(m =>
-          models.push({ id: m.id, name: m.name, provider: 'OpenRouter' })
-        );
-      } else {
-        this.openrouterModels().forEach(m =>
-          models.push({ id: m.id, name: m.name, provider: 'OpenRouter' })
-        );
-      }
-    }
-
-    if (this.anthropicConfig().hasApiKey) {
-      this.anthropicModels().forEach(m =>
-        models.push({ id: m.id, name: m.name, provider: 'Anthropic' })
-      );
-    }
-
-    return models;
+    return {
+      openai: offered(
+        this.openaiConfig().hasApiKey,
+        'OpenAI Compatible',
+        liveOpenai.length > 0 ? liveOpenai : this.openaiModels()
+      ),
+      openrouter: offered(
+        this.openrouterConfig().hasApiKey,
+        'OpenRouter',
+        liveOpenrouter.length > 0 ? liveOpenrouter : this.openrouterModels()
+      ),
+      anthropic: offered(
+        this.anthropicConfig().hasApiKey,
+        'Anthropic',
+        this.anthropicModels()
+      ),
+    };
   });
+
+  // Computed: every model of a provider with an API key, for the image prompts
+  readonly availableModels = computed(() => {
+    const { openai, openrouter, anthropic } = this.offeredModels();
+    return [...openai, ...openrouter, ...anthropic];
+  });
+
+  /** Documents are reviewed by the default provider, which knows only its own models. */
+  private readonly lintModels = computed(
+    () => this.offeredModels()[asTextProvider(this.defaultProvider())]
+  );
+
+  /** The model that "Use Default" stands for: the first one of the built-in list. */
+  readonly defaultLintModel = computed<{ id: string; name: string } | null>(
+    () =>
+      this.getDefaultModelsForProvider(
+        asTextProvider(this.defaultProvider())
+      )[0] ?? null
+  );
 
   // Search filters for model dropdowns
   readonly lintModelSearch = signal('');
   readonly imagePromptModelSearch = signal('');
 
   // Filtered models for lint dropdown
-  readonly filteredLintModels = computed(() => {
-    const search = this.lintModelSearch().toLowerCase().trim();
-    if (!search) {
-      return this.availableModels();
-    }
-    return this.availableModels().filter(
-      m =>
-        m.name.toLowerCase().includes(search) ||
-        m.id.toLowerCase().includes(search) ||
-        m.provider.toLowerCase().includes(search)
-    );
+  readonly filteredLintModels = computed(() =>
+    matchingModels(this.lintModels(), this.lintModelSearch())
+  );
+
+  /**
+   * A model ID typed into the search field that isn't on the list. Providers
+   * bring out new models faster than the built-in lists can follow.
+   */
+  readonly typedLintModel = computed(() => {
+    const typed = this.lintModelSearch().trim();
+    return this.isListedLintModel(typed) ? '' : typed;
+  });
+
+  /** The chosen model when the list doesn't hold it: typed by hand, or withdrawn since. */
+  readonly unlistedLintModel = computed(() => {
+    const chosen = this.lintModel();
+    return this.isListedLintModel(chosen) ? '' : chosen;
   });
 
   // Filtered models for image prompt dropdown
-  readonly filteredImagePromptModels = computed(() => {
-    const search = this.imagePromptModelSearch().toLowerCase().trim();
-    if (!search) {
-      return this.availableModels();
-    }
-    return this.availableModels().filter(
-      m =>
-        m.name.toLowerCase().includes(search) ||
-        m.id.toLowerCase().includes(search) ||
-        m.provider.toLowerCase().includes(search)
-    );
-  });
+  readonly filteredImagePromptModels = computed(() =>
+    matchingModels(this.availableModels(), this.imagePromptModelSearch())
+  );
+
+  /** Whether the provider is known not to offer a model. Without a key nothing is known. */
+  isMissingLintModel(id: string): boolean {
+    return this.lintModels().length > 0 && !this.isListedLintModel(id);
+  }
+
+  private isListedLintModel(id: string): boolean {
+    return this.lintModels().some(model => model.id === id);
+  }
 
   ngOnInit(): void {
     void this.loadConfig();
@@ -546,8 +591,18 @@ export class AdminAiTextSettingsComponent implements OnInit {
     try {
       await this.configService.setConfig('AI_TEXT_DEFAULT_PROVIDER', provider);
       this.defaultProvider.set(provider);
+      // The new provider doesn't know a model that was chosen for the old one.
+      const resetModel = this.unlistedLintModel() !== '';
+      if (resetModel) {
+        await this.configService.setConfig('AI_TEXT_LINT_MODEL', '');
+        this.lintModel.set('');
+      }
       this.showSuccess(
-        this.transloco.translate('admin.aiText.defaultProviderSaved')
+        this.transloco.translate(
+          resetModel
+            ? 'admin.aiText.defaultProviderSavedModelReset'
+            : 'admin.aiText.defaultProviderSaved'
+        )
       );
     } catch {
       this.showError(this.transloco.translate('admin.settings.saveFailed'));

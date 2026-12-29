@@ -806,6 +806,8 @@
     gap: 4px;
     font-size: 12px;
     flex-wrap: wrap;
+    max-height: 30vh;
+    overflow-y: auto;
   }
 
   &__original {

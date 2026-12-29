@@ -51,6 +51,7 @@ import { type Subscription } from 'rxjs';
 
 import {
   clearFormatting,
+  insertBlock,
   insertHorizontalRule,
   selectFirstCell,
   setTextStyle,
@@ -793,7 +794,8 @@ export class EditorToolbarComponent implements AfterViewInit, OnDestroy {
       Array.from({ length: rows }, (_, i) => buildRow(i === 0))
     );
 
-    const tr = state.tr.replaceSelectionWith(table);
+    const tr = state.tr;
+    insertBlock(tr, table);
 
     // A table that ends the document is a dead end: there is no inline
     // position after it, so the user cannot click or arrow past the table

@@ -12,7 +12,7 @@ export type TextProviderType = 'openai' | 'openrouter' | 'anthropic' | 'workersa
  * Information about a text generation model
  */
 export interface TextModelInfo {
-  /** Model identifier (e.g., "gpt-4o", "claude-3-sonnet") */
+  /** Model identifier (e.g., "gpt-6-luna", "claude-haiku-5-5") */
   id: string;
   /** Human-readable model name */
   name: string;

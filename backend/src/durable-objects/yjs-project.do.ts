@@ -57,6 +57,7 @@ import { parseXmlToYjsNodes } from '@inkweld/prosemirror/xml';
 import { makeD1Database, type D1DatabaseInstance } from '../db/d1';
 import { writingSessionService } from '../services/writing-session.service';
 import { activityService } from '../services/activity.service';
+import { acceptInDocument } from '../services/auto-review.service';
 import {
   elementActivityBetween,
   readElementsSnapshot,
@@ -634,6 +635,7 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
    * - GET /api/document?documentId=... - Get document Y.Map as JSON
    * - GET /api/documents?documentId=...&elementId=... - Several element docs as JSON
    * - POST /api/document?documentId=... - Apply updates to document
+   * - POST /api/accept-suggestion?documentId=... - Accept an Auto-Review suggestion
    */
   private async handleHttpApi(request: Request, url: URL): Promise<Response> {
     const path = url.pathname;
@@ -804,6 +806,8 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
         return this.handleGetDocumentState(documentId);
       case 'POST /api/document':
         return this.handleUpdateDocument(request, documentId);
+      case 'POST /api/accept-suggestion':
+        return this.handleAcceptSuggestion(request, documentId);
       case 'GET /api/stats':
         return this.handleGetStats(documentId);
       case 'GET /api/revisions':
@@ -1601,6 +1605,21 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
       status: 200,
       headers: { 'Content-Type': 'application/json' },
     });
+  }
+
+  /**
+   * POST /api/accept-suggestion {suggestionId, replacement} - Accept a
+   * suggestion of Auto-Review, unless its words have changed since. Here, on
+   * the shared document, because a Worker's copy may predate such a change.
+   */
+  private async handleAcceptSuggestion(request: Request, documentId: string): Promise<Response> {
+    const sharedDoc = await this.getOrCreateDocument(documentId);
+    const { suggestionId, replacement } = (await request.json()) as {
+      suggestionId: string;
+      replacement: string;
+    };
+    const outcome = acceptInDocument(Y, sharedDoc, suggestionId, replacement);
+    return jsonResponse({ outcome }, 200);
   }
 
   /**
