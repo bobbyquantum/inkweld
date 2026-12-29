@@ -3432,6 +3432,37 @@
           "accountId"
         ]
       },
+      "ProviderConnectionTest": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "description": "Whether the provider answered as it should"
+          },
+          "problem": {
+            "type": "string",
+            "enum": [
+              "invalidAddress",
+              "ipFromCloudflare",
+              "nameFromCloudflare",
+              "unreachable",
+              "timeout",
+              "keyNeeded",
+              "keyRefused",
+              "wrongService",
+              "errorStatus"
+            ],
+            "description": "What is wrong, when it did not"
+          },
+          "status": {
+            "type": "integer",
+            "description": "The HTTP status it answered with, when it refused"
+          }
+        },
+        "required": [
+          "ok"
+        ]
+      },
       "SetImageEnabledRequest": {
         "type": "object",
         "properties": {
@@ -12450,6 +12481,70 @@
           },
           "400": {
             "description": "Invalid provider or provider does not require account ID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Admin access required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ai/providers/{providerId}/test": {
+      "post": {
+        "tags": [
+          "AI Providers"
+        ],
+        "summary": "Test the connection to a provider",
+        "description": "Ask a provider for something small with the settings in use, to find out whether its address and key work. Nothing is generated.",
+        "operationId": "testAiProviderConnection",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "description": "Provider ID"
+            },
+            "required": true,
+            "description": "Provider ID",
+            "name": "providerId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "How the test went. A provider that does not work is no error of this request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderConnectionTest"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid provider, or it is not set up yet",
             "content": {
               "application/json": {
                 "schema": {

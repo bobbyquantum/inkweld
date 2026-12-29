@@ -126,6 +126,7 @@ On **Admin → AI Providers**, press **Add Key** on a provider's card and enter 
 - **Use for images** and **Use for text** say what a provider may be used for. Turn one off and nothing of that kind is sent there any more. With **Use for text** off, AI review is not offered while this is the default provider of **Admin → AI Text**, nor **Improve with AI** while the model for image prompts runs there.
 - The card says which settings are there, and shows the address of a server of your own. A key is never shown.
 - **Delete Key** removes a saved key for every AI feature at once. To remove an endpoint or an account ID, press **Update Endpoint** or **Update Account ID**, empty the field and save. Without an endpoint, the **OpenAI Compatible** provider uses OpenAI's own address.
+- After you save a setting, Inkweld asks the provider for something small, such as its list of models, and the card says whether that worked or what is wrong. Nothing is generated, and your setting stays saved either way: a server at home may just be switched off. **Test Connection** asks again.
 - What comes from the server's environment is marked as such. It can't be removed on this page, but a value saved here is used instead, and once that is removed the environment counts again.
 
 | Provider         | API Key Source                                                                                                                  |
@@ -137,7 +138,7 @@ On **Admin → AI Providers**, press **Add Key** on a provider's card and enter 
 | Stable Diffusion | Self-hosted — enter the address of [your WebUI](#stable-diffusion)                                                              |
 | Workers AI       | [dash.cloudflare.com](https://dash.cloudflare.com) — Account ID + [API Token](https://dash.cloudflare.com/profile/api-tokens)   |
 
-The Inkweld server makes the requests, so a self-hosted address has to be reachable from there. From inside a Docker container `localhost` is the container itself: use the host's address or the other container's name.
+The Inkweld server makes the requests, so a self-hosted address has to be reachable from there. From inside a Docker container `localhost` is the container itself: use the host's address or the other container's name. An Inkweld [on Cloudflare](../installation/cloudflare.md) can't call an IP address, `localhost` or a name on your home network at all ([Cloudflare's rules](https://developers.cloudflare.com/workers/runtime-apis/fetch/)): give the server a public address with a name, and let something in front of it ask for a key when it has no login of its own, as with ComfyUI.
 
 ### Stable Diffusion
 

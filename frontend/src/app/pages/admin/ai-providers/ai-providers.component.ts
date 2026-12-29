@@ -20,6 +20,8 @@ import { SystemConfigService } from '@services/core/system-config.service';
 import { settleToggle } from '@utils/settle-toggle';
 import {
   AIProvidersService,
+  type ProviderConnectionTest,
+  ProviderConnectionTestProblem,
   ProviderSettingSource,
   type ProviderStatus,
   ProviderStatusMissing,
@@ -112,6 +114,15 @@ const MISSING_HINTS: Record<ProviderStatusMissing, string> = {
     'admin.aiProviders.configureAccountIdFirst',
 };
 
+const PROBLEM = 'admin.aiProviders.connectionProblem.';
+
+/** What an answer from the wrong place usually means, where that is known. */
+const WRONG_SERVICE: Record<string, string | undefined> = {
+  openai: `${PROBLEM}wrongServiceOpenai`,
+  'stable-diffusion': `${PROBLEM}wrongServiceStableDiffusion`,
+  workersai: `${PROBLEM}wrongServiceWorkersai`,
+};
+
 interface SettingState {
   name: SettingName;
   isSet: boolean;
@@ -134,6 +145,8 @@ interface ProviderUIState extends ProviderStatus {
   uses: UseState[];
   settings: SettingState[];
   isSaving: boolean;
+  /** How the last test of the connection went, for the settings that count now. */
+  connection?: ProviderConnectionTest | 'testing' | 'untested';
 }
 
 /** The settings a provider has, as the server says they are now. */
@@ -206,6 +219,9 @@ export class AdminAiProvidersComponent implements OnInit {
   protected readonly texts = SETTINGS;
   protected readonly useTexts = USES;
 
+  /** Counts the tests of each provider, so that only the last one is shown. */
+  private readonly latestTest = new Map<string, number>();
+
   readonly isLoading = signal(true);
   readonly error = signal<Error | null>(null);
   readonly providers = signal<ProviderUIState[]>([]);
@@ -238,6 +254,7 @@ export class AdminAiProvidersComponent implements OnInit {
               typed: card?.settings.find(s => s.name === setting.name)?.typed,
             })),
             isSaving: card?.isSaving ?? false,
+            connection: card?.connection,
           };
         })
       );
@@ -294,12 +311,72 @@ export class AdminAiProvidersComponent implements OnInit {
 
     const value = setting.typed?.trim() ?? '';
     const texts = SETTINGS[setting.name];
-    await this.change(
+    const saved = await this.change(
       provider,
       this.sendSetting(provider.id, setting.name, value),
       { done: value ? texts.saved : texts.removed, failed: texts.saveFailed },
       setting.name
     );
+    if (saved) await this.testConnection(provider.id);
+  }
+
+  /**
+   * Ask the server whether a provider works as it is set up now. The settings
+   * stay whatever comes out: a server at home may just be switched off.
+   */
+  async testConnection(id: string): Promise<void> {
+    const test = (this.latestTest.get(id) ?? 0) + 1;
+    this.latestTest.set(id, test);
+    const provider = this.providers().find(p => p.id === id);
+    if (!provider || !this.canTest(provider)) {
+      this.updateProvider(id, { connection: undefined });
+      return;
+    }
+    this.updateProvider(id, { connection: 'testing' });
+
+    let connection: ProviderUIState['connection'];
+    try {
+      connection = await firstValueFrom(
+        this.providersService.testAiProviderConnection(id)
+      );
+    } catch (err) {
+      console.error(`Failed to test ${provider.name}:`, err);
+      connection = 'untested';
+    }
+    // The settings may have changed while the provider was asked.
+    if (this.latestTest.get(id) === test) {
+      this.updateProvider(id, { connection });
+    }
+  }
+
+  protected canTest({ missing }: ProviderUIState): boolean {
+    return missing?.length === 0;
+  }
+
+  /** What is wrong with the connection, or null while nothing is known to be. */
+  protected connectionProblem({
+    id,
+    name,
+    connection,
+    requiresEndpoint,
+    hasEndpoint,
+  }: ProviderUIState): string | null {
+    if (connection === 'untested') {
+      return this.transloco.translate('admin.aiProviders.connectionTestFailed');
+    }
+    if (!connection || connection === 'testing' || connection.ok) return null;
+
+    const { problem, status } = connection;
+    let text = PROBLEM + problem;
+    if (problem === ProviderConnectionTestProblem.WrongService) {
+      text = WRONG_SERVICE[id] ?? text;
+    } else if (
+      problem === ProviderConnectionTestProblem.Unreachable &&
+      !(requiresEndpoint && hasEndpoint)
+    ) {
+      text = `${PROBLEM}unreachableService`;
+    }
+    return this.transloco.translate(text, { provider: name, status });
   }
 
   private sendSetting(
@@ -328,7 +405,7 @@ export class AdminAiProvidersComponent implements OnInit {
     });
     if (!confirmed) return;
 
-    await this.change(
+    const deleted = await this.change(
       provider,
       this.providersService.deleteAiProviderKey(provider.id),
       {
@@ -336,18 +413,21 @@ export class AdminAiProvidersComponent implements OnInit {
         failed: 'admin.aiProviders.apiKeyDeleteFailed',
       }
     );
+    if (deleted) await this.testConnection(provider.id);
   }
 
   /**
    * Send a changed setting, say how that went, and show what counts now. The
    * field that was saved closes; the other ones keep what is typed in them.
+   *
+   * @returns whether it was changed
    */
   private async change(
     provider: ProviderUIState,
     request: Observable<ProviderSuccessResponse>,
     texts: { done: string; failed: string },
     field?: SettingName
-  ): Promise<void> {
+  ): Promise<boolean> {
     this.updateProvider(provider.id, { isSaving: true });
     try {
       await firstValueFrom(request);
@@ -356,9 +436,11 @@ export class AdminAiProvidersComponent implements OnInit {
       // The app offers AI only where a provider can do the work.
       this.systemConfigService.refreshSystemFeatures();
       await this.loadProviders();
+      return true;
     } catch (err) {
       console.error(`Failed to change ${provider.name}:`, err);
       this.say(texts.failed, provider);
+      return false;
     } finally {
       this.updateProvider(provider.id, { isSaving: false });
     }

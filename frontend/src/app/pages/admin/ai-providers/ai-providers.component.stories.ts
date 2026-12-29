@@ -1,4 +1,6 @@
 import {
+  type ProviderConnectionTest,
+  ProviderConnectionTestProblem,
   ProviderSettingSource,
   type ProvidersStatusResponse,
   type ProviderStatus,
@@ -245,6 +247,51 @@ export const OwnServers: Story = {
   },
 };
 
+/** A server at home that a hosted Inkweld can't call: saved, and explained. */
+export const ConnectionProblem: Story = {
+  decorators: [
+    withProviders(
+      { providers: SOME_CONFIGURED } satisfies ProvidersStatusResponse,
+      {
+        'PUT /api/v1/ai/providers/comfyui/endpoint': { success: true },
+        'POST /api/v1/ai/providers/comfyui/test': {
+          ok: false,
+          problem: ProviderConnectionTestProblem.NameFromCloudflare,
+          status: 530,
+        } satisfies ProviderConnectionTest,
+        'POST /api/v1/ai/providers/openrouter/test': {
+          ok: true,
+        } satisfies ProviderConnectionTest,
+      }
+    ),
+  ],
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(
+      await canvas.findByTestId('ai-provider-test-openrouter')
+    );
+    await userEvent.click(
+      canvas.getByTestId('ai-provider-update-endpoint-comfyui')
+    );
+    await userEvent.click(
+      await canvas.findByTestId('ai-provider-endpoint-save')
+    );
+
+    const comfyui = within(canvas.getByTestId('ai-provider-card-comfyui'));
+    await expect(
+      await comfyui.findByText(
+        /runs on Cloudflare, which finds no public server/
+      )
+    ).toBeVisible();
+    await expect(comfyui.queryByTestId('ai-provider-endpoint-edit')).toBeNull();
+    await expect(
+      within(canvas.getByTestId('ai-provider-connection-openrouter')).getByText(
+        'Works'
+      )
+    ).toBeVisible();
+  },
+};
+
 /** The address that the stand-in for the server holds in the next story. */
 let savedAddress = OWN_SERVER;
 
@@ -267,6 +314,7 @@ export const RemovingAnAddress: Story = {
         ),
       }),
       {
+        'POST /api/v1/ai/providers/openai/test': { ok: true },
         'PUT /api/v1/ai/providers/openai/endpoint': ({
           body,
         }: StoryRequest) => {
