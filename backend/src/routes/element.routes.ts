@@ -1,12 +1,14 @@
 import { OpenAPIHono, createRoute, z } from '@hono/zod-openapi';
 import { projectService } from '../services/project.service';
-import { yjsService } from '../services/yjs.service';
+import { openEditableDocument, readElements } from '../services/yjs-document-access';
 import { collaborationService } from '../services/collaboration.service';
 import { requireAuth } from '../middleware/auth';
 import { logger } from '../services/logger.service';
 import { type AppContext } from '../types/context';
 import { ProjectPathParamsSchema } from '../schemas/common.schemas';
 import { ElementSchema, ElementErrorSchema } from '../schemas/element.schemas';
+import { mapWithConcurrency } from '../utils/concurrency';
+import { documentRuntime } from '../utils/document-runtime';
 
 const elementLog = logger.child('Elements');
 const elementRoutes = new OpenAPIHono<AppContext>();
@@ -94,7 +96,7 @@ elementRoutes.openapi(listElementsRoute, async (c) => {
 
   // Fetch elements from Yjs document
   try {
-    const elements = await yjsService.getElements(username, slug);
+    const elements = await readElements(username, slug, documentRuntime(c));
     return c.json(elements, 200);
   } catch (error) {
     elementLog.error('Error fetching elements', error);
@@ -105,6 +107,9 @@ elementRoutes.openapi(listElementsRoute, async (c) => {
 // ─────────────────────────────────────────────────────────────────────────────
 // Batch element identity images
 // ─────────────────────────────────────────────────────────────────────────────
+
+/** A request can name 200 elements, and each has a document of its own. */
+const DOCUMENTS_AT_ONCE = 10;
 
 const elementImagesRoute = createRoute({
   method: 'post',
@@ -184,21 +189,18 @@ elementRoutes.openapi(elementImagesRoute, async (c) => {
     const images: Record<string, string | null> = {};
     const failedIds: string[] = [];
 
-    await Promise.all(
-      elementIds.map(async (elementId) => {
-        try {
-          const docId = `${username}:${slug}:${elementId}/`;
-          const sharedDoc = await yjsService.getDocument(docId);
-          const identityMap = sharedDoc.doc.getMap('identity');
-          const image = identityMap.get('image') as string | undefined;
-          images[elementId] = image ?? null;
-        } catch (error) {
-          elementLog.error('Failed to fetch element image', error, { elementId });
-          images[elementId] = null;
-          failedIds.push(elementId);
-        }
-      })
-    );
+    const runtime = documentRuntime(c);
+    await mapWithConcurrency(elementIds, DOCUMENTS_AT_ONCE, async (elementId) => {
+      try {
+        const { doc } = await openEditableDocument(`${username}:${slug}:${elementId}/`, runtime);
+        const image = doc.getMap('identity').get('image') as string | undefined;
+        images[elementId] = image ?? null;
+      } catch (error) {
+        elementLog.error('Failed to fetch element image', error, { elementId });
+        images[elementId] = null;
+        failedIds.push(elementId);
+      }
+    });
 
     if (failedIds.length > 0) {
       elementLog.warn(

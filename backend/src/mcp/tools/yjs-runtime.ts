@@ -22,7 +22,7 @@ import {
   setYMapPath,
   yMapPathConflict,
 } from '../../utils/yjs-map-path';
-import { openEditableDocument } from '../../services/yjs-document-access';
+import { openEditableDocument, readElements } from '../../services/yjs-document-access';
 import {
   reconcileRelationshipFieldsInDoc,
   type RelationshipFieldReconcile,
@@ -47,22 +47,8 @@ export function isCloudflareWorkers(ctx: McpContext): boolean {
 /**
  * Get elements for a project (works on both runtimes)
  */
-export async function getElements(
-  ctx: McpContext,
-  username: string,
-  slug: string
-): Promise<Element[]> {
-  if (isCloudflareWorkers(ctx)) {
-    const workerCtx: YjsWorkerContext = {
-      env: ctx.env as { YJS_PROJECTS: NonNullable<NonNullable<typeof ctx.env>['YJS_PROJECTS']> },
-      authToken: ctx.authToken ?? '',
-    };
-    const workerService = new YjsWorkerService(workerCtx);
-    return workerService.getElements(username, slug);
-  } else {
-    const { yjsService } = await import('../../services/yjs.service');
-    return yjsService.getElements(username, slug);
-  }
+export function getElements(ctx: McpContext, username: string, slug: string): Promise<Element[]> {
+  return readElements(username, slug, ctx);
 }
 
 /** The project tree after a change, and what the caller wants to know about it. */

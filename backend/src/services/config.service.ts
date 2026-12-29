@@ -72,8 +72,10 @@ class ConfigService {
   // in worker-app.ts so that encryption/decryption uses the real secret.
   private databaseKeyOverride: string | undefined;
 
-  // Stored values that no key could decrypt, so reading them again does not
-  // repeat the attempts with the published keys (see decrypt()).
+  // What decrypt() has found out, by what is stored. Each attempt derives a key,
+  // which takes some 40 ms in which the server answers nobody else, and every
+  // start of the app asks which AI keys there are.
+  private readonly decrypted = new Map<string, { value: string; reencrypt: boolean }>();
   private readonly undecryptable = new Set<string>();
 
   /**
@@ -82,6 +84,7 @@ class ConfigService {
   setDatabaseKey(key: string): void {
     this.databaseKeyOverride = key;
     this.undecryptable.clear();
+    this.decrypted.clear();
   }
 
   /** The key stored values are encrypted with: DATABASE_KEY, else SESSION_SECRET. */
@@ -145,6 +148,10 @@ class ConfigService {
    * the value again under the active key.
    */
   private decrypt(ciphertext: string): { value: string; reencrypt: boolean } {
+    const known = this.decrypted.get(ciphertext);
+    if (known) return known;
+    if (this.undecryptable.has(ciphertext)) throw new Error('No key decrypts this value');
+
     const parts = ciphertext.split(':');
     if (parts.length !== 4) {
       throw new Error('Invalid encrypted value format');
@@ -153,22 +160,21 @@ class ConfigService {
     const [salt, iv, authTag, encrypted] = parts.map((part) => Buffer.from(part, 'base64'));
     const encryptedParts: EncryptedParts = { salt, iv, authTag, encrypted };
     const activeKey = this.activeDatabaseKey();
-    try {
-      return { value: this.decryptWith(encryptedParts, activeKey), reencrypt: false };
-    } catch (error) {
-      // Only a server running with a key of its own moves values off the
-      // published keys; between those (development, test) nothing moves.
-      if (PUBLISHED_KEYS.includes(activeKey) || this.undecryptable.has(ciphertext)) throw error;
-      for (const publishedKey of PUBLISHED_KEYS) {
-        try {
-          return { value: this.decryptWith(encryptedParts, publishedKey), reencrypt: true };
-        } catch {
-          // Not encrypted with this one either.
-        }
+    // Only a server running with a key of its own moves values off the
+    // published keys; between those (development, test) nothing moves.
+    const others = PUBLISHED_KEYS.includes(activeKey) ? [] : PUBLISHED_KEYS;
+    for (const databaseKey of [activeKey, ...others]) {
+      try {
+        const value = this.decryptWith(encryptedParts, databaseKey);
+        const read = { value, reencrypt: databaseKey !== activeKey };
+        this.decrypted.set(ciphertext, read);
+        return read;
+      } catch {
+        // Not encrypted with this one.
       }
-      this.undecryptable.add(ciphertext);
-      throw error;
     }
+    this.undecryptable.add(ciphertext);
+    throw new Error('No key decrypts this value');
   }
 
   /**

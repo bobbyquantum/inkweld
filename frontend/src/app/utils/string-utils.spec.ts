@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   normalizeServerUrl,
+  shortenLongest,
   slugify,
   stripTrailingSlashes,
   trimHyphens,
@@ -125,5 +126,37 @@ describe('slugify', () => {
   it('cuts at the maximum length without a trailing hyphen', () => {
     expect(slugify(`${'a'.repeat(49)} b`)).toBe('a'.repeat(49));
     expect(slugify('one two three', 7)).toBe('one-two');
+  });
+});
+
+describe('shortenLongest', () => {
+  it('leaves texts alone that fit', () => {
+    expect(shortenLongest(['one', 'two', ''], 6)).toEqual(['one', 'two', '']);
+  });
+
+  it('cuts the longest and keeps the short ones whole', () => {
+    const texts = ['Eyes: violet', 'n'.repeat(500), 'h'.repeat(60)];
+
+    expect(shortenLongest(texts, 200)).toEqual([
+      'Eyes: violet',
+      `${'n'.repeat(127)}…`,
+      'h'.repeat(60),
+    ]);
+  });
+
+  it('never leaves more than there is room for', () => {
+    const lengths = [0, 1, 7, 7, 40, 41, 300, 301, 5000];
+    const texts = lengths.map(length => 'x'.repeat(length));
+
+    for (let room = 0; room < 6000; room += 37) {
+      expect(shortenLongest(texts, room).join('').length).toBeLessThanOrEqual(
+        room
+      );
+    }
+  });
+
+  it('does not cut a sign in two', () => {
+    expect(shortenLongest(['a🐉🐉'], 3)).toEqual(['a…']);
+    expect(shortenLongest(['a🐉🐉'], 4)).toEqual(['a🐉…']);
   });
 });

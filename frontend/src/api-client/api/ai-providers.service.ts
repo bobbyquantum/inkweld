@@ -45,6 +45,8 @@ import { SetProviderEndpointRequest } from '../model/set-provider-endpoint-reque
 // @ts-ignore
 import { SetProviderKeyRequest } from '../model/set-provider-key-request';
 // @ts-ignore
+import { SetTextEnabledRequest } from '../model/set-text-enabled-request';
+// @ts-ignore
 import { WorkersAiModelsResponse } from '../model/workers-ai-models-response';
 
 // @ts-ignore
@@ -66,7 +68,7 @@ export class AIProvidersService extends BaseService {
 
   /**
    * Delete provider API key
-   * Remove the API key for a provider
+   * Remove the saved API key of a provider. One in the server\&#39;s environment counts again after that
    * @endpoint delete /api/v1/ai/providers/{providerId}/key
    * @param providerId Provider ID
    * @param observe set whether or not to return the data Observable as the body, response or events. defaults to returning the body.
@@ -715,7 +717,7 @@ export class AIProvidersService extends BaseService {
 
   /**
    * Get OpenAI-compatible models
-   * Fetch available models from the configured OpenAI-compatible endpoint (OpenAI API, Ollama, LM Studio, etc.). Results are cached for 1 hour.
+   * Fetch available models from the configured OpenAI-compatible endpoint (OpenAI API, Ollama, LM Studio, etc.). The list of OpenAI is cached for 1 hour, another server is asked each time.
    * @endpoint get /api/v1/ai/providers/openai/models
    * @param observe set whether or not to return the data Observable as the body, response or events. defaults to returning the body.
    * @param reportProgress flag to report request and response progress.
@@ -797,6 +799,206 @@ export class AIProvidersService extends BaseService {
     let localVarPath = `/api/v1/ai/providers/openai/models`;
     const { basePath, withCredentials } = this.configuration;
     return this.httpClient.request<OpenaiCompatibleModelsResponse>(
+      'get',
+      `${basePath}${localVarPath}`,
+      {
+        context: localVarHttpContext,
+        responseType: <any>responseType_,
+        ...(withCredentials ? { withCredentials } : {}),
+        headers: localVarHeaders,
+        observe: observe,
+        ...(localVarTransferCache !== undefined
+          ? { transferCache: localVarTransferCache }
+          : {}),
+        reportProgress: reportProgress,
+      }
+    );
+  }
+
+  /**
+   * Get OpenAI-compatible image models
+   * Fetch the models for images from the configured OpenAI-compatible endpoint (OpenAI API, Open WebUI, LocalAI, etc.). Every model is listed when the server does not say which of them make images. The list of OpenAI is cached for 1 hour, another server is asked each time.
+   * @endpoint get /api/v1/ai/providers/openai/image-models
+   * @param observe set whether or not to return the data Observable as the body, response or events. defaults to returning the body.
+   * @param reportProgress flag to report request and response progress.
+   */
+  public getOpenaiImageModels(
+    observe?: 'body',
+    reportProgress?: boolean,
+    options?: {
+      httpHeaderAccept?: 'application/json';
+      context?: HttpContext;
+      transferCache?: boolean;
+    }
+  ): Observable<ImageModelsResponse>;
+  public getOpenaiImageModels(
+    observe?: 'response',
+    reportProgress?: boolean,
+    options?: {
+      httpHeaderAccept?: 'application/json';
+      context?: HttpContext;
+      transferCache?: boolean;
+    }
+  ): Observable<HttpResponse<ImageModelsResponse>>;
+  public getOpenaiImageModels(
+    observe?: 'events',
+    reportProgress?: boolean,
+    options?: {
+      httpHeaderAccept?: 'application/json';
+      context?: HttpContext;
+      transferCache?: boolean;
+    }
+  ): Observable<HttpEvent<ImageModelsResponse>>;
+  public getOpenaiImageModels(
+    observe: any = 'body',
+    reportProgress: boolean = false,
+    options?: {
+      httpHeaderAccept?: 'application/json';
+      context?: HttpContext;
+      transferCache?: boolean;
+    }
+  ): Observable<any> {
+    let localVarHeaders = this.defaultHeaders;
+
+    // authentication (bearerAuth) required
+    localVarHeaders = this.configuration.addCredentialToHeaders(
+      'bearerAuth',
+      'Authorization',
+      localVarHeaders,
+      'Bearer '
+    );
+
+    const localVarHttpHeaderAcceptSelected: string | undefined =
+      options?.httpHeaderAccept ??
+      this.configuration.selectHeaderAccept(['application/json']);
+    if (localVarHttpHeaderAcceptSelected !== undefined) {
+      localVarHeaders = localVarHeaders.set(
+        'Accept',
+        localVarHttpHeaderAcceptSelected
+      );
+    }
+
+    const localVarHttpContext: HttpContext =
+      options?.context ?? new HttpContext();
+
+    const localVarTransferCache: boolean = options?.transferCache ?? true;
+
+    let responseType_: 'text' | 'json' | 'blob' = 'json';
+    if (localVarHttpHeaderAcceptSelected) {
+      if (localVarHttpHeaderAcceptSelected.startsWith('text')) {
+        responseType_ = 'text';
+      } else if (
+        this.configuration.isJsonMime(localVarHttpHeaderAcceptSelected)
+      ) {
+        responseType_ = 'json';
+      } else {
+        responseType_ = 'blob';
+      }
+    }
+
+    let localVarPath = `/api/v1/ai/providers/openai/image-models`;
+    const { basePath, withCredentials } = this.configuration;
+    return this.httpClient.request<ImageModelsResponse>(
+      'get',
+      `${basePath}${localVarPath}`,
+      {
+        context: localVarHttpContext,
+        responseType: <any>responseType_,
+        ...(withCredentials ? { withCredentials } : {}),
+        headers: localVarHeaders,
+        observe: observe,
+        ...(localVarTransferCache !== undefined
+          ? { transferCache: localVarTransferCache }
+          : {}),
+        reportProgress: reportProgress,
+      }
+    );
+  }
+
+  /**
+   * Get the models of the Stable Diffusion WebUI
+   * Fetch the models that are installed in the configured Stable Diffusion WebUI. It is asked each time.
+   * @endpoint get /api/v1/ai/providers/stable-diffusion/models
+   * @param observe set whether or not to return the data Observable as the body, response or events. defaults to returning the body.
+   * @param reportProgress flag to report request and response progress.
+   */
+  public getStableDiffusionModels(
+    observe?: 'body',
+    reportProgress?: boolean,
+    options?: {
+      httpHeaderAccept?: 'application/json';
+      context?: HttpContext;
+      transferCache?: boolean;
+    }
+  ): Observable<ImageModelsResponse>;
+  public getStableDiffusionModels(
+    observe?: 'response',
+    reportProgress?: boolean,
+    options?: {
+      httpHeaderAccept?: 'application/json';
+      context?: HttpContext;
+      transferCache?: boolean;
+    }
+  ): Observable<HttpResponse<ImageModelsResponse>>;
+  public getStableDiffusionModels(
+    observe?: 'events',
+    reportProgress?: boolean,
+    options?: {
+      httpHeaderAccept?: 'application/json';
+      context?: HttpContext;
+      transferCache?: boolean;
+    }
+  ): Observable<HttpEvent<ImageModelsResponse>>;
+  public getStableDiffusionModels(
+    observe: any = 'body',
+    reportProgress: boolean = false,
+    options?: {
+      httpHeaderAccept?: 'application/json';
+      context?: HttpContext;
+      transferCache?: boolean;
+    }
+  ): Observable<any> {
+    let localVarHeaders = this.defaultHeaders;
+
+    // authentication (bearerAuth) required
+    localVarHeaders = this.configuration.addCredentialToHeaders(
+      'bearerAuth',
+      'Authorization',
+      localVarHeaders,
+      'Bearer '
+    );
+
+    const localVarHttpHeaderAcceptSelected: string | undefined =
+      options?.httpHeaderAccept ??
+      this.configuration.selectHeaderAccept(['application/json']);
+    if (localVarHttpHeaderAcceptSelected !== undefined) {
+      localVarHeaders = localVarHeaders.set(
+        'Accept',
+        localVarHttpHeaderAcceptSelected
+      );
+    }
+
+    const localVarHttpContext: HttpContext =
+      options?.context ?? new HttpContext();
+
+    const localVarTransferCache: boolean = options?.transferCache ?? true;
+
+    let responseType_: 'text' | 'json' | 'blob' = 'json';
+    if (localVarHttpHeaderAcceptSelected) {
+      if (localVarHttpHeaderAcceptSelected.startsWith('text')) {
+        responseType_ = 'text';
+      } else if (
+        this.configuration.isJsonMime(localVarHttpHeaderAcceptSelected)
+      ) {
+        responseType_ = 'json';
+      } else {
+        responseType_ = 'blob';
+      }
+    }
+
+    let localVarPath = `/api/v1/ai/providers/stable-diffusion/models`;
+    const { basePath, withCredentials } = this.configuration;
+    return this.httpClient.request<ImageModelsResponse>(
       'get',
       `${basePath}${localVarPath}`,
       {
@@ -1078,7 +1280,7 @@ export class AIProvidersService extends BaseService {
 
   /**
    * Set provider account ID
-   * Set or update the account ID for a provider (e.g., Cloudflare Workers AI)
+   * Set, update or, with an empty one, remove the account ID of a provider (e.g., Cloudflare Workers AI)
    * @endpoint put /api/v1/ai/providers/{providerId}/account-id
    * @param providerId Provider ID
    * @param setProviderAccountIdRequest
@@ -1206,7 +1408,7 @@ export class AIProvidersService extends BaseService {
 
   /**
    * Set provider endpoint
-   * Set or update the custom endpoint for a provider (e.g., Stable Diffusion)
+   * Set, update or, with an empty one, remove the custom endpoint of a provider (e.g., Stable Diffusion)
    * @endpoint put /api/v1/ai/providers/{providerId}/endpoint
    * @param providerId Provider ID
    * @param setProviderEndpointRequest
@@ -1576,6 +1778,134 @@ export class AIProvidersService extends BaseService {
       {
         context: localVarHttpContext,
         body: setProviderKeyRequest,
+        responseType: <any>responseType_,
+        ...(withCredentials ? { withCredentials } : {}),
+        headers: localVarHeaders,
+        observe: observe,
+        ...(localVarTransferCache !== undefined
+          ? { transferCache: localVarTransferCache }
+          : {}),
+        reportProgress: reportProgress,
+      }
+    );
+  }
+
+  /**
+   * Set whether texts may go to a provider
+   * Allow or stop sending texts to a provider. While it is stopped, Auto-Review is not available with it.
+   * @endpoint put /api/v1/ai/providers/{providerId}/text-enabled
+   * @param providerId Provider ID
+   * @param setTextEnabledRequest
+   * @param observe set whether or not to return the data Observable as the body, response or events. defaults to returning the body.
+   * @param reportProgress flag to report request and response progress.
+   */
+  public setAiProviderTextEnabled(
+    providerId: string,
+    setTextEnabledRequest?: SetTextEnabledRequest,
+    observe?: 'body',
+    reportProgress?: boolean,
+    options?: {
+      httpHeaderAccept?: 'application/json';
+      context?: HttpContext;
+      transferCache?: boolean;
+    }
+  ): Observable<ProviderSuccessResponse>;
+  public setAiProviderTextEnabled(
+    providerId: string,
+    setTextEnabledRequest?: SetTextEnabledRequest,
+    observe?: 'response',
+    reportProgress?: boolean,
+    options?: {
+      httpHeaderAccept?: 'application/json';
+      context?: HttpContext;
+      transferCache?: boolean;
+    }
+  ): Observable<HttpResponse<ProviderSuccessResponse>>;
+  public setAiProviderTextEnabled(
+    providerId: string,
+    setTextEnabledRequest?: SetTextEnabledRequest,
+    observe?: 'events',
+    reportProgress?: boolean,
+    options?: {
+      httpHeaderAccept?: 'application/json';
+      context?: HttpContext;
+      transferCache?: boolean;
+    }
+  ): Observable<HttpEvent<ProviderSuccessResponse>>;
+  public setAiProviderTextEnabled(
+    providerId: string,
+    setTextEnabledRequest?: SetTextEnabledRequest,
+    observe: any = 'body',
+    reportProgress: boolean = false,
+    options?: {
+      httpHeaderAccept?: 'application/json';
+      context?: HttpContext;
+      transferCache?: boolean;
+    }
+  ): Observable<any> {
+    if (providerId === null || providerId === undefined) {
+      throw new Error(
+        'Required parameter providerId was null or undefined when calling setAiProviderTextEnabled.'
+      );
+    }
+
+    let localVarHeaders = this.defaultHeaders;
+
+    // authentication (bearerAuth) required
+    localVarHeaders = this.configuration.addCredentialToHeaders(
+      'bearerAuth',
+      'Authorization',
+      localVarHeaders,
+      'Bearer '
+    );
+
+    const localVarHttpHeaderAcceptSelected: string | undefined =
+      options?.httpHeaderAccept ??
+      this.configuration.selectHeaderAccept(['application/json']);
+    if (localVarHttpHeaderAcceptSelected !== undefined) {
+      localVarHeaders = localVarHeaders.set(
+        'Accept',
+        localVarHttpHeaderAcceptSelected
+      );
+    }
+
+    const localVarHttpContext: HttpContext =
+      options?.context ?? new HttpContext();
+
+    const localVarTransferCache: boolean = options?.transferCache ?? true;
+
+    // to determine the Content-Type header
+    const consumes: string[] = ['application/json'];
+    const httpContentTypeSelected: string | undefined =
+      this.configuration.selectHeaderContentType(consumes);
+    if (httpContentTypeSelected !== undefined) {
+      localVarHeaders = localVarHeaders.set(
+        'Content-Type',
+        httpContentTypeSelected
+      );
+    }
+
+    let responseType_: 'text' | 'json' | 'blob' = 'json';
+    if (localVarHttpHeaderAcceptSelected) {
+      if (localVarHttpHeaderAcceptSelected.startsWith('text')) {
+        responseType_ = 'text';
+      } else if (
+        this.configuration.isJsonMime(localVarHttpHeaderAcceptSelected)
+      ) {
+        responseType_ = 'json';
+      } else {
+        responseType_ = 'blob';
+      }
+    }
+
+    let localVarPath = `/api/v1/ai/providers/${this.configuration.encodeParam({ name: 'providerId', value: providerId, in: 'path', style: 'simple', explode: false, dataType: 'string', dataFormat: undefined })}/text-enabled`;
+    const { basePath, withCredentials } = this.configuration;
+    return this.httpClient.request<ProviderSuccessResponse>(
+      'put',
+      `${basePath}${localVarPath}`,
+      {
+        context: localVarHttpContext,
+        body: setTextEnabledRequest,
         responseType: <any>responseType_,
         ...(withCredentials ? { withCredentials } : {}),
         headers: localVarHeaders,

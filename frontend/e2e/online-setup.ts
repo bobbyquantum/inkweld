@@ -175,7 +175,7 @@ export default async function globalSetup(): Promise<
               name: 'E2E-User-Test-OpenAI',
               description: 'Test profile for user e2e tests',
               provider: 'openai',
-              modelId: 'gpt-image-1',
+              modelId: 'gpt-image-2.6-flare',
               enabled: true,
               supportsImageInput: false,
               supportsCustomResolutions: false,

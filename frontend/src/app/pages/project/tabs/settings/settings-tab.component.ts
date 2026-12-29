@@ -58,7 +58,10 @@ import {
 import { ProjectActivationService } from '@services/local/project-activation.service';
 import { ProjectRenameMigrationService } from '@services/local/project-rename-migration.service';
 import { UnifiedProjectService } from '@services/local/unified-project.service';
-import { ProjectExportService } from '@services/project/project-export.service';
+import {
+  type ProjectExportResult,
+  ProjectExportService,
+} from '@services/project/project-export.service';
 import { ProjectStateService } from '@services/project/project-state.service';
 import { LocalCopyCheckService } from '@services/sync/local-copy-check.service';
 import { appUrl } from '@utils/app-base';
@@ -79,6 +82,9 @@ import { TimeSystemsSettingsComponent } from './time-systems-settings/time-syste
  */
 /** A public link's optional extras: the project's comments and activity. */
 type PublicSharingOption = 'publicComments' | 'publicActivity';
+
+/** How many chapters a message names before it only counts the others. */
+const MISSING_NAMES_SHOWN = 3;
 
 /**
  * What the server said was wrong, when it said so. `error` is only the status
@@ -216,7 +222,7 @@ export class SettingsTabComponent implements OnDestroy {
   private readonly localCopyCheck = inject(LocalCopyCheckService);
   private readonly mediaSyncService = inject(MediaSyncService);
   private readonly systemConfigService = inject(SystemConfigService);
-  private readonly exportService = inject(ProjectExportService);
+  protected readonly exportService = inject(ProjectExportService);
   private readonly transloco = inject(TranslocoService);
   private readonly projectActivation = inject(ProjectActivationService);
   private readonly renameMigration = inject(ProjectRenameMigrationService);
@@ -1227,16 +1233,12 @@ export class SettingsTabComponent implements OnDestroy {
    */
   async exportProject(): Promise<void> {
     try {
-      const { mediaIncomplete } = await this.exportService.exportProject();
-      this.snackBar.open(
-        this.transloco.translate(
-          mediaIncomplete
-            ? 'project.snackbar.projectExportedMediaMissing'
-            : 'project.snackbar.projectExported'
-        ),
-        this.transloco.translate('close'),
-        { duration: mediaIncomplete ? 8000 : 3000 }
+      const { message, duration } = this.describeExport(
+        await this.exportService.exportProject()
       );
+      this.snackBar.open(message, this.transloco.translate('close'), {
+        duration,
+      });
     } catch (error) {
       console.error('Export failed:', error);
       this.snackBar.open(
@@ -1247,6 +1249,51 @@ export class SettingsTabComponent implements OnDestroy {
         }
       );
     }
+  }
+
+  /** What to say about an export, and for how long. */
+  private describeExport({
+    missing,
+    mayBeOutdated,
+    mediaIncomplete,
+  }: ProjectExportResult): { message: string; duration?: number } {
+    if (missing.length > 0) {
+      // Stays until it is closed: whoever relies on the archive has to see it.
+      const names = missing.slice(0, MISSING_NAMES_SHOWN).join(', ');
+      const count = missing.length - MISSING_NAMES_SHOWN;
+      return {
+        message:
+          count > 0
+            ? this.transloco.translate(
+                'project.snackbar.projectExportedWithoutMore',
+                { names, count }
+              )
+            : this.transloco.translate(
+                'project.snackbar.projectExportedWithout',
+                { names }
+              ),
+      };
+    }
+    if (mayBeOutdated) {
+      return {
+        message: this.transloco.translate(
+          'project.snackbar.projectExportedFromDevice'
+        ),
+        duration: 8000,
+      };
+    }
+    if (mediaIncomplete) {
+      return {
+        message: this.transloco.translate(
+          'project.snackbar.projectExportedMediaMissing'
+        ),
+        duration: 8000,
+      };
+    }
+    return {
+      message: this.transloco.translate('project.snackbar.projectExported'),
+      duration: 3000,
+    };
   }
 
   /**

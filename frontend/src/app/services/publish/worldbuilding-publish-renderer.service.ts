@@ -33,7 +33,11 @@ import { RelationshipService } from '@services/relationship/relationship.service
 import { WorldbuildingService } from '@services/worldbuilding/worldbuilding.service';
 import { blobToDataUrl } from '@utils/base64-utils';
 import { proseTabHasContent } from '@utils/prose-tabs';
-import { isWorldbuildingType } from '@utils/worldbuilding.utils';
+import {
+  humanizeKey,
+  isWorldbuildingType,
+  readFieldValue,
+} from '@utils/worldbuilding.utils';
 
 import { browserTextMeasurer } from '../../pages/project/tabs/canvas/canvas-svg-export';
 
@@ -513,7 +517,7 @@ export class WorldbuildingPublishRendererService {
       return;
     }
 
-    const value = readDottedKey(ctx.data, fullKey);
+    const value = readFieldValue(ctx.data, fullKey);
     const display = formatFieldValue(value);
     if (!display && !ctx.includeEmpty) return;
 
@@ -551,25 +555,6 @@ export class WorldbuildingPublishRendererService {
   }
 }
 
-/**
- * Reads a dotted-path value from a nested object/Y.Map JSON snapshot.
- */
-function readDottedKey(data: Record<string, unknown>, key: string): unknown {
-  if (!key.includes('.')) {
-    return data[key];
-  }
-  const parts = key.split('.');
-  let current: unknown = data;
-  for (const part of parts) {
-    if (current && typeof current === 'object' && part in current) {
-      current = (current as Record<string, unknown>)[part];
-    } else {
-      return undefined;
-    }
-  }
-  return current;
-}
-
 function formatFieldValue(value: unknown): string {
   if (value === null || value === undefined) return '';
   if (typeof value === 'string') return value;
@@ -589,13 +574,6 @@ function formatFieldValue(value: unknown): string {
     return String(value);
   }
   return '';
-}
-
-function humanizeKey(key: string): string {
-  return key
-    .replace(/[._]/g, ' ')
-    .replace(/([a-z])([A-Z])/g, '$1 $2')
-    .replace(/\b\w/g, c => c.toUpperCase());
 }
 
 /**

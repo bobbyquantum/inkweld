@@ -19,7 +19,6 @@ import {
 } from '@angular/material/paginator';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatSelectModule } from '@angular/material/select';
-import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
 import { MatTableModule } from '@angular/material/table';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import {
@@ -51,7 +50,6 @@ import { debounceTime, distinctUntilChanged } from 'rxjs/operators';
     MatPaginatorModule,
     MatProgressSpinnerModule,
     MatSelectModule,
-    MatSnackBarModule,
     MatTableModule,
     MatTooltipModule,
     TranslocoModule,
@@ -62,7 +60,6 @@ import { debounceTime, distinctUntilChanged } from 'rxjs/operators';
 })
 export class AdminImageAuditsComponent implements OnInit {
   private readonly auditService = inject(AdminImageAuditsService);
-  private readonly snackBar = inject(MatSnackBar);
   private readonly dialog = inject(MatDialog);
   private readonly transloco = inject(TranslocoService);
 
@@ -170,22 +167,23 @@ export class AdminImageAuditsComponent implements OnInit {
     return prompt.substring(0, maxLength) + '...';
   }
 
-  viewOutputImages(audit: ImageGenerationAudit): void {
-    if (!audit.outputImageUrls || audit.outputImageUrls.length === 0) {
-      this.snackBar.open(
-        this.transloco.translate('admin.imageAudits.noOutputImages'),
-        this.transloco.translate('dismiss'),
-        { duration: 2000 }
-      );
-      return;
-    }
+  /**
+   * Where the generated picture can be seen. Most services send the picture
+   * itself: the record then holds no copy, only a note that there was one.
+   */
+  outputLink(audit: ImageGenerationAudit): string | undefined {
+    return audit.outputImageUrls?.find(url => /^https?:/i.test(url));
+  }
 
+  viewOutputImage(audit: ImageGenerationAudit, imageUrl: string): void {
     this.dialog.open<ImageViewerDialogComponent, ImageViewerDialogData>(
       ImageViewerDialogComponent,
       {
         data: {
-          imageUrl: audit.outputImageUrls[0],
-          fileName: `Generated Image - ${audit.profileName}`,
+          imageUrl,
+          fileName: this.transloco.translate('admin.imageAudits.imageName', {
+            profile: audit.profileName,
+          }),
         },
         maxWidth: '90vw',
         maxHeight: '90vh',

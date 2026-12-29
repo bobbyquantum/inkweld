@@ -32,6 +32,12 @@ export const Selected: Story = {
   args: { preSelectedIds: ['char-elara', 'loc-thornwood', 'deity-lunara'] },
 };
 
+/** No model here can use pictures, so none can be sent along. */
+export const WithoutReferences: Story = {
+  ...Selected,
+  args: { ...Selected.args, canUseReferences: false },
+};
+
 /** At the limit nothing more can be added. */
 export const Full: Story = {
   decorators: [storyApp({ project: 'worldbuilding-demo' })],

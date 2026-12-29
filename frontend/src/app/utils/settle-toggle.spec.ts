@@ -1,4 +1,4 @@
-import { settleToggle } from './settle-toggle';
+import { settleSelect, settleToggle } from './settle-toggle';
 
 describe('settleToggle', () => {
   it('moves the toggle back when the value was not saved', async () => {
@@ -19,5 +19,15 @@ describe('settleToggle', () => {
     await settleToggle(toggle, action, () => saved);
 
     expect(toggle.checked).toBe(true);
+  });
+});
+
+describe('settleSelect', () => {
+  it('goes back to the saved choice when the new one was refused', async () => {
+    const select = { value: 'off' };
+
+    await settleSelect(select, Promise.resolve(), () => 'enforce');
+
+    expect(select.value).toBe('enforce');
   });
 });

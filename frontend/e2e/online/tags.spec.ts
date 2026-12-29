@@ -12,6 +12,7 @@
  */
 import {
   createProjectWithTwoSteps,
+  exportProjectArchive,
   fillTagDialog,
   openTagDialog,
 } from '../common/test-helpers';
@@ -63,6 +64,13 @@ async function deleteTag(page: Page, name: string): Promise<void> {
   await expect(page.getByTestId('confirm-delete-button')).toBeVisible();
   await page.getByTestId('confirm-delete-button').click();
   await expect(tagRowByName(page, name)).not.toBeVisible();
+}
+
+/** Export the project from its settings; returns the names of the tags in it. */
+async function exportedTags(page: Page): Promise<string[]> {
+  const archive = await exportProjectArchive(page);
+  const tags = await archive.file('tags.json')?.async('string');
+  return (JSON.parse(tags ?? '[]') as { name: string }[]).map(tag => tag.name);
 }
 
 test.describe('Tags Tab', () => {
@@ -163,6 +171,16 @@ test.describe('Tags Tab', () => {
       await navigateToTagsTab(page, projectBaseUrl);
       await expect(page.getByTestId('tags-list')).toBeVisible();
       await expect(tagRowByName(page, tagName)).toBeVisible();
+    });
+
+    // ---- Export -------------------------------------------------------------
+    await test.step('puts a new tag into the next export, not only the first of a visit', async () => {
+      expect(await exportedTags(page)).toContain(editedName);
+
+      await page.getByTestId('nav-tags').click();
+      const tagName = await createTag(page, 'Exported');
+
+      expect(await exportedTags(page)).toContain(tagName);
     });
   });
 });

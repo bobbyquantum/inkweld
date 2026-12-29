@@ -60,11 +60,17 @@ describe('OpenAILintService', () => {
     useProvider('openai');
     requests = [];
     answer = says(ANSWER);
-    configSpy = spyOn(configService, 'get').mockImplementation(async (_db, key) => ({
-      key,
-      value: settings[key] ?? '',
-      source: 'database',
-    }));
+    configSpy = spyOn(configService, 'getMany').mockImplementation(async (_db, keys) =>
+      Object.fromEntries(
+        keys.map((key) => {
+          const value = settings[key];
+          return [
+            key,
+            { key, value: value ?? '', source: value === undefined ? 'default' : 'database' },
+          ];
+        })
+      )
+    );
     fetchSpy = spyOn(globalThis, 'fetch').mockImplementation((async (
       url: string,
       init: RequestInit
@@ -95,6 +101,22 @@ describe('OpenAILintService', () => {
     expect(requests).toHaveLength(1);
     expect(requests[0].url).toBe(url);
     expect(requests[0].body['model']).toBe(model);
+  });
+
+  it.each([
+    ['openai', 'AI_TEXT_OPENAI_ENABLED'],
+    ['openrouter', 'AI_TEXT_OPENROUTER_ENABLED'],
+    ['anthropic', 'AI_TEXT_ANTHROPIC_ENABLED'],
+  ])('sends nothing to %s while it is switched off for texts', async (provider, enabled) => {
+    useProvider(provider, { [enabled]: 'false' });
+
+    await expect(review()).rejects.toThrow('not available');
+    expect(requests).toEqual([]);
+
+    // Another provider's switch changes nothing for this one.
+    useProvider(provider === 'openai' ? 'anthropic' : 'openai', { [enabled]: 'false' });
+    await review();
+    expect(requests).toHaveLength(1);
   });
 
   it('asks for the model that the administrator chose', async () => {

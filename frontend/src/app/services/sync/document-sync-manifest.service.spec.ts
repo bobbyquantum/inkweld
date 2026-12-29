@@ -63,6 +63,23 @@ describe('DocumentSyncManifestService', () => {
     httpMock.verify();
   });
 
+  it('does not wait for ever for a server that gives no answer', async () => {
+    vi.useFakeTimers();
+    try {
+      const promise = service.getManifest('alice', 'novel');
+      const request = httpMock.expectOne(
+        'https://api.test/api/v1/projects/alice/novel/docs/sync-manifest'
+      );
+
+      await vi.advanceTimersByTimeAsync(15_000);
+
+      await expect(promise).resolves.toBeNull();
+      expect(request.cancelled).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('falls back to syncing every document for a dot-segment slug', async () => {
     await expect(service.getManifest('alice', '..')).resolves.toBeNull();
     httpMock.expectNone(() => true);

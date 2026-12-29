@@ -188,7 +188,9 @@ test.describe('Move projects to a passkey-only server', () => {
       });
 
       await test.step('signs in with the passkey to move a second project', async () => {
-        // Back to the Browser profile, which keeps working after the move
+        // Back to the Browser profile, which keeps working after the move. On
+        // a page without the app: while that starts, it writes its own list
+        await page.goto('/manifest.webmanifest');
         await page.evaluate(() => {
           const config = JSON.parse(
             localStorage.getItem('inkweld-app-config') ?? '{}'

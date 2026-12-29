@@ -6,7 +6,7 @@ import {
 } from '@inkweld/index';
 import { type ConfigValue } from '@services/admin/admin-config.service';
 import { type Meta, type StoryObj } from '@storybook/angular-vite';
-import { expect } from 'storybook/test';
+import { expect, screen, waitFor, within } from 'storybook/test';
 
 import {
   API_PENDING,
@@ -131,6 +131,73 @@ export const WithdrawnModel: Story = {
     const [, lintModel] = await canvas.findAllByRole('combobox');
     await expect(lintModel).toHaveTextContent('claude-sonnet-4-20250514');
     await userEvent.click(lintModel);
+  },
+};
+
+/** The default provider may not get any text: AI Providers has it switched off. */
+export const ProviderSwitchedOff: Story = {
+  decorators: [
+    adminApp({
+      'GET /api/v1/admin/config': settings({
+        AI_TEXT_ENABLED: 'true',
+        AI_TEXT_DEFAULT_PROVIDER: 'openrouter',
+        AI_OPENROUTER_API_KEY: '********',
+        AI_TEXT_OPENROUTER_ENABLED: 'false',
+      }),
+    }),
+  ],
+  play: async ({ canvas }) => {
+    await expect(
+      await canvas.findByTestId('ai-text-provider-problem')
+    ).toHaveTextContent('OpenRouter is switched off for text');
+  },
+};
+
+/** What the server has stored for an Ollama on another machine. */
+const OWN_SERVER = settings({
+  AI_TEXT_ENABLED: 'true',
+  AI_TEXT_DEFAULT_PROVIDER: 'openai',
+  AI_OPENAI_API_KEY: '********',
+  AI_OPENAI_ENDPOINT: 'http://ollama:11434/v1',
+  AI_TEXT_LINT_MODEL: 'llama3.1:8b',
+});
+
+/** The administrator's own AI server gives no answer. */
+export const OwnServerSilent: Story = {
+  decorators: [
+    adminApp({
+      'GET /api/v1/admin/config': OWN_SERVER,
+      'GET /api/v1/ai/providers/openai/models': apiError(
+        502,
+        'The server gave no answer within 5 seconds.'
+      ),
+    }),
+  ],
+  play: async ({ canvas }) => {
+    await expect(
+      await canvas.findByTestId('ai-text-provider-problem')
+    ).toHaveTextContent(
+      'http://ollama:11434/v1. The server gave no answer within 5 seconds.'
+    );
+  },
+};
+
+/** The page can be used while a list of models is on its way. */
+export const ListOnItsWay: Story = {
+  decorators: [
+    adminApp({
+      'GET /api/v1/admin/config': OWN_SERVER,
+      'GET /api/v1/ai/providers/openai/models': API_PENDING,
+    }),
+  ],
+  play: async ({ canvas, userEvent }) => {
+    const list = await canvas.findByTestId('lint-model-select');
+    await userEvent.click(within(list).getByRole('combobox'));
+    await waitFor(() =>
+      expect(
+        screen.getByRole('option', { name: 'Loading models...' })
+      ).toBeVisible()
+    );
   },
 };
 

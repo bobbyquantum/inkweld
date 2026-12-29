@@ -9,6 +9,7 @@
  */
 
 import { forEachPage } from '@inkweld/async';
+import { LONG_LIST_TIMEOUT_MS, missingList, refusedList } from './ai-model-list';
 
 const FAL_MODELS_API = 'https://api.fal.ai/v1/models';
 
@@ -83,6 +84,7 @@ export interface PropertySchema {
   minimum?: number;
   maximum?: number;
   items?: PropertySchema;
+  maxItems?: number;
   properties?: Record<string, PropertySchema>;
   $ref?: string;
   oneOf?: PropertySchema[];
@@ -121,10 +123,7 @@ interface FalModelsResponse {
   next_cursor: string | null;
 }
 
-/**
- * Fetch models from Fal.ai API
- */
-export async function fetchFalModels(options: {
+interface FalModelsQuery {
   apiKey?: string;
   category?: string;
   endpointId?: string | string[];
@@ -133,37 +132,28 @@ export async function fetchFalModels(options: {
   cursor?: string;
   status?: 'active' | 'deprecated';
   q?: string;
-}): Promise<FalModelsResponse> {
+  signal?: AbortSignal;
+}
+
+/** The part of the question that goes into the address. */
+function queryParams(query: FalModelsQuery): URLSearchParams {
+  const { category, status, q, limit, cursor, expand = [], endpointId = [] } = query;
   const params = new URLSearchParams();
+  for (const [name, value] of Object.entries({ category, status, q, limit, cursor })) {
+    if (value) params.set(name, String(value));
+  }
+  for (const part of expand) params.append('expand', part);
+  for (const id of [endpointId].flat()) {
+    if (id) params.append('endpoint_id', id);
+  }
+  return params;
+}
 
-  if (options.category) {
-    params.set('category', options.category);
-  }
-  if (options.status) {
-    params.set('status', options.status);
-  }
-  if (options.q) {
-    params.set('q', options.q);
-  }
-  if (options.limit) {
-    params.set('limit', options.limit.toString());
-  }
-  if (options.cursor) {
-    params.set('cursor', options.cursor);
-  }
-  if (options.expand) {
-    for (const exp of options.expand) {
-      params.append('expand', exp);
-    }
-  }
-  if (options.endpointId) {
-    const ids = Array.isArray(options.endpointId) ? options.endpointId : [options.endpointId];
-    for (const id of ids) {
-      params.append('endpoint_id', id);
-    }
-  }
-
-  const url = `${FAL_MODELS_API}?${params.toString()}`;
+/**
+ * Fetch models from Fal.ai API
+ */
+export async function fetchFalModels(options: FalModelsQuery): Promise<FalModelsResponse> {
+  const url = `${FAL_MODELS_API}?${queryParams(options).toString()}`;
 
   const headers: Record<string, string> = {
     Accept: 'application/json',
@@ -173,10 +163,14 @@ export async function fetchFalModels(options: {
     headers['Authorization'] = `Key ${options.apiKey}`;
   }
 
-  const response = await fetch(url, { headers });
+  const response = await fetch(url, { headers, signal: options.signal });
 
+  // Asked for one model by name, Fal.ai may also say this way that there is none
+  if (response.status === 404 && options.endpointId) {
+    return { models: [], has_more: false, next_cursor: null };
+  }
   if (!response.ok) {
-    throw new Error(`Fal.ai API error: ${response.status} ${response.statusText}`);
+    throw refusedList('Fal.ai', response);
   }
 
   return (await response.json()) as FalModelsResponse;
@@ -187,13 +181,15 @@ export async function fetchFalModels(options: {
  */
 export async function fetchFalModelWithSchema(
   endpointId: string,
-  apiKey?: string
+  apiKey?: string,
+  signal?: AbortSignal
 ): Promise<FalModelMetadata | null> {
   const response = await fetchFalModels({
     apiKey,
     endpointId,
     expand: ['openapi-3.0'],
     limit: 1,
+    signal,
   });
 
   return response.models[0] ?? null;
@@ -318,6 +314,9 @@ const DEFAULT_ASPECT_RATIOS = ['1:1', '16:9', '9:16', '4:3', '3:4', '3:2', '2:3'
 /** Values that ask the model to choose; they never become a stored size. */
 const MODEL_CHOSEN_VALUES = new Set(['auto']);
 
+/** A size in pixels that is written as a text, such as "1536x1024" */
+const NAMED_PIXELS = /^\d+x\d+$/;
+
 function parseImageSizeProperty(
   info: ParsedFalModelInfo,
   schemas: Record<string, SchemaObject>,
@@ -328,7 +327,8 @@ function parseImageSizeProperty(
   const options = (prop.oneOf || prop.anyOf || []).map(
     (option) => (resolveSchema(schemas, option) as PropertySchema | undefined) ?? option
   );
-  info.supportedSizes = expandDimensionOptions(options);
+  const named = collectEnumValues(schemas, prop).filter((name) => NAMED_PIXELS.test(name));
+  info.supportedSizes = named.length > 0 ? named : expandDimensionOptions(options);
 
   if (info.supportedSizes.length === 0) {
     info.supportsCustomResolutions = true;
@@ -459,6 +459,7 @@ export async function listFalModelCatalog(options: {
           status: 'active',
           limit: CATALOG_PAGE_SIZE,
           cursor,
+          signal: AbortSignal.timeout(LONG_LIST_TIMEOUT_MS),
         });
         pages++;
         const more = response.has_more && response.next_cursor && pages < CATALOG_MAX_PAGES;
@@ -472,7 +473,7 @@ export async function listFalModelCatalog(options: {
       }
     );
   } catch (error) {
-    if (models.length === 0) throw error;
+    if (models.length === 0) throw missingList('Fal.ai', error, LONG_LIST_TIMEOUT_MS);
     return { models, complete: false };
   }
   return { models, complete: true };

@@ -10,7 +10,7 @@
 
 export interface SetProviderAccountIdRequest {
   /**
-   * Account ID (or empty to clear)
+   * Account ID (or empty to remove the saved one)
    */
   accountId: string;
 }

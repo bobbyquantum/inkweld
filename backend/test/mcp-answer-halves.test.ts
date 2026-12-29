@@ -14,6 +14,7 @@ import { registerCanvasRenderAssets } from '../src/services/canvas-render/assets
 import { fileCanvasRenderAssets } from '../src/services/canvas-render/assets.file';
 import { commentService } from '../src/services/comment.service';
 import { FileStorageService } from '../src/services/file-storage.service';
+import { imageGenerationService } from '../src/services/image-generation.service';
 import { imageProfileService } from '../src/services/image-profile.service';
 import { projectService } from '../src/services/project.service';
 import { yjsService } from '../src/services/yjs.service';
@@ -275,6 +276,10 @@ describe('both halves of an answer', () => {
     seedMedia('a picture');
     spies.push(
       spyOn(commentService, 'listByDocumentId').mockResolvedValue([thread] as never),
+      spyOn(imageGenerationService, 'getStatus').mockResolvedValue({
+        available: true,
+        providers: [{ type: 'openai', name: 'OpenAI', enabled: true, available: true, models: [] }],
+      }),
       spyOn(imageProfileService, 'listEnabled').mockResolvedValue([profile] as never)
     );
 

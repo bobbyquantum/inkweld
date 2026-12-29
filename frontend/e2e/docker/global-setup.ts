@@ -320,7 +320,7 @@ async function setupAIConfiguration(): Promise<void> {
         name: 'E2E-Docker-Test-Profile',
         description: 'Test profile for Docker e2e tests',
         provider: 'openai',
-        modelId: 'gpt-image-1',
+        modelId: 'gpt-image-2.6-flare',
         enabled: true,
         supportsImageInput: false,
         supportsCustomResolutions: false,

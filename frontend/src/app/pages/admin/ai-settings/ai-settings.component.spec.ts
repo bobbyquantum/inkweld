@@ -1,5 +1,5 @@
 import { provideZonelessChangeDetection, signal } from '@angular/core';
-import { TestBed } from '@angular/core/testing';
+import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
 import { MatDialog, MatDialogModule } from '@angular/material/dialog';
@@ -39,6 +39,7 @@ async function flushPromises(): Promise<void> {
 
 describe('AdminAiSettingsComponent', () => {
   let component: AdminAiSettingsComponent;
+  let fixture: ComponentFixture<AdminAiSettingsComponent>;
   let mockConfigService: MockedObject<AdminConfigService>;
   let mockImageService: MockedObject<AIImageGenerationService>;
   let mockProvidersService: MockedObject<AIProvidersService>;
@@ -251,6 +252,9 @@ describe('AdminAiSettingsComponent', () => {
           ],
         })
       ),
+      getOpenaiImageModels: vi
+        .fn()
+        .mockReturnValue(of({ models: [], cached: false })),
     } as unknown as MockedObject<AIProvidersService>;
 
     mockProfilesService = {
@@ -305,7 +309,7 @@ describe('AdminAiSettingsComponent', () => {
       .overrideProvider(MatDialog, { useValue: mockDialog })
       .compileComponents();
 
-    const fixture = TestBed.createComponent(AdminAiSettingsComponent);
+    fixture = TestBed.createComponent(AdminAiSettingsComponent);
     component = fixture.componentInstance;
   });
 
@@ -1078,6 +1082,69 @@ describe('AdminAiSettingsComponent', () => {
     });
   });
 
+  describe('A server that was away for a moment', () => {
+    const covers = {
+      id: 'covers',
+      name: 'Book covers',
+      provider: AdminImageModelProfileProvider.Falai,
+      modelId: 'fal-ai/flux/dev',
+      enabled: true,
+    };
+    const byTestId = (id: string) =>
+      (fixture.nativeElement as HTMLElement).querySelector<HTMLElement>(
+        `[data-testid="${id}"]`
+      );
+    const shown = async (): Promise<void> => {
+      await flushPromises();
+      await fixture.whenStable();
+    };
+
+    beforeEach(() => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      const down = throwError(() => new Error('502'));
+      mockProfilesService.adminListImageProfiles.mockReturnValueOnce(down);
+    });
+
+    const isBack = () =>
+      mockProfilesService.adminListImageProfiles.mockReturnValue(
+        of([covers]) as never
+      );
+
+    it('shows the profiles after Retry on the whole page', async () => {
+      mockConfigService.getAllConfig.mockRejectedValueOnce(new Error('502'));
+      await shown();
+      expect(byTestId('profiles-section-card')).toBeNull();
+      isBack();
+
+      (fixture.nativeElement as HTMLElement)
+        .querySelector<HTMLButtonElement>('.error-card button')!
+        .click();
+      await shown();
+
+      expect(byTestId('profile-item-covers')).not.toBeNull();
+      expect(component.imageProfileProviders()).toHaveLength(3);
+    });
+
+    it("doesn't call profiles that it couldn't read none, and reads them again", async () => {
+      await shown();
+
+      expect(byTestId('profiles-error-state')?.textContent).toContain(
+        'Failed to load image profiles'
+      );
+      expect(byTestId('profiles-empty-state')).toBeNull();
+      // Its form would have no provider to choose
+      expect(byTestId('create-profile-button')).toBeNull();
+      isBack();
+
+      byTestId('profiles-retry')!.click();
+      await shown();
+
+      expect(byTestId('profiles-error-state')).toBeNull();
+      expect(byTestId('profile-item-covers')).not.toBeNull();
+      expect(byTestId('create-profile-button')).not.toBeNull();
+    });
+  });
+
   describe('Image Profiles', () => {
     beforeEach(async () => {
       component.ngOnInit();
@@ -1092,6 +1159,61 @@ describe('AdminAiSettingsComponent', () => {
 
       it('should set isLoadingProfiles to false after loading', () => {
         expect(component.isLoadingProfiles()).toBe(false);
+      });
+    });
+
+    describe('models that are gone', () => {
+      const profile = (
+        id: string,
+        provider: AdminImageModelProfileProvider,
+        modelId: string
+      ) => ({ id, name: id, provider, modelId, enabled: true });
+      const load = async (...profiles: ReturnType<typeof profile>[]) => {
+        mockProfilesService.adminListImageProfiles.mockReturnValue(
+          of(profiles) as never
+        );
+        await component.loadImageProfiles();
+        return component
+          .imageProfiles()
+          .filter(p => component.isModelMissing(p))
+          .map(({ id }) => id);
+      };
+      const { Openai, Falai } = AdminImageModelProfileProvider;
+
+      it('should mark the profiles whose model OpenAI no longer lists', async () => {
+        mockProvidersService.getOpenaiImageModels.mockReturnValue(
+          of({
+            models: [
+              { id: 'gpt-image-2.6-flare', name: 'gpt-image-2.6-flare' },
+            ],
+            cached: false,
+          }) as never
+        );
+        const marked = await load(
+          profile('old', Openai, 'gpt-image-1'),
+          profile('new', Openai, 'gpt-image-2.6-flare'),
+          profile('fal', Falai, 'fal-ai/gpt-image-1.5/edit')
+        );
+        expect(marked).toEqual(['old']);
+      });
+
+      it.each([
+        ['answers with an error', throwError(() => new Error('502'))],
+        ['lists nothing', of({ models: [], cached: false })],
+      ])('should mark none when the provider %s', async (_, answer) => {
+        mockProvidersService.getOpenaiImageModels.mockReturnValue(
+          answer as never
+        );
+        const marked = await load(profile('old', Openai, 'gpt-image-1'));
+        expect(mockProvidersService.getOpenaiImageModels).toHaveBeenCalled();
+        expect(marked).toEqual([]);
+      });
+
+      it('should not ask OpenAI for models that no profile needs', async () => {
+        await load(profile('fal', Falai, 'fal-ai/flux/dev'));
+        expect(
+          mockProvidersService.getOpenaiImageModels
+        ).not.toHaveBeenCalled();
       });
     });
 
@@ -1113,6 +1235,39 @@ describe('AdminAiSettingsComponent', () => {
     });
 
     describe('openCreateProfileDialog', () => {
+      it.each([
+        [
+          'http://192.168.1.20:11434/v1',
+          { openai: 'http://192.168.1.20:11434/v1' },
+        ],
+        ['https://api.openai.com/v1', { openai: '' }],
+        [undefined, { openai: '' }],
+      ])(
+        "should name a server of one's own to the form: %s",
+        (endpoint, ownServers) => {
+          component.providerStatus.set([
+            {
+              id: 'openai',
+              name: 'OpenAI',
+              description: '',
+              hasApiKey: true,
+              supportsImages: true,
+              supportsText: true,
+              endpoint,
+            },
+          ]);
+
+          component.openCreateProfileDialog();
+
+          expect(mockDialog.open).toHaveBeenCalledWith(
+            expect.anything(),
+            expect.objectContaining({
+              data: expect.objectContaining({ ownServers }),
+            })
+          );
+        }
+      );
+
       it('should open dialog with create mode', () => {
         component.imageProfileProviders.set([{ id: 'openai', name: 'OpenAI' }]);
 
@@ -1162,6 +1317,7 @@ describe('AdminAiSettingsComponent', () => {
             data: expect.objectContaining({
               mode: 'edit',
               profile,
+              ownServers: { openai: '', openrouter: '', falai: '' },
             }),
           })
         );

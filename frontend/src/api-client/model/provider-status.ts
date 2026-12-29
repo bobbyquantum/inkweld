@@ -7,6 +7,7 @@
  * https://openapi-generator.tech
  * Do not edit the class manually.
  */
+import { ProviderSettingSource } from './provider-setting-source';
 
 export interface ProviderStatus {
   /**
@@ -21,10 +22,11 @@ export interface ProviderStatus {
    * Whether an API key is configured
    */
   hasApiKey: boolean;
+  apiKeySource?: ProviderSettingSource;
   /**
-   * Whether the provider works with an endpoint and no API key
+   * What still has to be set up before the provider works
    */
-  apiKeyOptional?: boolean;
+  missing?: Array<ProviderStatusMissing>;
   /**
    * Provider description
    */
@@ -46,6 +48,11 @@ export interface ProviderStatus {
    */
   hasEndpoint?: boolean;
   /**
+   * The custom endpoint in use. Only administrators get it
+   */
+  endpoint?: string;
+  endpointSource?: ProviderSettingSource;
+  /**
    * Whether provider requires an account ID (e.g., Workers AI)
    */
   requiresAccountId?: boolean;
@@ -54,6 +61,11 @@ export interface ProviderStatus {
    */
   hasAccountId?: boolean;
   /**
+   * The account ID in use. Only administrators get it
+   */
+  accountId?: string;
+  accountIdSource?: ProviderSettingSource;
+  /**
    * Whether image generation is enabled for this provider
    */
   imageEnabled?: boolean;
@@ -61,4 +73,13 @@ export interface ProviderStatus {
    * Whether the enabled state was explicitly set (vs auto-detected from API key)
    */
   imageEnabledExplicit?: boolean;
+  /**
+   * Whether texts may be sent to this provider, for reviews
+   */
+  textEnabled?: boolean;
+}
+export enum ProviderStatusMissing {
+  ApiKey = 'apiKey',
+  Endpoint = 'endpoint',
+  AccountId = 'accountId',
 }

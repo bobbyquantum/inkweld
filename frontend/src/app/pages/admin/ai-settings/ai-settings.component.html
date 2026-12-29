@@ -55,7 +55,7 @@
         <p>{{ 'errors.loadFailed' | transloco }}</p>
       </mat-card-content>
       <mat-card-actions>
-        <button mat-button color="primary" (click)="loadConfig()">
+        <button mat-button color="primary" (click)="load()">
           <mat-icon>refresh</mat-icon>
           {{ 'retry' | transloco }}
         </button>
@@ -126,6 +126,22 @@
                 [attr.aria-label]="'loading' | transloco"></mat-spinner>
               <span>{{ 'admin.aiSettings.loadingProfiles' | transloco }}</span>
             </div>
+          } @else if (profilesFailed()) {
+            <div
+              class="empty-state"
+              data-testid="profiles-error-state"
+              role="alert">
+              <mat-icon>error_outline</mat-icon>
+              <p>{{ 'admin.aiSettings.profilesLoadFailed' | transloco }}</p>
+              <button
+                mat-button
+                color="primary"
+                (click)="loadImageProfiles()"
+                data-testid="profiles-retry">
+                <mat-icon>refresh</mat-icon>
+                {{ 'retry' | transloco }}
+              </button>
+            </div>
           } @else {
             <div class="profiles-toolbar">
               <button
@@ -163,6 +179,17 @@
                         {{ profile.modelId }}
                       </div>
                     </div>
+
+                    @if (isModelMissing(profile)) {
+                      <div
+                        class="profile-warning"
+                        data-testid="profile-model-missing">
+                        <mat-icon aria-hidden="true">warning</mat-icon>
+                        <span>{{
+                          'admin.aiSettings.modelMissing' | transloco
+                        }}</span>
+                      </div>
+                    }
 
                     @if (profile.description) {
                       <div class="profile-description">

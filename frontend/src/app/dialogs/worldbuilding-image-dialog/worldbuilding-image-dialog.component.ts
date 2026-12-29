@@ -11,7 +11,6 @@ import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { type SafeUrl } from '@angular/platform-browser';
 import { TranslocoModule } from '@jsverse/transloco';
-import { formatWorldbuildingFields } from '@utils/worldbuilding.utils';
 import { ImageCropperComponent } from 'ngx-image-cropper';
 
 import { BaseImageDialogComponent } from '../base-image-dialog';
@@ -20,7 +19,7 @@ import { BaseImageDialogComponent } from '../base-image-dialog';
  * Data passed to the dialog
  */
 export interface WorldbuildingImageDialogData {
-  /** Element ID (for passing to image generation) */
+  /** Element ID (image generation describes the element) */
   elementId: string;
   /** Element name for display */
   elementName: string;
@@ -30,10 +29,6 @@ export interface WorldbuildingImageDialogData {
   slug: string;
   /** Current image URL if any */
   currentImage?: string;
-  /** Description for AI prompt */
-  description?: string;
-  /** Worldbuilding field:value pairs for AI prompt */
-  worldbuildingFields?: Record<string, unknown>;
 }
 
 /**
@@ -80,7 +75,6 @@ export class WorldbuildingImageDialogComponent
   elementName = '';
   currentImageUrl?: SafeUrl;
   hasCurrentImage = false;
-  worldbuildingFields: Record<string, unknown> = {};
 
   // Square aspect ratio for worldbuilding images
   readonly aspectRatio = 1;
@@ -96,37 +90,14 @@ export class WorldbuildingImageDialogComponent
       );
       this.hasCurrentImage = true;
     }
-
-    this.description = this.dialogData.description ?? '';
-    this.worldbuildingFields = this.dialogData.worldbuildingFields ?? {};
   }
 
   // --- AI Generation ---
 
-  private buildInitialPrompt(): string {
-    const parts: string[] = [];
-
-    if (this.elementName) {
-      parts.push(this.elementName);
-    }
-    if (this.description) {
-      parts.push(this.description);
-    }
-
-    const formattedFields = formatWorldbuildingFields(this.worldbuildingFields);
-    if (formattedFields) {
-      parts.push(formattedFields);
-    }
-
-    return parts.join('. ');
-  }
-
   async openGenerateDialog(): Promise<void> {
-    const initialPrompt = this.buildInitialPrompt();
-
+    // The generator describes the element itself
     const result = await this.dialogGateway.openImageGenerationDialog({
       forCover: false,
-      prompt: initialPrompt || undefined,
       selectedElementIds: [this.dialogData.elementId],
     });
 

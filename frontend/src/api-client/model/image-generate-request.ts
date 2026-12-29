@@ -19,7 +19,7 @@ export interface ImageGenerateRequest {
    */
   profileId: string;
   /**
-   * Project key (username/slug) for loading reference images from worldbuilding elements. Required if worldbuildingContext includes elements with role \"reference\".
+   * Project key (username/slug) for loading reference images from worldbuilding elements. Required if worldbuildingContext includes elements with role \"reference\" and the profile supports image input.
    */
   projectKey?: string;
   /**
@@ -43,7 +43,7 @@ export interface ImageGenerateRequest {
    */
   negativePrompt?: string;
   /**
-   * Worldbuilding elements to include in the prompt. Elements with role \"reference\" will have their images loaded server-side.
+   * Worldbuilding elements to include in the prompt. The image of an element with role \"reference\" goes along if the profile supports image input. If one of them cannot be sent, nothing is generated and the answer is 400.
    */
   worldbuildingContext?: Array<WorldbuildingContext>;
 }

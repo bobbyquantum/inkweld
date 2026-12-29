@@ -21,6 +21,7 @@ import * as Y from 'yjs';
 
 import { skipTimerWaits } from '../../../testing/skip-timer-waits';
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
+import { DocumentSyncState } from '../../models/document-sync-state';
 import {
   type ArchiveManifest,
   type ArchiveProject,
@@ -40,11 +41,20 @@ import { LocalProjectElementsService } from '../local/local-project-elements.ser
 import { LocalSnapshotService } from '../local/local-snapshot.service';
 import { LocalStorageService } from '../local/local-storage.service';
 import { MediaSyncService } from '../local/media-sync.service';
+import {
+  type DocumentRefresh,
+  DocumentRefreshService,
+  type RefreshedDocument,
+} from '../sync/document-refresh.service';
 import { ElementSyncProviderFactory } from '../sync/element-sync-provider.factory';
+import { type IElementSyncProvider } from '../sync/element-sync-provider.interface';
 import { WorldbuildingService } from '../worldbuilding/worldbuilding.service';
 import { DocumentService } from './document.service';
 import { ProjectExportService } from './project-export.service';
 import { ProjectStateService } from './project-state.service';
+
+/** The result of an export that lacks nothing. */
+const COMPLETE = { missing: [], mayBeOutdated: false, mediaIncomplete: false };
 
 /**
  * Tests for ProjectExportService.
@@ -62,9 +72,11 @@ describe('ProjectExportService', () => {
   let localStorage: DeepMockProxy<LocalStorageService>;
   let localSnapshots: DeepMockProxy<LocalSnapshotService>;
   let syncFactory: DeepMockProxy<ElementSyncProviderFactory>;
+  let openProject: DeepMockProxy<IElementSyncProvider>;
   let snapshotsApi: DeepMockProxy<SnapshotsService>;
   let imagesService: DeepMockProxy<ImagesService>;
   let mediaSync: DeepMockProxy<MediaSyncService>;
+  let documentRefresh: DeepMockProxy<DocumentRefreshService>;
 
   // Capture the generated ZIP blob for verification
   let capturedBlob: Blob | null = null;
@@ -161,6 +173,18 @@ describe('ProjectExportService', () => {
     return await file.async('blob');
   }
 
+  /** What a refresh found out about the documents with these ids. */
+  function refreshed(
+    reached: boolean,
+    documentIds: string[],
+    stateOf: (documentId: string) => RefreshedDocument['state']
+  ): DocumentRefresh {
+    return {
+      reached,
+      documents: new Map(documentIds.map(id => [id, { state: stateOf(id) }])),
+    };
+  }
+
   beforeEach(() => {
     capturedBlob = null;
 
@@ -181,6 +205,10 @@ describe('ProjectExportService', () => {
     snapshotsApi.listProjectSnapshots.mockReturnValue(of([]) as never);
     imagesService = mockDeep<ImagesService>();
     mediaSync = mockDeep<MediaSyncService>();
+    documentRefresh = mockDeep<DocumentRefreshService>();
+    documentRefresh.refresh.mockImplementation((_username, _slug, ids) =>
+      Promise.resolve(refreshed(true, ids, () => 'current'))
+    );
 
     // Setup default mocks
     projectState.project.mockReturnValue(mockProject);
@@ -188,7 +216,14 @@ describe('ProjectExportService', () => {
     projectState.pinnedElementIds.mockReturnValue([]);
     projectState.listCanvasIds.mockReturnValue([]);
     projectState.coverSource.mockReturnValue(undefined);
+    projectState.getSyncState.mockReturnValue(DocumentSyncState.Synced);
     syncFactory.isLocalMode.mockReturnValue(true);
+    syncFactory.isCloudMode.mockReturnValue(false);
+    openProject = mockDeep<IElementSyncProvider>();
+    openProject.getRelationships.mockReturnValue([]);
+    openProject.getElementTags.mockReturnValue([]);
+    openProject.getMediaTags.mockReturnValue([]);
+    syncFactory.getProvider.mockReturnValue(openProject);
     localElements.elements.mockReturnValue(mockElements);
     localElements.schemas.mockReturnValue([]);
     localElements.timeSystems.mockReturnValue([]);
@@ -243,6 +278,7 @@ describe('ProjectExportService', () => {
         { provide: SnapshotsService, useValue: snapshotsApi },
         { provide: ImagesService, useValue: imagesService },
         { provide: MediaSyncService, useValue: mediaSync },
+        { provide: DocumentRefreshService, useValue: documentRefresh },
       ],
     });
 
@@ -506,28 +542,6 @@ describe('ProjectExportService', () => {
       ).toMatchObject({ homePage: { id: 'mine' } });
     });
 
-    it('packs the elements and schemas it started with when another is opened during the load', async () => {
-      const open = (id: string) => {
-        projectState.elements.mockReturnValue([{ ...mockElements[0], id }]);
-        worldbuildingService.getAllSchemas.mockReturnValue([{ id }] as never);
-      };
-      syncFactory.isLocalMode.mockReturnValue(false);
-      open('mine');
-      localElements.loadElements.mockImplementation(() => {
-        open('other');
-        return Promise.resolve(true);
-      });
-
-      await service.exportProject();
-
-      expect(localElements.loadElements).toHaveBeenCalledOnce();
-      for (const file of ['elements.json', 'schemas.json']) {
-        expect(await readJsonFromZip(file), file).toMatchObject([
-          { id: 'mine' },
-        ]);
-      }
-    });
-
     it('makes no archive of lists that could not be read or are of another project', async () => {
       localElements.loadElements.mockResolvedValue(false);
 
@@ -556,13 +570,13 @@ describe('ProjectExportService', () => {
 
     it('should pass through ProjectArchiveError unchanged', async () => {
       const error = new ProjectArchiveError(
-        ProjectArchiveErrorType.SyncRequired,
-        'Sync required'
+        ProjectArchiveErrorType.NetworkError,
+        'No network'
       );
       localStorage.listMedia.mockRejectedValue(error);
 
       await expect(service.exportProject()).rejects.toMatchObject({
-        type: ProjectArchiveErrorType.SyncRequired,
+        type: ProjectArchiveErrorType.NetworkError,
       });
     });
   });
@@ -572,25 +586,157 @@ describe('ProjectExportService', () => {
       syncFactory.isLocalMode.mockReturnValue(false);
     });
 
-    it('should check for unsynced documents in server mode', async () => {
-      documentService.hasUnsyncedChanges.mockReturnValue(false);
+    it('packs what the open project has, not an earlier copy on this device', async () => {
+      const lists = {
+        'schemas.json': openProject.getSchemas,
+        'time-systems.json': openProject.getTimeSystems,
+        'generators.json': openProject.getGenerators,
+        'relationships.json': openProject.getRelationships,
+        'relationship-types.json': openProject.getCustomRelationshipTypes,
+        'tags.json': openProject.getCustomTags,
+        'element-tags.json': openProject.getElementTags,
+        'media-tags.json': openProject.getMediaTags,
+        'publish-plans.json': openProject.getPublishPlans,
+      };
+      for (const list of Object.values(lists))
+        list.mockReturnValue([{ id: 'added just now' }] as never);
 
       await service.exportProject();
 
-      expect(documentService.hasUnsyncedChanges).toHaveBeenCalled();
+      for (const file of Object.keys(lists)) {
+        expect(await readJsonFromZip(file), file).toEqual([
+          { id: 'added just now' },
+        ]);
+      }
     });
 
-    it('should throw error if documents have unsynced changes', async () => {
-      documentService.hasUnsyncedChanges.mockReturnValue(true);
+    it('makes no archive of a project that is still loading', async () => {
+      projectState.isLoading.mockReturnValue(true);
 
       await expect(service.exportProject()).rejects.toMatchObject({
-        type: ProjectArchiveErrorType.SyncRequired,
+        type: ProjectArchiveErrorType.StorageError,
+      });
+
+      expect(capturedBlob).toBeNull();
+    });
+
+    it('fetches newer chapters before it packs them', async () => {
+      documentService.getDocumentContent.mockResolvedValue(['first draft']);
+      documentRefresh.refresh.mockImplementation((_username, _slug, ids) => {
+        documentService.getDocumentContent.mockResolvedValue(['second draft']);
+        return Promise.resolve(refreshed(true, ids, () => 'current'));
+      });
+
+      expect(await service.exportProject()).toEqual(COMPLETE);
+
+      expect(documentRefresh.refresh).toHaveBeenCalledWith(
+        'testuser',
+        'test-project',
+        ['testuser:test-project:elem-2']
+      );
+      expect(await readJsonFromZip('documents.json')).toEqual([
+        { elementId: 'elem-2', content: ['second draft'] },
+      ]);
+    });
+
+    it('names chapters and entries whose text it cannot get', async () => {
+      const chapter = mockElements[1];
+      projectState.elements.mockReturnValue([
+        { ...chapter, id: 'here', name: 'Here' },
+        { ...chapter, id: 'elsewhere', name: 'On another device' },
+        { ...chapter, id: 'broken', name: 'Unreadable' },
+        mockElements[2],
+      ]);
+      documentRefresh.refresh.mockImplementation((_username, _slug, ids) =>
+        Promise.resolve(
+          refreshed(true, ids, id =>
+            id.endsWith(':elsewhere') ? 'missing' : 'stored'
+          )
+        )
+      );
+      documentService.getDocumentContent.mockImplementation(id =>
+        id.endsWith(':broken')
+          ? Promise.reject(new Error('storage failed'))
+          : Promise.resolve([id])
+      );
+      worldbuildingService.openElementDocument.mockResolvedValue({
+        ydoc: new Y.Doc(),
+        provider: null,
+        onProvider: () => () => true,
+      });
+      worldbuildingService.isContentKnown.mockResolvedValue(false);
+
+      expect(await service.exportProject()).toEqual({
+        missing: ['On another device', 'Unreadable', 'Hero Character'],
+        mayBeOutdated: true,
+        mediaIncomplete: false,
+      });
+
+      expect(await readJsonFromZip('documents.json')).toEqual([
+        { elementId: 'here', content: ['testuser:test-project:here'] },
+      ]);
+      expect(await readJsonFromZip('worldbuilding.json')).toEqual([]);
+    });
+
+    it('takes an entry that the server has nothing for as an empty one', async () => {
+      worldbuildingService.getWorldbuildingData.mockResolvedValue({});
+      worldbuildingService.openElementDocument.mockResolvedValue({
+        ydoc: new Y.Doc(),
+        provider: null,
+        onProvider: () => () => true,
+      });
+      worldbuildingService.isContentKnown.mockResolvedValue(true);
+
+      expect(await service.exportProject()).toEqual(COMPLETE);
+
+      expect(await readJsonFromZip('worldbuilding.json')).toHaveLength(1);
+    });
+
+    it.each([
+      [
+        'the project is not connected',
+        () =>
+          projectState.getSyncState.mockReturnValue(DocumentSyncState.Local),
+      ],
+      [
+        'a chapter could not be fetched',
+        () =>
+          documentRefresh.refresh.mockImplementation((_username, _slug, ids) =>
+            Promise.resolve(refreshed(true, ids, () => 'stored'))
+          ),
+      ],
+      [
+        'the versions could not be fetched',
+        () =>
+          snapshotsApi.listProjectSnapshots.mockReturnValue(
+            throwError(() => new Error('500'))
+          ),
+      ],
+    ])('says that changes may be missing when %s', async (_when, happens) => {
+      happens();
+
+      expect(await service.exportProject()).toEqual({
+        ...COMPLETE,
+        mayBeOutdated: true,
       });
     });
 
-    it('does not look for a cover when the project has none', async () => {
-      documentService.hasUnsyncedChanges.mockReturnValue(false);
+    it('asks a server that is out of reach for nothing more', async () => {
+      documentRefresh.refresh.mockImplementation((_username, _slug, ids) =>
+        Promise.resolve(refreshed(false, ids, () => 'stored'))
+      );
 
+      expect(await service.exportProject()).toEqual({
+        missing: [],
+        mayBeOutdated: true,
+        mediaIncomplete: true,
+      });
+
+      expect(mediaSync.checkSyncStatus).not.toHaveBeenCalled();
+      expect(snapshotsApi.listProjectSnapshots).not.toHaveBeenCalled();
+    });
+
+    it('does not look for a cover when the project has none', async () => {
       await service.exportProject();
 
       expect(localStorage.hasMedia).not.toHaveBeenCalled();
@@ -598,7 +744,6 @@ describe('ProjectExportService', () => {
     });
 
     it('packs media that was only on the server', async () => {
-      documentService.hasUnsyncedChanges.mockReturnValue(false);
       const image = new Blob(['png'], { type: 'image/png' });
       mediaSync.downloadAllFromServer.mockImplementation(() => {
         localStorage.listMedia.mockResolvedValue([
@@ -622,21 +767,19 @@ describe('ProjectExportService', () => {
       const index =
         await readJsonFromZip<Array<{ mediaId: string }>>('media-index.json');
       expect(index.map(m => m.mediaId)).toEqual(['map']);
-      expect(result).toEqual({ mediaIncomplete: false });
+      expect(result).toEqual(COMPLETE);
     });
 
     it('still exports, and says so, when media cannot be downloaded', async () => {
-      documentService.hasUnsyncedChanges.mockReturnValue(false);
       mediaSync.downloadAllFromServer.mockRejectedValue(new Error('404'));
 
       const result = await service.exportProject();
 
       expect(service.progress().phase).toBe(ExportPhase.Complete);
-      expect(result).toEqual({ mediaIncomplete: true });
+      expect(result).toEqual({ ...COMPLETE, mediaIncomplete: true });
     });
 
     it('packs the project it started with when another is opened meanwhile', async () => {
-      documentService.hasUnsyncedChanges.mockReturnValue(false);
       projectState.pinnedElementIds.mockReturnValue(['mine']);
       projectState.elements.mockReturnValue([
         { ...mockElements[0], id: 'mine' },
@@ -660,7 +803,6 @@ describe('ProjectExportService', () => {
     });
 
     it("packs a canvas's current drawing, not the copy in its metadata", async () => {
-      documentService.hasUnsyncedChanges.mockReturnValue(false);
       const saved = JSON.stringify({ layers: [{ id: 'saved' }], objects: [] });
       const canvas = (id: string): Element => ({
         ...mockElements[0],
@@ -697,7 +839,6 @@ describe('ProjectExportService', () => {
     });
 
     it('downloads a missing cover under its media id', async () => {
-      documentService.hasUnsyncedChanges.mockReturnValue(false);
       projectState.project.mockReturnValue({
         ...mockProject,
         coverImage: 'cover-123.jpg',
@@ -814,6 +955,21 @@ describe('ProjectExportService', () => {
       await service.exportProject();
 
       expect(await fileExistsInZip('snapshots.json')).toBe(false);
+    });
+
+    it('names an entry that Cloud Sync has not brought yet', async () => {
+      syncFactory.isCloudMode.mockReturnValue(true);
+      worldbuildingService.openElementDocument.mockResolvedValue({
+        ydoc: new Y.Doc(),
+        provider: null,
+        onProvider: () => () => true,
+      });
+      worldbuildingService.isContentKnown.mockResolvedValue(false);
+
+      expect(await service.exportProject()).toEqual({
+        ...COMPLETE,
+        missing: ['Hero Character'],
+      });
     });
 
     it('does not ask the server for snapshots in local mode', async () => {

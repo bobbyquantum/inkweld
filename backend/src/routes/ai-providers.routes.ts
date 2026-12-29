@@ -6,7 +6,7 @@
  */
 import { OpenAPIHono, createRoute, z } from '@hono/zod-openapi';
 import { requireAuth, requireAdmin } from '../middleware/auth';
-import { configService } from '../services/config.service';
+import { configService, type ConfigValue } from '../services/config.service';
 import { imageGenerationService } from '../services/image-generation.service';
 import {
   fetchFalModelWithSchema,
@@ -14,7 +14,16 @@ import {
   parseModelSchema,
   type ParsedFalModelInfo,
 } from '../services/fal-model-metadata.service';
+import { hasEditVariant } from '../services/image-providers/falai-references';
+import {
+  fetchModelList,
+  fetchOpenWebUiImageModels,
+  LONG_LIST_TIMEOUT_MS,
+  ModelListError,
+} from '../services/ai-model-list';
+import { webUiAuthorization, webUiUrl } from '../services/image-providers/sd-webui';
 import { logger } from '../services/logger.service';
+import { isOpenAiEndpoint } from '../services/openai-lint.service';
 import { stripTrailingSlashes } from '../utils/string-utils';
 import {
   ErrorSchema,
@@ -23,16 +32,25 @@ import {
   ImageModelsResponseSchema,
   type OpenRouterModelSchema,
   OpenRouterModelsResponseSchema,
+  type ProviderStatusSchema,
   ProvidersStatusResponseSchema,
   SetImageEnabledRequestSchema,
   SetProviderAccountIdRequestSchema,
   SetProviderEndpointRequestSchema,
   SetProviderKeyRequestSchema,
+  SetTextEnabledRequestSchema,
   SuccessResponseSchema,
   WorkersAiModelsResponseSchema,
 } from '../schemas/ai-providers.schemas';
-import { PROVIDER_DEFINITIONS, getAppName, getAppUrl } from '../services/ai-provider-definitions';
-import type { AppContext } from '../types/context';
+import {
+  PROVIDER_DEFINITIONS,
+  type ProviderDef,
+  getAppName,
+  getAppUrl,
+  isProviderOn,
+} from '../services/ai-provider-definitions';
+import type { ConfigKey } from '../db/schema/config';
+import type { AppContext, DatabaseInstance } from '../types/context';
 
 const providerLog = logger.child('AIProviders');
 
@@ -69,73 +87,77 @@ const getStatusRoute = createRoute({
   },
 });
 
+/** The settings behind all the cards, to be read in one go. */
+const STATUS_SETTINGS = PROVIDER_DEFINITIONS.flatMap((def) => [
+  def.apiKeyConfigKey,
+  def.endpointConfigKey,
+  def.accountIdConfigKey,
+  def.imageEnabledConfigKey,
+  def.textEnabledConfigKey,
+]).filter((key) => key !== undefined);
+
+/** A setting that is there: what it says, and where it comes from. */
+function present(setting: ConfigValue | undefined) {
+  if (!setting?.value.trim() || setting.source === 'default') return undefined;
+  return { value: setting.value, source: setting.source };
+}
+
+/** What the card of a provider shows. The key itself stays here. */
+function providerStatus(
+  def: ProviderDef,
+  settings: Partial<Record<ConfigKey, ConfigValue>>,
+  forAdmin: boolean
+): z.infer<typeof ProviderStatusSchema> {
+  const read = (key: ConfigKey | undefined) => key && settings[key];
+  const set = {
+    apiKey: present(read(def.apiKeyConfigKey)),
+    endpoint: present(read(def.endpointConfigKey)),
+    accountId: present(read(def.accountIdConfigKey)),
+  };
+  const missing = def.needs.filter((need) => !set[need]);
+  const images = read(def.imageEnabledConfigKey);
+  const texts = read(def.textEnabledConfigKey);
+
+  return {
+    id: def.id,
+    name: def.name,
+    hasApiKey: !!set.apiKey,
+    apiKeySource: set.apiKey?.source,
+    missing,
+    description: def.description,
+    supportsImages: def.supportsImages,
+    supportsText: def.supportsText,
+    requiresEndpoint: !!def.endpointConfigKey,
+    hasEndpoint: def.endpointConfigKey && !!set.endpoint,
+    endpoint: forAdmin ? set.endpoint?.value : undefined,
+    endpointSource: set.endpoint?.source,
+    requiresAccountId: !!def.accountIdConfigKey,
+    hasAccountId: def.accountIdConfigKey && !!set.accountId,
+    accountId: forAdmin ? set.accountId?.value : undefined,
+    accountIdSource: set.accountId?.source,
+    imageEnabled: images && isProviderOn(images, !missing.length),
+    imageEnabledExplicit: images && images.source !== 'default',
+    textEnabled: texts && isProviderOn(texts, !missing.length),
+  };
+}
+
 aiProvidersRoutes.openapi(getStatusRoute, async (c) => {
-  const db = c.get('db');
-
-  const providers = await Promise.all(
-    PROVIDER_DEFINITIONS.map(async (def) => {
-      const apiKeyConfig = await configService.get(
-        db,
-        def.apiKeyConfigKey as Parameters<typeof configService.get>[1]
-      );
-      const hasApiKey = !!apiKeyConfig.value;
-
-      let hasEndpoint: boolean | undefined;
-      if (def.endpointConfigKey) {
-        const endpointConfig = await configService.get(
-          db,
-          def.endpointConfigKey as Parameters<typeof configService.get>[1]
-        );
-        hasEndpoint = !!endpointConfig.value;
-      }
-
-      // Check account ID for providers that require it (e.g., Workers AI)
-      let hasAccountId: boolean | undefined;
-      if (def.accountIdConfigKey) {
-        const accountIdConfig = await configService.get(
-          db,
-          def.accountIdConfigKey as Parameters<typeof configService.get>[1]
-        );
-        hasAccountId = !!accountIdConfig.value;
-      }
-
-      // Get image enabled state if this provider supports images
-      let imageEnabled: boolean | undefined;
-      let imageEnabledExplicit: boolean | undefined;
-      if (def.supportsImages && def.imageEnabledConfigKey) {
-        const enabledConfig = await configService.getBooleanWithSource(
-          db,
-          def.imageEnabledConfigKey as Parameters<typeof configService.get>[1]
-        );
-        imageEnabledExplicit = enabledConfig.isExplicitlySet;
-        // If explicitly set, use that value; otherwise auto-enable if API key (or endpoint, where the key is optional) is present
-        if (enabledConfig.isExplicitlySet) {
-          imageEnabled = enabledConfig.value;
-        } else {
-          imageEnabled = def.apiKeyOptional ? !!hasEndpoint : hasApiKey;
-        }
-      }
-
-      return {
-        id: def.id,
-        name: def.name,
-        hasApiKey,
-        apiKeyOptional: def.apiKeyOptional,
-        description: def.description,
-        supportsImages: def.supportsImages,
-        supportsText: def.supportsText,
-        requiresEndpoint: !!def.endpointConfigKey,
-        hasEndpoint,
-        requiresAccountId: !!def.accountIdConfigKey,
-        hasAccountId,
-        imageEnabled,
-        imageEnabledExplicit,
-      };
-    })
-  );
-
+  const settings = await configService.getMany(c.get('db'), STATUS_SETTINGS);
+  const forAdmin = !!c.get('user')?.isAdmin;
+  const providers = PROVIDER_DEFINITIONS.map((def) => providerStatus(def, settings, forAdmin));
   return c.json({ providers }, 200);
 });
+
+/**
+ * Store what an administrator entered. With nothing entered the saved value
+ * goes, and the environment counts again, as everywhere in the settings.
+ */
+async function saveSetting(db: DatabaseInstance, key: ConfigKey, value: string): Promise<void> {
+  if (value) await configService.set(db, key, value);
+  else await configService.delete(db, key);
+  // Pictures, and /config/features, go by the new settings at once.
+  imageGenerationService.invalidateConfiguration();
+}
 
 // Set provider API key (admin only)
 const setKeyRoute = createRoute({
@@ -186,19 +208,7 @@ aiProvidersRoutes.openapi(setKeyRoute, async (c) => {
     return c.json({ error: `Unknown provider: ${providerId}` }, 400);
   }
 
-  await configService.set(
-    db,
-    provider.apiKeyConfigKey as Parameters<typeof configService.set>[1],
-    apiKey
-  );
-
-  // Invalidate cached provider configuration so changes take effect immediately
-  imageGenerationService.invalidateConfiguration();
-  // Invalidate the model-list caches for the affected provider so the
-  // dropdown refreshes immediately instead of serving stale results for
-  // up to an hour after a key/endpoint rotation.
-  if (providerId === 'openai') openaiCompatibleModelsCache = null;
-  if (providerId === 'openrouter') openRouterModelsCache = null;
+  await saveSetting(db, provider.apiKeyConfigKey, apiKey);
 
   return c.json({ success: true }, 200);
 });
@@ -209,7 +219,8 @@ const deleteKeyRoute = createRoute({
   path: '/:providerId/key',
   tags: ['AI Providers'],
   summary: 'Delete provider API key',
-  description: 'Remove the API key for a provider',
+  description:
+    "Remove the saved API key of a provider. One in the server's environment counts again after that",
   operationId: 'deleteAiProviderKey',
   request: {
     params: z.object({
@@ -246,16 +257,7 @@ aiProvidersRoutes.openapi(deleteKeyRoute, async (c) => {
     return c.json({ error: `Unknown provider: ${providerId}` }, 400);
   }
 
-  await configService.set(
-    db,
-    provider.apiKeyConfigKey as Parameters<typeof configService.set>[1],
-    ''
-  );
-
-  // Invalidate cached provider configuration so changes take effect immediately
-  imageGenerationService.invalidateConfiguration();
-  if (providerId === 'openai') openaiCompatibleModelsCache = null;
-  if (providerId === 'openrouter') openRouterModelsCache = null;
+  await saveSetting(db, provider.apiKeyConfigKey, '');
 
   return c.json({ success: true }, 200);
 });
@@ -266,7 +268,8 @@ const setEndpointRoute = createRoute({
   path: '/:providerId/endpoint',
   tags: ['AI Providers'],
   summary: 'Set provider endpoint',
-  description: 'Set or update the custom endpoint for a provider (e.g., Stable Diffusion)',
+  description:
+    'Set, update or, with an empty one, remove the custom endpoint of a provider (e.g., Stable Diffusion)',
   operationId: 'setAiProviderEndpoint',
   request: {
     params: z.object({
@@ -313,15 +316,7 @@ aiProvidersRoutes.openapi(setEndpointRoute, async (c) => {
     return c.json({ error: `Provider ${providerId} does not support custom endpoints` }, 400);
   }
 
-  await configService.set(
-    db,
-    provider.endpointConfigKey as Parameters<typeof configService.set>[1],
-    endpoint
-  );
-
-  // Invalidate cached provider configuration so changes take effect immediately
-  imageGenerationService.invalidateConfiguration();
-  if (providerId === 'openai') openaiCompatibleModelsCache = null;
+  await saveSetting(db, provider.endpointConfigKey, endpoint);
 
   return c.json({ success: true }, 200);
 });
@@ -332,7 +327,8 @@ const setAccountIdRoute = createRoute({
   path: '/:providerId/account-id',
   tags: ['AI Providers'],
   summary: 'Set provider account ID',
-  description: 'Set or update the account ID for a provider (e.g., Cloudflare Workers AI)',
+  description:
+    'Set, update or, with an empty one, remove the account ID of a provider (e.g., Cloudflare Workers AI)',
   operationId: 'setAiProviderAccountId',
   request: {
     params: z.object({
@@ -379,14 +375,7 @@ aiProvidersRoutes.openapi(setAccountIdRoute, async (c) => {
     return c.json({ error: `Provider ${providerId} does not require an account ID` }, 400);
   }
 
-  await configService.set(
-    db,
-    provider.accountIdConfigKey as Parameters<typeof configService.set>[1],
-    accountId
-  );
-
-  // Invalidate cached provider configuration so changes take effect immediately
-  imageGenerationService.invalidateConfiguration();
+  await saveSetting(db, provider.accountIdConfigKey, accountId);
 
   return c.json({ success: true }, 200);
 });
@@ -444,14 +433,65 @@ aiProvidersRoutes.openapi(setImageEnabledRoute, async (c) => {
     return c.json({ error: `Provider ${providerId} does not support image generation` }, 400);
   }
 
-  await configService.set(
-    db,
-    provider.imageEnabledConfigKey as Parameters<typeof configService.set>[1],
-    enabled ? 'true' : 'false'
-  );
+  await saveSetting(db, provider.imageEnabledConfigKey, enabled ? 'true' : 'false');
 
-  // Invalidate cached provider configuration so /config/features returns fresh data
-  imageGenerationService.invalidateConfiguration();
+  return c.json({ success: true }, 200);
+});
+
+// Set whether a provider may get texts (admin only)
+const setTextEnabledRoute = createRoute({
+  method: 'put',
+  path: '/:providerId/text-enabled',
+  tags: ['AI Providers'],
+  summary: 'Set whether texts may go to a provider',
+  description:
+    'Allow or stop sending texts to a provider. While it is stopped, Auto-Review is not available with it.',
+  operationId: 'setAiProviderTextEnabled',
+  request: {
+    params: z.object({
+      providerId: z.string().openapi({ description: 'Provider ID' }),
+    }),
+    body: {
+      content: {
+        'application/json': { schema: SetTextEnabledRequestSchema },
+      },
+    },
+  },
+  responses: {
+    200: {
+      description: 'Text enabled state updated',
+      content: { 'application/json': { schema: SuccessResponseSchema } },
+    },
+    400: {
+      description: 'Invalid provider or provider does not support text',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    401: {
+      description: 'Unauthorized',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    403: {
+      description: 'Admin access required',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+  },
+});
+
+aiProvidersRoutes.use('/:providerId/text-enabled', requireAdmin);
+aiProvidersRoutes.openapi(setTextEnabledRoute, async (c) => {
+  const { providerId } = c.req.valid('param');
+  const { enabled } = c.req.valid('json');
+
+  const provider = PROVIDER_DEFINITIONS.find((p) => p.id === providerId);
+  if (!provider) {
+    return c.json({ error: `Unknown provider: ${providerId}` }, 400);
+  }
+
+  if (!provider.textEnabledConfigKey) {
+    return c.json({ error: `Provider ${providerId} does not support text generation` }, 400);
+  }
+
+  await saveSetting(c.get('db'), provider.textEnabledConfigKey, enabled ? 'true' : 'false');
 
   return c.json({ success: true }, 200);
 });
@@ -483,6 +523,12 @@ const falaiModelsCacheByCategory: Record<
 
 const CACHE_TTL_MS = 60 * 60 * 1000; // 1 hour
 
+/** What an administrator reads when a list can't be shown. */
+const missingModels = (error: unknown) => {
+  if (error instanceof ModelListError) return { error: error.message };
+  throw error;
+};
+
 // Get OpenRouter models
 const getOpenRouterModelsRoute = createRoute({
   method: 'get',
@@ -513,7 +559,11 @@ const getOpenRouterModelsRoute = createRoute({
 });
 
 aiProvidersRoutes.openapi(getOpenRouterModelsRoute, async (c) => {
-  const db = c.get('db');
+  // Get OpenRouter API key
+  const apiKeyConfig = await configService.get(c.get('db'), 'AI_OPENROUTER_API_KEY');
+  if (!apiKeyConfig.value) {
+    return c.json({ error: 'OpenRouter API key not configured' }, 400);
+  }
 
   // Check if we have a valid cache
   if (openRouterModelsCache && Date.now() - openRouterModelsCache.timestamp < CACHE_TTL_MS) {
@@ -527,49 +577,35 @@ aiProvidersRoutes.openapi(getOpenRouterModelsRoute, async (c) => {
     );
   }
 
-  // Get OpenRouter API key
-  const apiKeyConfig = await configService.get(db, 'AI_OPENROUTER_API_KEY');
-  if (!apiKeyConfig.value) {
-    return c.json({ error: 'OpenRouter API key not configured' }, 400);
-  }
-
   try {
-    // Fetch models from OpenRouter
-    const response = await fetch('https://openrouter.ai/api/v1/models', {
-      headers: {
+    const listed = await fetchModelList<{
+      id: string;
+      name: string;
+      description?: string;
+      context_length?: number;
+      pricing?: {
+        prompt?: string;
+        completion?: string;
+      };
+      architecture?: {
+        modality?: string;
+        input_modalities?: string[];
+        output_modalities?: string[];
+      };
+    }>(
+      'OpenRouter',
+      'https://openrouter.ai/api/v1/models',
+      {
         Authorization: `Bearer ${apiKeyConfig.value}`,
         'HTTP-Referer': getAppUrl(c),
         'X-Title': getAppName(c),
       },
-    });
-
-    if (!response.ok) {
-      const errorText = await response.text();
-      providerLog.error('Failed to fetch models', { status: response.status, error: errorText });
-      return c.json({ error: `OpenRouter API error: ${response.status}` }, 502);
-    }
-
-    const data = (await response.json()) as {
-      data: Array<{
-        id: string;
-        name: string;
-        description?: string;
-        context_length?: number;
-        pricing?: {
-          prompt?: string;
-          completion?: string;
-        };
-        architecture?: {
-          modality?: string;
-          input_modalities?: string[];
-          output_modalities?: string[];
-        };
-      }>;
-    };
+      LONG_LIST_TIMEOUT_MS
+    );
 
     // Transform and filter models (only include text models)
     // Use output_modalities to properly detect text vs image-only models
-    const models = data.data
+    const models = listed
       .filter((m) => {
         // Include models that output text
         const outputModalities = m.architecture?.output_modalities || [];
@@ -607,8 +643,7 @@ aiProvidersRoutes.openapi(getOpenRouterModelsRoute, async (c) => {
       200
     );
   } catch (err) {
-    providerLog.error(' Error fetching models:', err);
-    return c.json({ error: 'Failed to fetch models from OpenRouter' }, 502);
+    return c.json(missingModels(err), 502);
   }
 });
 
@@ -616,8 +651,10 @@ aiProvidersRoutes.openapi(getOpenRouterModelsRoute, async (c) => {
 // OpenAI-Compatible Models Fetching
 // ============================================================================
 
-// Cache for OpenAI-compatible models
-let openaiCompatibleModelsCache: {
+// Cache for OpenAI's models. It belongs to the address and the key that it was
+// loaded with, so a changed setting never shows the models of the old one.
+let openaiModelsCache: {
+  source: string;
   models: Array<{ id: string; name: string }>;
   timestamp: number;
 } | null = null;
@@ -629,7 +666,7 @@ const getOpenaiCompatibleModelsRoute = createRoute({
   tags: ['AI Providers'],
   summary: 'Get OpenAI-compatible models',
   description:
-    'Fetch available models from the configured OpenAI-compatible endpoint (OpenAI API, Ollama, LM Studio, etc.). Results are cached for 1 hour.',
+    'Fetch available models from the configured OpenAI-compatible endpoint (OpenAI API, Ollama, LM Studio, etc.). The list of OpenAI is cached for 1 hour, another server is asked each time.',
   operationId: 'getOpenaiCompatibleModels',
   responses: {
     200: {
@@ -669,97 +706,128 @@ const getOpenaiCompatibleModelsRoute = createRoute({
   },
 });
 
-aiProvidersRoutes.openapi(getOpenaiCompatibleModelsRoute, async (c) => {
-  const db = c.get('db');
-
-  // Check cache
-  if (
-    openaiCompatibleModelsCache &&
-    Date.now() - openaiCompatibleModelsCache.timestamp < CACHE_TTL_MS
-  ) {
-    return c.json(
-      {
-        models: openaiCompatibleModelsCache.models,
-        cached: true,
-        lastUpdated: new Date(openaiCompatibleModelsCache.timestamp).toISOString(),
-      },
-      200
-    );
-  }
-
-  // Get API key and endpoint from DB (fall back to env)
-  const [keyCfg, endpointCfg] = await Promise.all([
-    configService.get(db, 'AI_OPENAI_API_KEY'),
-    configService.get(db, 'AI_OPENAI_ENDPOINT'),
+/** The server for the OpenAI-compatible provider, or undefined when it has no key. */
+async function readOpenAiServer(db: DatabaseInstance) {
+  const { AI_OPENAI_API_KEY: key, AI_OPENAI_ENDPOINT: address } = await configService.getMany(db, [
+    'AI_OPENAI_API_KEY',
+    'AI_OPENAI_ENDPOINT',
   ]);
-  const apiKey = keyCfg.value || process.env.OPENAI_API_KEY || '';
-  const endpoint = endpointCfg.value || process.env.OPENAI_API_BASE || 'https://api.openai.com/v1';
+  if (!key.value.trim()) return undefined;
 
-  if (!apiKey.trim()) {
-    return c.json({ error: 'OpenAI-compatible API key not configured' }, 400);
+  const endpoint = stripTrailingSlashes(address.value || 'https://api.openai.com/v1');
+  const isOpenAi = isOpenAiEndpoint(endpoint);
+  return {
+    endpoint,
+    isOpenAi,
+    /** What it is called in a sentence for the administrator */
+    name: isOpenAi ? 'OpenAI' : 'The server',
+    /** The address and the key, for telling whether the settings have changed */
+    source: `${endpoint} ${key.value}`,
+    headers: { Authorization: `Bearer ${key.value}`, 'Content-Type': 'application/json' },
+  };
+}
+
+type OpenAiServer = NonNullable<Awaited<ReturnType<typeof readOpenAiServer>>>;
+
+/** All models of the OpenAI-compatible provider, whatever they make. */
+async function listOpenAiModels({ endpoint, isOpenAi, name, source, headers }: OpenAiServer) {
+  const cache = openaiModelsCache;
+  if (cache?.source === source && Date.now() - cache.timestamp < CACHE_TTL_MS) {
+    return {
+      models: cache.models,
+      cached: true,
+      lastUpdated: new Date(cache.timestamp).toISOString(),
+    };
   }
+
+  const listed = await fetchModelList<{ id?: string; name?: string }>(
+    name,
+    `${endpoint}/models`,
+    headers
+  );
+
+  // Ollama's own API has only a name: { models: [{ name: "llama3:latest", ... }] }
+  const models = listed
+    .map((model) => model.id ?? model.name)
+    .filter((id) => id !== undefined)
+    .map((id) => ({ id, name: id }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+
+  // On a server of one's own, a model that was just installed shows up at once
+  if (isOpenAi) openaiModelsCache = { source, models, timestamp: Date.now() };
+
+  return { models, cached: false, lastUpdated: new Date().toISOString() };
+}
+
+aiProvidersRoutes.openapi(getOpenaiCompatibleModelsRoute, async (c) => {
+  const server = await readOpenAiServer(c.get('db'));
+  if (!server) return c.json({ error: 'OpenAI-compatible API key not configured' }, 400);
 
   try {
-    const modelsUrl = `${stripTrailingSlashes(endpoint)}/models`;
-    const response = await fetch(modelsUrl, {
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        'Content-Type': 'application/json',
-      },
-    });
+    return c.json(await listOpenAiModels(server), 200);
+  } catch (err) {
+    return c.json(missingModels(err), 502);
+  }
+});
 
-    if (!response.ok) {
-      const errorText = await response.text();
-      providerLog.error('Failed to fetch OpenAI-compatible models', {
-        status: response.status,
-        error: errorText,
-      });
-      return c.json({ error: `OpenAI-compatible API error: ${response.status}` }, 502);
-    }
+// Get the picture models of the OpenAI-compatible provider (admin only: it can be a server of one's own)
+const getOpenaiImageModelsRoute = createRoute({
+  method: 'get',
+  path: '/openai/image-models',
+  tags: ['AI Providers'],
+  summary: 'Get OpenAI-compatible image models',
+  description:
+    'Fetch the models for images from the configured OpenAI-compatible endpoint (OpenAI API, Open WebUI, LocalAI, etc.). Every model is listed when the server does not say which of them make images. The list of OpenAI is cached for 1 hour, another server is asked each time.',
+  operationId: 'getOpenaiImageModels',
+  responses: {
+    200: {
+      description: 'List of available image models',
+      content: { 'application/json': { schema: ImageModelsResponseSchema } },
+    },
+    400: {
+      description: 'OpenAI-compatible API key not configured',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    401: {
+      description: 'Unauthorized',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    403: {
+      description: 'Admin access required',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    502: {
+      description: 'Failed to fetch from endpoint',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+  },
+});
 
-    const data = (await response.json()) as {
-      data?: Array<{ id: string; object?: string; owned_by?: string }>;
-      // Ollama returns { models: [...] } with a different shape
-      models?: Array<{ name: string; model?: string }>;
-    };
+/** The models that make pictures. OpenAI lists the ones for texts as well, other servers use names of their own. */
+async function listOpenAiImageModels(server: OpenAiServer) {
+  const own =
+    !server.isOpenAi &&
+    (await fetchOpenWebUiImageModels(server.name, server.endpoint, server.headers));
+  if (own) return { models: own, cached: false, lastUpdated: new Date().toISOString() };
 
-    // Normalize both OpenAI and Ollama response formats
-    let models: Array<{ id: string; name: string }>;
-    if (data.data && Array.isArray(data.data)) {
-      // OpenAI format: { data: [{ id: "gpt-6-luna", ... }] }
-      models = data.data.map((m) => ({
-        id: m.id,
-        name: m.id,
-      }));
-    } else if (data.models && Array.isArray(data.models)) {
-      // Ollama format: { models: [{ name: "llama3:latest", ... }] }
-      models = data.models.map((m) => ({
-        id: m.name,
-        name: m.name,
-      }));
-    } else {
-      models = [];
-    }
+  const list = await listOpenAiModels(server);
+  const pictures = list.models.filter(({ id }) => /image|dall-e/i.test(id));
+  return pictures.length > 0 ? { ...list, models: pictures } : list;
+}
 
-    models.sort((a, b) => a.name.localeCompare(b.name));
+aiProvidersRoutes.use('/openai/image-models', requireAdmin);
+aiProvidersRoutes.openapi(getOpenaiImageModelsRoute, async (c) => {
+  const server = await readOpenAiServer(c.get('db'));
+  if (!server) return c.json({ error: 'OpenAI-compatible API key not configured' }, 400);
 
-    // Update cache
-    openaiCompatibleModelsCache = {
-      models,
-      timestamp: Date.now(),
-    };
-
+  try {
+    const { models, ...rest } = await listOpenAiImageModels(server);
     return c.json(
-      {
-        models,
-        cached: false,
-        lastUpdated: new Date().toISOString(),
-      },
+      { ...rest, models: models.map((model) => ({ ...model, provider: 'openai' })) },
       200
     );
   } catch (err) {
-    providerLog.error('Error fetching OpenAI-compatible models:', err);
-    return c.json({ error: 'Failed to fetch models from OpenAI-compatible endpoint' }, 502);
+    return c.json(missingModels(err), 502);
   }
 });
 
@@ -816,38 +884,25 @@ aiProvidersRoutes.openapi(getOpenRouterImageModelsRoute, async (c) => {
     // Fetch models from OpenRouter's frontend API which includes all available models
     // The /api/v1/models endpoint only returns a subset, but /api/frontend/models has the full list
     // including FLUX, Gemini, GPT-5 Image, and other image generation models
-    const response = await fetch('https://openrouter.ai/api/frontend/models', {
-      headers: {
-        'HTTP-Referer': getAppUrl(c),
-        'X-Title': getAppName(c),
-      },
-    });
-
-    if (!response.ok) {
-      const errorText = await response.text();
-      providerLog.error('Failed to fetch image models', {
-        status: response.status,
-        error: errorText,
-      });
-      return c.json({ error: `OpenRouter API error: ${response.status}` }, 502);
-    }
-
-    const data = (await response.json()) as {
-      data: Array<{
-        slug: string;
-        name: string;
-        short_name?: string;
-        description?: string;
-        input_modalities?: string[];
-        output_modalities?: string[];
-      }>;
-    };
+    const listed = await fetchModelList<{
+      slug: string;
+      name: string;
+      short_name?: string;
+      description?: string;
+      input_modalities?: string[];
+      output_modalities?: string[];
+    }>(
+      'OpenRouter',
+      'https://openrouter.ai/api/frontend/models',
+      { 'HTTP-Referer': getAppUrl(c), 'X-Title': getAppName(c) },
+      LONG_LIST_TIMEOUT_MS
+    );
 
     // Filter for models that can OUTPUT images
     // The frontend API has modalities at the top level (not nested under architecture)
-    providerLog.info(`OpenRouter API returned ${data.data.length} total models`);
+    providerLog.info(`OpenRouter API returned ${listed.length} total models`);
 
-    const models = data.data
+    const models = listed
       .filter((m) => {
         // Check if model has image in output_modalities
         const outputModalities = m.output_modalities || [];
@@ -885,8 +940,69 @@ aiProvidersRoutes.openapi(getOpenRouterImageModelsRoute, async (c) => {
       200
     );
   } catch (err) {
-    providerLog.error(' Error fetching image models:', err);
-    return c.json({ error: 'Failed to fetch image models from OpenRouter' }, 502);
+    return c.json(missingModels(err), 502);
+  }
+});
+
+// ============================================================================
+// Stable Diffusion Models Fetching
+// ============================================================================
+
+// Get the models of the Stable Diffusion WebUI (admin only: it is a server of one's own)
+const getStableDiffusionModelsRoute = createRoute({
+  method: 'get',
+  path: '/stable-diffusion/models',
+  tags: ['AI Providers'],
+  summary: 'Get the models of the Stable Diffusion WebUI',
+  description:
+    'Fetch the models that are installed in the configured Stable Diffusion WebUI. It is asked each time.',
+  operationId: 'getStableDiffusionModels',
+  responses: {
+    200: {
+      description: 'List of available image models',
+      content: { 'application/json': { schema: ImageModelsResponseSchema } },
+    },
+    400: {
+      description: 'Stable Diffusion endpoint not configured',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    401: {
+      description: 'Unauthorized',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    403: {
+      description: 'Admin access required',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    502: {
+      description: 'Failed to fetch from the WebUI',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+  },
+});
+
+aiProvidersRoutes.use('/stable-diffusion/models', requireAdmin);
+aiProvidersRoutes.openapi(getStableDiffusionModelsRoute, async (c) => {
+  const { AI_SD_ENDPOINT: endpoint, AI_SD_API_KEY: key } = await configService.getMany(
+    c.get('db'),
+    ['AI_SD_ENDPOINT', 'AI_SD_API_KEY']
+  );
+  if (!endpoint.value.trim()) {
+    return c.json({ error: 'Stable Diffusion endpoint not configured' }, 400);
+  }
+
+  try {
+    const listed = await fetchModelList<{ model_name: string }>(
+      'Stable Diffusion',
+      webUiUrl(endpoint.value, 'sd-models'),
+      webUiAuthorization(key.value)
+    );
+    const models = listed
+      .map(({ model_name: id }) => ({ id, name: id, provider: 'stable-diffusion' as const }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+    return c.json({ models, cached: false }, 200);
+  } catch (err) {
+    return c.json(missingModels(err), 502);
   }
 });
 
@@ -974,8 +1090,8 @@ aiProvidersRoutes.openapi(getFalaiModelsRoute, async (c) => {
       apiKey: apiKeyConfig.value || undefined,
     });
   } catch (err) {
-    providerLog.error(' Error fetching models:', err);
-    return c.json({ error: 'Failed to fetch models from Fal.ai' }, 502);
+    providerLog.error('Error fetching models:', err);
+    return c.json(missingModels(err), 502);
   }
   if (!listing.complete) {
     providerLog.warn('Fal.ai model list is incomplete; a later page failed');
@@ -1089,6 +1205,8 @@ aiProvidersRoutes.openapi(getFalaiModelMetadataRoute, async (c) => {
     }
 
     const parsed = parseModelSchema(model);
+    // Reference images go to the variant of a model that only reads a prompt
+    parsed.supportsImageInput ||= await hasEditVariant(modelId, apiKey);
 
     // Cache the result
     falaiModelMetadataCache[modelId] = {
@@ -1232,6 +1350,7 @@ aiProvidersRoutes.openapi(getWorkersAiModelsRoute, async (c) => {
         Authorization: `Bearer ${apiTokenConfig.value}`,
         'Content-Type': 'application/json',
       },
+      signal: AbortSignal.timeout(LONG_LIST_TIMEOUT_MS),
     });
 
     if (!response.ok) {
@@ -1360,6 +1479,7 @@ aiProvidersRoutes.openapi(getWorkersAiImageModelsRoute, async (c) => {
         Authorization: `Bearer ${apiTokenConfig.value}`,
         'Content-Type': 'application/json',
       },
+      signal: AbortSignal.timeout(LONG_LIST_TIMEOUT_MS),
     });
 
     if (!response.ok) {

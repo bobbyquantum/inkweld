@@ -1,11 +1,16 @@
-import { afterAll, beforeAll, describe, expect, it, spyOn } from 'bun:test';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, spyOn } from 'bun:test';
 import * as bcrypt from 'bcryptjs';
 import { eq } from 'drizzle-orm';
 import { getDatabase } from '../src/db/index';
 import { projects, users } from '../src/db/schema/index';
 import { configService } from '../src/services/config.service';
+import { fileStorageService } from '../src/services/file-storage.service';
+import { imageAuditService } from '../src/services/image-audit.service';
 import { imageGenerationService } from '../src/services/image-generation.service';
 import { imageProfileService } from '../src/services/image-profile.service';
+import { OpenAIImageProvider } from '../src/services/image-providers/openai-provider';
+import { yjsService } from '../src/services/yjs.service';
+import type { ImageGenerateResponse, ResolvedImageRequest } from '../src/types/image-generation';
 import {
   enablePasswordLoginForTests,
   startTestServer,
@@ -14,13 +19,16 @@ import {
 } from './server-test-helper';
 import { TEST_PASSWORDS } from './test-credentials';
 
+const PIXEL =
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+
 /**
- * `POST /api/v1/ai/image/generate` loads reference images from the project
- * named by the free-form `projectKey` and forwards them to the image
- * provider. That project must be readable by the caller; previously any
+ * `POST /api/v1/ai/image/generate` and `generate-stream` load reference images
+ * from the project named by the free-form `projectKey` and forward them to the
+ * image provider. That project must be readable by the caller; previously any
  * authenticated user could name any `username/slug`.
  */
-describe('AI image generation: reference-image project access', () => {
+describe('AI image generation: reference images', () => {
   let baseUrl: string;
   let owner: TestClient;
   let outsider: TestClient;
@@ -28,16 +36,40 @@ describe('AI image generation: reference-image project access', () => {
   const OUTSIDER = 'aiimg-outsider';
   const SLUG = 'aiimg-project';
   const PROFILE_ID = '11111111-1111-4111-8111-111111111111';
+  const ENDPOINTS = ['generate', 'generate-stream'];
   const spies: Array<ReturnType<typeof spyOn>> = [];
+  let audit: ReturnType<typeof spyOn<typeof imageAuditService, 'create'>>;
+  let supportsImageInput: boolean;
+  /** What the provider was asked. */
+  let ordered: ResolvedImageRequest[];
 
-  const body = (projectKey: string) => ({
-    prompt: 'a castle',
-    profileId: PROFILE_ID,
-    projectKey,
-    worldbuildingContext: [
-      { elementId: 'el-1', name: 'Castle', type: 'location', role: 'reference', data: {} },
-    ],
-  });
+  const castle = {
+    elementId: 'el-1',
+    name: 'Castle',
+    type: 'location',
+    role: 'reference',
+    data: {},
+  };
+
+  const post = (client: TestClient, endpoint: string, projectKey?: string, elements = [castle]) =>
+    client.request(`/api/v1/ai/image/${endpoint}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        prompt: 'a castle',
+        profileId: PROFILE_ID,
+        projectKey,
+        worldbuildingContext: elements,
+      }),
+    });
+
+  const picture: ImageGenerateResponse = {
+    created: 0,
+    data: [{ b64Json: 'AAAA', index: 0 }],
+    provider: 'openai',
+    model: 'gpt-image-2.6-flare',
+    request: { prompt: 'a castle' },
+  };
 
   beforeAll(async () => {
     ({ baseUrl } = await startTestServer());
@@ -69,19 +101,51 @@ describe('AI image generation: reference-image project access', () => {
     expect(created.response.status).toBe(201);
 
     // Get past the provider/profile checks that run before the access check.
-    spies.push(spyOn(imageGenerationService, 'isAvailable').mockResolvedValue(true));
+    const openai = OpenAIImageProvider.prototype;
+    audit = spyOn(imageAuditService, 'create').mockResolvedValue(undefined as never);
     spies.push(
-      spyOn(imageProfileService, 'getById').mockResolvedValue({
-        id: PROFILE_ID,
-        enabled: true,
-        provider: 'openai',
-        modelId: 'gpt-image-1',
-        modelConfig: null,
-        defaultSize: null,
-        supportedSizes: null,
-        usesAspectRatioOnly: false,
-      } as never)
+      audit,
+      spyOn(imageGenerationService, 'isAvailable').mockResolvedValue(true),
+      spyOn(openai, 'isAvailable').mockReturnValue(true),
+      spyOn(openai, 'generate').mockImplementation((request) => {
+        ordered.push(request);
+        return Promise.resolve(picture);
+      }),
+      spyOn(openai, 'generateStream').mockImplementation(async function* (request) {
+        ordered.push(request);
+        yield await Promise.resolve({ type: 'completed' as const, result: picture });
+      }),
+      spyOn(imageProfileService, 'getById').mockImplementation(() =>
+        Promise.resolve({
+          id: PROFILE_ID,
+          name: 'House style',
+          enabled: true,
+          provider: 'openai',
+          modelId: 'gpt-image-2.6-flare',
+          modelConfig: null,
+          defaultSize: null,
+          supportedSizes: null,
+          supportsImageInput,
+          usesAspectRatioOnly: false,
+          creditCost: 1,
+        } as never)
+      )
     );
+
+    const { doc } = await yjsService.getDocument(`${OWNER}:${SLUG}:el-1/`);
+    doc.getMap('identity').set('image', 'media://castle.png');
+    await fileStorageService.saveProjectFile(
+      OWNER,
+      SLUG,
+      'castle.png',
+      Buffer.from(PIXEL, 'base64')
+    );
+  });
+
+  beforeEach(() => {
+    supportsImageInput = true;
+    ordered = [];
+    audit.mockClear();
   });
 
   afterAll(async () => {
@@ -95,32 +159,65 @@ describe('AI image generation: reference-image project access', () => {
     await stopTestServer();
   });
 
-  it('rejects reference images from a project the caller cannot read', async () => {
-    const { response } = await outsider.request('/api/v1/ai/image/generate', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body(`${OWNER}/${SLUG}`)),
+  describe.each(ENDPOINTS)('%s', (endpoint) => {
+    it('rejects reference images from a project the caller cannot read', async () => {
+      const { response } = await post(outsider, endpoint, `${OWNER}/${SLUG}`);
+      expect(response.status).toBe(404);
+      expect(ordered).toEqual([]);
     });
-    expect(response.status).toBe(404);
-  });
 
-  it('rejects a projectKey that does not exist', async () => {
-    const { response } = await owner.request('/api/v1/ai/image/generate', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body(`${OWNER}/no-such-project`)),
+    it('rejects a projectKey that does not exist', async () => {
+      const { response } = await post(owner, endpoint, `${OWNER}/no-such-project`);
+      expect(response.status).toBe(404);
+      expect(ordered).toEqual([]);
     });
-    expect(response.status).toBe(404);
-  });
 
-  it('lets the owner through the access check', async () => {
-    const { response } = await owner.request('/api/v1/ai/image/generate', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body(`${OWNER}/${SLUG}`)),
+    it('asks for the project of a reference image', async () => {
+      const { response, json } = await post(owner, endpoint);
+      expect(response.status).toBe(400);
+      expect(await json()).toEqual({
+        error: 'Reference images need the projectKey of their project',
+      });
     });
-    // Past the access check the request proceeds to reference-image loading
-    // and the (unconfigured) provider; whatever that yields, it is not 404.
-    expect(response.status).not.toBe(404);
+
+    it('sends the image along, and says in the log which one it was', async () => {
+      const { response } = await post(owner, endpoint, `${OWNER}/${SLUG}`);
+      expect(response.status).toBe(200);
+      await response.text();
+
+      expect(ordered.map((request) => request.referenceImages)).toEqual([
+        [
+          {
+            name: 'Castle',
+            type: 'location',
+            data: PIXEL,
+            mimeType: 'image/png',
+            source: 'media://castle.png',
+          },
+        ],
+      ]);
+      expect(audit).toHaveBeenCalledTimes(1);
+      expect(audit.mock.calls[0][1]).toMatchObject({ referenceImageUrls: ['media://castle.png'] });
+    });
+
+    it('orders nothing when an image cannot go along, and says why', async () => {
+      const tower = { ...castle, elementId: 'el-2', name: 'Tower' };
+      const { response, json } = await post(owner, endpoint, `${OWNER}/${SLUG}`, [castle, tower]);
+      expect(response.status).toBe(400);
+      expect(await json()).toEqual({
+        error: expect.stringContaining('The image of "Tower" isn\'t on the server.'),
+      });
+      expect(ordered).toEqual([]);
+    });
+
+    it('reads no image for a model that takes none, and says so in the log', async () => {
+      supportsImageInput = false;
+      const { response } = await post(owner, endpoint, `${OWNER}/${SLUG}`);
+      expect(response.status).toBe(200);
+      await response.text();
+
+      expect(ordered.map((request) => request.referenceImages)).toEqual([[]]);
+      expect(audit.mock.calls[0][1].referenceImageUrls).toBeUndefined();
+    });
   });
 });

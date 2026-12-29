@@ -246,6 +246,11 @@ vi.mock('y-indexeddb', () => {
         Set<(...args: any[]) => void>
       >();
 
+      constructor(
+        readonly name: string,
+        readonly doc: unknown
+      ) {}
+
       get _db(): Promise<unknown> {
         return Promise.resolve({});
       }

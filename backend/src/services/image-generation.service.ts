@@ -2,7 +2,8 @@
  * Unified image generation service that manages multiple providers.
  * Handles provider configuration, selection, and image generation.
  */
-import { configService } from './config.service';
+import { isOn, isProviderOn } from './ai-provider-definitions';
+import { configService, type ConfigValue } from './config.service';
 import type { ConfigKey } from '../db/schema/config';
 import {
   ComfyUIProvider,
@@ -17,6 +18,7 @@ import type {
   ResolvedImageRequest,
   ImageGenerateResponse,
   ImageGenerationStatus,
+  ImageModelInfo,
   ImageProviderType,
   ImageStreamEvent,
 } from '../types/image-generation';
@@ -25,182 +27,154 @@ import { logger } from './logger.service';
 
 const imgLog = logger.child('ImageGeneration');
 
+/** Everything the providers are made from, to be read in one go. */
+const SETTINGS = [
+  'AI_IMAGE_ENABLED',
+  'AI_IMAGE_DEFAULT_PROVIDER',
+  'AI_OPENAI_API_KEY',
+  'AI_OPENAI_ENDPOINT',
+  'AI_IMAGE_OPENAI_ENABLED',
+  'AI_IMAGE_OPENAI_MODELS',
+  'AI_OPENROUTER_API_KEY',
+  'AI_IMAGE_OPENROUTER_ENABLED',
+  'AI_IMAGE_OPENROUTER_MODELS',
+  'AI_SD_API_KEY',
+  'AI_SD_ENDPOINT',
+  'AI_IMAGE_SD_ENABLED',
+  'AI_COMFYUI_API_KEY',
+  'AI_COMFYUI_ENDPOINT',
+  'AI_IMAGE_COMFYUI_ENABLED',
+  'AI_FALAI_API_KEY',
+  'AI_IMAGE_FALAI_ENABLED',
+  'AI_IMAGE_FALAI_MODELS',
+  'AI_WORKERSAI_API_TOKEN',
+  'AI_WORKERSAI_ACCOUNT_ID',
+  'AI_IMAGE_WORKERSAI_ENABLED',
+  'AI_IMAGE_WORKERSAI_MODELS',
+] as const satisfies readonly ConfigKey[];
+
+type Settings = Record<(typeof SETTINGS)[number], ConfigValue>;
+
+/**
+ * How long settings count that were read once. A change is known at once where
+ * it is made, but Cloudflare runs several copies of the server, and the others
+ * hear of it only by reading again.
+ */
+const SETTINGS_TTL_MS = 5_000;
+
+/** The models an administrator has listed, none when there is no list or it can't be read. */
+function listedModels({ key, value }: ConfigValue): ImageModelInfo[] {
+  if (!value) return [];
+  try {
+    const models: unknown = JSON.parse(value);
+    return Array.isArray(models) ? models : [];
+  } catch (error) {
+    imgLog.warn(`Failed to parse the models in ${key}`, { error });
+    return [];
+  }
+}
+
+/** All providers, set up with these settings. Without settings each one is off. */
+function createProviders(settings?: Settings): Map<ImageProviderType, IImageProvider> {
+  const openai = new OpenAIImageProvider();
+  const openrouter = new OpenRouterImageProvider();
+  const stableDiffusion = new StableDiffusionProvider();
+  const comfyui = new ComfyUIProvider();
+  const falai = new FalAiImageProvider();
+  const workersai = new WorkersAIImageProvider();
+
+  if (settings && isOn(settings.AI_IMAGE_ENABLED)) {
+    const openaiKey = settings.AI_OPENAI_API_KEY.value;
+    openai.configure({
+      enabled: isProviderOn(settings.AI_IMAGE_OPENAI_ENABLED, !!openaiKey),
+      apiKey: openaiKey,
+      endpoint: settings.AI_OPENAI_ENDPOINT.value,
+    });
+    openai.setModels(listedModels(settings.AI_IMAGE_OPENAI_MODELS));
+
+    const openrouterKey = settings.AI_OPENROUTER_API_KEY.value;
+    openrouter.configure({
+      enabled: isProviderOn(settings.AI_IMAGE_OPENROUTER_ENABLED, !!openrouterKey),
+      apiKey: openrouterKey,
+    });
+    openrouter.setModels(listedModels(settings.AI_IMAGE_OPENROUTER_MODELS));
+
+    const sdEndpoint = settings.AI_SD_ENDPOINT.value;
+    stableDiffusion.configure({
+      enabled: isProviderOn(settings.AI_IMAGE_SD_ENABLED, !!sdEndpoint),
+      endpoint: sdEndpoint,
+      apiKey: settings.AI_SD_API_KEY.value,
+    });
+
+    const comfyEndpoint = settings.AI_COMFYUI_ENDPOINT.value;
+    comfyui.configure({
+      enabled: isProviderOn(settings.AI_IMAGE_COMFYUI_ENABLED, !!comfyEndpoint),
+      endpoint: comfyEndpoint,
+      apiKey: settings.AI_COMFYUI_API_KEY.value,
+    });
+
+    const falaiKey = settings.AI_FALAI_API_KEY.value;
+    falai.configure({
+      enabled: isProviderOn(settings.AI_IMAGE_FALAI_ENABLED, !!falaiKey),
+      apiKey: falaiKey,
+    });
+    falai.setModels(listedModels(settings.AI_IMAGE_FALAI_MODELS));
+
+    const workersaiKey = settings.AI_WORKERSAI_API_TOKEN.value;
+    const accountId = settings.AI_WORKERSAI_ACCOUNT_ID.value;
+    workersai.configure({
+      enabled: isProviderOn(settings.AI_IMAGE_WORKERSAI_ENABLED, !!(workersaiKey && accountId)),
+      apiKey: workersaiKey,
+      accountId,
+    });
+    workersai.setModels(listedModels(settings.AI_IMAGE_WORKERSAI_MODELS));
+  }
+
+  return new Map<ImageProviderType, IImageProvider>(
+    [openai, openrouter, stableDiffusion, comfyui, falai, workersai].map((p) => [p.type, p])
+  );
+}
+
 /**
  * Service for managing image generation across multiple providers.
  */
 class ImageGenerationService {
-  private readonly providers: Map<ImageProviderType, IImageProvider> = new Map();
-  private initialized = false;
-
-  constructor() {
-    // Create provider instances (not yet configured)
-    this.providers.set('openai', new OpenAIImageProvider());
-    this.providers.set('openrouter', new OpenRouterImageProvider());
-    this.providers.set('stable-diffusion', new StableDiffusionProvider());
-    this.providers.set('comfyui', new ComfyUIProvider());
-    this.providers.set('falai', new FalAiImageProvider());
-    this.providers.set('workersai', new WorkersAIImageProvider());
-  }
+  private providers = createProviders();
+  private preferredProvider = '';
+  /** When the settings in use were read, 0 when they have to be read again. */
+  private settingsReadAt = 0;
 
   /**
-   * Initialize or update provider configurations from database settings.
-   * Should be called before using the service.
+   * Read the settings and set the providers up with them. They are made anew
+   * each time, so that a key, an address or a list of models that is gone from
+   * the settings doesn't stay in use until the server is restarted. A failed
+   * read is an error: without its address, the key and the prompt meant for an
+   * own server would go to OpenAI.
    */
   async configure(db: DatabaseInstance): Promise<void> {
-    imgLog.info('Configuring providers from database...');
-
-    const globalEnabled = await configService.getBoolean(db, 'AI_IMAGE_ENABLED');
-    if (!globalEnabled) {
-      imgLog.info('Image generation is globally disabled');
-      for (const provider of this.providers.values()) {
-        (provider as OpenAIImageProvider).configure({ enabled: false });
-      }
-      this.initialized = true;
-      return;
-    }
-
-    // Configure OpenAI provider
-    const openaiProvider = this.providers.get('openai') as OpenAIImageProvider;
-    const openaiApiKey = await this.getConfigValue(db, 'AI_OPENAI_API_KEY');
-    const openaiEndpoint = await this.getConfigValue(db, 'AI_OPENAI_ENDPOINT');
-    const openaiEnabled = await this.resolveEnabled(db, 'AI_IMAGE_OPENAI_ENABLED', !!openaiApiKey);
-    openaiProvider.configure({
-      enabled: openaiEnabled,
-      apiKey: openaiApiKey,
-      endpoint: openaiEndpoint,
-    });
-    await this.loadCustomModels(db, 'AI_IMAGE_OPENAI_MODELS', openaiProvider, 'OpenAI');
-
-    // Configure OpenRouter provider
-    const openrouterProvider = this.providers.get('openrouter') as OpenRouterImageProvider;
-    const openrouterApiKey = await this.getConfigValue(db, 'AI_OPENROUTER_API_KEY');
-    const openrouterEnabled = await this.resolveEnabled(
-      db,
-      'AI_IMAGE_OPENROUTER_ENABLED',
-      !!openrouterApiKey
-    );
-    openrouterProvider.configure({ enabled: openrouterEnabled, apiKey: openrouterApiKey });
-    await this.loadCustomModels(db, 'AI_IMAGE_OPENROUTER_MODELS', openrouterProvider, 'OpenRouter');
-
-    // Configure Stable Diffusion provider
-    const sdProvider = this.providers.get('stable-diffusion') as StableDiffusionProvider;
-    const sdEndpoint = await this.getConfigValue(db, 'AI_SD_ENDPOINT');
-    const sdApiKey = await this.getConfigValue(db, 'AI_SD_API_KEY');
-    const sdEnabled = await this.resolveEnabled(db, 'AI_IMAGE_SD_ENABLED', !!sdEndpoint);
-    sdProvider.configure({ enabled: sdEnabled, endpoint: sdEndpoint, apiKey: sdApiKey });
-
-    // Configure ComfyUI provider
-    const comfyProvider = this.providers.get('comfyui') as ComfyUIProvider;
-    const comfyEndpoint = await this.getConfigValue(db, 'AI_COMFYUI_ENDPOINT');
-    const comfyApiKey = await this.getConfigValue(db, 'AI_COMFYUI_API_KEY');
-    const comfyEnabled = await this.resolveEnabled(db, 'AI_IMAGE_COMFYUI_ENABLED', !!comfyEndpoint);
-    comfyProvider.configure({
-      enabled: comfyEnabled,
-      endpoint: comfyEndpoint,
-      apiKey: comfyApiKey,
-    });
-
-    // Configure Fal.ai provider
-    const falaiProvider = this.providers.get('falai') as FalAiImageProvider;
-    const falaiApiKey = await this.getConfigValue(db, 'AI_FALAI_API_KEY');
-    const falaiEnabled = await this.resolveEnabled(db, 'AI_IMAGE_FALAI_ENABLED', !!falaiApiKey);
-    falaiProvider.configure({ enabled: falaiEnabled, apiKey: falaiApiKey });
-    await this.loadCustomModels(db, 'AI_IMAGE_FALAI_MODELS', falaiProvider, 'Fal.ai');
-
-    // Configure Workers AI provider
-    const workersaiProvider = this.providers.get('workersai') as WorkersAIImageProvider;
-    const workersaiApiKey = await this.getConfigValue(db, 'AI_WORKERSAI_API_TOKEN');
-    const workersaiAccountId = await this.getConfigValue(db, 'AI_WORKERSAI_ACCOUNT_ID');
-    const workersaiEnabled = await this.resolveEnabled(
-      db,
-      'AI_IMAGE_WORKERSAI_ENABLED',
-      !!(workersaiApiKey && workersaiAccountId)
-    );
-    workersaiProvider.configure({
-      enabled: workersaiEnabled,
-      apiKey: workersaiApiKey,
-      accountId: workersaiAccountId,
-    });
-    await this.loadCustomModels(db, 'AI_IMAGE_WORKERSAI_MODELS', workersaiProvider, 'Workers AI');
-
-    this.initialized = true;
-    imgLog.info('Provider configuration complete');
+    const readAt = Date.now();
+    const settings = await configService.getMany(db, SETTINGS);
+    this.providers = createProviders(settings);
+    this.preferredProvider = settings.AI_IMAGE_DEFAULT_PROVIDER.value;
+    this.settingsReadAt = readAt;
   }
 
-  private async resolveEnabled(
-    db: DatabaseInstance,
-    configKey: ConfigKey,
-    autoEnabled: boolean
-  ): Promise<boolean> {
-    const config = await configService.getBooleanWithSource(db, configKey);
-    return config.isExplicitlySet ? config.value : autoEnabled;
-  }
-
-  private async loadCustomModels(
-    db: DatabaseInstance,
-    configKey: ConfigKey,
-    provider: { setModels(models: unknown[]): void },
-    label: string
-  ): Promise<void> {
-    const modelsJson = await this.getConfigValue(db, configKey);
-    if (!modelsJson) return;
-    try {
-      const customModels = JSON.parse(modelsJson);
-      if (Array.isArray(customModels) && customModels.length > 0) {
-        provider.setModels(customModels);
-        imgLog.debug(`${label} using ${customModels.length} custom models`);
-      }
-    } catch (e) {
-      imgLog.warn(`Failed to parse ${label} models config`, { error: e });
-    }
-  }
-
-  /**
-   * Get a config value. A missing one is an empty string, not undefined:
-   * providers keep the key or address they had for undefined, and would go on
-   * using one that an administrator has removed. A failed read is an error: an
-   * empty endpoint would send the key and the prompt to OpenAI instead.
-   */
-  private async getConfigValue(db: DatabaseInstance, key: ConfigKey): Promise<string> {
-    const configValue = await configService.get(db, key);
-    return configValue.value || '';
+  private async ensureConfigured(db: DatabaseInstance): Promise<void> {
+    if (Date.now() - this.settingsReadAt >= SETTINGS_TTL_MS) await this.configure(db);
   }
 
   /**
    * Get the status of all providers and overall availability.
    */
   async getStatus(db: DatabaseInstance): Promise<ImageGenerationStatus> {
-    // Ensure we're configured
-    if (!this.initialized) {
-      await this.configure(db);
-    }
+    await this.ensureConfigured(db);
 
-    const providers = Array.from(this.providers.values()).map((p) => p.getStatus());
-    const availableProviders = providers.filter((p) => p.available);
-
-    // Get default provider from config
-    let defaultProvider: ImageProviderType | undefined;
-    try {
-      const defaultProviderConfig = await this.getConfigValue(db, 'AI_IMAGE_DEFAULT_PROVIDER');
-      if (defaultProviderConfig && this.providers.has(defaultProviderConfig as ImageProviderType)) {
-        const provider = this.providers.get(defaultProviderConfig as ImageProviderType);
-        if (provider?.isAvailable()) {
-          defaultProvider = defaultProviderConfig as ImageProviderType;
-        }
-      }
-    } catch {
-      // Ignore errors getting default provider
-    }
-
-    // If no default set, use first available
-    if (!defaultProvider && availableProviders.length > 0) {
-      defaultProvider = availableProviders[0].type;
-    }
-
+    const providers = Array.from(this.providers.values(), (p) => p.getStatus());
+    const available = providers.filter((p) => p.available).map((p) => p.type);
     return {
-      available: availableProviders.length > 0,
+      available: available.length > 0,
       providers,
-      defaultProvider,
+      defaultProvider: available.find((type) => type === this.preferredProvider) ?? available[0],
     };
   }
 
@@ -213,9 +187,7 @@ class ImageGenerationService {
     request: ResolvedImageRequest
   ): Promise<ImageGenerateResponse> {
     // Ensure we're configured
-    if (!this.initialized) {
-      await this.configure(db);
-    }
+    await this.ensureConfigured(db);
 
     // Get provider from the resolved request
     const provider = this.providers.get(request.provider);
@@ -239,9 +211,7 @@ class ImageGenerationService {
     db: DatabaseInstance,
     request: ResolvedImageRequest
   ): AsyncGenerator<ImageStreamEvent> {
-    if (!this.initialized) {
-      await this.configure(db);
-    }
+    await this.ensureConfigured(db);
 
     const provider = this.providers.get(request.provider);
     if (!provider?.isAvailable()) {
@@ -256,8 +226,9 @@ class ImageGenerationService {
       model: request.model,
     });
 
-    // Use streaming if the provider supports it
-    if (provider.generateStream) {
+    // Use streaming if the provider supports it. A stream brings one picture;
+    // several come together, as from `generate`.
+    if (provider.generateStream && (request.n ?? 1) === 1) {
       yield* provider.generateStream(request);
     } else {
       // Fallback: regular generate wrapped as a single completed event
@@ -298,7 +269,7 @@ class ImageGenerationService {
    * Force reconfiguration (e.g., after admin changes settings)
    */
   invalidateConfiguration(): void {
-    this.initialized = false;
+    this.settingsReadAt = 0;
   }
 }
 

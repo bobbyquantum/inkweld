@@ -19,33 +19,10 @@ import {
   canvasTextFont,
   LIGHT_PAGE,
 } from '@inkweld/canvas';
-import { initWasm, Resvg } from '@resvg/resvg-wasm';
 import { canvasRenderAssets } from './assets';
 import { CanvasFontSet, fontSubstitutionWarning, readFontPack } from './font-set';
 import { type CanvasMediaSource, loadCanvasImages } from './images';
-
-export class CanvasRenderUnavailableError extends Error {
-  constructor() {
-    super('Rendering is not available on this server.');
-    this.name = 'CanvasRenderUnavailableError';
-  }
-}
-
-let wasmReady: Promise<void> | null = null;
-
-/** Load the rasteriser once per process; a failed load can be tried again. */
-function ensureRasteriser(): Promise<void> {
-  const assets = canvasRenderAssets();
-  if (!assets) throw new CanvasRenderUnavailableError();
-  wasmReady ??= assets
-    .wasm()
-    .then((wasm) => initWasm(wasm))
-    .catch((error: unknown) => {
-      wasmReady = null;
-      throw error;
-    });
-  return wasmReady;
-}
+import { CanvasRenderUnavailableError, ensureRasteriser, rasterise } from './rasterise';
 
 let fontPackReady: Promise<ReturnType<typeof readFontPack>> | null = null;
 
@@ -126,22 +103,12 @@ export async function renderCanvasToPng(
   // Every family in the SVG is one of ours, so this is only a safety net. Read
   // before the list of faces: reading it is what loads its face.
   const defaultFontFamily = fonts.rasteriserFamily('');
-  const resvg = new Resvg(svg, {
+  const png = rasterise(svg, {
     fitTo:
       plan.width >= plan.height
         ? { mode: 'width', value: plan.width }
         : { mode: 'height', value: plan.height },
     font: { fontBuffers: fonts.usedFaces(), defaultFontFamily },
   });
-  // WebAssembly memory is not garbage collected: both have to be freed by hand.
-  try {
-    const rendered = resvg.render();
-    try {
-      return { png: rendered.asPng(), warnings };
-    } finally {
-      rendered.free();
-    }
-  } finally {
-    resvg.free();
-  }
+  return { png, warnings };
 }
