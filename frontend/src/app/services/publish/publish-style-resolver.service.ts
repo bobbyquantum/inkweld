@@ -40,6 +40,8 @@ export interface ResolvedNodeStyle {
  */
 export interface ResolvedWorldbuildingEntryStyle {
   layout: WorldbuildingLayout;
+  /** Title over a group of entries. */
+  sectionTitle: TextStyle;
   entryTitle: TextStyle;
   entryBox: NonNullable<WorldbuildingStyles['entryBox']>;
   tabHeading: TextStyle;
@@ -224,6 +226,7 @@ export class PublishStyleResolverService {
     return {
       layout:
         requestedLayout ?? schemaOverride?.layout ?? wb.defaultLayout ?? 'card',
+      sectionTitle: mergeText(base, wb.sectionTitle),
       entryTitle: mergeText(
         base,
         mergeText(wb.entryTitle, schemaOverride?.entryTitle)

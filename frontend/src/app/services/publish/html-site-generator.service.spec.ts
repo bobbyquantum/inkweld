@@ -100,27 +100,27 @@ describe('HtmlSiteGeneratorService', () => {
   ];
 
   const paragraph = (text: string): unknown => ({
-    nodeName: 'paragraph',
-    children: [text],
+    type: 'paragraph',
+    content: [{ type: 'text', text }],
   });
 
   const docContent: Record<string, unknown[]> = {
     'doc-1': [
       paragraph('Welcome to the guide.'),
       {
-        nodeName: 'paragraph',
-        children: [
-          'See ',
+        type: 'paragraph',
+        content: [
+          { type: 'text', text: 'See ' },
           {
             type: 'elementRef',
             attrs: { elementId: 'doc-4', displayText: 'the appendix' },
           },
-          ' and ',
+          { type: 'text', text: ' and ' },
           {
             type: 'elementRef',
             attrs: { elementId: 'missing', displayText: 'a ghost' },
           },
-          '.',
+          { type: 'text', text: '.' },
         ],
       },
     ],

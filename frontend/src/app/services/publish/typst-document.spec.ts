@@ -176,6 +176,33 @@ describe('typstDocument', () => {
   });
 
   describe('headings', () => {
+    it.each([
+      [1, 1, '#doc-heading-1[A]'],
+      [6, 1, '#doc-heading-6[A]'],
+      // The heading that a chapter begins with is its title.
+      [1, 0, '#doc-heading-1(level: 1)[A]'],
+      [2, -1, '#doc-heading-2(level: 1)[A]'],
+      [4, -1, '#doc-heading-4(level: 3)[A]'],
+      // There are six levels, as on a web page.
+      [1, -2, '#doc-heading-1(level: 1)[A]'],
+      [5, 3, '#doc-heading-5[A]'],
+    ])(
+      'of level %s stand %s levels lower among those of the book',
+      (level, shift, expected) => {
+        const heading = node('heading', ['A'], { level });
+
+        expect(typstDocument([heading], () => undefined, shift)).toBe(expected);
+      }
+    );
+
+    it('say both how they are aligned and where they stand', () => {
+      const heading = node('heading', ['A'], { level: 1, align: 'right' });
+
+      expect(typstDocument([heading], () => undefined, 0)).toBe(
+        '#doc-heading-1(side: right, level: 1)[A]'
+      );
+    });
+
     it.each<[string, DocumentNode, string]>([
       ['a level', node('heading', ['A'], { level: 2 }), '#doc-heading-2[A]'],
       ['no level', node('heading', ['A']), '#doc-heading-1[A]'],
@@ -298,11 +325,7 @@ describe('typstDocument', () => {
         node('code_block', ['let a = "b";\n', '  // *c*'], { language: 'js' }),
         '#doc-code-block("let a = \\"b\\";\n  // *c*")',
       ],
-      [
-        'a rule',
-        node('horizontal_rule'),
-        '#line(length: 100%, stroke: 0.5pt + gray)',
-      ],
+      ['a rule', node('horizontal_rule'), '#doc-rule()'],
       [
         'a block that is not known here',
         node('stage', [node('scene', ['Night. ', styled('Rain', 'em')])]),

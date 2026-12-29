@@ -23,7 +23,7 @@ import { isWorldbuildingType } from '@utils/worldbuilding.utils';
 import { BehaviorSubject, type Observable } from 'rxjs';
 
 import { BookCoverService } from './book-cover.service';
-import { withChapterHeading } from './chapter-heading';
+import { headingOver, withChapterHeading } from './chapter-heading';
 import {
   HtmlGeneratorService,
   type RenderedHeading,
@@ -459,6 +459,7 @@ export class HtmlSiteGeneratorService {
         render: () =>
           this.renderDocumentPage(
             element.id,
+            item.titleOverride || element.name,
             this.html.chapterHeading(
               item.titleOverride || element.name,
               chapterNumber,
@@ -485,6 +486,7 @@ export class HtmlSiteGeneratorService {
             render: () =>
               this.renderDocumentPage(
                 child.id,
+                child.name,
                 // Folder children aren't numbered, so number styles reduce
                 // to the document name.
                 this.html.chapterHeading(child.name, 0, false, plan.options)
@@ -560,11 +562,13 @@ export class HtmlSiteGeneratorService {
 
   private async renderDocumentPage(
     elementId: string,
+    name: string,
     heading: string | null
   ): Promise<string> {
+    const html = await this.html.documentHtml(elementId, name);
     const content = withChapterHeading(
-      await this.html.getDocumentContent(elementId),
-      heading,
+      html,
+      headingOver(html, heading, name),
       text => this.html.escapeHtml(text)
     );
     return `<section class="ink-chapter">\n${content}\n</section>`;

@@ -204,11 +204,6 @@ describe('smartenDocument', () => {
     expect(result[0].content[1].marks).toEqual([{ type: 'italic' }]);
   });
 
-  it('converts the Yjs shape with string leaves', () => {
-    const doc = [{ nodeName: 'paragraph', children: ['"Hi"'] }];
-    expect(smartenDocument(doc, 'en')[0].children).toEqual(['“Hi”']);
-  });
-
   it('skips code blocks and code-marked text', () => {
     const doc = [
       { type: 'code_block', content: [{ type: 'text', text: 'say("hi")' }] },

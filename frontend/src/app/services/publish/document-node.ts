@@ -1,3 +1,5 @@
+import { ELEMENT_REF_NODE_NAME } from '@inkweld/prosemirror/schema';
+
 /** ProseMirror JSON, as `DocumentService.getDocumentContent` returns it. */
 export interface DocumentNode {
   type?: string;
@@ -21,6 +23,35 @@ export function blocksOf(content: unknown): DocumentNode[] {
   if (Array.isArray(content)) return content.filter(isDocumentNode);
   if (!isDocumentNode(content)) return [];
   return content.type === 'doc' ? (content.content ?? []) : [content];
+}
+
+/** Blocks and signs that show something without holding any text. */
+const SHOWN_WITHOUT_TEXT = new Set<string | undefined>([
+  'image',
+  'horizontal_rule',
+  'table',
+  ELEMENT_REF_NODE_NAME,
+]);
+
+/** Whether a page shows anything of a node: not of an empty paragraph. */
+export function isPrinted(node: DocumentNode): boolean {
+  if (typeof node.text === 'string') return /\S/.test(node.text);
+  return (
+    SHOWN_WITHOUT_TEXT.has(node.type) || (node.content ?? []).some(isPrinted)
+  );
+}
+
+/** The text of a node in one line, without its styles. */
+export function plainTextOf(node: DocumentNode): string {
+  return linesOf(node).replaceAll(/\s+/g, ' ').trim();
+}
+
+function linesOf(node: DocumentNode): string {
+  if (node.type === 'text') return node.text ?? '';
+  if (node.type === 'hard_break') return ' ';
+  const name = node.attrs?.['displayText'];
+  if (typeof name === 'string') return name;
+  return (node.content ?? []).map(linesOf).join('');
 }
 
 /** Marks as a comparable key, whatever order they are in. */

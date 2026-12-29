@@ -45,6 +45,15 @@ readers. Pure helpers live in `epub-utils.ts`. Rules that are easy to break:
 - Element references are written with an `inkweld-element:` sentinel href and
   rewritten to the target chapter file (or unlinked) in `resolveElementRefs`.
 
+## Documents
+
+Every generator reads the documents of a book through `DocumentTextService`,
+which typesets them, puts their headings on the right level and hands their
+blocks to the generator's own writer. For a document in which nothing is
+written, or which can't be read, it returns an empty text and warns the writer.
+Never print a note about it in the book. `headingOver` gives a chapter without a
+text at least its name.
+
 ## PDF output
 
 `typst-document.ts` turns a document into Typst markup, one writer for each kind
@@ -55,6 +64,17 @@ defines the functions that the writers call (`doc-heading-N`, `doc-aligned`,
 - **One mistake in the markup stops the whole book.** Text goes through
   `escapeTypst`, a string for a function through `typstString`
   (`typst-text.ts`). Never put either into the markup as it is.
+- **A line is as high as its type is large**, from 0.8em above its foot to 0.2em
+  below it, and `leadingOf` (`typst-style.ts`) adds the rest of the line height.
+  A margin of a style comes on top of the space between two lines, as on a web
+  page. So write a space as `space.around(box)` or `space.below(box)`, and the
+  text of a block with `typstTextRules` or `typstLine`, inside the block: an
+  `em` outside of it counts another size.
+- Of two spaces that meet, Typst keeps only the larger one, and it drops the
+  space above a block at the top of a page. `openingBlock` keeps it.
+- Every title goes through `titled`, which makes a real heading for the
+  bookmarks, the contents page, the running header and screen readers. What has
+  no title to print gets an `entry`.
 - A call inside a line ends with `;`. Without it, Typst takes a bracket in the
   text behind it for another argument.
 - Documents can be broken: a merged cell may reach over the edge of its table,

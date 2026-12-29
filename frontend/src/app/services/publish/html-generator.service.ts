@@ -36,15 +36,22 @@ import {
 } from '../../models/publish-plan';
 import { LoggerService } from '../core/logger.service';
 import { LocalStorageService } from '../local/local-storage.service';
-import { DocumentService } from '../project/document.service';
 import { ProjectStateService } from '../project/project-state.service';
 import { BookCoverService } from './book-cover.service';
-import { chapterHeadingFor, withChapterHeading } from './chapter-heading';
-import { flattenConversation } from './conversation-publish';
+import {
+  chapterHeadingFor,
+  headingOver,
+  withChapterHeading,
+} from './chapter-heading';
+import { DocumentTextService } from './document-text.service';
 import { keepEmptyLines } from './empty-lines';
 import { IconSvgService } from './icon-svg.service';
-import { emptyMatterWarning, matterContent } from './matter-content';
-import { nestHeadings, TAB_HEADING_LEVEL } from './nested-headings';
+import {
+  copyrightLines,
+  emptyMatterWarning,
+  matterContent,
+} from './matter-content';
+import { TAB_HEADING_LEVEL } from './nested-headings';
 import { PublishCssEmitterService } from './publish-css-emitter.service';
 import {
   packFieldRows,
@@ -56,7 +63,6 @@ import { styledHtml } from './publish-marks-helper';
 import { PublishStyleResolverService } from './publish-style-resolver.service';
 import { countHtmlWords } from './publish-word-count';
 import {
-  smartenDocument,
   typesetElements,
   typesetEntries,
   typesetPlan,
@@ -100,7 +106,7 @@ export interface HtmlResult {
 }
 
 type ProseMirrorNode =
-  string | { [key: string]: unknown } | ProseMirrorNode[] | null | undefined;
+  { [key: string]: unknown } | ProseMirrorNode[] | null | undefined;
 
 /**
  * Map a table cell's `align` attribute to a CSS class.
@@ -201,7 +207,7 @@ export type ImageHrefResolver = (
 export class HtmlGeneratorService {
   private readonly logger = inject(LoggerService);
   private readonly transloco = inject(TranslocoService);
-  private readonly documentService = inject(DocumentService);
+  private readonly documentText = inject(DocumentTextService);
   private readonly projectStateService = inject(ProjectStateService);
   private readonly localStorage = inject(LocalStorageService);
   private readonly bookCover = inject(BookCoverService);
@@ -739,8 +745,9 @@ export class HtmlGeneratorService {
     tab: RenderedWorldbuildingTab
   ): Promise<string> {
     if (tab.proseDocumentId) {
-      const html = await this.getDocumentContent(
+      const html = await this.documentHtml(
         tab.proseDocumentId,
+        `${entry.title}: ${tab.label}`,
         TAB_HEADING_LEVEL + 1
       );
       return `<div class="ink-wb-prose">${html}</div>`;
@@ -932,20 +939,23 @@ export class HtmlGeneratorService {
     // anchor produced by buildTOC so TOC links resolve to a real target in
     // the rendered document.
     const elemTitle = item.titleOverride || element.name;
+    const isChapter = item.isChapter ?? false;
+    const html = await this.documentHtml(element.id, elemTitle);
+    const heading = this.chapterHeading(
+      elemTitle,
+      chapterNumber,
+      isChapter,
+      plan.options
+    );
     const content = withChapterHeading(
-      await this.getDocumentContent(element.id),
-      this.chapterHeading(
-        elemTitle,
-        chapterNumber,
-        item.isChapter ?? false,
-        plan.options
-      ),
+      html,
+      isChapter ? headingOver(html, heading, elemTitle) : heading,
       text => this.escapeHtml(text)
     );
     const formattedTitle = this.formatChapterTitle(
       elemTitle,
       chapterNumber,
-      item.isChapter ?? false,
+      isChapter,
       plan.options
     );
     const anchor = this.cssSafe(formattedTitle);
@@ -985,7 +995,7 @@ export class HtmlGeneratorService {
       ) {
         // Folder children aren't numbered, so number styles reduce to the name.
         const content = withChapterHeading(
-          await this.getDocumentContent(child.id),
+          await this.documentHtml(child.id, child.name),
           this.chapterHeading(child.name, 0, false, options),
           text => this.escapeHtml(text)
         );
@@ -1069,26 +1079,13 @@ export class HtmlGeneratorService {
 
   /** Shared with {@link HtmlSiteGeneratorService}. */
   generateCopyrightPage(metadata: PublishMetadata): string {
-    const year = new Date().getFullYear();
-    const parts: string[] = ['<section class="copyright">'];
-
-    const copyrightText =
-      metadata.copyright || `Copyright © ${year} ${metadata.author}`;
-    parts.push(
-      `<p>${this.escapeHtml(copyrightText)}</p>`,
-      '<p>All rights reserved.</p>'
-    );
-
-    if (metadata.publisher) {
-      parts.push(`<p>Published by ${this.escapeHtml(metadata.publisher)}</p>`);
-    }
-
-    if (metadata.isbn) {
-      parts.push(`<p>ISBN: ${this.escapeHtml(metadata.isbn)}</p>`);
-    }
-
-    parts.push('</section>');
-    return parts.join('\n');
+    return [
+      '<section class="copyright">',
+      ...copyrightLines(metadata).map(
+        line => `<p>${this.escapeHtml(line)}</p>`
+      ),
+      '</section>',
+    ].join('\n');
   }
 
   /** Shared with {@link HtmlSiteGeneratorService}. */
@@ -1102,42 +1099,32 @@ export class HtmlGeneratorService {
     return children;
   }
 
-  private getFullDocumentId(elementId: string): string {
-    if (elementId.includes(':')) return elementId;
-    const project = this.projectStateService.project();
-    if (!project) return elementId;
-    return `${project.username}:${project.slug}:${elementId}`;
-  }
-
   /**
-   * Load a document and convert it to HTML.
+   * A document as HTML, or nothing when no text is found for it.
    * Shared with {@link HtmlSiteGeneratorService}.
    *
+   * @param name What a warning calls the document.
    * @param headingLevel Level the shallowest heading should have, when the
    *   document is published under a heading of its own.
    */
-  async getDocumentContent(
+  documentHtml(
     elementId: string,
+    name: string,
     headingLevel?: number
   ): Promise<string> {
-    const fullDocId = this.getFullDocumentId(elementId);
-
-    try {
-      const content = flattenConversation(
-        await this.documentService.getDocumentContent(fullDocId),
-        id => this.projectStateService.elements().find(e => e.id === id)?.name
-      );
-      if (!content) return '<p>Document is empty</p>';
-      const typeset = this.typography
-        ? smartenDocument(content, this.typography)
-        : content;
-      await this.resolveDocumentImages(typeset);
-      return this.prosemirrorToHtml(
-        headingLevel ? nestHeadings(typeset, headingLevel) : typeset
-      );
-    } catch {
-      return '<p>Content unavailable</p>';
-    }
+    return this.documentText.print(
+      elementId,
+      {
+        name,
+        typography: this.typography,
+        headingLevel,
+        warnings: this.pendingWarnings,
+      },
+      async content => {
+        await this.resolveDocumentImages(content);
+        return this.prosemirrorToHtml(content);
+      }
+    );
   }
 
   /**
@@ -1224,7 +1211,6 @@ export class HtmlGeneratorService {
 
   private nodeToHtml(node: ProseMirrorNode): string {
     if (!node) return '';
-    if (typeof node === 'string') return this.escapeHtml(node);
     if (Array.isArray(node)) return node.map(n => this.nodeToHtml(n)).join('');
 
     // Handle ProseMirror text nodes (objects with 'text' property)
@@ -1310,7 +1296,6 @@ export class HtmlGeneratorService {
   /** Concatenated text content of a node subtree (no markup). */
   private plainText(node: ProseMirrorNode): string {
     if (!node) return '';
-    if (typeof node === 'string') return node;
     if (Array.isArray(node)) return node.map(n => this.plainText(n)).join('');
     if ('text' in node && typeof node['text'] === 'string') return node['text'];
     if (this.getNodeTypeName(node).toLowerCase() === 'hard_break') return ' ';
@@ -1344,9 +1329,7 @@ export class HtmlGeneratorService {
 
   private renderElementRef(node: ProseMirrorNode): string | null {
     if (typeof node !== 'object' || !node || Array.isArray(node)) return null;
-    const nodeType =
-      'type' in node ? (node['type'] as string) : (node['nodeName'] as string);
-    if (nodeType !== 'elementRef') return null;
+    if (node['type'] !== 'elementRef') return null;
 
     const attrs =
       'attrs' in node ? (node['attrs'] as Record<string, unknown>) : null;
@@ -1457,10 +1440,6 @@ export class HtmlGeneratorService {
 
   private getNodeTypeName(node: ProseMirrorNode): string {
     if (typeof node !== 'object' || !node) return '';
-    if ('nodeName' in node) {
-      const v = node['nodeName'];
-      return typeof v === 'string' ? v : '';
-    }
     if ('type' in node) {
       const v = node['type'];
       return typeof v === 'string' ? v : '';
@@ -1472,8 +1451,6 @@ export class HtmlGeneratorService {
     if (typeof node !== 'object' || !node) return [];
     if ('content' in node && Array.isArray(node['content']))
       return node['content'] as ProseMirrorNode[];
-    if ('children' in node && Array.isArray(node['children']))
-      return node['children'] as ProseMirrorNode[];
     return [];
   }
 

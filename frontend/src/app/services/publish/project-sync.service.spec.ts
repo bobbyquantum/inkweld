@@ -226,7 +226,7 @@ describe('ProjectSyncService', () => {
       expect(documentServiceMock.getSyncStatusSignal).not.toHaveBeenCalled();
     });
 
-    it('treats a missing local copy as an empty document in local mode', async () => {
+    it('leaves a missing local copy to the generators, which name it', async () => {
       documentServiceMock.hasLocalContent.mockImplementation(id =>
         Promise.resolve(id === docId('doc-1'))
       );
@@ -236,14 +236,7 @@ describe('ProjectSyncService', () => {
       expect(result.success).toBe(true);
       expect(result.syncedDocuments).toEqual(['doc-1']);
       expect(result.failedDocuments).toHaveLength(0);
-      expect(result.warnings).toContain('"Standalone Doc" has no content');
-
-      // A later run without documents reports nothing from this one.
-      const seen: string[][] = [];
-      const sub = service.progress$.subscribe(p => seen.push(p.warnings ?? []));
-      await service.syncDocuments([]);
-      sub.unsubscribe();
-      expect(seen.at(-1)).toEqual([]);
+      expect(result.warnings).toEqual([]);
     });
 
     it('fails when no project is loaded', async () => {

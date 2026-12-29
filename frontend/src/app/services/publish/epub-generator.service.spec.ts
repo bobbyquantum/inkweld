@@ -133,8 +133,8 @@ describe('EpubGeneratorService', () => {
     documentServiceMock = {
       getDocumentContent: vi.fn().mockResolvedValue([
         {
-          nodeName: 'paragraph',
-          children: ['Sample document text content.'],
+          type: 'paragraph',
+          content: [{ type: 'text', text: 'Sample document text content.' }],
         },
       ]),
     };
@@ -558,16 +558,24 @@ describe('EpubGeneratorService', () => {
         [{ type: 'code_block', content: [{ text: 'const x = 1;' }] }],
         '<pre class="ink-doc-code-block"><code>const x = 1;</code></pre>',
       ],
-      ['hard_break', [{ type: 'hard_break' }], '<br />'],
+      [
+        'hard_break',
+        [
+          {
+            type: 'paragraph',
+            content: [
+              { type: 'text', text: 'One' },
+              { type: 'hard_break' },
+              { type: 'text', text: 'Two' },
+            ],
+          },
+        ],
+        'One<br />Two',
+      ],
       [
         'horizontal_rule',
         [{ type: 'horizontal_rule' }],
         '<hr class="ink-doc-horizontal-rule" />',
-      ],
-      [
-        'nodeName instead of type',
-        [{ nodeName: 'paragraph', children: [{ text: 'By nodeName' }] }],
-        '<p class="ink-doc-paragraph">By nodeName</p>',
       ],
       [
         'a top-level object',
@@ -578,12 +586,6 @@ describe('EpubGeneratorService', () => {
           ],
         },
         '<p class="ink-doc-paragraph">Single object</p>',
-      ],
-      ['a string node', ['Plain text node'], 'Plain text node'],
-      [
-        'nested arrays',
-        [[{ type: 'paragraph', content: [{ text: 'Nested' }] }]],
-        '<p class="ink-doc-paragraph">Nested</p>',
       ],
       [
         'bold',
@@ -778,24 +780,27 @@ describe('EpubGeneratorService', () => {
   });
 
   describe('document content handling', () => {
-    it('should handle null document content', async () => {
+    it('shows the name of a document without a text and tells the writer', async () => {
       documentServiceMock.getDocumentContent.mockResolvedValue(null);
 
-      const { read } = await build(mockPlan);
+      const { result, read } = await build(mockPlan);
+
       expect(await read('OEBPS/chapter_001.xhtml')).toContain(
-        'Document is empty'
+        '<h1 class="ink-chapter-title">Chapter 1</h1>'
       );
+      expect(result.warnings).toEqual(['No text was found for “Chapter 1”']);
     });
 
-    it('should handle document content retrieval failure', async () => {
+    it('tells which chapter could not be read', async () => {
       documentServiceMock.getDocumentContent.mockRejectedValue(
         new Error('Content error')
       );
 
-      const { read } = await build(mockPlan);
-      expect(await read('OEBPS/chapter_001.xhtml')).toContain(
-        'Content unavailable'
-      );
+      const { result } = await build(mockPlan);
+
+      expect(result.warnings).toEqual([
+        "“Chapter 1” couldn't be read, so its text is missing",
+      ]);
     });
 
     it('should handle element that is not found', async () => {
@@ -1037,6 +1042,22 @@ describe('EpubGeneratorService', () => {
       expect(second).toBeGreaterThan(first);
       expect(spineBodies[0]).toContain('epub:type="titlepage"');
       expect(spineBodies[1]).toContain('epub:type="copyright-page"');
+    });
+
+    it('prints each line of the copyright page as it was typed', async () => {
+      const plan = planWith([
+        {
+          id: 'fm-1',
+          type: PublishPlanItemType.Frontmatter,
+          contentType: FrontmatterType.Copyright,
+        },
+      ]);
+      plan.metadata.publisher = 'Sea & Sons';
+      const { zip, read } = await build(plan);
+      const names = Object.keys(zip.files).filter(n => n.endsWith('.xhtml'));
+      const pages = await Promise.all(names.map(name => read(name)));
+
+      expect(pages.join('\n')).toContain('<p>Published by Sea &amp; Sons</p>');
     });
 
     it('produces well-formed XML even from hostile content', async () => {

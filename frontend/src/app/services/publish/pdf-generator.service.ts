@@ -2,7 +2,6 @@ import { inject, Injectable } from '@angular/core';
 import { forEachSequential } from '@inkweld/async';
 import { type Element, ElementType } from '@inkweld/index';
 import { TranslocoService } from '@jsverse/transloco';
-import { type PublishStyles } from '@models/publish-style';
 import { isPublishableByDefault } from '@models/scene-metadata';
 import { $typst, TypstSnippet } from '@myriaddreamin/typst.ts/contrib/snippet';
 import { trimHyphens } from '@utils/string-utils';
@@ -26,15 +25,18 @@ import {
 } from '../../models/publish-plan';
 import { LoggerService } from '../core/logger.service';
 import { LocalStorageService } from '../local/local-storage.service';
-import { DocumentService } from '../project/document.service';
 import { ProjectStateService } from '../project/project-state.service';
 import { BookCoverService } from './book-cover.service';
-import { chapterHeadingFor } from './chapter-heading';
-import { flattenConversation } from './conversation-publish';
-import { blocksOf } from './document-node';
+import { chapterHeadingFor, headingOver } from './chapter-heading';
+import { type DocumentNode, plainTextOf } from './document-node';
+import { DocumentTextService } from './document-text.service';
 import { keepEmptyLines } from './empty-lines';
-import { emptyMatterWarning, matterContent } from './matter-content';
-import { nestHeadings, TAB_HEADING_LEVEL } from './nested-headings';
+import {
+  copyrightLines,
+  emptyMatterWarning,
+  matterContent,
+} from './matter-content';
+import { TAB_HEADING_LEVEL } from './nested-headings';
 import {
   collectImageSources,
   type PdfImageAsset,
@@ -47,12 +49,8 @@ import {
   typstLinearGradient,
 } from './publish-entry-format';
 import { PublishStyleResolverService } from './publish-style-resolver.service';
+import { PublishTypstEmitterService } from './publish-typst-emitter.service';
 import {
-  PublishTypstEmitterService,
-  typstColor,
-} from './publish-typst-emitter.service';
-import {
-  smartenDocument,
   typesetElements,
   typesetEntries,
   typesetPlan,
@@ -60,6 +58,7 @@ import {
 } from './typography';
 import { typstDocument } from './typst-document';
 import { typstPicture } from './typst-picture';
+import { numberOr, typstColor } from './typst-style';
 import { escapeTypst, typstString } from './typst-text';
 import {
   type RenderedWorldbuildingEntry,
@@ -140,19 +139,26 @@ function readAll(
 interface PdfContext {
   markup: string;
   options: PublishOptions;
-  styles?: PublishStyles;
   wordCount: number;
   chapterCount: number;
-  /**
-   * The page style asks for two text columns. Title, copyright, dedication
-   * and table-of-contents pages are still set full width.
-   */
+  /** The page style asks for two text columns. */
   twoColumns: boolean;
   /** Things left out of the book, shown to the user after publishing. */
   warnings: string[];
 }
 
-// ProseMirror node type for conversion
+/** How a document stands in the book. */
+interface Placement {
+  /** Its name, for the contents page and for warnings. */
+  name: string;
+  /** What the plan prints over it, if anything. */
+  title: string | null;
+  /** The plan lists it as a chapter, so it opens a page even without a title. */
+  isChapter: boolean;
+}
+
+/** The headings in a tab come next to that of the tab, the third level. */
+const TAB_OUTLINE_SHIFT = 3 - TAB_HEADING_LEVEL;
 
 /**
  * URLs of bundled font files preloaded into the Typst WASM compiler.
@@ -221,7 +227,7 @@ export const BUNDLED_TYPST_FONT_URLS: readonly string[] = [
 export class PdfGeneratorService {
   private readonly logger = inject(LoggerService);
   private readonly transloco = inject(TranslocoService);
-  private readonly documentService = inject(DocumentService);
+  private readonly documentText = inject(DocumentTextService);
   private readonly projectStateService = inject(ProjectStateService);
   private readonly localStorage = inject(LocalStorageService);
   private readonly bookCover = inject(BookCoverService);
@@ -474,7 +480,6 @@ export class PdfGeneratorService {
     return {
       markup: this.getTypstTemplate(plan),
       options: plan.options,
-      styles: plan.styles,
       wordCount: 0,
       chapterCount: 0,
       twoColumns: this.styleResolver.resolvePage(plan.styles).columns === 2,
@@ -482,16 +487,12 @@ export class PdfGeneratorService {
     };
   }
 
+  /** The rules and functions of the book, which come before its text. */
   private getTypstTemplate(plan: PublishPlan): string {
-    return this.typstEmitter.emitPreamble(plan.styles);
-  }
-
-  /**
-   * True if the resolved chapter-title style asks for a page break before
-   * each chapter. Defaults to false when no styles are configured.
-   */
-  private shouldPageBreakBeforeChapter(ctx: PdfContext): boolean {
-    return ctx.styles?.structure?.chapterTitle?.pageBreakBefore ?? false;
+    return (
+      this.typstEmitter.emitDocumentInfo(plan.metadata) +
+      this.typstEmitter.emitPreamble(plan.styles)
+    );
   }
 
   private updateProgress(updates: Partial<PdfProgress>): void {
@@ -591,10 +592,7 @@ export class PdfGeneratorService {
 
       case PublishPlanItemType.TableOfContents:
         if (plan.options.includeToc === false) break;
-        this.beginFrontPage(ctx);
-        ctx.markup += '#heading(outlined: false)[Table of Contents]\n\n';
-        ctx.markup += `#outline(${this.outlineArgs(item.depth)})\n\n`;
-        this.endFrontPage(ctx);
+        ctx.markup += `#contents([Table of Contents]${this.depthArg(item.depth)})\n\n`;
         break;
 
       case PublishPlanItemType.Worldbuilding:
@@ -604,15 +602,11 @@ export class PdfGeneratorService {
   }
 
   /**
-   * Typst `#outline` arguments for a contents item. A depth of 1 or more
-   * limits the listed heading levels; any other value lists them all.
+   * Levels that a contents page lists. A depth of 1 or more limits them; any
+   * other value lists them all.
    */
-  private outlineArgs(depth: number | undefined): string {
-    const args = 'title: none, indent: auto';
-    if (typeof depth !== 'number' || !Number.isFinite(depth) || depth < 1) {
-      return args;
-    }
-    return `${args}, depth: ${Math.floor(depth)}`;
+  private depthArg(depth: number | undefined): string {
+    return numberOr(depth, 0) >= 1 ? `, depth: ${Math.floor(depth!)}` : '';
   }
 
   /**
@@ -698,14 +692,16 @@ export class PdfGeneratorService {
     ctx: PdfContext
   ): Promise<string> {
     if (tab.proseDocumentId) {
-      const tabCtx: PdfContext = { ...ctx, markup: '' };
-      await this.addDocumentContent(
+      return this.documentText.print(
         tab.proseDocumentId,
-        tabCtx,
-        null,
-        TAB_HEADING_LEVEL + 1
+        {
+          name: `${entry.title}: ${tab.label}`,
+          typography: this.typography,
+          headingLevel: TAB_HEADING_LEVEL + 1,
+          warnings: ctx.warnings,
+        },
+        content => this.documentMarkup(content, TAB_OUTLINE_SHIFT)
       );
-      return tabCtx.markup;
     }
     if (tab.canvasImage) {
       const canvas = this.resolvedImages.get(tab.canvasImage);
@@ -796,23 +792,21 @@ export class PdfGeneratorService {
       const synthetic = this.singleEntryWbItem(element.id);
       await this.processWorldbuilding(synthetic, [element], ctx);
     } else if (element.type === ElementType.Item) {
-      // The publish style chapter-title page break (if enabled) is still
-      // emitted so chapters start on a new page. A heading is rendered only
-      // when the plan picks a `chapterHeadingStyle`; otherwise the user's
-      // document supplies its own title (or none).
-      if (item.isChapter && this.shouldPageBreakBeforeChapter(ctx)) {
-        ctx.markup += '#pagebreak(weak: true)\n\n';
-      }
-      // Add document content
-      await this.addDocumentContent(
+      const name = item.titleOverride || element.name;
+      const isChapter = item.isChapter ?? false;
+      await this.addDocument(
         element.id,
-        ctx,
-        this.chapterHeading(
-          item.titleOverride || element.name,
-          chapterNumber,
-          item.isChapter ?? false,
-          ctx.options
-        )
+        {
+          name,
+          isChapter,
+          title: this.chapterHeading(
+            name,
+            chapterNumber,
+            isChapter,
+            ctx.options
+          ),
+        },
+        ctx
       );
     } else if (element.type === ElementType.Folder && item.includeChildren) {
       const children = this.getChildElements(element, elements);
@@ -837,10 +831,14 @@ export class PdfGeneratorService {
         ) {
           // Folder children aren't numbered, so number styles reduce to the
           // document name.
-          await this.addDocumentContent(
+          await this.addDocument(
             child.id,
-            ctx,
-            this.chapterHeading(child.name, 0, false, ctx.options)
+            {
+              name: child.name,
+              isChapter: false,
+              title: this.chapterHeading(child.name, 0, false, ctx.options),
+            },
+            ctx
           );
         } else if (isWorldbuildingType(child.type)) {
           const synthetic = this.singleEntryWbItem(child.id);
@@ -897,21 +895,24 @@ export class PdfGeneratorService {
       ctx.warnings.push(emptyMatterWarning(item, this.transloco));
       return;
     }
-    const heading = content.heading
-      ? `= ${escapeTypst(content.heading)}\n\n`
-      : '';
     const text = this.plainTextTypst(content.text);
 
     if (
       item.contentType === FrontmatterType.Dedication ||
       item.contentType === FrontmatterType.Epigraph
     ) {
-      this.beginFrontPage(ctx);
-      ctx.markup += `${heading}#v(8em)\n`;
-      ctx.markup += `#align(center)[#emph[${text}]]\n\n`;
-      this.endFrontPage(ctx);
+      const heading = content.heading
+        ? `#frontmatter-title([${escapeTypst(content.heading)}], listed: false)\n`
+        : '';
+      this.addFrontPage(
+        `${heading}#v(8em)\n#align(center)[#emph[${text}]]`,
+        ctx
+      );
       return;
     }
+    const heading = content.heading
+      ? `#${item.type}-title[${escapeTypst(content.heading)}]\n\n`
+      : '';
     ctx.markup += `#pagebreak(weak: true)\n${heading}${text}\n\n`;
   }
 
@@ -930,20 +931,9 @@ export class PdfGeneratorService {
       .join('\n\n');
   }
 
-  /**
-   * Start a page that always has a single full-width column (title page,
-   * copyright, dedication, table of contents). In a one-column document this
-   * is just a weak page break. In a two-column one it opens a `#page` block
-   * with `columns: 1`, which starts its own page; `endFrontPage` closes it.
-   */
-  private beginFrontPage(ctx: PdfContext): void {
-    ctx.markup += ctx.twoColumns
-      ? '#page(columns: 1)[\n'
-      : '#pagebreak(weak: true)\n';
-  }
-
-  private endFrontPage(ctx: PdfContext): void {
-    if (ctx.twoColumns) ctx.markup += ']\n\n';
+  /** A page such as the title page: one column, no header, no number. */
+  private addFrontPage(content: string, ctx: PdfContext): void {
+    ctx.markup += `#front-page[\n${content}\n]\n\n`;
   }
 
   /**
@@ -959,64 +949,41 @@ export class PdfGeneratorService {
   }
 
   private generateTitlePage(metadata: PublishMetadata, ctx: PdfContext): void {
-    const fullBleed = this.hasCover && !!ctx.options.coverFullBleed;
-    this.beginFrontPage(ctx);
-    ctx.markup += '#align(center + horizon)[\n';
-
-    if (this.hasCover && !fullBleed) {
-      ctx.markup += `  #image(${typstString(COVER_SHADOW_PATH)}, width: 60%)\n`;
-      ctx.markup += '  #v(2em)\n';
-    } else {
-      ctx.markup += '  #v(4em)\n';
-    }
-
-    ctx.markup += `  #text(size: 28pt, weight: "bold")[${escapeTypst(
-      metadata.title
-    )}]\n`;
-
-    if (metadata.subtitle) {
-      ctx.markup += `  #v(1em)\n`;
-      ctx.markup += `  #text(size: 18pt, style: "italic")[${escapeTypst(
-        metadata.subtitle
-      )}]\n`;
-    }
-
-    ctx.markup += `  #v(3em)\n`;
-    ctx.markup += `  #text(size: 16pt)[${escapeTypst(metadata.author)}]\n`;
-    ctx.markup += ']\n\n';
-    this.endFrontPage(ctx);
+    const showsCover = this.hasCover && !ctx.options.coverFullBleed;
+    const lines = [
+      ...(showsCover
+        ? [`#image(${typstString(COVER_SHADOW_PATH)}, width: 60%)`, '#v(2em)']
+        : ['#v(4em)']),
+      `#text(size: 28pt, weight: "bold")[${escapeTypst(metadata.title)}]`,
+      ...(metadata.subtitle
+        ? [
+            '#v(1em)',
+            `#text(size: 18pt, style: "italic")[${escapeTypst(metadata.subtitle)}]`,
+          ]
+        : []),
+      '#v(3em)',
+      `#text(size: 16pt)[${escapeTypst(metadata.author)}]`,
+    ];
+    const text = `#align(center + horizon)[\n${lines.join('\n')}\n]`;
+    this.addFrontPage(`#set par(leading: 0.2em)\n${text}`, ctx);
   }
 
+  /** The copyright page, whose lines stand at its foot. */
   private generateCopyrightPage(
     metadata: PublishMetadata,
     ctx: PdfContext
   ): void {
-    this.beginFrontPage(ctx);
-    ctx.markup += '#v(1fr)\n';
-    ctx.markup += '#set text(size: 10pt, fill: gray.darken(20%))\n';
-
-    ctx.markup += `*${escapeTypst(metadata.title)}*\n`;
-    if (metadata.subtitle)
-      ctx.markup += `_${escapeTypst(metadata.subtitle)}_\n`;
-
-    ctx.markup += '\n';
-    ctx.markup += `${escapeTypst(
-      metadata.copyright ||
-        `Copyright © ${new Date().getFullYear()} ${metadata.author}`
-    )}\n`;
-    ctx.markup += 'All rights reserved.\n\n';
-
-    if (metadata.publisher) {
-      ctx.markup += `Published by ${escapeTypst(metadata.publisher)}\n`;
-    }
-
-    if (metadata.isbn) {
-      ctx.markup += `ISBN: ${escapeTypst(metadata.isbn)}\n`;
-    }
-
-    ctx.markup += `#set text(fill: black)\n`;
-    ctx.markup += '\n';
-    this.endFrontPage(ctx);
+    const title = [
+      `#strong[${escapeTypst(metadata.title)}]`,
+      ...(metadata.subtitle
+        ? [`#emph[${escapeTypst(metadata.subtitle)}]`]
+        : []),
+    ];
+    const lines = copyrightLines(metadata).map(line => escapeTypst(line));
+    const text = [title, lines]
+      .map(group => group.join(' \\\n'))
+      .join('\n\n#v(1em)\n\n');
+    this.addFrontPage(`#v(1fr)\n#set text(size: 0.9em)\n${text}`, ctx);
   }
 
   private getChildElements(parent: Element, allElements: Element[]): Element[] {
@@ -1032,54 +999,49 @@ export class PdfGeneratorService {
     return children;
   }
 
-  private getFullDocumentId(elementId: string): string {
-    if (elementId.includes(':')) return elementId;
-
-    const project = this.projectStateService.project();
-    if (!project) return elementId;
-
-    return `${project.username}:${project.slug}:${elementId}`;
+  /**
+   * A document below the title that the plan gives it. One that begins with a
+   * heading brings its own title, which then stands in the contents page.
+   */
+  private async addDocument(
+    elementId: string,
+    { name, title, isChapter }: Placement,
+    ctx: PdfContext
+  ): Promise<void> {
+    let ownTitle = '';
+    const text = await this.documentText.print(
+      elementId,
+      { name, typography: this.typography, warnings: ctx.warnings },
+      content => {
+        const opening = content.find(node => plainTextOf(node) !== '');
+        if (opening?.type !== 'heading') return this.documentMarkup(content);
+        ownTitle = plainTextOf(opening);
+        const level = Math.trunc(Number(opening.attrs?.['level'])) || 1;
+        return this.documentMarkup(content, 1 - level);
+      }
+    );
+    const heading = isChapter ? headingOver(text, title, name) : title;
+    if (ownTitle) {
+      ctx.markup += `#chapter-start[${escapeTypst(ownTitle)}]\n\n`;
+    } else if (heading) {
+      ctx.markup += `#chapter-title[${escapeTypst(heading)}]\n\n`;
+    } else if (text) {
+      const begin = isChapter ? 'chapter-start' : 'entry';
+      ctx.markup += `#${begin}[${escapeTypst(name)}]\n\n`;
+    }
+    ctx.markup += `${text}\n\n`;
   }
 
-  private async addDocumentContent(
-    elementId: string,
-    ctx: PdfContext,
-    heading: string | null = null,
-    headingLevel?: number
-  ): Promise<void> {
-    const fullDocId = this.getFullDocumentId(elementId);
-
-    try {
-      const content = flattenConversation(
-        await this.documentService.getDocumentContent(fullDocId),
-        id => this.projectStateService.elements().find(e => e.id === id)?.name
-      );
-      if (!content) {
-        ctx.markup += '#emph[Document is empty]\n\n';
-        return;
-      }
-      await this.registerImages(collectImageSources(content));
-      if (heading && blocksOf(content)[0]?.type !== 'heading') {
-        ctx.markup += `#chapter-title[${escapeTypst(heading)}]\n\n`;
-      }
-      const typeset = this.typography
-        ? smartenDocument(content, this.typography)
-        : content;
-      const text = typstDocument(
-        keepEmptyLines(
-          headingLevel ? nestHeadings(typeset, headingLevel) : typeset
-        ),
-        src => this.resolvedImages.get(src)
-      );
-      ctx.markup += `${text}\n\n`;
-    } catch (error) {
-      this.logger.warn(
-        'PdfGenerator',
-        `Failed to get document content: ${fullDocId}`,
-        error
-      );
-      ctx.markup += '#emph[Content unavailable]\n\n';
-    }
+  private async documentMarkup(
+    content: DocumentNode[],
+    outlineShift?: number
+  ): Promise<string> {
+    await this.registerImages(collectImageSources(content));
+    return typstDocument(
+      keepEmptyLines(content),
+      src => this.resolvedImages.get(src),
+      outlineShift
+    );
   }
 
   private chapterHeading(

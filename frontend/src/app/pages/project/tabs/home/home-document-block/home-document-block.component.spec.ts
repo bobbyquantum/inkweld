@@ -40,7 +40,7 @@ describe('HomeDocumentBlockComponent', () => {
   const generator = {
     resetRenderState: vi.fn(),
     setElementRefResolver: vi.fn(),
-    getDocumentContent: vi.fn(),
+    documentHtml: vi.fn<HtmlGeneratorService['documentHtml']>(),
   };
   const isDocumentUnavailable = vi.fn();
   const openElement = vi.fn();
@@ -55,7 +55,7 @@ describe('HomeDocumentBlockComponent', () => {
     documents.getDocumentContent.mockResolvedValue(STORED);
     documents.syncDocumentToServer.mockResolvedValue(undefined);
     documents.getConnectedDocumentIds.mockReturnValue([]);
-    generator.getDocumentContent.mockResolvedValue('<p>Hello</p>');
+    generator.documentHtml.mockResolvedValue('<p>Hello</p>');
     isDocumentUnavailable.mockResolvedValue(false);
     getMode.mockReturnValue('local');
     publicLink.set(false);
@@ -123,7 +123,7 @@ describe('HomeDocumentBlockComponent', () => {
     const root = await settle();
     expect(root.textContent).toContain('Hello');
 
-    generator.getDocumentContent.mockResolvedValue('<p>Newer</p>');
+    generator.documentHtml.mockResolvedValue('<p>Newer</p>');
     finish();
     await settle();
     expect(root.textContent).toContain('Newer');
@@ -201,6 +201,14 @@ describe('HomeDocumentBlockComponent', () => {
     expect(root.querySelector('.note')).toBeTruthy();
   });
 
+  it('does not call a document empty when it could not be read', async () => {
+    generator.documentHtml.mockResolvedValue('');
+    const root = await settle();
+    expect(
+      root.querySelector('[data-testid="home-document-unavailable"]')
+    ).toBeTruthy();
+  });
+
   it('does not read a document that is not on this device', async () => {
     isDocumentUnavailable.mockResolvedValue(true);
     const root = await settle();
@@ -211,7 +219,7 @@ describe('HomeDocumentBlockComponent', () => {
   });
 
   it('shows only the beginning, with a button to the rest', async () => {
-    generator.getDocumentContent.mockResolvedValue(
+    generator.documentHtml.mockResolvedValue(
       `<p>${'a'.repeat(700)}</p><p>The end</p>`
     );
     fixture.componentRef.setInput('excerpt', true);

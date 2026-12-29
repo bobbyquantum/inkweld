@@ -449,10 +449,7 @@ const LITERAL_NODES = new Set(['code_block', 'codeblock', 'pre', 'code']);
 const LINE_BREAKS = new Set(['hard_break', 'hardbreak', 'br']);
 
 function nodeName(node: Rec): string {
-  if (typeof node['nodeName'] === 'string')
-    return node['nodeName'].toLowerCase();
-  if (typeof node['type'] === 'string') return node['type'].toLowerCase();
-  return '';
+  return typeof node['type'] === 'string' ? node['type'].toLowerCase() : '';
 }
 
 function hasCodeMark(node: Rec): boolean {
@@ -473,7 +470,6 @@ function linkedName(node: Rec): string | null {
 
 /** What a child adds to the text of its block, or null if it isn't text. */
 function textOf(child: unknown): string | null {
-  if (typeof child === 'string') return child;
   if (!isRec(child)) return null;
   if (typeof child['text'] === 'string') {
     return hasCodeMark(child) ? null : child['text'];
@@ -483,7 +479,7 @@ function textOf(child: unknown): string | null {
 
 /** The child with its text, see {@link textOf}, replaced by `text`. */
 function withText(child: unknown, text: string): unknown {
-  if (!isRec(child)) return text;
+  if (!isRec(child)) return child;
   if (typeof child['text'] === 'string') return { ...child, text };
   if (linkedName(child) === null) return child;
   return { ...child, attrs: { ...(child['attrs'] as Rec), displayText: text } };
@@ -491,31 +487,19 @@ function withText(child: unknown, text: string): unknown {
 
 /**
  * Return a copy of a document tree with typographic quotes and dashes
- * applied. Accepts both ProseMirror JSON (`type`/`content`/`text`) and the
- * Yjs shape (`nodeName`/`children`, string leaves). Code blocks and
- * code-marked text are left alone; the input is not modified.
+ * applied. Code blocks and code-marked text are left alone; the input is not
+ * modified.
  */
 export function smartenDocument<T>(doc: T, language?: string): T {
   return smartenNode(doc, language) as T;
 }
 
-function childKey(node: Rec): 'content' | 'children' | null {
-  if (Array.isArray(node['content'])) return 'content';
-  if (Array.isArray(node['children'])) return 'children';
-  return null;
-}
-
 function smartenNode(node: unknown, language: string | undefined): unknown {
   if (Array.isArray(node)) return smartenChildren(node, language);
   if (!isRec(node)) return node;
-  if (LITERAL_NODES.has(nodeName(node))) return node;
-
-  const key = childKey(node);
-  if (!key) return node;
-  return {
-    ...node,
-    [key]: smartenChildren(node[key] as unknown[], language),
-  };
+  const { content } = node;
+  if (LITERAL_NODES.has(nodeName(node)) || !Array.isArray(content)) return node;
+  return { ...node, content: smartenChildren(content, language) };
 }
 
 function smartenChildren(

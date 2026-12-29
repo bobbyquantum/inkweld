@@ -1,7 +1,10 @@
 import { provideZonelessChangeDetection } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { type PublishMetadata } from '@models/publish-plan';
 import {
   createDefaultPublishStyles,
+  type DocNodeKey,
+  type PageStyle,
   type PublishStyles,
 } from '@models/publish-style';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -9,12 +12,12 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
 import { PublishTypstEmitterService } from './publish-typst-emitter.service';
 
+type Change = (styles: PublishStyles) => void;
+
 /**
- * Unit tests for the Typst preamble emitter. The preamble is concatenated
- * into a generated Typst source by the PDF generator; tests assert the
- * critical branch behaviours (page sizes, color validation, alignment +
- * uppercase wrapping, weight + font fallback, pagebreak flag) by string
- * matching on the emitted preamble.
+ * The PDF generator puts these rules before the text of a book. How the pages
+ * look with them can only be seen in a PDF; the tests say which numbers of a
+ * plan go where.
  */
 describe('PublishTypstEmitterService', () => {
   let service: PublishTypstEmitterService;
@@ -27,539 +30,566 @@ describe('PublishTypstEmitterService', () => {
     service = TestBed.inject(PublishTypstEmitterService);
   });
 
-  function emit(modify?: (s: PublishStyles) => void): string {
+  /** All rules for the styles of a new plan with `change`. */
+  function emit(change?: Change): string {
     const styles = createDefaultPublishStyles();
-    modify?.(styles);
+    // The space between two lines is 0.5em in all tests.
+    styles.baseText.lineHeight = 1.5;
+    change?.(styles);
     return service.emitPreamble(styles);
   }
 
-  it('emits a preamble even when styles is null/undefined', () => {
-    const a = service.emitPreamble(null);
-    const b = service.emitPreamble(undefined);
-    expect(a).toContain('#set page(');
-    expect(a).toContain('#set text(');
-    expect(b).toContain('#set page(');
+  /** The rule, or the function, that begins with `start`. */
+  function rule(start: string, change?: Change): string {
+    const rules = emit(change).split(/\n\n(?=#)/);
+    const found = rules.filter(text => text.startsWith(start));
+    expect(found, `rules that begin with “${start}”`).toHaveLength(1);
+    return found[0];
+  }
+
+  const withPage =
+    (changes: Partial<PageStyle>): Change =>
+    styles =>
+      Object.assign(styles.page, changes);
+  const withNode =
+    (key: DocNodeKey, style: PublishStyles['nodes'][DocNodeKey]): Change =>
+    styles => {
+      styles.nodes[key] = style;
+    };
+
+  it.each([null, undefined])('has rules for a plan with styles %s', styles => {
+    const rules = service.emitPreamble(styles);
+
+    expect(rules).toContain('#set page(');
+    expect(rules).toContain('#set text(');
+    expect(rules).not.toMatch(/undefined|NaN|null/);
   });
 
-  describe('keeping titles with their content', () => {
-    it('keeps headings and entry titles with what follows them', () => {
-      const out = emit();
-      expect(out).toMatch(
-        /#let doc-heading-1\(side: left, body\) = block\(sticky: true,/
-      );
-      expect(out).toMatch(/#let wb-tab[\s\S]*block\(sticky: true, above: 8pt/);
-      expect(out).toMatch(
-        /#let wb-entry[\s\S]*#block\(sticky: true, below: 6pt\)/
-      );
-    });
+  describe('what the file says about the book', () => {
+    const metadata: PublishMetadata = {
+      title: 'The Inn',
+      author: 'Ann Author',
+      language: 'en',
+    };
 
-    it('defines the 12-column field grid used by worldbuilding entries', () => {
-      const out = emit();
-      expect(out).toContain(
-        '#let wb-fields(..cells) = grid(columns: (1fr,) * 12, column-gutter: 8pt, row-gutter: 6pt, ..cells)'
-      );
-      expect(out).toMatch(
-        /#let wb-cell\(label, value\) = block\(breakable: false\)\[#block\(below: 2pt\)/
-      );
-    });
-
-    it('does not indent paragraphs inside a field value', () => {
-      expect(emit()).toContain(
-        '#set par(first-line-indent: 0pt, spacing: 0.7em);#value'
-      );
-    });
-
-    it('lists chapters and entries in the outline without showing a second title', () => {
-      const out = emit();
-      expect(out).toContain(
-        '#let outline-entry(level, body) = place(hide(heading(level: level, outlined: true, bookmarked: true, body)))'
-      );
-      expect(out).toMatch(/#let chapter-title[\s\S]*#outline-entry\(1, body\)/);
-      expect(out).toMatch(
-        /#let wb-entry[\s\S]*#block\(sticky: true, below: 6pt\)\[#outline-entry\(2, title\)/
-      );
-    });
-  });
-
-  describe('page size handling', () => {
-    it('emits paper:"us-letter" for us-letter', () => {
-      const out = emit(s => {
-        s.page.size = 'us-letter';
+    it('names its title, its author and what it is about', () => {
+      const info = service.emitDocumentInfo({
+        ...metadata,
+        title: 'The "Inn" #1',
+        description: 'A tale.',
+        keywords: ['sea', 'inn'],
       });
-      expect(out).toContain('paper: "us-letter"');
-      const pageSetup = out.slice(0, out.indexOf(')') + 1);
-      expect(pageSetup).not.toContain('width:');
+
+      expect(info).toContain(
+        String.raw`#set document(title: "The \"Inn\" #1", author: "Ann Author", description: "A tale.", keywords: ("sea", "inn",))`
+      );
     });
 
-    it('emits explicit width/height for us-trade (custom)', () => {
-      const out = emit(s => {
-        s.page.size = 'us-trade';
+    it('leaves out what the plan does not say', () => {
+      const info = service.emitDocumentInfo({
+        ...metadata,
+        author: ' ',
+        description: undefined,
+        keywords: ['', 'sea'],
       });
-      expect(out).toContain('width: 6in');
-      expect(out).toContain('height: 9in');
-      expect(out).not.toContain('paper:');
+
+      expect(info).toContain(
+        '#set document(title: "The Inn", keywords: ("sea",))'
+      );
     });
 
-    it('emits explicit width/height for pocket (custom)', () => {
-      const out = emit(s => {
-        s.page.size = 'pocket';
+    it.each([
+      ['de', ['#set text(lang: "de")']],
+      [' PT-br ', ['#set text(lang: "pt")', '#set text(region: "BR")']],
+      ['zh-Hant-TW', ['#set text(lang: "zh")', '#set text(region: "TW")']],
+      ['en_GB', ['#set text(lang: "en")', '#set text(region: "GB")']],
+      // Typst would stop at these.
+      ['english', []],
+      ['d"', []],
+      ['', []],
+      [undefined, []],
+    ])('sets a text in the language %s with %s', (language, expected) => {
+      const info = service.emitDocumentInfo({
+        ...metadata,
+        language: language as string,
       });
-      expect(out).toContain('width: 4.25in');
-      expect(out).toContain('height: 6.87in');
-    });
 
-    it('uses iso-b5 for b5', () => {
-      const out = emit(s => {
-        s.page.size = 'b5';
-      });
-      expect(out).toContain('paper: "iso-b5"');
-    });
-
-    it('falls back to us-letter for an unknown page size', () => {
-      const out = emit(s => {
-        (s.page as { size: string }).size = 'unknown';
-      });
-      expect(out).toContain('paper: "us-letter"');
+      expect(info.match(/#set text\(.*\)/g) ?? []).toEqual(expected);
     });
   });
 
-  describe('page columns', () => {
-    it('emits no column setting for a single-column page (the default)', () => {
-      const out = emit();
-      expect(out).not.toContain('columns: 2');
-      expect(out).not.toContain('#set columns(');
-      expect(out).not.toContain('scope: "parent"');
+  describe('the pages', () => {
+    it.each([
+      ['us-letter', 'paper: "us-letter"'],
+      ['us-trade', 'width: 6in,\n  height: 9in'],
+      ['a4', 'paper: "a4"'],
+      ['a5', 'paper: "a5"'],
+      ['b5', 'paper: "iso-b5"'],
+      ['pocket', 'width: 4.25in,\n  height: 6.87in'],
+      ['no such size', 'paper: "us-letter"'],
+    ])('have the size %s', (size, expected) => {
+      const page = withPage({ size: size as PageStyle['size'] });
+
+      expect(rule('#set page(', page)).toContain(`#set page(\n  ${expected},`);
     });
 
-    it('treats a plan saved without columns as one column', () => {
-      const out = emit(s => {
-        delete s.page.columns;
-        delete s.page.columnGap;
+    it.each([
+      ['none', 'none'],
+      ['numeric', '"1"'],
+      ['roman', '"i"'],
+      ['no such numbers', '"1"'],
+    ])('are numbered with %s', (pageNumbers, expected) => {
+      const page = withPage({
+        pageNumbers: pageNumbers as PageStyle['pageNumbers'],
       });
-      expect(out).not.toContain('columns: 2');
-      expect(out).not.toContain('#set columns(');
+
+      expect(rule('#set page(', page)).toContain(`numbering: ${expected},`);
     });
 
-    it('ignores unsupported column counts', () => {
-      const out = emit(s => {
-        (s.page as { columns?: number }).columns = 3;
+    it('have the margins of the plan', () => {
+      const page = withPage({
+        marginTop: 0.5,
+        marginBottom: 1.25,
+        marginInside: 2,
+        marginOutside: 0,
       });
-      expect(out).not.toContain('columns: 2');
-    });
 
-    it('sets two page columns and the gutter when columns is 2', () => {
-      const out = emit(s => {
-        s.page.columns = 2;
-        s.page.columnGap = 0.3;
-      });
-      expect(out).toMatch(/numbering: [^\n]*,\n {2}columns: 2,\n\)/);
-      expect(out).toContain('#set columns(gutter: 0.3in)');
-    });
-
-    it('uses the default gutter when the gap is missing or invalid', () => {
-      const missing = emit(s => {
-        s.page.columns = 2;
-        delete s.page.columnGap;
-      });
-      expect(missing).toContain('#set columns(gutter: 0.25in)');
-      const invalid = emit(s => {
-        s.page.columns = 2;
-        s.page.columnGap = -1;
-      });
-      expect(invalid).toContain('#set columns(gutter: 0.25in)');
-    });
-
-    it('spans a page-breaking chapter title across both columns', () => {
-      const out = emit(s => {
-        s.page.columns = 2;
-        s.structure.chapterTitle.pageBreakBefore = true;
-      });
-      expect(out).toMatch(
-        /#let chapter-title[\s\S]*place\(top, float: true, scope: "parent"/
+      expect(rule('#set page(', page)).toContain(
+        'margin: (top: 0.5in, bottom: 1.25in, inside: 2in, outside: 0in)'
       );
     });
 
-    it('keeps a chapter title in the flow when it does not start a page', () => {
-      const out = emit(s => {
-        s.page.columns = 2;
-        s.structure.chapterTitle.pageBreakBefore = false;
-      });
-      const chapter = out.slice(out.indexOf('#let chapter-title'));
-      expect(
-        chapter.slice(0, chapter.indexOf('#let scene-break'))
-      ).not.toContain('place(');
+    it('have a single column in a plan that says nothing else', () => {
+      for (const columns of [undefined, 1, 3]) {
+        const rules = emit(withPage({ columns } as Partial<PageStyle>));
+
+        expect(rules).not.toContain('columns: 2');
+        expect(rules).not.toContain('#set columns(');
+        // Only what spans two columns stands outside of them.
+        expect(rules).not.toContain('scope: "parent"');
+      }
     });
 
-    it('spans a page-opening worldbuilding section title across both columns', () => {
-      const out = emit(s => {
-        s.page.columns = 2;
-      });
-      expect(out).toMatch(
-        /#let wb-section-title\(body, float: false\) = if float \{ place\(top, float: true, scope: "parent"/
+    it.each([
+      [0.3, '0.3in'],
+      [undefined, '0.25in'],
+    ])('have two columns with %s inches between them', (columnGap, gap) => {
+      const page = withPage({ columns: 2, columnGap });
+
+      expect(rule('#set page(', page)).toMatch(/,\n {2}columns: 2,\n\)$/);
+      expect(rule('#set columns(', page)).toBe(`#set columns(gutter: ${gap})`);
+    });
+
+    it('have no header unless the plan asks for one', () => {
+      const page = withPage({ runningHeader: false });
+
+      expect(rule('#set page(', page)).not.toContain('header:');
+      expect(emit(page)).not.toContain('#let running-header');
+    });
+
+    it('have the title of their chapter as their header', () => {
+      const page = withPage({ runningHeader: true, marginTop: 0.8 });
+
+      expect(rule('#set page(', page)).toContain('header: running-header,');
+      const header = rule('#let running-header', page);
+      expect(header).toContain('heading.where(level: 1, outlined: true)');
+      expect(header).toContain(
+        'let opens = next != none and next.location().page() == here().page()\n'
       );
     });
 
-    it('keeps any other worldbuilding section title in the flow', () => {
-      // A parent-scope float is lifted to the top of the current page, so a
-      // folder title after a chapter's opening would land above the
-      // chapter's text. Only `float: true` (after a page break) floats.
-      const out = emit(s => {
-        s.page.columns = 2;
+    it('keep the header where a chapter begins further down', () => {
+      const header = rule('#let running-header', styles => {
+        Object.assign(styles.page, { runningHeader: true, marginTop: 0.8 });
+        styles.structure.chapterTitle.pageBreakBefore = false;
       });
-      const line = out
-        .split('\n')
-        .find(l => l.startsWith('#let wb-section-title'))!;
-      const flow = line.slice(line.indexOf('} else {'));
-      expect(flow).toMatch(/^\} else \{ block\(sticky: true/);
-      expect(flow).not.toContain('place(');
-    });
 
-    it('accepts the float argument in one column too, and never floats', () => {
-      const line = emit()
-        .split('\n')
-        .find(l => l.startsWith('#let wb-section-title'))!;
-      expect(line).toMatch(
-        /^#let wb-section-title\(body, float: false\) = block\(sticky: true/
+      expect(header).toContain(
+        '== here().page() and next.location().position().y < 0.8in + 1em.to-absolute()'
       );
-      expect(line).not.toContain('place(top');
+    });
+
+    it('have neither header nor number nor columns before the book', () => {
+      const page = rule('#let front-page(');
+
+      expect(page).toContain('page(columns: 1, header: none,');
+      expect(page).toContain('..if not numbered { (footer: none) }');
     });
   });
 
-  describe('page numbering', () => {
-    it('emits numbering: none', () => {
-      const out = emit(s => {
-        s.page.pageNumbers = 'none';
-      });
-      expect(out).toContain('numbering: none');
+  describe('the text', () => {
+    it('has lines exactly as high as their type is large', () => {
+      expect(rule('#set text(top-edge')).toBe(
+        '#set text(top-edge: 0.8em, bottom-edge: -0.2em)'
+      );
     });
 
-    it('emits numbering: "i" for roman', () => {
-      const out = emit(s => {
-        s.page.pageNumbers = 'roman';
-      });
-      expect(out).toContain('numbering: "i"');
+    it('is set in the letters of the plan', () => {
+      const change: Change = styles =>
+        Object.assign(styles.baseText, {
+          font: 'serifBook',
+          fontSize: 12,
+          color: '#abcdef',
+        });
+
+      expect(emit(change)).toMatch(
+        /\n#set text\(font: \("EB Garamond",\), size: 12pt,.* fill: rgb\("#abcdef"\)\)\n/
+      );
     });
 
-    it('emits numbering: "1" for numeric', () => {
-      const out = emit(s => {
-        s.page.pageNumbers = 'numeric';
-      });
-      expect(out).toContain('numbering: "1"');
+    it.each([
+      // Of two margins that meet, the larger one counts.
+      [{ marginTop: 4, marginBottom: 10 }, 'spacing: 0.5em + 10pt'],
+      [{ marginTop: 7 }, 'spacing: 0.5em + 7pt'],
+      [{}, 'spacing: 0.5em + 0pt'],
+    ])('sets paragraphs with the box %s apart by %s', (box, expected) => {
+      expect(rule('#set par(', withNode('paragraph', { box }))).toContain(
+        `leading: 0.5em, ${expected}, `
+      );
+    });
+
+    it.each([
+      ['justify', 'amount: 2em', 'justify: true'],
+      ['left', 'amount: 2em', 'justify: false'],
+      // An indent would push a centred line out of the middle.
+      ['center', 'amount: 0em', 'justify: false'],
+      ['right', 'amount: 0em', 'justify: false'],
+    ] as const)('that is aligned %s has the %s', (align, indent, justify) => {
+      const change: Change = styles =>
+        Object.assign(styles.baseText, { align, firstLineIndent: 2 });
+      const paragraph = rule('#set par(', change);
+
+      expect(paragraph).toContain(indent);
+      expect(paragraph).toContain(justify);
+      expect(emit(change).includes(`\n#set align(${align})\n`)).toBe(
+        align !== 'justify'
+      );
+    });
+
+    it('keeps the quotation marks as the book has them', () => {
+      expect(emit()).toContain('#set smartquote(enabled: false)');
+    });
+
+    it('has code in the font of the plan', () => {
+      const raw = (font?: 'serifManuscript') =>
+        rule('#show raw:', styles => {
+          styles.marks.code = { font };
+        });
+
+      expect(raw()).toContain('font: ("Source Code Pro",)');
+      expect(raw('serifManuscript')).toContain('font: ("Courier Prime",)');
     });
   });
 
-  describe('text setup + line height -> leading conversion', () => {
-    it('subtracts 1 from line-height to get leading (clamped at 0)', () => {
-      const doubled = emit(s => {
-        s.baseText.lineHeight = 2;
-      });
-      expect(doubled).toContain('leading: 1.00em');
-
-      const tight = emit(s => {
-        s.baseText.lineHeight = 0.8;
-      });
-      expect(tight).toContain('leading: 0.00em');
-
-      const oneFive = emit(s => {
-        s.baseText.lineHeight = 1.5;
-      });
-      expect(oneFive).toContain('leading: 0.50em');
-    });
-
-    it('emits justify:true only when align is justify', () => {
-      const j = emit(s => {
-        s.baseText.align = 'justify';
-      });
-      expect(j).toContain('justify: true');
-
-      const left = emit(s => {
-        s.baseText.align = 'left';
-      });
-      expect(left).not.toContain('justify: true');
-    });
-  });
-
-  describe('text of a chapter', () => {
+  describe('the parts of a chapter', () => {
     it.each([
       ...[1, 2, 3, 4, 5, 6].map(level => `doc-heading-${level}`),
       'doc-aligned',
       'doc-blockquote',
       'doc-code-block',
       'doc-picture',
+      'doc-rule',
       'empty-lines',
-    ])('defines %s, which the document writer calls', name => {
-      expect(emit()).toContain(`#let ${name}(`);
+      'entry',
+      'chapter-title',
+      'chapter-start',
+      'scene-break',
+      'front-page',
+      'frontmatter-title',
+      'backmatter-title',
+      'contents',
+    ])('have the function %s, which the generators call', name => {
+      expect(rule(`#let ${name}(`)).toBeDefined();
     });
 
-    it('leaves quotes to the typography of the book', () => {
-      expect(emit()).toContain('#set smartquote(enabled: false)');
+    it('sets a heading in its style, with its margins', () => {
+      const heading = rule(
+        '#let doc-heading-2(',
+        withNode('heading2', {
+          text: { align: 'center', transform: 'uppercase', fontSize: 14 },
+          box: { marginTop: 20, marginBottom: 6 },
+        })
+      );
+
+      expect(heading).toContain('level: 3, body)');
+      expect(heading).toContain('sticky: true');
+      expect(heading).toContain('above: 20pt + 0.5em, below: 6pt + 0.5em');
+      expect(heading).toContain('size: 14pt');
+      expect(heading).toContain('set align(center)');
+      expect(heading).toContain('upper(body)');
     });
 
-    it('stretches no lines in headings and tables', () => {
-      const out = emit(s => {
-        s.baseText.align = 'justify';
+    it('lets the side that the writer chose for a heading count', () => {
+      expect(rule('#let doc-heading-6(')).toMatch(
+        /\(side: none, level: 6, body\).*set par\(justify: false\) if side != none; set align\(side\) if side != none; body }, body\)\)$/
+      );
+    });
+
+    it('sets the paragraphs of a quotation apart as those of the text', () => {
+      const quote = rule('#let doc-blockquote(', styles => {
+        styles.baseText.firstLineIndent = 1.5;
+        styles.nodes.paragraph = { box: { marginBottom: 8 } };
+        styles.nodes.blockquote = {
+          text: { style: 'italic' },
+          box: {
+            marginTop: 10,
+            marginBottom: 12,
+            marginLeft: 24,
+            marginRight: 18,
+          },
+        };
       });
-      expect(out).toMatch(/#let doc-heading-2\(.*par\(justify: false,/);
-      expect(out).toContain('#show table: set par(justify: false,');
+
+      expect(quote).toContain('inset: (left: 24pt, right: 18pt)');
+      expect(quote).toContain('above: 10pt + 0.5em, below: 12pt + 0.5em');
+      expect(quote).toContain('style: "italic"');
+      expect(quote).toContain('spacing: 0.5em + 8pt');
+      expect(quote).toContain('amount: 1.5em');
     });
 
-    it('sets a heading to the side and in the capitals of its style', () => {
-      const out = emit(s => {
-        s.nodes.heading1 = {
+    it('sets a block of code in its own box and letters', () => {
+      const code = rule(
+        '#let doc-code-block(',
+        withNode('codeBlock', {
+          text: { font: 'serifManuscript', fontSize: 9 },
+          box: { background: '#eeeeee', paddingLeft: 5, paddingTop: 3 },
+        })
+      );
+
+      expect(code).toContain('fill: rgb("#eeeeee"), inset: (x: 5pt, y: 3pt)');
+      // Typst has letters of its own for code, unless a rule is made for it.
+      expect(code).toContain(
+        'show raw: set text(font: ("Courier Prime",), size: 9pt)'
+      );
+    });
+
+    it('sets the points of a list apart, and the list from the text', () => {
+      const change: Change = styles => {
+        styles.nodes.bulletList = {
+          box: { marginTop: 6, marginBottom: 7, marginLeft: 20 },
+        };
+        styles.nodes.orderedList = { box: { marginTop: 8, marginLeft: 30 } };
+        styles.nodes.listItem = { box: { marginBottom: 3 } };
+      };
+
+      expect(rule('#set list(', change)).toBe(
+        '#set list(tight: false, spacing: 3pt + 0.5em, indent: 20pt)'
+      );
+      expect(rule('#show list:', change)).toBe(
+        '#show list: set block(above: 6pt + 0.5em, below: 7pt + 0.5em)'
+      );
+      expect(rule('#set enum(', change)).toContain('indent: 30pt');
+      expect(rule('#show enum:', change)).toContain('above: 8pt + 0.5em');
+    });
+
+    it('stretches no lines in the narrow cells of a table', () => {
+      expect(emit()).toContain(
+        '#show table: set par(justify: false, first-line-indent: 0pt)'
+      );
+    });
+
+    it('keeps a picture within the page', () => {
+      const picture = rule(
+        '#let doc-picture(',
+        withNode('image', { box: { marginTop: 9, marginBottom: 9 } })
+      );
+
+      expect(picture).toContain('fit: "contain"');
+      expect(picture).toContain('above: 9pt + 0.5em, below: 9pt + 0.5em');
+    });
+
+    it('sets a scene break in its style', () => {
+      const sceneBreak = rule('#let scene-break(', styles => {
+        styles.structure.sceneBreak = {
+          text: { align: 'center' },
+          box: { marginTop: 15, marginBottom: 16 },
+        };
+      });
+
+      expect(sceneBreak).toContain('above: 15pt + 0.5em, below: 16pt + 0.5em');
+      expect(sceneBreak).toContain('set align(center); body');
+    });
+  });
+
+  describe('the titles of chapters', () => {
+    const chapter =
+      (pageBreakBefore: boolean, columns: 1 | 2 = 1): Change =>
+      styles => {
+        styles.page.columns = columns;
+        styles.structure.chapterTitle = {
           text: { align: 'center', transform: 'uppercase' },
+          box: { marginTop: 48, marginBottom: 24 },
+          pageBreakBefore,
         };
-      });
-      expect(out).toMatch(
-        /#let doc-heading-1\(side: center, body\) = .*width: 100%.*upper\(text\(/
+      };
+
+    it('are headings of the file, listed in its contents', () => {
+      for (const change of [chapter(true), chapter(false), chapter(true, 2)]) {
+        expect(rule('#let chapter-title(', change)).toMatch(
+          /titled\(1, body => { .*set align\(center\); upper\(body\) }, body, listed: true\)/
+        );
+      }
+      expect(rule('#let titled(')).toContain(
+        'heading(level: level, outlined: listed, bookmarked: listed, body)'
       );
-      expect(out).toMatch(/#let doc-heading-2\(side: left, body\) = /);
-      expect(out).not.toMatch(/#let doc-heading-2\(.*upper\(/);
-    });
-  });
-
-  describe('color sanitization (typstColor)', () => {
-    it('accepts #RGB / #RRGGBB / #RRGGBBAA', () => {
-      const out = emit(s => {
-        s.baseText.color = '#abcdef';
-      });
-      expect(out).toContain('rgb("#abcdef")');
-
-      const short = emit(s => {
-        s.baseText.color = '#fff';
-      });
-      expect(short).toContain('rgb("#fff")');
-
-      const alpha = emit(s => {
-        s.baseText.color = '#11223344';
-      });
-      expect(alpha).toContain('rgb("#11223344")');
     });
 
-    it('replaces invalid colors with the safe fallback', () => {
-      const named = emit(s => {
-        s.baseText.color = 'red';
-      });
-      expect(named).not.toContain('rgb("red")');
-      expect(named).toContain('rgb("#111111")');
-
-      const fnExpr = emit(s => {
-        s.baseText.color = 'rgb(255,0,0)';
-      });
-      expect(fnExpr).toContain('rgb("#111111")');
-
-      const hostile = emit(s => {
-        s.baseText.color = '#"); danger //';
-      });
-      expect(hostile).toContain('rgb("#111111")');
-      expect(hostile).not.toContain('danger');
-    });
-  });
-
-  describe('font fallback (typstFontList)', () => {
-    it('emits the resolved typst family for a known token', () => {
-      const out = emit(s => {
-        s.baseText.font = 'serifBook';
-      });
-      expect(out).toContain('font: ("EB Garamond",)');
-    });
-
-    it('uses the serifClassic fallback when token is unset on baseText', () => {
-      const out = emit(s => {
-        s.baseText.font = undefined;
-      });
-      expect(out).toContain('font: ("Source Serif 4",)');
-    });
-  });
-
-  describe('chapter title alignment + uppercase wrapping (wrapAlignTransform)', () => {
-    it('wraps title in upper(...) when transform is uppercase', () => {
-      const out = emit(s => {
-        s.structure.chapterTitle.text.transform = 'uppercase';
-        s.structure.chapterTitle.text.align = 'left';
-      });
-      expect(out).toContain('upper(');
-      // Left alignment must NOT introduce an align(...) wrapper.
-      expect(out).not.toMatch(/align\(left\)/);
-    });
-
-    it('combines align(right) + upper for right-aligned uppercase chapters', () => {
-      const out = emit(s => {
-        s.structure.chapterTitle.text.align = 'right';
-        s.structure.chapterTitle.text.transform = 'uppercase';
-      });
-      expect(out).toContain('align(right)');
-      expect(out).toContain('upper(');
-      // The call inside align's content block must be a code expression,
-      // or Typst prints "upper([...])" as text.
-      expect(out).toMatch(/align\(right\)\[#upper\(\[#text\(/);
-    });
-
-    it('embeds an un-transformed aligned title as code', () => {
-      const out = emit(s => {
-        s.structure.chapterTitle.text.align = 'center';
-        s.structure.chapterTitle.text.transform = undefined;
-      });
-      expect(out).toMatch(/align\(center\)\[#\[#text\(/);
-    });
-
-    it('handles uppercase + non-left alignment on the number prefix', () => {
-      const out = emit(s => {
-        s.structure.chapterTitle.numberPrefix = {
-          align: 'center',
-          transform: 'uppercase',
-        };
-      });
-      expect(out).toMatch(/align\(center\)\[#upper\(/);
-    });
-
-    it('handles plain (no-uppercase, non-left) number prefix alignment', () => {
-      const out = emit(s => {
-        s.structure.chapterTitle.numberPrefix = {
-          align: 'right',
-          transform: 'none',
-        };
-      });
-      // align(right)[ wraps the inner [#text(...)[...]]; no upper(...) wrapper.
-      expect(out).toMatch(/align\(right\)\[\[#text\(/);
-      expect(out).not.toMatch(/upper\(\[#text\([^)]*\)\[#num/);
-    });
-  });
-
-  describe('chapter pageBreakBefore', () => {
-    it('inserts pagebreak(weak: true) when enabled', () => {
-      const out = emit(s => {
-        s.structure.chapterTitle.pageBreakBefore = true;
-      });
-      expect(out).toContain('pagebreak(weak: true)');
-    });
-
-    it('omits pagebreak when disabled', () => {
-      const out = emit(s => {
-        s.structure.chapterTitle.pageBreakBefore = false;
-      });
-      expect(out).not.toContain('pagebreak(weak: true)');
-    });
-  });
-
-  describe('text style emission (typstTextArgs / typstWeight)', () => {
-    it('emits weight bold/light/medium/semibold and "regular" for normal', () => {
-      const bold = emit(s => {
-        s.baseText.weight = 'bold';
-        s.nodes.heading1 = { text: { weight: 'bold' } };
-      });
-      expect(bold).toContain('weight: "bold"');
-
-      const light = emit(s => {
-        s.nodes.heading2 = { text: { weight: 'light' } };
-      });
-      expect(light).toContain('weight: "light"');
-
-      const med = emit(s => {
-        s.nodes.heading3 = { text: { weight: 'medium' } };
-      });
-      expect(med).toContain('weight: "medium"');
-
-      const semi = emit(s => {
-        s.nodes.heading4 = { text: { weight: 'semibold' } };
-      });
-      expect(semi).toContain('weight: "semibold"');
-
-      const norm = emit(s => {
-        s.nodes.heading5 = { text: { weight: 'normal' } };
-      });
-      expect(norm).toContain('weight: "regular"');
-    });
-
-    it('emits style "italic" only for italic', () => {
-      const it = emit(s => {
-        s.nodes.heading1 = { text: { style: 'italic' } };
-      });
-      expect(it).toContain('style: "italic"');
-
-      const norm = emit(s => {
-        s.nodes.heading2 = { text: { style: 'normal' } };
-      });
-      // normal style suppresses the explicit style: arg
-      expect(norm).not.toContain('style: "normal"');
-    });
-
-    it('emits tracking when transform is uppercase (letterspacing hint)', () => {
-      const out = emit(s => {
-        s.nodes.heading1 = { text: { transform: 'uppercase' } };
-      });
-      expect(out).toContain('tracking: 0.05em');
-    });
-  });
-
-  describe('worldbuilding helpers', () => {
-    it('does not box entries in print', () => {
-      const out = emit();
-      const entry = out.slice(
-        out.indexOf('#let wb-entry('),
-        out.indexOf('#let wb-tab')
+    it('open a page and keep their space above, which Typst would drop', () => {
+      expect(rule('#let chapter-title(', chapter(true))).toMatch(
+        /= {\n {2}pagebreak\(weak: true\)\n {2}v\(48pt\)\n {2}block\(width: 100%, sticky: true, above: 0pt, below: 24pt \+ 0.5em, /
       );
-      expect(entry).toContain(
-        '#let wb-entry(title, body, fill: none, bg-image: none) = {'
+    });
+
+    it('stay in the text where they open no page', () => {
+      for (const columns of [1, 2] as const) {
+        const title = rule('#let chapter-title(', chapter(false, columns));
+
+        expect(title).toContain('= block(width: 100%, sticky: true, above: 48');
+        expect(title).not.toContain('pagebreak(');
+        expect(title).not.toContain('place(');
+      }
+    });
+
+    it('span both columns of the page that they open', () => {
+      expect(rule('#let chapter-title(', chapter(true, 2))).toContain(
+        'place(top, float: true, scope: "parent", clearance: 24pt + 0.5em, block(width: 100%, inset: (top: 48pt), '
       );
-      // A panel (fill or image) is padded; a plain entry is not boxed.
+    });
+
+    it.each([
+      [
+        true,
+        '#let chapter-start(name) = { pagebreak(weak: true); entry(name) }',
+      ],
+      [false, '#let chapter-start(name) = { entry(name) }'],
+    ])(
+      'can be missing: a chapter that opens a page (%s) still does, and is listed',
+      (opensPage, expected) => {
+        expect(rule('#let chapter-start(', chapter(opensPage))).toBe(expected);
+        expect(rule('#let entry(')).toContain(
+          'place(hide(heading(level: level, outlined: true, bookmarked: true, body)))'
+        );
+      }
+    );
+  });
+
+  describe('the pages before and after the book', () => {
+    const change: Change = styles => {
+      styles.structure.frontmatter = {
+        title: { align: 'center', fontSize: 18 },
+        body: {},
+        box: { marginTop: 40, marginBottom: 20 },
+      };
+      styles.structure.backmatter = {
+        title: { align: 'right', fontSize: 16 },
+        body: {},
+        box: { marginTop: 30, marginBottom: 10 },
+      };
+      styles.structure.toc = {
+        title: { align: 'center', fontSize: 22 },
+        entry: {},
+        indentPerLevel: 2,
+      };
+    };
+
+    it.each([
+      ['frontmatter-title', 'v(40pt)', 'below: 20pt + 0.5em', 'size: 18pt'],
+      ['backmatter-title', 'v(30pt)', 'below: 10pt + 0.5em', 'size: 16pt'],
+      // The contents stand among the pages before the book.
+      ['contents-title', 'v(40pt)', 'below: 20pt + 0.5em', 'size: 22pt'],
+    ])('have the style of %s', (name, ...expected) => {
+      const title = rule(`#let ${name}(`, change);
+
+      for (const part of expected) expect(title).toContain(part);
+      expect(title).toContain('(body, listed: true)');
+      expect(title).toMatch(/titled\(1, .* body, listed: listed\)\)\n}$/);
+    });
+
+    it('list the chapters on pages with a number', () => {
+      const contents = rule('#let contents(', change);
+
+      expect(contents).toContain('= front-page(numbered: true, {');
+      expect(contents).toContain('contents-title(title, listed: false)');
+      expect(contents).toContain(
+        'outline(title: none, indent: 2em, depth: depth)'
+      );
+    });
+  });
+
+  describe('characters and places', () => {
+    it('are listed below their folder in the contents', () => {
+      expect(rule('#let wb-section-title(')).toMatch(
+        /= block\(width: 100%, sticky: true, above: 28pt, below: 6pt, titled\(1, .*, listed: true\)\)$/
+      );
+      expect(rule('#let wb-entry-body(')).toMatch(
+        /block\(width: 100%, sticky: true, below: 6pt, {\n {4}titled\(2, .*, title, listed: true\)/
+      );
+      expect(rule('#let wb-tab(')).toMatch(/titled\(3, .*, title\)\)\n/);
+    });
+
+    it('span both columns with the title of a folder that opens a page', () => {
+      // A float is lifted to the top of its page, so a folder that comes after
+      // a chapter's text must stay in it.
+      const title = rule('#let wb-section-title(', withPage({ columns: 2 }));
+      const [opening, flowing] = title.split(' } else { ');
+
+      expect(opening).toMatch(
+        /= if float { place\(top, float: true, scope: "parent", /
+      );
+      expect(flowing).toMatch(/^block\(width: 100%, sticky: true, /);
+      expect(flowing).not.toContain('place(');
+    });
+
+    it('are not boxed in print', () => {
+      const entry = rule('#let wb-entry(');
+
+      expect(entry).toContain('(title, body, fill: none, bg-image: none) = {');
+      // A panel (fill or image) is padded; a plain entry is not.
       expect(entry).toContain('inset: if panel { pad } else { 0pt }');
       expect(entry).not.toContain('stroke:');
     });
 
-    it('sets an image background behind the entry under a light veil', () => {
-      const out = emit();
-      expect(out).toContain(
+    it('stand before their picture, under a light veil', () => {
+      const entry = rule('#let wb-entry(');
+
+      expect(entry).toContain(
         'place(image(bg-image, width: size.width, height: h, fit: "cover"))'
       );
-      expect(out).toContain('fill: white.transparentize(22%)');
+      expect(entry).toContain('fill: white.transparentize(22%)');
+      // It would cut off an entry that is longer than a page.
+      expect(entry).toContain('if h > size.height { return inner }');
     });
 
-    it('drops the image from an entry too long for a page', () => {
-      expect(emit()).toContain('if h > size.height { return inner }');
+    it.each([
+      [0, '#aabbcc', null],
+      [2, '#aabbcc', 'stroke: 3pt + rgb("#aabbcc")'],
+      [0.25, '#aabbcc', 'stroke: 0.75pt + rgb("#aabbcc")'],
+      [2, 'javascript:bad', 'stroke: 3pt + rgb("#111111")'],
+    ])(
+      'have a border of %s in %s as a line under the title',
+      (borderWidth, color, expected) => {
+        const title = rule('#let wb-entry-body(', styles => {
+          Object.assign(styles.worldbuilding.entryBox, { borderWidth });
+          Object.assign(styles.worldbuilding.entryTitle, { color });
+        });
+
+        expect(title.match(/stroke: .*?"\)/)?.[0] ?? null).toBe(expected);
+      }
+    );
+
+    it('stand their fields on the twelve columns of the schema', () => {
+      expect(rule('#let wb-fields(')).toContain('grid(columns: (1fr,) * 12, ');
     });
 
-    it('draws no rule under entry titles when borderWidth is zero/unset', () => {
-      const out = emit(s => {
-        s.worldbuilding.entryBox = {
-          ...s.worldbuilding.entryBox,
-          borderWidth: 0,
-        };
+    it('keep a label with its value, set in two styles', () => {
+      const cell = rule('#let wb-cell(', styles => {
+        styles.worldbuilding.fieldLabel = { transform: 'uppercase' };
+        styles.worldbuilding.fieldValue = { style: 'italic' };
       });
-      const entry = out.slice(out.indexOf('#let wb-entry'));
-      expect(entry.slice(0, entry.indexOf('#let wb-tab'))).not.toContain(
-        '#line('
-      );
-    });
 
-    it('rules entry titles in the title colour, scaled from the border width', () => {
-      const out = emit(s => {
-        s.worldbuilding.entryBox = {
-          ...s.worldbuilding.entryBox,
-          borderWidth: 2,
-        };
-        s.worldbuilding.entryTitle = {
-          ...s.worldbuilding.entryTitle,
-          color: '#aabbcc',
-        };
-      });
-      expect(out).toContain(
-        '#line(length: 100%, stroke: 3pt + rgb("#aabbcc"))'
-      );
-    });
-
-    it('falls back to a safe colour for the title rule', () => {
-      const out = emit(s => {
-        s.worldbuilding.entryBox = {
-          ...s.worldbuilding.entryBox,
-          borderWidth: 0.5,
-        };
-        s.worldbuilding.entryTitle = {
-          ...s.worldbuilding.entryTitle,
-          color: 'javascript:bad',
-        };
-      });
-      expect(out).toContain(
-        '#line(length: 100%, stroke: 0.75pt + rgb("#111111"))'
+      expect(cell).toContain('breakable: false');
+      expect(cell).toMatch(
+        /upper\(label\) }\)\n.*style: "italic".*; value }\)/
       );
     });
   });

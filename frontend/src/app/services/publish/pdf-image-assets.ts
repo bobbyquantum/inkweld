@@ -44,16 +44,12 @@ export function collectImageSources(
     return out;
   }
   const record = node as Record<string, unknown>;
-  const rawName = record['nodeName'] ?? record['type'];
-  const name = typeof rawName === 'string' ? rawName : '';
-  if (name.toLowerCase() === 'image') {
+  if (record['type'] === 'image') {
     const attrs = record['attrs'] as Record<string, unknown> | undefined;
     const src = attrs?.['src'];
     if (typeof src === 'string' && src) out.push(src);
   }
-  const children = record['content'] ?? record['children'];
-  if (children) collectImageSources(children, out);
-  return out;
+  return collectImageSources(record['content'], out);
 }
 
 /** Turn an image blob into bytes Typst can decode, or null when it can't. */

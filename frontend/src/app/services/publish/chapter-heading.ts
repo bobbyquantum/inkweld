@@ -35,6 +35,19 @@ export function chapterHeadingText(
   }
 }
 
+/**
+ * What stands over a document: the heading that the plan asks for, if any. A
+ * chapter in which nothing is written has at least its name, or the contents
+ * would name a chapter that is nowhere to be found.
+ */
+export function headingOver(
+  body: string,
+  heading: string | null,
+  name: string
+): string | null {
+  return heading ?? (body ? null : name);
+}
+
 /** Prepend an `<h1>` to document HTML unless it already opens with a heading. */
 export function withChapterHeading(
   body: string,

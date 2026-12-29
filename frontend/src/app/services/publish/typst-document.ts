@@ -24,6 +24,8 @@ export type PictureLookup = (src: string) => PdfImageAsset | undefined;
 interface Surroundings {
   pictures: PictureLookup;
   inTable: boolean;
+  /** What to add to the level of a heading for its place in the book. */
+  outlineShift: number;
 }
 
 type Alignment = PictureSide | 'justify';
@@ -31,6 +33,8 @@ type Alignment = PictureSide | 'justify';
 /** The indent of one step, as on a web page. */
 const INDENT_STEP_EM = 2;
 const MAX_INDENT = 8;
+
+const MAX_HEADING = 6;
 
 /** Merges beyond this many columns or rows are a broken document. */
 const MAX_SPAN = 64;
@@ -72,7 +76,7 @@ const WRITERS = new Map<string | undefined, BlockWriter>([
   ['bullet_list', bulletList],
   ['ordered_list', orderedList],
   ['code_block', codeBlock],
-  ['horizontal_rule', () => '#line(length: 100%, stroke: 0.5pt + gray)'],
+  ['horizontal_rule', () => '#doc-rule()'],
   ['table', table],
 ]);
 
@@ -83,12 +87,16 @@ const WRITERS = new Map<string | undefined, BlockWriter>([
  * @param content ProseMirror JSON, as `DocumentService.getDocumentContent`
  *   returns it.
  * @param pictures Pictures that could not be loaded are left out.
+ * @param outlineShift Takes the level of a heading, by which it looks, to its
+ *   level in the book, by which a screen reader finds it: below the title of
+ *   the chapter, unless the heading is that title.
  */
 export function typstDocument(
   content: unknown,
-  pictures: PictureLookup
+  pictures: PictureLookup,
+  outlineShift = 1
 ): string {
-  return blocks(blocksOf(content), { pictures, inTable: false });
+  return blocks(blocksOf(content), { pictures, inTable: false, outlineShift });
 }
 
 /**
@@ -184,21 +192,31 @@ function pictureOf(
 
 /** A heading, and below it the large pictures that stand in it. */
 function heading(node: DocumentNode, around: Surroundings): string {
-  const level = Math.trunc(Number(node.attrs?.['level'])) || 1;
+  const level = headingLevel(node.attrs?.['level']);
+  const inBook = headingLevel(level + around.outlineShift);
   const alignment = alignmentOf(node);
-  const side =
-    alignment && alignment !== 'justify' ? `(side: ${alignment})` : '';
+  const args = [
+    ...(alignment && alignment !== 'justify' ? [`side: ${alignment}`] : []),
+    ...(inBook === Math.min(level + 1, MAX_HEADING)
+      ? []
+      : [`level: ${inBook}`]),
+  ];
   const lines: string[] = [];
   const pictures: string[] = [];
   for (const piece of piecesOf(inlineOf(node, around), around)) {
     if (Array.isArray(piece)) lines.push(lineOf(piece, around));
     else pictures.push(pictureOf(piece, around, alignment));
   }
-  const name = `#doc-heading-${Math.min(6, Math.max(1, level))}`;
   const text = lines.join(LINE_BREAK);
-  return [...(text ? [`${name}${side}[${text}]`] : []), ...pictures].join(
-    '\n\n'
-  );
+  const given = args.length > 0 ? `(${args.join(', ')})` : '';
+  return [
+    ...(text ? [`#doc-heading-${level}${given}[${text}]`] : []),
+    ...pictures,
+  ].join('\n\n');
+}
+
+function headingLevel(level: unknown): number {
+  return Math.min(MAX_HEADING, Math.max(1, Math.trunc(Number(level)) || 1));
 }
 
 // ── What stands in a line ────────────────────────────────────────────────

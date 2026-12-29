@@ -26,8 +26,8 @@ describe('collectImageSources', () => {
         ],
       },
       {
-        nodeName: 'blockquote',
-        children: [{ nodeName: 'image', attrs: { src: 'media:two' } }],
+        type: 'blockquote',
+        content: [{ type: 'image', attrs: { src: 'media:two' } }],
       },
       { type: 'image', attrs: { src: '' } },
     ];

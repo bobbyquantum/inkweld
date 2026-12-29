@@ -60,12 +60,9 @@ const manuscript: PublishStylePreset = {
       style: 'normal',
       lineHeight: 2,
       align: 'left',
-      firstLineIndent: 0.5,
+      // Half an inch, as editors expect it.
+      firstLineIndent: 3,
       color: '#000000',
-    };
-    styles.nodes.paragraph = {
-      text: { firstLineIndent: 0.5 },
-      box: { marginTop: 0, marginBottom: 0 },
     };
     styles.structure.chapterTitle = {
       ...styles.structure.chapterTitle,
@@ -138,10 +135,7 @@ const ebookModern: PublishStylePreset = {
     const styles = ebook.build();
     styles.preset = 'ebookModern';
     styles.baseText = { ...styles.baseText, firstLineIndent: 0 };
-    styles.nodes.paragraph = {
-      text: { firstLineIndent: 0 },
-      box: { marginTop: 0, marginBottom: 10 },
-    };
+    styles.nodes.paragraph = { box: { marginTop: 0, marginBottom: 10 } };
     return styles;
   },
 };
@@ -188,10 +182,7 @@ const webSerial: PublishStylePreset = {
       firstLineIndent: 0,
       color: '#1a1a1a',
     };
-    styles.nodes.paragraph = {
-      text: { firstLineIndent: 0 },
-      box: { marginTop: 0, marginBottom: 12 },
-    };
+    styles.nodes.paragraph = { box: { marginTop: 0, marginBottom: 12 } };
     styles.structure.chapterTitle = {
       ...styles.structure.chapterTitle,
       text: {
@@ -259,6 +250,8 @@ const reference: PublishStylePreset = {
       align: 'left',
       firstLineIndent: 0,
     };
+    // Without an indent, only some space tells where a paragraph begins.
+    styles.nodes.paragraph = { box: { marginTop: 0, marginBottom: 6 } };
     styles.worldbuilding = {
       ...styles.worldbuilding,
       defaultLayout: 'detail',

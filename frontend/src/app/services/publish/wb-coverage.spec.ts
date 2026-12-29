@@ -308,8 +308,8 @@ function makeMocks() {
   const documentService = {
     getDocumentContent: vi.fn().mockResolvedValue([
       {
-        nodeName: 'paragraph',
-        children: ['Doc body.'],
+        type: 'paragraph',
+        content: [{ type: 'text', text: 'Doc body.' }],
       },
     ]),
   };
@@ -601,8 +601,8 @@ describe('HtmlGeneratorService – worldbuilding + marks', () => {
   it('applies all supported marks (bold/italic/underline/strike/code/sub/sup/link)', async () => {
     mocks.documentService.getDocumentContent.mockResolvedValue([
       {
-        nodeName: 'paragraph',
-        children: [
+        type: 'paragraph',
+        content: [
           { type: 'text', text: 'B', marks: [{ type: 'strong' }] },
           { type: 'text', text: 'I', marks: [{ type: 'em' }] },
           { type: 'text', text: 'U', marks: [{ type: 'u' }] },
@@ -886,7 +886,7 @@ describe('PdfGeneratorService – worldbuilding + chapter numbering', () => {
     expect(tabs).toHaveLength(3);
     expect(tabs[0]).toContain('#wb-fields(');
     expect(tabs[1]).toContain('[History]');
-    expect(tabs[1]).toContain('#doc-heading-5[Childhood]');
+    expect(tabs[1]).toContain('#doc-heading-5(level: 4)[Childhood]');
     expect(tabs[1]).toContain('Born in Saltmere.');
     expect(tabs[1]).toContain('alt: "Saltmere"');
     expect(tabs[2]).toContain('[Map]');

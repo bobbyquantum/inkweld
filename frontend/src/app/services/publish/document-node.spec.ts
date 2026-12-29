@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
-import { blocksOf, type DocumentNode, mergeTextRuns } from './document-node';
+import {
+  blocksOf,
+  type DocumentNode,
+  isPrinted,
+  mergeTextRuns,
+  plainTextOf,
+} from './document-node';
 
 const text = (value: string, ...marks: string[]): DocumentNode => ({
   type: 'text',
@@ -20,6 +26,60 @@ describe('blocksOf', () => {
     ['a text', 'Once', []],
   ])('takes %s', (_, content, blocks) => {
     expect(blocksOf(content)).toEqual(blocks);
+  });
+});
+
+describe('isPrinted', () => {
+  const block = (type: string, ...content: DocumentNode[]): DocumentNode => ({
+    type,
+    content,
+  });
+
+  it.each<[string, DocumentNode]>([
+    ['a word', text('Rain')],
+    ['a word in a list', block('bullet_list', block('list_item', text('a')))],
+    ['a picture', block('paragraph', { type: 'image' })],
+    ['a scene break', { type: 'horizontal_rule' }],
+    ['a table without text', block('table', block('table_row'))],
+    ['the name of a character', block('paragraph', { type: 'elementRef' })],
+  ])('sees %s', (_what, node) => {
+    expect(isPrinted(node)).toBe(true);
+  });
+
+  it.each<[string, DocumentNode]>([
+    ['an empty paragraph', { type: 'paragraph' }],
+    ['blanks', block('paragraph', text(' \u00a0'), { type: 'hard_break' })],
+    ['an empty list', block('bullet_list', block('list_item'))],
+    ['a node without a type', {}],
+  ])('sees nothing of %s', (_what, node) => {
+    expect(isPrinted(node)).toBe(false);
+  });
+});
+
+describe('plainTextOf', () => {
+  const heading = (...content: DocumentNode[]): DocumentNode => ({
+    type: 'heading',
+    content,
+  });
+
+  it.each<[string, DocumentNode, string]>([
+    ['its styles', heading(text('The '), text('inn', 'em')), 'The inn'],
+    [
+      'its line breaks',
+      heading(text('Part one'), { type: 'hard_break' }, text('The  inn ')),
+      'Part one The inn',
+    ],
+    [
+      'links to other elements, whose names it keeps',
+      heading(text('To '), {
+        type: 'elementRef',
+        attrs: { displayText: 'Mia', elementId: 'mia' },
+      }),
+      'To Mia',
+    ],
+    ['anything at all', heading(), ''],
+  ])('gives the text of a title without %s', (_what, node, expected) => {
+    expect(plainTextOf(node)).toBe(expected);
   });
 });
 

@@ -205,11 +205,26 @@ export class PublishStyleEditorComponent {
 
   // ---- Base text ----
 
+  /**
+   * The body text as it is published. Plans made by an older version hold a
+   * first-line indent of the paragraphs too, which counts more than this one.
+   */
+  get bodyText(): TextStyle {
+    const { baseText, nodes } = this.styles;
+    const ownIndent = nodes.paragraph?.text?.firstLineIndent;
+    return ownIndent === undefined
+      ? baseText
+      : { ...baseText, firstLineIndent: ownIndent };
+  }
+
   updateBaseText<K extends keyof TextStyle>(key: K, value: TextStyle[K]): void {
+    const { baseText, nodes } = this.styles;
+    const text = { ...nodes.paragraph?.text, [key]: undefined };
     this.emit({
       ...this.styles,
       preset: undefined,
-      baseText: { ...this.styles.baseText, [key]: value },
+      baseText: { ...baseText, [key]: value },
+      nodes: { ...nodes, paragraph: { ...nodes.paragraph, text } },
     });
   }
 
