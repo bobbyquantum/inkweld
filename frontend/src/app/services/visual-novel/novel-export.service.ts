@@ -14,15 +14,10 @@ import { type ProjectNovel } from './visual-novel.service';
 const PLAYER_SCRIPT = 'assets/visual-novel/player.js';
 
 /** A novel as one page that needs nothing else. */
-export interface NovelPageFile {
+export interface ExportedNovel {
   file: File;
-  /** Pictures that could not be put in. */
-  missingPictures: string[];
-}
-
-export interface ExportedNovel extends NovelPageFile {
   novel: BuiltNovel;
-  /** Chapters whose newest text could not be fetched. */
+  /** What the page is missing, in words for the writer. */
   warnings: string[];
 }
 
@@ -39,16 +34,32 @@ export class NovelExportService {
     return this.transloco.translateObject<PlayerStrings>('visualNovel.player');
   }
 
-  /** Fetch the newest chapters, build the page and download it. */
-  async export(novel: ProjectNovel): Promise<ExportedNovel> {
-    const warnings = await this.builder.syncChapters(novel);
+  /** Build the page from the chapters as they are on this device. */
+  async make(novel: ProjectNovel): Promise<ExportedNovel> {
     const built = await this.builder.build(novel);
-    const page = await this.page(built.story);
-    download(page.file);
-    return { ...page, novel: built, warnings };
+    const { file, missingPictures } = await this.page(built.story);
+    const chapters = built.issues
+      .filter(({ code, detail }) => code === 'missingChapter' && detail)
+      .map(({ detail }) => detail)
+      .join(', ');
+    const count = missingPictures.length;
+    return {
+      file,
+      novel: built,
+      warnings: [
+        ...(chapters ? [this.say('withoutText', { chapters })] : []),
+        ...(count > 0 ? [this.say('withoutPictures', { count })] : []),
+      ],
+    };
   }
 
-  async page(story: Story): Promise<NovelPageFile> {
+  private say(key: string, params?: Record<string, unknown>): string {
+    return this.transloco.translate(`visualNovel.export.${key}`, params);
+  }
+
+  private async page(
+    story: Story
+  ): Promise<{ file: File; missingPictures: string[] }> {
     const references = picturesIn(story);
     const [images, script] = await Promise.all([
       this.pictures.dataUris(references),
@@ -70,15 +81,4 @@ export class NovelExportService {
       missingPictures: references.filter(r => !Object.hasOwn(images, r)),
     };
   }
-}
-
-function download(file: File): void {
-  const url = URL.createObjectURL(file);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = file.name;
-  document.body.append(link);
-  link.click();
-  link.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }

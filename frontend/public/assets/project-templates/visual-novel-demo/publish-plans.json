@@ -1,1 +1,24 @@
-[]
+[
+  {
+    "id": "plan-visual-novel",
+    "name": "Visual novel",
+    "format": "VISUAL_NOVEL",
+    "createdAt": "2026-12-29T00:00:00.000Z",
+    "updatedAt": "2026-12-29T00:00:00.000Z",
+    "metadata": {
+      "title": "Unclaimed",
+      "author": "",
+      "language": "en"
+    },
+    "items": [],
+    "novelId": "novel-unclaimed",
+    "options": {
+      "chapterNumbering": "none",
+      "sceneBreakText": "* * *",
+      "includeWordCounts": false,
+      "includeToc": true,
+      "includeCover": true,
+      "chapterHeadingStyle": "document-name"
+    }
+  }
+]

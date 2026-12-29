@@ -29,6 +29,7 @@ const FORMAT_LABELS: Record<string, string> = {
   MARKDOWN: 'Markdown',
   HTML: 'HTML',
   HTML_SITE: 'Website (ZIP)',
+  VISUAL_NOVEL: 'Visual novel (HTML)',
 };
 
 const STYLE = `

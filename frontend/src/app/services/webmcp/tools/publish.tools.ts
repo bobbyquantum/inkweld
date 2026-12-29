@@ -13,6 +13,7 @@ import {
 import { PublishService } from '@services/publish/publish.service';
 import { PublishPlanService } from '@services/publish/publish-plan.service';
 import { UnifiedUserService } from '@services/user/unified-user.service';
+import { VisualNovelService } from '@services/visual-novel/visual-novel.service';
 
 import type { ProjectToolContext } from './project-context';
 import { schema, ToolError, type WebMcpToolDefinition } from './tool';
@@ -38,10 +39,16 @@ export function publishTools(
 
   function describe(plan: PublishPlan): Record<string, unknown> {
     const elements = ctx.elements();
+    const facts = { id: plan.id, name: plan.name, format: plan.format };
+    if (plan.format === PublishFormat.VISUAL_NOVEL) {
+      const novel = injector.get(VisualNovelService).novelOfPlan(plan)?.element;
+      return {
+        ...facts,
+        visualNovel: novel ? { elementId: novel.id, name: novel.name } : null,
+      };
+    }
     return {
-      id: plan.id,
-      name: plan.name,
-      format: plan.format,
+      ...facts,
       title: plan.metadata.title,
       author: plan.metadata.author,
       items: plan.items.map(item => {
@@ -58,12 +65,22 @@ export function publishTools(
     };
   }
 
+  /** The visual novel to publish, which is all such a plan can list. */
+  function novelAmong(ids: string[]): string {
+    if (ids.length !== 1) {
+      throw new ToolError(
+        'A VISUAL_NOVEL plan publishes one VISUAL_NOVEL element. List only its id.'
+      );
+    }
+    return ctx.visualNovel(ids[0]).id;
+  }
+
   return [
     {
       name: 'list_publish_plans',
       title: 'List publish plans',
       description:
-        'The publish plans of this project: which elements each one includes and its output format (EPUB, PDF, Markdown, HTML, website).',
+        'The publish plans of this project: which elements each one includes and its output format (EPUB, PDF, Markdown, HTML, website, or a visual novel to play).',
       inputSchema: schema(),
       readOnly: true,
       untrustedContent: true,
@@ -77,7 +94,7 @@ export function publishTools(
       writes: true,
       title: 'Create publish plan',
       description:
-        'Create a publish plan listing the given elements in order (a folder brings everything inside it). Use publish to produce the file.',
+        'Create a publish plan listing the given elements in order (a folder brings everything inside it). A plan of format VISUAL_NOVEL takes exactly one element, the VISUAL_NOVEL element, and uses the title and author set in it. Use publish to produce the file.',
       inputSchema: schema(
         {
           name: { type: 'string' },
@@ -90,7 +107,7 @@ export function publishTools(
             type: 'array',
             items: { type: 'string' },
             description:
-              'Folders, documents or worldbuilding elements, in order.',
+              'Folders, documents or worldbuilding elements, in order; or one VISUAL_NOVEL element.',
           },
           title: {
             type: 'string',
@@ -107,16 +124,24 @@ export function publishTools(
         ctx.requireWrite();
         const project = ctx.project();
         const user = injector.get(UnifiedUserService).currentUser();
-        const items: ElementItem[] = args.stringArray('elementIds').map(id => {
-          const element = ctx.element(id);
-          if (!isPlannableType(element.type)) {
-            throw new ToolError(
-              `"${element.name}" is a ${element.type}; plans can list folders, documents and worldbuilding elements.`
-            );
-          }
-          return elementPlanItem(element.id, element.type);
-        });
-        if (items.length === 0)
+        const format =
+          args.optionalOneOf('format', FORMATS) ?? PublishFormat.EPUB;
+        const novelId =
+          format === PublishFormat.VISUAL_NOVEL
+            ? novelAmong(args.stringArray('elementIds'))
+            : undefined;
+        const items: ElementItem[] = novelId
+          ? []
+          : args.stringArray('elementIds').map(id => {
+              const element = ctx.element(id);
+              if (!isPlannableType(element.type)) {
+                throw new ToolError(
+                  `"${element.name}" is a ${element.type}; plans can list folders, documents and worldbuilding elements.`
+                );
+              }
+              return elementPlanItem(element.id, element.type);
+            });
+        if (items.length === 0 && !novelId)
           throw new ToolError('List at least one element.');
         const plan = plans.createPlan(
           args.string('name').trim(),
@@ -125,7 +150,8 @@ export function publishTools(
         );
         const updated: PublishPlan = {
           ...plan,
-          format: args.optionalOneOf('format', FORMATS) ?? PublishFormat.EPUB,
+          format,
+          ...(novelId ? { novelId } : {}),
           items,
           updatedAt: new Date().toISOString(),
         };

@@ -13,7 +13,7 @@ A publish plan saves your export configuration so you can generate consistent ou
 
 ## What a Plan Contains
 
-- **Format** — EPUB, PDF, HTML, Website, or Markdown
+- **Format** — EPUB, PDF, HTML, Website, Markdown, or Visual novel
 - **Metadata** — Title, author, language, description
 - **Content items** — Which folders and documents to include, in what order, plus any table of contents, frontmatter, backmatter and separators
 - **Style** — Book options (table of contents, cover, chapter headings, typographic quotes) and the visual style. See [Customizing Output](./customization)
@@ -32,13 +32,13 @@ A plan has five sections, listed in its sidebar: **Metadata**, **Contents**, **S
 
 ### Metadata Section
 
-| Field           | Purpose                                                                                      |
-| --------------- | -------------------------------------------------------------------------------------------- |
-| **Format**      | Output format: EPUB (E-Book), PDF, HTML (Single Page), Website (Multi-Page HTML) or Markdown |
-| **Book Title**  | Title in the exported file                                                                   |
-| **Author**      | Author name                                                                                  |
-| **Language**    | Content language code (e.g., "en")                                                           |
-| **Description** | Back cover blurb or summary                                                                  |
+| Field           | Purpose                                                                                                                                            |
+| --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Format**      | Output format: EPUB (E-Book), PDF, HTML (Single Page), Website (Multi-Page HTML), Markdown, or Visual Novel (Playable HTML) if the project has one |
+| **Book Title**  | Title in the exported file                                                                                                                         |
+| **Author**      | Author name                                                                                                                                        |
+| **Language**    | Content language code (e.g., "en")                                                                                                                 |
+| **Description** | Back cover blurb or summary                                                                                                                        |
 
 ### Contents Section
 
@@ -101,9 +101,17 @@ The Style section holds the book-wide options and the visual style:
 
 See [Customizing Output](./customization) for all of them.
 
+## Visual Novel Plans
+
+When a project has a visual novel without a plan, the **Publishing** tab offers one: click **New plan for “(name)”**. You can also pick the format in any other plan.
+
+A plan with the **Visual Novel** format publishes one [visual novel](../writing/visual-novels) of the project as an HTML file the reader plays. Pick the story under **Visual novel** in the Metadata section. Its chapters, title, author, cover and look are set in the visual novel itself (**Open the visual novel** takes you there), so the plan has no Contents or Style section.
+
+**Preview** plays the story as it will be in the file. **Generate** makes the file, and the versions you made before are listed under **Previous versions** like those of any other plan. If you change the format back to a book, the plan's contents and style are still there.
+
 ## Generating Output
 
-1. Add at least one content item
+1. Add at least one content item, or choose a visual novel that has a chapter
 2. Click **Generate [Format]**
 3. Wait for processing (happens in your browser)
 4. The completion dialog shows file info, plus sharing options when the file was uploaded to your server
@@ -145,7 +153,7 @@ The **Preview** section renders the plan in your browser without saving a file:
 
 ## Managing Plans
 
-Plans are listed in the **Publishing** tab. Each card shows the plan's format, item count, and when it was last published; click a card to open and edit it, or expand its **Publish history** to see previous exports.
+Plans are listed in the **Publishing** tab. Each card shows the plan's format, item count (or the name of its visual novel), and when it was last published; click a card to open and edit it, or expand its **Publish history** to see previous exports.
 
 Changes to a plan are saved automatically as you edit. To remove a plan, use the **Delete plan** (trash) button on its card and confirm.
 

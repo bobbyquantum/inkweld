@@ -10,7 +10,7 @@ import {
 } from '@inkweld/visual-novel';
 import { LoggerService } from '@services/core/logger.service';
 import { ProjectStateService } from '@services/project/project-state.service';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { mock, type MockProxy } from 'vitest-mock-extended';
 
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
@@ -34,7 +34,6 @@ describe('NovelExportService', () => {
   let http: HttpTestingController;
   let service: NovelExportService;
   let novel: ProjectNovel;
-  let downloads: string[];
 
   function built({ element, config }: ProjectNovel): BuiltNovel {
     const content = [
@@ -50,13 +49,13 @@ describe('NovelExportService', () => {
     return { ...compiled, graph: buildStoryGraph(compiled.story) };
   }
 
-  /** Export, answering the request for the player. */
+  /** Make the page, answering the request for the player. */
   async function run() {
-    const exporting = service.export(novel);
+    const making = service.make(novel);
     await vi.waitFor(() =>
       http.expectOne('assets/visual-novel/player.js').flush('/* player */')
     );
-    return exporting;
+    return making;
   }
 
   beforeEach(() => {
@@ -65,7 +64,6 @@ describe('NovelExportService', () => {
       novelWith({ chapters: ['c1'], author: 'Mira' }),
     ]);
     builder = mock<NovelBuildService>();
-    builder.syncChapters.mockResolvedValue([]);
     builder.build.mockImplementation(n => Promise.resolve(built(n)));
     pictures = mock<NovelPicturesService>();
     pictures.dataUris.mockResolvedValue({
@@ -84,21 +82,11 @@ describe('NovelExportService', () => {
     service = TestBed.inject(NovelExportService);
     http = TestBed.inject(HttpTestingController);
     novel = TestBed.inject(VisualNovelService).novel('novel')!;
-    downloads = [];
-    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:page');
-    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
-      this: HTMLAnchorElement
-    ) {
-      downloads.push(this.download);
-    });
   });
 
-  afterEach(() => vi.restoreAllMocks());
-
-  it('downloads one page with everything in it', async () => {
-    const { file, missingPictures, warnings } = await run();
-    expect(downloads).toEqual(['the-harbour.html']);
-    expect(missingPictures).toEqual([]);
+  it('makes one page with everything in it', async () => {
+    const { file, warnings } = await run();
+    expect(file.name).toBe('the-harbour.html');
     expect(warnings).toEqual([]);
 
     const html = await file.text();
@@ -111,17 +99,17 @@ describe('NovelExportService', () => {
     expect(page.querySelectorAll('[src], link[href]')).toHaveLength(0);
   });
 
-  it('reads the chapters after fetching the newest', async () => {
-    builder.syncChapters.mockResolvedValue(['Arrival']);
-    const { warnings } = await run();
-    expect(warnings).toEqual(['Arrival']);
-    expect(builder.syncChapters.mock.invocationCallOrder[0]).toBeLessThan(
-      builder.build.mock.invocationCallOrder[0]
-    );
-  });
-
-  it('says which pictures are missing', async () => {
+  it('says everything that is missing', async () => {
     pictures.dataUris.mockResolvedValue({});
-    expect((await run()).missingPictures).toEqual(['media://sky.png']);
+    builder.build.mockImplementation(n =>
+      Promise.resolve({
+        ...built(n),
+        issues: [
+          { code: 'missingChapter', chapterId: 'c2', detail: 'Morning' },
+          { code: 'missingChapter', chapterId: 'gone', detail: '' },
+        ],
+      } as BuiltNovel)
+    );
+    expect((await run()).warnings.join(' ')).toMatch(/Morning\..*loaded: 1/);
   });
 });

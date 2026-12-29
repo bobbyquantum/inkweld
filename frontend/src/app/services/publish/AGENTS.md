@@ -76,6 +76,15 @@ Publishing flattens each speech to `**Name:** *(note)* line` before any
 exporter runs (`flattenConversation` in `conversation-publish.ts`). See
 `components/conversation/AGENTS.md`.
 
+## Visual novels
+
+A plan of format `VISUAL_NOVEL` names its element in `novelId` and ignores
+`items`, `options`, `styles` and the book fields of `metadata`; they are kept
+for when the format is changed back. `NovelExportService.make` builds the page.
+Title, author and chapter count of the stored file come from the novel
+(`PublishResult.book`). The novel's own tab has no export: publishing happens
+through plans only. See `components/story/AGENTS.md`.
+
 ## Published file share links
 
 A published file shared as "Anyone with link" / "Anyone" gets a link to

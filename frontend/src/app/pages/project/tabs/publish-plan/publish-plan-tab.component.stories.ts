@@ -78,6 +78,31 @@ export const EmptyContents: Story = {
   },
 };
 
+const novelPlan = storyApp({
+  project: 'visual-novel-demo',
+  route: { params: { tabId: 'plan-visual-novel' } },
+});
+
+/** A plan for a visual novel only asks which one. */
+export const VisualNovel: Story = {
+  decorators: [novelPlan],
+  play: async ({ canvas }) => {
+    await expect(await canvas.findByTestId('open-novel')).toBeVisible();
+    await expect(canvas.queryByTestId('nav-contents')).toBeNull();
+  },
+};
+
+/** The preview of a visual novel can be played. */
+export const VisualNovelPreview: Story = {
+  decorators: [novelPlan],
+  play: async context => {
+    await openSection('preview')?.(context);
+    await expect(
+      await context.canvas.findByTestId('novel-live-state')
+    ).toBeVisible();
+  },
+};
+
 /** On a phone the sections fold into an accordion. */
 export const Phone: Story = {
   decorators: [publishPlan()],

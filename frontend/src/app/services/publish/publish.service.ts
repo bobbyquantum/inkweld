@@ -36,6 +36,9 @@ import {
   SharePermission,
 } from '../../models/published-file';
 import { ProjectStateService } from '../project/project-state.service';
+import { type BuiltNovel } from '../visual-novel/novel-build.service';
+import { NovelExportService } from '../visual-novel/novel-export.service';
+import { VisualNovelService } from '../visual-novel/visual-novel.service';
 import { EpubGeneratorService, EpubPhase } from './epub-generator.service';
 import { HtmlGeneratorService, HtmlPhase } from './html-generator.service';
 import {
@@ -162,6 +165,8 @@ export class PublishService {
   private readonly htmlGenerator = inject(HtmlGeneratorService);
   private readonly htmlSiteGenerator = inject(HtmlSiteGeneratorService);
   private readonly markdownGenerator = inject(MarkdownGeneratorService);
+  private readonly novels = inject(VisualNovelService);
+  private readonly novelExport = inject(NovelExportService);
   private readonly publishedFilesService = inject(PublishedFilesService);
   private readonly projectState = inject(ProjectStateService);
   private readonly worldbuildingRenderer = inject(
@@ -297,7 +302,12 @@ export class PublishService {
         // Save file if requested (default: true)
         let savedFile: PublishedFile | undefined;
         if (options.saveFile !== false) {
-          savedFile = await this.savePublishedFile(plan, blob, filename);
+          savedFile = await this.savePublishedFile(
+            plan,
+            blob,
+            filename,
+            result.result.book
+          );
         }
 
         // Trigger download unless skipped
@@ -524,13 +534,7 @@ export class PublishService {
         },
       });
 
-      // Extract element IDs from the plan
-      const elementIds = plan.items
-        .filter(item => item.type === PublishPlanItemType.Element)
-        .map(item => {
-          const elementItem = item as { elementId: string };
-          return elementItem.elementId;
-        });
+      const elementIds = this.publishedElementIds(plan);
 
       // Set up progress subscription BEFORE starting sync to avoid race
       // condition. The first value is replayed from the previous run (often its
@@ -581,6 +585,16 @@ export class PublishService {
     });
   }
 
+  /** The documents, folders and entries that a plan publishes. */
+  private publishedElementIds(plan: PublishPlan): string[] {
+    if (plan.format === PublishFormat.VISUAL_NOVEL) {
+      return this.novels.novelOfPlan(plan)?.config.chapters ?? [];
+    }
+    return plan.items
+      .filter(item => item.type === PublishPlanItemType.Element)
+      .map(item => item.elementId);
+  }
+
   /**
    * Execute the generate phase. A cancelled generator is asked to stop, and
    * the phase ends once it has: the next run uses the same generator, which
@@ -620,6 +634,14 @@ export class PublishService {
         case PublishFormat.MARKDOWN:
           this.generateMarkdown(plan, cancelled$, resolve);
           break;
+        case PublishFormat.VISUAL_NOVEL:
+          this.generateNovel(plan).then(resolve, (error: unknown) =>
+            resolve({
+              success: false,
+              error: error instanceof Error ? error.message : String(error),
+            })
+          );
+          break;
         default: {
           const unsupportedFormat: string = plan.format;
           resolve({
@@ -629,6 +651,40 @@ export class PublishService {
         }
       }
     });
+  }
+
+  /** Generate the page that plays a visual novel. */
+  private async generateNovel(plan: PublishPlan): Promise<PublishingResult> {
+    const startTime = Date.now();
+    const project = this.novels.novelOfPlan(plan);
+    if (!project?.config.chapters.length) {
+      throw new Error(
+        this.transloco.translate('publish.planEditor.novel.nothing')
+      );
+    }
+    const { file, novel, warnings } = await this.novelExport.make(project);
+    const { nodes } = novel.graph;
+    const chapterCount = novel.story.chapters.length;
+    const stats: PublishStats = {
+      wordCount: nodes.reduce((sum, { words }) => sum + words, 0),
+      chapterCount,
+      documentCount: chapterCount,
+      fileSize: file.size,
+      generationTimeMs: Date.now() - startTime,
+    };
+    return {
+      success: true,
+      result: {
+        success: true,
+        file,
+        filename: file.name,
+        mimeType: file.type,
+        warnings,
+        stats,
+        book: bookOf(novel),
+      },
+      stats,
+    };
   }
 
   /**
@@ -1091,6 +1147,7 @@ export class PublishService {
       [PublishFormat.PDF_SIMPLE]: 'pdf',
       [PublishFormat.HTML]: 'html',
       [PublishFormat.HTML_SITE]: 'zip',
+      [PublishFormat.VISUAL_NOVEL]: 'html',
       [PublishFormat.MARKDOWN]: 'md',
     };
     return extensions[format] || 'bin';
@@ -1117,7 +1174,8 @@ export class PublishService {
   private async savePublishedFile(
     plan: PublishPlan,
     blob: Blob,
-    filename: string
+    filename: string,
+    book?: PublishResult['book']
   ): Promise<PublishedFile | undefined> {
     try {
       const project = this.projectState.project();
@@ -1142,6 +1200,7 @@ export class PublishService {
           itemCount: plan.items.filter(
             i => i.type === PublishPlanItemType.Element
           ).length,
+          ...book,
         },
       };
 
@@ -1165,4 +1224,13 @@ export class PublishService {
   private updateProgress(progress: PublishingProgress): void {
     this._progress$.next(progress);
   }
+}
+
+/** A novel has its title and author in its own settings, not in the plan. */
+function bookOf({ story }: BuiltNovel): NonNullable<PublishResult['book']> {
+  return {
+    title: story.title,
+    author: story.author,
+    itemCount: story.chapters.length,
+  };
 }

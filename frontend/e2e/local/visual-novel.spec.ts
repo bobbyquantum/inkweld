@@ -1,7 +1,7 @@
 /**
  * Visual novel designer - Local E2E Tests
  *
- * Reads the demo novel in the designer, exports it, and plays the exported
+ * Reads the demo novel in the designer, publishes it, and plays the published
  * file by itself; then writes a small branching story from scratch.
  */
 import { type Page } from '@playwright/test';
@@ -19,7 +19,7 @@ async function readToChoices(page: Page): Promise<void> {
 }
 
 test.describe('Visual novel designer', () => {
-  test('shows, plays and exports the demo', async ({
+  test('shows, plays and publishes the demo', async ({
     localPage: page,
     context,
   }, testInfo) => {
@@ -48,12 +48,26 @@ test.describe('Visual novel designer', () => {
       /Minutes to midnight\s*8/
     );
 
+    // The demo comes with a plan, and every file it makes is kept.
+    await page.goto(
+      new URL(page.url()).pathname.split('/').slice(0, 3).join('/') +
+        '/publish-plans'
+    );
+    await page
+      .getByTestId('publish-plan-card')
+      .getByRole('button')
+      .first()
+      .click();
+    await page.getByTestId('nav-publish').click();
+    await page.getByTestId('generate-button').click();
     const downloading = page.waitForEvent('download');
-    await page.getByTestId('novel-export').click();
+    await page.getByTestId('download-button').click();
     const download = await downloading;
     expect(download.suggestedFilename()).toBe('unclaimed.html');
     const file = testInfo.outputPath('unclaimed.html');
     await download.saveAs(file);
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('published-item')).toHaveCount(1);
 
     // The file has to work from a disk, with nothing around it.
     const reader = await context.newPage();

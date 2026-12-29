@@ -6,6 +6,7 @@ import { BehaviorSubject, Subject } from 'rxjs';
 import { beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
+import { novelWith } from '../../../testing/visual-novel-testing';
 import {
   ChapterNumbering,
   PublishFormat,
@@ -13,6 +14,10 @@ import {
   PublishPlanItemType,
 } from '../../models/publish-plan';
 import { ProjectStateService } from '../project/project-state.service';
+import {
+  type ExportedNovel,
+  NovelExportService,
+} from '../visual-novel/novel-export.service';
 import {
   EpubGeneratorService,
   EpubPhase,
@@ -430,6 +435,95 @@ describe('PublishService', () => {
       expect(epubGeneratorMock.cancel).toHaveBeenCalledOnce();
       // The preview uses the same HTML generator and may be busy with it.
       expect(htmlGeneratorMock.cancel).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('a visual novel', () => {
+    const novelPlan: PublishPlan = {
+      ...mockPlan,
+      format: PublishFormat.VISUAL_NOVEL,
+      novelId: 'novel',
+      items: [],
+    };
+    const page = new File(['<html>'], 'low-water.html', { type: 'text/html' });
+    const exported = {
+      file: page,
+      warnings: ['No fog.'],
+      novel: {
+        story: {
+          title: 'Low Water',
+          author: 'Mira',
+          chapters: [{ id: 'c1' }, { id: 'c2' }],
+        },
+        graph: { nodes: [{ words: 30 }, { words: 12 }] },
+      },
+    } as unknown as ExportedNovel;
+    const book = { title: 'Low Water', author: 'Mira', itemCount: 2 };
+    let make: Mock<NovelExportService['make']>;
+    let saveFile: Mock<PublishedFilesService['savePublishedFile']>;
+
+    beforeEach(() => {
+      const projectState = TestBed.inject(ProjectStateService);
+      projectState.project.set({
+        id: 'harbour',
+        username: 'mira',
+        slug: 'harbour',
+        title: 'Harbour',
+        createdDate: '2026-01-01T00:00:00.000Z',
+        updatedDate: '2026-01-01T00:00:00.000Z',
+      });
+      projectState.elements.set([novelWith({ chapters: ['c1', 'c2'] })]);
+      TestBed.tick();
+      make = vi.fn().mockResolvedValue(exported);
+      TestBed.inject(NovelExportService).make = make;
+      saveFile = vi.fn().mockResolvedValue({ id: 'file-1' });
+      TestBed.inject(PublishedFilesService).savePublishedFile = saveFile;
+      publishPlanServiceMock.getPlan.mockReturnValue(novelPlan);
+    });
+
+    it('fetches its chapters, makes the page and stores it', async () => {
+      const result = await service.publish('plan-1', { skipDownload: true });
+
+      expect(result.error).toBeUndefined();
+      expect(projectSyncServiceMock.syncDocuments.mock.calls[0][0]).toEqual([
+        'c1',
+        'c2',
+      ]);
+      expect(make.mock.calls[0][0].element.id).toBe('novel');
+      expect(result.result?.warnings).toContain('No fog.');
+      expect(result.stats).toMatchObject({
+        wordCount: 42,
+        chapterCount: 2,
+        fileSize: page.size,
+      });
+      expect(saveFile.mock.calls[0][2]).toMatchObject({
+        filename: 'low-water.html',
+        format: 'VISUAL_NOVEL',
+        mimeType: 'text/html',
+        planId: 'plan-1',
+        metadata: book,
+      });
+    });
+
+    it.each([
+      ['was deleted', { ...novelPlan, novelId: 'gone' }, ['c1']],
+      ['has no chapters', novelPlan, []],
+    ])('says so when the novel %s', async (_why, plan, chapters) => {
+      publishPlanServiceMock.getPlan.mockReturnValue(plan);
+      TestBed.inject(ProjectStateService).elements.set([
+        novelWith({ chapters }),
+      ]);
+      const result = await service.publish('plan-1', { skipDownload: true });
+      expect(result.success).toBe(false);
+      expect(result.error).toContain('at least one chapter');
+      expect(make).not.toHaveBeenCalled();
+    });
+
+    it('reports that the page could not be made', async () => {
+      make.mockRejectedValue(new Error('disk full'));
+      const result = await service.publish('plan-1', { skipDownload: true });
+      expect(result.error).toContain('disk full');
+      expect(saveFile).not.toHaveBeenCalled();
     });
   });
 

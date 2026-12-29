@@ -12,15 +12,17 @@ import { MatDialog, type MatDialogRef } from '@angular/material/dialog';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { ActivatedRoute } from '@angular/router';
 import { PublishStyleEditorComponent } from '@components/publish-style-editor/publish-style-editor.component';
-import { ElementType } from '@inkweld/index';
+import { type Element, ElementType } from '@inkweld/index';
 import { type PublishStyles } from '@models/publish-style';
 import { CoverSourceService } from '@services/project/cover-source.service';
+import { ElementNavigationService } from '@services/project/element-navigation.service';
 import { BehaviorSubject, of, Subject } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createCoverSourceMock } from '../../../../../testing/cover-source.mock';
 import { overrideComponentOnce } from '../../../../../testing/override-component-once';
 import { translocoTestProvider } from '../../../../../testing/transloco-test-provider';
+import { novelWith } from '../../../../../testing/visual-novel-testing';
 import {
   type BackmatterItem,
   BackmatterType,
@@ -93,6 +95,7 @@ describe('PublishPlanTabComponent', () => {
     getShareUrl: ReturnType<typeof vi.fn>;
   };
   let testPlan: PublishPlan;
+  let navigation: { openElement: ReturnType<typeof vi.fn> };
   let wordCounts: ReturnType<
     typeof signal<ReadonlyMap<string, WordCountEntry>>
   >;
@@ -195,6 +198,8 @@ describe('PublishPlanTabComponent', () => {
       }),
     };
 
+    navigation = { openElement: vi.fn() };
+
     mockSnackBar = {
       open: vi.fn(),
     };
@@ -214,6 +219,7 @@ describe('PublishPlanTabComponent', () => {
         { provide: ProjectStateService, useValue: mockProjectState },
         { provide: CoverSourceService, useValue: createCoverSourceMock() },
         { provide: PublishService, useValue: mockPublishService },
+        { provide: ElementNavigationService, useValue: navigation },
         { provide: MatSnackBar, useValue: mockSnackBar },
         {
           provide: PublishedFilesService,
@@ -1931,6 +1937,75 @@ describe('PublishPlanTabComponent', () => {
         testPlan.id,
         expect.objectContaining({ skipDownload: true })
       );
+    });
+  });
+
+  describe('for a visual novel', () => {
+    const query = (id: string) =>
+      (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>(
+        `[data-testid="${id}"]`
+      );
+    const other = (chapters: string[]) => ({
+      ...novelWith({ chapters }),
+      id: 'other',
+      name: 'Low Water',
+    });
+    const show = (plan: Partial<PublishPlan>, elements: Element[]) => {
+      mockProjectState.elements.set(elements);
+      currentPlan.set({ ...testPlan, ...plan });
+      fixture.detectChanges();
+    };
+    const asNovel = { format: PublishFormat.VISUAL_NOVEL, novelId: 'novel' };
+
+    it('offers the format only when there is something to publish with it', () => {
+      expect(component['formats']()).not.toContain(PublishFormat.VISUAL_NOVEL);
+      show({}, [novelWith({})]);
+      expect(component['formats']()).toContain(PublishFormat.VISUAL_NOVEL);
+      // A plan keeps its format when its novel is gone.
+      show(asNovel, []);
+      expect(component['formats']()).toContain(PublishFormat.VISUAL_NOVEL);
+    });
+
+    it('remembers which novel when the format is chosen', () => {
+      show({}, [novelWith({}), other([])]);
+      component['updateFormatSelect']({ value: PublishFormat.VISUAL_NOVEL });
+      expect(currentPlan()).toMatchObject(asNovel);
+      // What was in the book is still there when switching back.
+      expect(currentPlan()?.items).toEqual(testPlan.items);
+
+      component['updateNovel']('other');
+      expect(component['novel']()?.element.name).toBe('Low Water');
+    });
+
+    it('shows only the sections that apply', () => {
+      component.selectSection('contents');
+      show(asNovel, [novelWith({ chapters: ['c1'] })]);
+      expect(component['sections']().map(({ key }) => key)).toEqual([
+        'metadata',
+        'preview',
+        'publish',
+      ]);
+      expect(component['selectedSection']()).toBe('metadata');
+      expect(query('novel-select')).toBeTruthy();
+      expect(query('nav-contents')).toBeNull();
+    });
+
+    it('opens the novel', () => {
+      show(asNovel, [novelWith({ chapters: ['c1'] })]);
+      query('open-novel')!.click();
+      expect(navigation.openElement).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ id: 'novel' })
+      );
+    });
+
+    it('generates once the novel has a chapter', async () => {
+      show(asNovel, [novelWith({})]);
+      await component.generatePublication();
+      expect(mockPublishService.publish).not.toHaveBeenCalled();
+
+      show(asNovel, [novelWith({ chapters: ['c1'] })]);
+      await component.generatePublication();
+      expect(mockPublishService.publish).toHaveBeenCalledOnce();
     });
   });
 });

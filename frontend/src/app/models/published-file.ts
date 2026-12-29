@@ -140,6 +140,8 @@ export function getMimeTypeForFormat(format: PublishFormat): string {
       return 'text/html';
     case PublishFormat.HTML_SITE:
       return 'application/zip';
+    case PublishFormat.VISUAL_NOVEL:
+      return 'text/html';
     case PublishFormat.MARKDOWN:
       return 'text/markdown';
     default:
@@ -160,6 +162,8 @@ export function getExtensionForFormat(format: PublishFormat): string {
       return '.html';
     case PublishFormat.HTML_SITE:
       return '.zip';
+    case PublishFormat.VISUAL_NOVEL:
+      return '.html';
     case PublishFormat.MARKDOWN:
       return '.md';
     default:
@@ -180,6 +184,8 @@ export function getFormatDisplayName(format: PublishFormat): string {
       return 'HTML';
     case PublishFormat.HTML_SITE:
       return 'Website';
+    case PublishFormat.VISUAL_NOVEL:
+      return 'Visual novel';
     case PublishFormat.MARKDOWN:
       return 'Markdown';
     default:
@@ -200,6 +206,8 @@ export function getFormatIcon(format: PublishFormat): string {
       return 'code';
     case PublishFormat.HTML_SITE:
       return 'web';
+    case PublishFormat.VISUAL_NOVEL:
+      return 'theater_comedy';
     case PublishFormat.MARKDOWN:
       return 'description';
     default:

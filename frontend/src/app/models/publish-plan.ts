@@ -30,6 +30,11 @@ export enum PublishFormat {
    * links. Suitable for web serials, wikis, and documentation sites.
    */
   HTML_SITE = 'HTML_SITE',
+  /**
+   * One HTML page that plays a visual novel of the project. The plan names
+   * the novel in `novelId`; its items, options and styles are not used.
+   */
+  VISUAL_NOVEL = 'VISUAL_NOVEL',
 }
 
 /**
@@ -313,6 +318,8 @@ export interface PublishPlan {
   metadata: PublishMetadata;
   /** Ordered list of items to include */
   items: PublishPlanItem[];
+  /** The `VISUAL_NOVEL` element that a plan of that format publishes. */
+  novelId?: string;
   /** Structural / semantic options shared across formats */
   options: PublishOptions;
   /**
@@ -392,6 +399,8 @@ export interface PublishResult {
   error?: string;
   /** Statistics about the output */
   stats?: PublishStats;
+  /** What the file says it is, when that isn't the plan's metadata. */
+  book?: { title: string; author: string; itemCount: number };
 }
 
 /**
@@ -459,6 +468,19 @@ export function createDefaultPublishPlan(
     // The default plan is an EPUB, which is reflowable: start from the
     // e-book preset rather than the print (Paperback 6x9) default.
     styles: getPublishStylePreset('ebook')!.build(),
+  };
+}
+
+/** Creates a plan that publishes a visual novel. */
+export function createNovelPublishPlan(
+  novel: { id: string; name: string },
+  authorName: string
+): PublishPlan {
+  return {
+    ...createDefaultPublishPlan(novel.name, authorName),
+    name: novel.name,
+    format: PublishFormat.VISUAL_NOVEL,
+    novelId: novel.id,
   };
 }
 

@@ -19,6 +19,7 @@ describe('publish-plan models', () => {
         MARKDOWN: 'MARKDOWN',
         HTML: 'HTML',
         HTML_SITE: 'HTML_SITE',
+        VISUAL_NOVEL: 'VISUAL_NOVEL',
       });
     });
   });

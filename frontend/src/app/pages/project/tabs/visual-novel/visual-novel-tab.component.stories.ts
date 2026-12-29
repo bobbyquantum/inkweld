@@ -28,7 +28,6 @@ export const Demo: Story = {
   decorators: [novelTab()],
   play: async ({ canvas }) => {
     await expect(await canvas.findByTestId('novel-map')).toBeVisible();
-    await expect(canvas.getByTestId('novel-export')).toBeEnabled();
   },
 };
 
@@ -58,11 +57,10 @@ export const Problems: Story = {
   },
 };
 
-/** A new novel has nothing to export. */
+/** A new novel has no chapters yet. */
 export const Empty: Story = {
   decorators: [novelTab({ setup: emptyDemoNovel })],
   play: async ({ canvas }) => {
     await expect(await canvas.findByTestId('novel-map-empty')).toBeVisible();
-    await expect(canvas.getByTestId('novel-export')).toBeDisabled();
   },
 };

@@ -74,6 +74,22 @@ export const Empty: Story = {
   decorators: [storyApp({ project: 'worldbuilding-demo' })],
 };
 
+/** A visual novel without a plan gets one with a click. */
+export const VisualNovelWithoutPlan: Story = {
+  decorators: [
+    storyApp({
+      project: 'visual-novel-demo',
+      setup: () =>
+        inject(ProjectStateService).deletePublishPlan('plan-visual-novel'),
+    }),
+  ],
+  play: async ({ canvas }) => {
+    await expect(
+      await canvas.findByTestId('create-novel-plan-button')
+    ).toBeVisible();
+  },
+};
+
 /** A viewer can read the plans but not add or delete any. */
 export const ReadOnly: Story = {
   decorators: [storyApp({ project: 'novel-demo', readOnly: true })],

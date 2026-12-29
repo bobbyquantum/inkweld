@@ -103,9 +103,15 @@ The **Play** view plays the story from the title or from any passage, with its s
   alt="Playing a visual novel in Inkweld, with a character on a backdrop, a choice of answers, and the state beside it"
 />
 
-## Export
+## Publish
 
-Click **Export HTML**. You get one file with the story, its pictures and the player inside. Send it to someone or put it on any web host: it works offline and loads nothing from elsewhere.
+A visual novel is published from the **Publishing** tab, like everything else in a project:
+
+1. Open **Publishing** and click **New plan for “(name)”**. The visual novel demo project already has a plan
+2. Look at the story in the plan's **Preview** section, or play it any time in **Play**
+3. Click **Generate**
+
+You get one file with the story, its pictures and the player inside. Send it to someone or put it on any web host: it works offline and loads nothing from elsewhere.
 
 Readers can go back, read what was said so far, change the size and speed of the text, and close the page and continue later. **Space** or **Enter** goes on, the number keys pick a choice and **Backspace** goes back.
 

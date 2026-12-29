@@ -18,6 +18,7 @@ describe('Published File Utilities', () => {
     [PublishFormat.HTML, 'text/html', '.html', 'HTML'],
     [PublishFormat.MARKDOWN, 'text/markdown', '.md', 'Markdown'],
     [PublishFormat.HTML_SITE, 'application/zip', '.zip', 'Website'],
+    [PublishFormat.VISUAL_NOVEL, 'text/html', '.html', 'Visual novel'],
   ])(
     'should map %s to its MIME type, extension and name',
     (format, mimeType, extension, name) => {

@@ -36,7 +36,7 @@
 
           <!-- Section navigation -->
           <mat-nav-list>
-            @for (section of sections; track section.key) {
+            @for (section of sections(); track section.key) {
               <a
                 mat-list-item
                 (click)="selectSection(section.key)"
@@ -56,33 +56,33 @@
           <!-- Plan at a glance + primary action -->
           @if (planSummary(); as summary) {
             <div class="sidenav-summary" data-testid="sidenav-summary">
-              <dl class="summary-grid">
-                <div>
-                  <dt>{{ 'publish.planEditor.stats.items' | transloco }}</dt>
-                  <dd data-testid="sidenav-summary-items">
-                    {{ summary.items }}
-                  </dd>
-                </div>
-                <div>
-                  <dt>{{ 'publish.planEditor.stats.words' | transloco }}</dt>
-                  <dd data-testid="sidenav-summary-words">
-                    {{ summary.words | number }}
-                  </dd>
-                </div>
-                <div>
-                  <dt>{{ 'publish.planEditor.stats.pages' | transloco }}</dt>
-                  <dd>~{{ summary.estimatedPages | number }}</dd>
-                </div>
-              </dl>
+              @if (!isNovel()) {
+                <dl class="summary-grid">
+                  <div>
+                    <dt>{{ 'publish.planEditor.stats.items' | transloco }}</dt>
+                    <dd data-testid="sidenav-summary-items">
+                      {{ summary.items }}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>{{ 'publish.planEditor.stats.words' | transloco }}</dt>
+                    <dd data-testid="sidenav-summary-words">
+                      {{ summary.words | number }}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>{{ 'publish.planEditor.stats.pages' | transloco }}</dt>
+                    <dd>~{{ summary.estimatedPages | number }}</dd>
+                  </div>
+                </dl>
+              }
               <button
                 mat-flat-button
                 color="primary"
                 class="sidenav-generate"
                 (click)="generatePublication()"
                 [disabled]="
-                  !projectState.canWrite() ||
-                  plan.items.length === 0 ||
-                  isGenerating()
+                  !projectState.canWrite() || !hasContents() || isGenerating()
                 "
                 data-testid="sidenav-generate-button">
                 <mat-icon [class.spinning]="isGenerating()">{{
@@ -116,33 +116,41 @@
             </div>
           </div>
 
-          <!-- Contents section -->
-          <div
-            class="section-content"
-            [class.section-hidden]="selectedSection() !== 'contents'">
-            <div class="section-inner">
-              <ng-container *ngTemplateOutlet="contentsTemplate" />
+          @if (!isNovel()) {
+            <!-- Contents section -->
+            <div
+              class="section-content"
+              [class.section-hidden]="selectedSection() !== 'contents'">
+              <div class="section-inner">
+                <ng-container *ngTemplateOutlet="contentsTemplate" />
+              </div>
             </div>
-          </div>
 
-          <!-- Formatting section -->
-          <div
-            class="section-content"
-            [class.section-hidden]="selectedSection() !== 'formatting'">
-            <div class="section-inner">
-              <ng-container *ngTemplateOutlet="formattingTemplate" />
+            <!-- Formatting section -->
+            <div
+              class="section-content"
+              [class.section-hidden]="selectedSection() !== 'formatting'">
+              <div class="section-inner">
+                <ng-container *ngTemplateOutlet="formattingTemplate" />
+              </div>
             </div>
-          </div>
+          }
 
           <!-- Preview section -->
           @if (selectedSection() === 'preview') {
             <div class="section-content preview-section">
-              <app-publish-preview
-                [plan]="plan"
-                [outdated]="previewOutdated()"
-                [autoLoad]="true"
-                (refreshRequested)="previewOutdated.set(false)"
-                data-testid="publish-preview" />
+              @if (isNovel()) {
+                <app-novel-preview
+                  [novelId]="novel()?.element?.id ?? ''"
+                  data-testid="novel-preview" />
+              } @else {
+                <app-publish-preview
+                  [plan]="plan"
+                  [outdated]="previewOutdated()"
+                  [autoLoad]="true"
+                  (refreshRequested)="previewOutdated.set(false)"
+                  data-testid="publish-preview" />
+              }
             </div>
           }
 
@@ -186,41 +194,43 @@
               <ng-container *ngTemplateOutlet="metadataTemplate" />
             </mat-expansion-panel>
 
-            <!-- Contents -->
-            <mat-expansion-panel
-              [expanded]="itemsExpanded()"
-              (opened)="itemsExpanded.set(true)"
-              (closed)="itemsExpanded.set(false)"
-              data-testid="accordion-contents">
-              <mat-expansion-panel-header>
-                <mat-panel-title>
-                  <mat-icon class="panel-title-icon">list</mat-icon>
-                  {{ 'publish.planEditor.contents' | transloco }}
-                  <span class="item-count">{{
-                    (plan.items.length === 1
-                      ? 'publish.plansList.itemsCount'
-                      : 'publish.plansList.itemsCountPlural'
-                    ) | transloco: { count: plan.items.length }
-                  }}</span>
-                </mat-panel-title>
-              </mat-expansion-panel-header>
-              <ng-container *ngTemplateOutlet="contentsTemplate" />
-            </mat-expansion-panel>
+            @if (!isNovel()) {
+              <!-- Contents -->
+              <mat-expansion-panel
+                [expanded]="itemsExpanded()"
+                (opened)="itemsExpanded.set(true)"
+                (closed)="itemsExpanded.set(false)"
+                data-testid="accordion-contents">
+                <mat-expansion-panel-header>
+                  <mat-panel-title>
+                    <mat-icon class="panel-title-icon">list</mat-icon>
+                    {{ 'publish.planEditor.contents' | transloco }}
+                    <span class="item-count">{{
+                      (plan.items.length === 1
+                        ? 'publish.plansList.itemsCount'
+                        : 'publish.plansList.itemsCountPlural'
+                      ) | transloco: { count: plan.items.length }
+                    }}</span>
+                  </mat-panel-title>
+                </mat-expansion-panel-header>
+                <ng-container *ngTemplateOutlet="contentsTemplate" />
+              </mat-expansion-panel>
 
-            <!-- Style -->
-            <mat-expansion-panel
-              [expanded]="optionsExpanded()"
-              (opened)="optionsExpanded.set(true)"
-              (closed)="optionsExpanded.set(false)"
-              data-testid="accordion-formatting">
-              <mat-expansion-panel-header>
-                <mat-panel-title>
-                  <mat-icon class="panel-title-icon">format_paint</mat-icon>
-                  {{ 'publish.planEditor.style' | transloco }}
-                </mat-panel-title>
-              </mat-expansion-panel-header>
-              <ng-container *ngTemplateOutlet="formattingTemplate" />
-            </mat-expansion-panel>
+              <!-- Style -->
+              <mat-expansion-panel
+                [expanded]="optionsExpanded()"
+                (opened)="optionsExpanded.set(true)"
+                (closed)="optionsExpanded.set(false)"
+                data-testid="accordion-formatting">
+                <mat-expansion-panel-header>
+                  <mat-panel-title>
+                    <mat-icon class="panel-title-icon">format_paint</mat-icon>
+                    {{ 'publish.planEditor.style' | transloco }}
+                  </mat-panel-title>
+                </mat-expansion-panel-header>
+                <ng-container *ngTemplateOutlet="formattingTemplate" />
+              </mat-expansion-panel>
+            }
 
             <!-- Preview -->
             <mat-expansion-panel
@@ -233,12 +243,18 @@
                 </mat-panel-title>
               </mat-expansion-panel-header>
               @if (previewExpanded()) {
-                <app-publish-preview
-                  [plan]="plan"
-                  [outdated]="previewOutdated()"
-                  [autoLoad]="true"
-                  (refreshRequested)="previewOutdated.set(false)"
-                  data-testid="publish-preview" />
+                @if (isNovel()) {
+                  <app-novel-preview
+                    [novelId]="novel()?.element?.id ?? ''"
+                    data-testid="novel-preview" />
+                } @else {
+                  <app-publish-preview
+                    [plan]="plan"
+                    [outdated]="previewOutdated()"
+                    [autoLoad]="true"
+                    (refreshRequested)="previewOutdated.set(false)"
+                    data-testid="publish-preview" />
+                }
               }
             </mat-expansion-panel>
 
@@ -306,7 +322,7 @@
             [value]="plan.format"
             (selectionChange)="updateFormatSelect($event)"
             data-testid="format-select">
-            @for (format of formats; track format) {
+            @for (format of formats(); track format) {
               <mat-option
                 [value]="format"
                 [attr.data-testid]="'format-option-' + format"
@@ -316,63 +332,97 @@
           </mat-select>
         </mat-form-field>
 
-        <mat-form-field appearance="outline" class="full-width">
-          <mat-label>{{
-            'publish.planEditor.bookTitleLabel' | transloco
-          }}</mat-label>
-          <input
-            matInput
-            id="publish-plan-title-input"
-            [value]="plan.metadata.title"
-            (input)="updateMetadata('title', $event)"
-            data-testid="book-title-input"
-            [attr.aria-label]="
-              'publish.planEditor.bookTitleAria' | transloco
-            " />
-        </mat-form-field>
+        @if (isNovel()) {
+          <mat-form-field appearance="outline">
+            <mat-label>{{
+              'publish.planEditor.novel.label' | transloco
+            }}</mat-label>
+            <mat-select
+              [disabled]="!projectState.canWrite()"
+              [value]="novel()?.element?.id"
+              (selectionChange)="updateNovel($event.value)"
+              data-testid="novel-select">
+              @for (option of novels(); track option.element.id) {
+                <mat-option [value]="option.element.id">{{
+                  option.element.name
+                }}</mat-option>
+              }
+            </mat-select>
+          </mat-form-field>
+          <div class="full-width novel-note">
+            <p>{{ 'publish.planEditor.novel.hint' | transloco }}</p>
+            @if (novel()) {
+              <button
+                mat-stroked-button
+                type="button"
+                (click)="openNovel()"
+                data-testid="open-novel">
+                <mat-icon>theater_comedy</mat-icon>
+                {{ 'publish.planEditor.novel.open' | transloco }}
+              </button>
+            }
+          </div>
+        } @else {
+          <mat-form-field appearance="outline" class="full-width">
+            <mat-label>{{
+              'publish.planEditor.bookTitleLabel' | transloco
+            }}</mat-label>
+            <input
+              matInput
+              id="publish-plan-title-input"
+              [value]="plan.metadata.title"
+              (input)="updateMetadata('title', $event)"
+              data-testid="book-title-input"
+              [attr.aria-label]="
+                'publish.planEditor.bookTitleAria' | transloco
+              " />
+          </mat-form-field>
 
-        <mat-form-field appearance="outline">
-          <mat-label>{{
-            'publish.planEditor.authorLabel' | transloco
-          }}</mat-label>
-          <input
-            matInput
-            id="publish-plan-author-input"
-            [value]="plan.metadata.author"
-            (input)="updateMetadata('author', $event)"
-            data-testid="author-input"
-            [attr.aria-label]="'publish.planEditor.authorAria' | transloco" />
-        </mat-form-field>
+          <mat-form-field appearance="outline">
+            <mat-label>{{
+              'publish.planEditor.authorLabel' | transloco
+            }}</mat-label>
+            <input
+              matInput
+              id="publish-plan-author-input"
+              [value]="plan.metadata.author"
+              (input)="updateMetadata('author', $event)"
+              data-testid="author-input"
+              [attr.aria-label]="'publish.planEditor.authorAria' | transloco" />
+          </mat-form-field>
 
-        <mat-form-field appearance="outline">
-          <mat-label>{{
-            'publish.planEditor.languageLabel' | transloco
-          }}</mat-label>
-          <input
-            matInput
-            id="publish-plan-language-input"
-            [value]="plan.metadata.language"
-            (input)="updateMetadata('language', $event)"
-            [attr.aria-label]="'publish.planEditor.languageAria' | transloco" />
-          <mat-hint>{{
-            'publish.planEditor.languageHint' | transloco
-          }}</mat-hint>
-        </mat-form-field>
+          <mat-form-field appearance="outline">
+            <mat-label>{{
+              'publish.planEditor.languageLabel' | transloco
+            }}</mat-label>
+            <input
+              matInput
+              id="publish-plan-language-input"
+              [value]="plan.metadata.language"
+              (input)="updateMetadata('language', $event)"
+              [attr.aria-label]="
+                'publish.planEditor.languageAria' | transloco
+              " />
+            <mat-hint>{{
+              'publish.planEditor.languageHint' | transloco
+            }}</mat-hint>
+          </mat-form-field>
 
-        <mat-form-field appearance="outline" class="full-width">
-          <mat-label>{{
-            'publish.planEditor.descriptionLabel' | transloco
-          }}</mat-label>
-          <textarea
-            matInput
-            [value]="plan.metadata.description ?? ''"
-            (input)="updateMetadata('description', $event)"
-            rows="3"
-            id="publish-plan-description-input"
-            [attr.aria-label]="
-              'publish.planEditor.descriptionAria' | transloco
-            "></textarea>
-        </mat-form-field>
+          <mat-form-field appearance="outline" class="full-width">
+            <mat-label>{{
+              'publish.planEditor.descriptionLabel' | transloco
+            }}</mat-label>
+            <textarea
+              matInput
+              [value]="plan.metadata.description ?? ''"
+              (input)="updateMetadata('description', $event)"
+              rows="3"
+              id="publish-plan-description-input"
+              [attr.aria-label]="
+                'publish.planEditor.descriptionAria' | transloco
+              "></textarea>
+          </mat-form-field>
+        }
       </div>
     }
   </fieldset>
@@ -955,7 +1005,7 @@
             color="primary"
             class="generate-button"
             (click)="generatePublication()"
-            [disabled]="!projectState.canWrite() || plan.items.length === 0"
+            [disabled]="!projectState.canWrite() || !hasContents()"
             data-testid="generate-button">
             <mat-icon>download</mat-icon>
             {{
@@ -964,9 +1014,14 @@
             }}
           </button>
         }
-        @if (plan.items.length === 0) {
+        @if (!hasContents()) {
           <p class="generate-hint" data-testid="generate-hint">
-            {{ 'publish.planEditor.generateHint' | transloco }}
+            {{
+              (isNovel()
+                ? 'publish.planEditor.novel.nothing'
+                : 'publish.planEditor.generateHint'
+              ) | transloco
+            }}
           </p>
         }
       </div>

@@ -17,7 +17,9 @@ import index from '../../../../public/assets/project-templates/index.json';
 import documents from '../../../../public/assets/project-templates/visual-novel-demo/documents.json';
 import elements from '../../../../public/assets/project-templates/visual-novel-demo/elements.json';
 import mediaFiles from '../../../../public/assets/project-templates/visual-novel-demo/media.json';
+import plans from '../../../../public/assets/project-templates/visual-novel-demo/publish-plans.json';
 import { extendedSchema } from '../../components/element-ref/extended-schema';
+import { PublishFormat } from '../../models/publish-plan';
 import { isConversation } from '../../models/scene-metadata';
 
 const ids = new Set(elements.map(e => e.id));
@@ -52,6 +54,14 @@ describe('visual-novel-demo template', () => {
       const doc = PMNode.fromJSON(extendedSchema, entry.content);
       expect(() => doc.check()).not.toThrow();
     }
+  });
+
+  it('has a plan that publishes the novel', () => {
+    expect(plans).toHaveLength(1);
+    expect(plans[0]).toMatchObject({
+      format: PublishFormat.VISUAL_NOVEL,
+      novelId: novel.id,
+    });
   });
 
   it('is made of conversations', () => {

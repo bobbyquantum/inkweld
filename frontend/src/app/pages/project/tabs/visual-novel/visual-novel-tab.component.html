@@ -59,17 +59,6 @@
       data-testid="novel-refresh">
       <mat-icon aria-hidden="true">refresh</mat-icon>
     </button>
-    <button
-      type="button"
-      class="novel-button is-primary"
-      [disabled]="exporting() || !store.config()?.chapters?.length"
-      (click)="export()"
-      data-testid="novel-export">
-      {{
-        (exporting() ? 'visualNovel.export.busy' : 'visualNovel.export.button')
-          | transloco
-      }}
-    </button>
   </div>
 
   @if (showsIssues() && issues().length > 0) {

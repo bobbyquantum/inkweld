@@ -1798,7 +1798,7 @@ registerTool({
     title: 'Get Publish Plans',
     annotations: READ_ONLY_TOOL,
     description:
-      'Get all saved publish/export plans for a project. Publish plans define how content is organized for export (EPUB, PDF, etc.).',
+      'Get all saved publish/export plans for a project. Publish plans define how content is organized for export (EPUB, PDF, etc.); one of format VISUAL_NOVEL publishes the VISUAL_NOVEL element in its novelId.',
     inputSchema: {
       type: 'object',
       properties: {

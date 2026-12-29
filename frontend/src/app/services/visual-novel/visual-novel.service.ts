@@ -8,6 +8,7 @@ import {
   parseTarget,
   readNovelConfig,
 } from '@inkweld/visual-novel';
+import { type PublishPlan } from '@models/publish-plan';
 import { isConversation } from '@models/scene-metadata';
 import { ProjectStateService } from '@services/project/project-state.service';
 
@@ -49,6 +50,16 @@ export class VisualNovelService {
 
   novel(elementId: string): ProjectNovel | undefined {
     return this.novels().find(({ element }) => element.id === elementId);
+  }
+
+  /**
+   * The novel a publish plan is for. One that names none, such as a plan
+   * written by an agent, is for the first.
+   */
+  novelOfPlan({
+    novelId,
+  }: Pick<PublishPlan, 'novelId'>): ProjectNovel | undefined {
+    return novelId ? this.novel(novelId) : this.novels()[0];
   }
 
   /** The novel a conversation is a chapter of: the first, if several. */

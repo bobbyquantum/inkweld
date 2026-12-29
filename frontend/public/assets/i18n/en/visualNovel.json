@@ -18,13 +18,10 @@
   "missing": "This visual novel no longer exists.",
   "refresh": "Read the chapters again",
   "export": {
-    "button": "Export HTML",
-    "busy": "Exporting…",
-    "done": "“{{name}}” is one file that opens in any browser.",
-    "doneBut": "“{{name}}” was exported.",
     "withoutText": "These chapters are not in it, because their text isn’t on this device: {{chapters}}.",
     "withoutPictures": "Pictures that could not be loaded: {{count}}.",
     "offline": "The newest text could not be fetched, so the chapters are as they are on this device.",
+    "kept": "A copy is kept under Publishing.",
     "failed": "The story could not be exported. Try again."
   },
   "issues": {

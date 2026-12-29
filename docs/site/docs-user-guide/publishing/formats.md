@@ -7,17 +7,18 @@ sidebar_position: 1
 
 # Export Formats
 
-Inkweld can export your writing in five formats: EPUB, PDF, HTML, Website, and Markdown.
+Inkweld can export your writing in six formats: EPUB, PDF, HTML, Website, Markdown, and Visual novel.
 
 ## Available Formats
 
-| Format       | Best For                               |
-| ------------ | -------------------------------------- |
-| **EPUB**     | E-readers, digital distribution        |
-| **PDF**      | Print, manuscripts, archival           |
-| **HTML**     | Web publishing, previewing             |
-| **Website**  | Hosting a book as a multi-page website |
-| **Markdown** | Backup, version control, migration     |
+| Format           | Best For                               |
+| ---------------- | -------------------------------------- |
+| **EPUB**         | E-readers, digital distribution        |
+| **PDF**          | Print, manuscripts, archival           |
+| **HTML**         | Web publishing, previewing             |
+| **Website**      | Hosting a book as a multi-page website |
+| **Markdown**     | Backup, version control, migration     |
+| **Visual novel** | Branching stories the reader plays     |
 
 ### EPUB
 
@@ -37,7 +38,7 @@ In the format picker this appears as **Website (Multi-Page HTML)**. It is a mult
 
 ### Visual novel
 
-Branching stories are exported from their own tab instead of a publish plan, as one HTML file the reader plays. See [Visual Novels](../writing/visual-novels#export).
+One HTML file that plays a branching story, with its pictures inside. The format is offered once the project has a visual novel. See [Visual novel plans](./publish-plans#visual-novel-plans) and [Visual Novels](../writing/visual-novels#publish).
 
 ### Markdown
 
@@ -58,7 +59,7 @@ When generation finishes, a dialog offers to download the file and, if you are c
 
 ## What's Included
 
-Each export includes:
+Each export of a book includes:
 
 - **Cover image** — Your project cover (if enabled). EPUB and Website always show it; PDF and single-file HTML need a Title Page or the edge-to-edge option; Markdown has no cover. See [Cover images](./customization#cover-images)
 - **Table of contents** — Generated from your content items (if the plan has a Table of contents item and it is not hidden)

@@ -1,6 +1,5 @@
 import { NO_ERRORS_SCHEMA } from '@angular/core';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
-import { MatSnackBar } from '@angular/material/snack-bar';
 import { ActivatedRoute, convertToParamMap } from '@angular/router';
 import { DocumentBreadcrumbsComponent } from '@components/document-breadcrumbs/document-breadcrumbs.component';
 import { TabPresenceIndicatorComponent } from '@components/tab-presence-indicator/tab-presence-indicator.component';
@@ -16,10 +15,7 @@ import {
   ProjectSyncService,
   type SyncResult,
 } from '@services/publish/project-sync.service';
-import {
-  type ExportedNovel,
-  NovelExportService,
-} from '@services/visual-novel/novel-export.service';
+import { NovelExportService } from '@services/visual-novel/novel-export.service';
 import { NovelPicturesService } from '@services/visual-novel/novel-pictures.service';
 import { VisualNovelService } from '@services/visual-novel/visual-novel.service';
 import { WorldbuildingService } from '@services/worldbuilding/worldbuilding.service';
@@ -82,7 +78,6 @@ describe('VisualNovelTabComponent', () => {
   let dialogs: MockProxy<DialogGatewayService>;
   let navigation: MockProxy<ElementNavigationService>;
   let presence: MockProxy<PresenceService>;
-  let snackBar: MockProxy<MatSnackBar>;
   let sync: MockProxy<ProjectSyncService>;
 
   const element = () => fixture.nativeElement as HTMLElement;
@@ -163,7 +158,6 @@ describe('VisualNovelTabComponent', () => {
     dialogs = mock<DialogGatewayService>();
     navigation = mock<ElementNavigationService>();
     presence = mock<PresenceService>();
-    snackBar = mock<MatSnackBar>();
     sync = mock<ProjectSyncService>();
     sync.syncDocuments.mockResolvedValue(SYNCED);
     const worldbuilding = mock<WorldbuildingService>();
@@ -188,7 +182,6 @@ describe('VisualNovelTabComponent', () => {
         { provide: NovelExportService, useValue: exporter },
         { provide: DialogGatewayService, useValue: dialogs },
         { provide: PresenceService, useValue: presence },
-        { provide: MatSnackBar, useValue: snackBar },
         { provide: LoggerService, useValue: mock<LoggerService>() },
         { provide: ActivatedRoute, useValue: { paramMap: params } },
       ],
@@ -383,65 +376,10 @@ describe('VisualNovelTabComponent', () => {
     it('has no complaints about a story that is not begun', async () => {
       await open({ chapters: [] });
       expect(all('novel-issues-toggle')).toHaveLength(0);
-      expect(get<HTMLButtonElement>('novel-export').disabled).toBe(true);
       await click('novel-view-play');
       expect(all('novel-play-empty')).toHaveLength(1);
       await click('novel-view-cast');
       expect(all('novel-cast-member')).toHaveLength(0);
-    });
-  });
-
-  describe('exporting', () => {
-    const exported = (part: Partial<ExportedNovel>) =>
-      ({
-        file: new File([''], 'harbour.html'),
-        missingPictures: [],
-        novel: { issues: [] },
-        warnings: [],
-        ...part,
-      }) as unknown as ExportedNovel;
-    const said = () => snackBar.open.mock.lastCall?.[0] ?? '';
-
-    it('says what came of it', async () => {
-      await open();
-      exporter.export.mockResolvedValue(exported({}));
-      await click('novel-export');
-      expect(said()).toContain('harbour.html');
-      const whenFine = said();
-
-      exporter.export.mockResolvedValue(exported({ warnings: ['Arrival'] }));
-      await click('novel-export');
-      expect(said()).not.toBe(whenFine);
-
-      exporter.export.mockResolvedValue(
-        exported({ missingPictures: ['media://a', 'media://b'] })
-      );
-      await click('novel-export');
-      expect(said()).toContain('2');
-
-      // Everything that is not as it should be, not only the first thing.
-      exporter.export.mockResolvedValue(
-        exported({
-          missingPictures: ['media://a'],
-          warnings: ['offline'],
-          novel: {
-            issues: [
-              { code: 'missingChapter', chapterId: 'c2', detail: 'Morning' },
-              { code: 'missingChapter', chapterId: 'gone', detail: '' },
-            ],
-          } as unknown as ExportedNovel['novel'],
-        })
-      );
-      await click('novel-export');
-      expect(said()).toMatch(/Morning\..*loaded: 1.*newest text/);
-    });
-
-    it('owns up to a failure and can be tried again', async () => {
-      await open();
-      exporter.export.mockRejectedValue(new Error('disk full'));
-      await click('novel-export');
-      expect(snackBar.open).toHaveBeenCalledOnce();
-      expect(get<HTMLButtonElement>('novel-export').disabled).toBe(false);
     });
   });
 

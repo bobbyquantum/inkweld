@@ -2,8 +2,11 @@ import { provideZonelessChangeDetection, signal } from '@angular/core';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { Router } from '@angular/router';
+import { type Element } from '@inkweld/index';
 import {
   createDefaultPublishPlan,
+  createNovelPublishPlan,
+  PublishFormat,
   type PublishPlan,
 } from '@models/publish-plan';
 import { DialogGatewayService } from '@services/core/dialog-gateway.service';
@@ -13,6 +16,7 @@ import { UnifiedUserService } from '@services/user/unified-user.service';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { translocoTestProvider } from '../../../../../testing/transloco-test-provider';
+import { novelWith } from '../../../../../testing/visual-novel-testing';
 import { PublishPlansListTabComponent } from './publish-plans-list-tab.component';
 
 describe('PublishPlansListTabComponent', () => {
@@ -23,6 +27,7 @@ describe('PublishPlansListTabComponent', () => {
   const mockProjectState = {
     canWrite: signal(true),
     publishPlans: signal<PublishPlan[]>([]),
+    elements: signal<Element[]>([]),
     project: signal<unknown>({
       title: 'Test',
       username: 'user',
@@ -80,6 +85,50 @@ describe('PublishPlansListTabComponent', () => {
       '[data-testid="publish-plan-card"]'
     );
     expect(cards).toHaveLength(1);
+  });
+
+  it('names the visual novel of a plan instead of counting items', () => {
+    const novel = novelWith({});
+    mockProjectState.elements.set([novel]);
+    mockProjectState.publishPlans.set([createNovelPublishPlan(novel, 'Mira')]);
+    fixture.detectChanges();
+    const shown = () =>
+      (fixture.nativeElement as HTMLElement)
+        .querySelector('[data-testid="plan-novel"]')
+        ?.textContent?.trim();
+    expect(shown()).toBe('The Harbour');
+
+    mockProjectState.elements.set([]);
+    fixture.detectChanges();
+    expect(shown()).toBe('No visual novel');
+  });
+
+  it('offers a plan for a visual novel that has none', () => {
+    const novel = novelWith({});
+    mockProjectState.elements.set([novel]);
+    fixture.detectChanges();
+    const offer = () =>
+      (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>(
+        '[data-testid="create-novel-plan-button"]'
+      );
+    offer()!.click();
+    const plan = mockProjectState.createPublishPlan.mock
+      .lastCall?.[0] as PublishPlan;
+    expect(plan).toMatchObject({
+      name: 'The Harbour',
+      format: PublishFormat.VISUAL_NOVEL,
+      novelId: 'novel',
+    });
+    expect(mockProjectState.openPublishPlan).toHaveBeenCalledWith(plan);
+
+    mockProjectState.publishPlans.set([plan]);
+    fixture.detectChanges();
+    expect(offer()).toBeNull();
+
+    mockProjectState.publishPlans.set([]);
+    mockProjectState.canWrite.set(false);
+    fixture.detectChanges();
+    expect(offer()).toBeNull();
   });
 
   it('should show empty state when no plans', () => {

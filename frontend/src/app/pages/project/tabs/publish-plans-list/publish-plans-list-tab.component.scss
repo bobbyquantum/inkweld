@@ -225,6 +225,13 @@
   font-size: 0.9rem;
 }
 
+.novel-offers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 20px;
+}
+
 .empty-state {
   display: flex;
   flex-direction: column;

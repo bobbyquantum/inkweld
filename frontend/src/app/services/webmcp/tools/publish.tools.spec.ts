@@ -11,6 +11,7 @@ import { ProjectStateService } from '@services/project/project-state.service';
 import { PublishService } from '@services/publish/publish.service';
 import { PublishPlanService } from '@services/publish/publish-plan.service';
 import { UnifiedUserService } from '@services/user/unified-user.service';
+import { VisualNovelService } from '@services/visual-novel/visual-novel.service';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -36,6 +37,7 @@ describe('publish tools', () => {
       element('part1', 'Part One', ElementType.Folder),
       element('ch1', 'Chapter One', ElementType.Item, 1),
       element('map', 'Map', ElementType.Canvas),
+      element('story', 'The Harbour', ElementType.VisualNovel),
     ]);
     const existing = createDefaultPublishPlan('The Novel', 'Alice');
     existing.id = 'plan-1';
@@ -74,6 +76,7 @@ describe('publish tools', () => {
         { provide: ProjectStateService, useValue: state },
         { provide: ElementTreeService, useClass: ElementTreeService },
         { provide: PublishPlanService, useValue: planService },
+        { provide: VisualNovelService, useClass: VisualNovelService },
         { provide: PublishService, useValue: { publish } },
         { provide: Router, useValue: { navigate } },
         {
@@ -119,6 +122,24 @@ describe('publish tools', () => {
     expect(
       data.items.map((i: { includeChildren: boolean }) => i.includeChildren)
     ).toEqual([true, false]);
+  });
+
+  it('creates a plan for one visual novel', async () => {
+    const create = (elementIds: string[]) =>
+      callTool(tools, 'create_publish_plan', {
+        name: 'Play',
+        format: 'VISUAL_NOVEL',
+        elementIds,
+      });
+    const { data } = await create(['story']);
+    expect(data).toMatchObject({
+      format: 'VISUAL_NOVEL',
+      visualNovel: { elementId: 'story', name: 'The Harbour' },
+    });
+    expect(plans.at(-1)).toMatchObject({ novelId: 'story', items: [] });
+
+    expect((await create(['story', 'ch1'])).error).toContain('only its id');
+    expect((await create(['ch1'])).error).toBeTruthy();
   });
 
   it('only lists text elements in a plan', async () => {

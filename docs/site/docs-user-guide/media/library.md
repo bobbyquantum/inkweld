@@ -37,7 +37,7 @@ Images are added to the library automatically when you:
 - **Paste or drop images** into the editor — saved automatically
 - **Set a [project cover](./covers)**
 - **Generate images with AI** (if configured)
-- **Export your project** as EPUB, PDF, HTML, or Markdown, or export a [visual novel](../writing/visual-novels#export)
+- **Export your project** as EPUB, PDF, HTML, or Markdown, or as a [visual novel](../writing/visual-novels#publish)
 - **Upload directly** using the **+** (Add media) button in the header. If AI image generation is available, choose **Upload Image** next
 
 When the library is empty, you'll see a placeholder card explaining what kinds of media appear here.

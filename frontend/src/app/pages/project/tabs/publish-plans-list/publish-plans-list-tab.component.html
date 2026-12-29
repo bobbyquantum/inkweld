@@ -21,6 +21,23 @@
     }
   </header>
 
+  @if (novelsWithoutPlan().length > 0) {
+    <div class="novel-offers">
+      @for (novel of novelsWithoutPlan(); track novel.id) {
+        <button
+          mat-stroked-button
+          type="button"
+          (click)="createPublishPlan(novel)"
+          data-testid="create-novel-plan-button">
+          <mat-icon>theater_comedy</mat-icon>
+          {{
+            'publish.plansList.newNovelPlan' | transloco: { name: novel.name }
+          }}
+        </button>
+      }
+    </div>
+  }
+
   @if (plans().length > 0) {
     <div class="plans-grid" data-testid="publish-plans-grid">
       @for (plan of plans(); track plan.id) {
@@ -48,12 +65,16 @@
                 <span class="format-chip">{{
                   formatFormatName(plan.format)
                 }}</span>
-                <span>{{
-                  (plan.items.length === 1
-                    ? 'publish.plansList.itemsCount'
-                    : 'publish.plansList.itemsCountPlural'
-                  ) | transloco: { count: plan.items.length }
-                }}</span>
+                @if (novelName(plan); as name) {
+                  <span data-testid="plan-novel">{{ name }}</span>
+                } @else {
+                  <span>{{
+                    (plan.items.length === 1
+                      ? 'publish.plansList.itemsCount'
+                      : 'publish.plansList.itemsCountPlural'
+                    ) | transloco: { count: plan.items.length }
+                  }}</span>
+                }
                 <span class="meta-dot">·</span>
                 @if (lastPublished(plan.id); as last) {
                   <span

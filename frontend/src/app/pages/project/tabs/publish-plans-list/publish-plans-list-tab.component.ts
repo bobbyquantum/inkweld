@@ -17,6 +17,7 @@ import { TooltipAriaLabelDirective } from '@directives/tooltip-aria-label.direct
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import {
   createDefaultPublishPlan,
+  createNovelPublishPlan,
   defaultAuthorName,
   PublishFormat,
   type PublishPlan,
@@ -28,6 +29,7 @@ import { PublicProjectContextService } from '@services/core/public-project-conte
 import { ProjectStateService } from '@services/project/project-state.service';
 import { PublishedFilesService } from '@services/publish/published-files.service';
 import { UnifiedUserService } from '@services/user/unified-user.service';
+import { VisualNovelService } from '@services/visual-novel/visual-novel.service';
 import { projectRouteCommands } from '@utils/tab-route';
 
 import { FileSizePipe } from '../../../../pipes/file-size.pipe';
@@ -56,9 +58,24 @@ export class PublishPlansListTabComponent {
   private readonly dialogGateway = inject(DialogGatewayService);
   private readonly publishedFilesService = inject(PublishedFilesService);
   private readonly transloco = inject(TranslocoService);
+  private readonly visualNovels = inject(VisualNovelService);
 
   /** All publish plans */
   protected plans = computed(() => this.projectState.publishPlans());
+
+  /** Visual novels that no plan publishes yet, for those who can add one. */
+  protected readonly novelsWithoutPlan = computed(() => {
+    if (!this.projectState.canWrite()) return [];
+    const planned = new Set(
+      this.plans()
+        .filter(({ format }) => format === PublishFormat.VISUAL_NOVEL)
+        .map(plan => this.visualNovels.novelOfPlan(plan)?.element.id)
+    );
+    return this.visualNovels
+      .novels()
+      .map(({ element }) => element)
+      .filter(({ id }) => !planned.has(id));
+  });
 
   /** The project's published files, as last loaded */
   private readonly publishedFiles = signal<PublishedFile[]>([]);
@@ -137,18 +154,19 @@ export class PublishPlansListTabComponent {
     return grouped;
   }
 
-  createPublishPlan(): void {
+  /** Make a plan for a book, or for the visual novel that is given. */
+  createPublishPlan(novel?: { id: string; name: string }): void {
     if (!this.projectState.canWrite()) return;
     const project = this.projectState.project();
     if (!project) return;
 
-    const plan = createDefaultPublishPlan(
-      project.title ?? 'Untitled',
-      defaultAuthorName(
-        this.userService.currentUser(),
-        project.username ?? 'Unknown Author'
-      )
+    const author = defaultAuthorName(
+      this.userService.currentUser(),
+      project.username ?? 'Unknown Author'
     );
+    const plan = novel
+      ? createNovelPublishPlan(novel, author)
+      : createDefaultPublishPlan(project.title ?? 'Untitled', author);
     plan.name = uniquePlanName(plan.name, this.projectState.publishPlans());
     this.projectState.createPublishPlan(plan);
     this.openPublishPlan(plan);
@@ -207,6 +225,15 @@ export class PublishPlansListTabComponent {
     return this.getHistoryForPlan(planId)[0] ?? null;
   }
 
+  /** The visual novel that a plan publishes; null for a plan of a book. */
+  protected novelName(plan: PublishPlan): string | null {
+    if (plan.format !== PublishFormat.VISUAL_NOVEL) return null;
+    return (
+      this.visualNovels.novelOfPlan(plan)?.element.name ??
+      this.transloco.translate('publish.plansList.noNovel')
+    );
+  }
+
   /** Material icon representing an output format */
   getFormatIcon(format: string): string {
     switch (format as PublishFormat) {
@@ -218,6 +245,8 @@ export class PublishPlansListTabComponent {
         return 'code';
       case PublishFormat.HTML_SITE:
         return 'web';
+      case PublishFormat.VISUAL_NOVEL:
+        return 'theater_comedy';
       case PublishFormat.MARKDOWN:
         return 'description';
       default:
@@ -241,6 +270,7 @@ export class PublishPlansListTabComponent {
       [PublishFormat.PDF_SIMPLE]: 'PDF',
       [PublishFormat.HTML]: 'HTML',
       [PublishFormat.HTML_SITE]: 'Website',
+      [PublishFormat.VISUAL_NOVEL]: 'Visual novel',
       [PublishFormat.MARKDOWN]: 'Markdown',
     };
     return names[format] || format;

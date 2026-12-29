@@ -11,14 +11,16 @@
     "deletePlanName": "Delete {{name}}",
     "noHistory": "No publish history yet",
     "noPlans": "No publish plans yet",
-    "noPlansHint": "Create a plan to export your project as EPUB, PDF, HTML, or Markdown.",
+    "noPlansHint": "Create a plan to export your project as EPUB, PDF, HTML, or Markdown, or as a visual novel to play.",
     "createFirstPlan": "Create Your First Plan",
     "deleteDialogTitle": "Delete Publish Plan",
     "deleteDialogMessage": "Are you sure you want to delete \"{{name}}\"?",
     "deletedSnackbar": "Deleted \"{{name}}\"",
     "subtitle": "Assemble documents into an EPUB, PDF, website, or Markdown export.",
     "lastPublished": "Last published {{date}}",
-    "neverPublished": "Not published yet"
+    "neverPublished": "Not published yet",
+    "noNovel": "No visual novel",
+    "newNovelPlan": "New plan for “{{name}}”"
   },
   "planEditor": {
     "planName": "Plan name",
@@ -143,6 +145,12 @@
       "documentsOne": "1 document",
       "entriesOne": "1 entry",
       "wordsHint": "Words in the plan's documents. The title page, table of contents and worldbuilding entries are not included, so the Preview tab total can be slightly higher."
+    },
+    "novel": {
+      "label": "Visual novel",
+      "hint": "The chapters, title, author, cover and look are set in the visual novel itself. The file has the story, its pictures and the player inside, and opens in any browser.",
+      "open": "Open the visual novel",
+      "nothing": "Choose a visual novel that has at least one chapter."
     }
   },
   "preview": {

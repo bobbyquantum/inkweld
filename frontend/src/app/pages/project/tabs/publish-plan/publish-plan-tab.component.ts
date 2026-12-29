@@ -64,6 +64,7 @@ import {
 } from '@models/publish-style';
 import { type PublishedFile } from '@models/published-file';
 import { DialogGatewayService } from '@services/core/dialog-gateway.service';
+import { ElementNavigationService } from '@services/project/element-navigation.service';
 import { ProjectStateService } from '@services/project/project-state.service';
 import {
   defaultMatterTitle,
@@ -88,11 +89,13 @@ import {
 } from '@services/publish/publish-plan-stats.service';
 import { PublishedFilesService } from '@services/publish/published-files.service';
 import { typographyLanguageFor } from '@services/publish/typography';
+import { VisualNovelService } from '@services/visual-novel/visual-novel.service';
 import { WorldbuildingService } from '@services/worldbuilding/worldbuilding.service';
 import { isWorldbuildingType } from '@utils/worldbuilding.utils';
 import { firstValueFrom, type Subscription } from 'rxjs';
 
 import { FileSizePipe } from '../../../../pipes/file-size.pipe';
+import { NovelPreviewComponent } from './novel-preview/novel-preview.component';
 
 type PlanSection =
   'metadata' | 'contents' | 'formatting' | 'publish' | 'preview';
@@ -118,6 +121,7 @@ type PlanSection =
     MatMenuModule,
     MatSelectModule,
     MatTooltipModule,
+    NovelPreviewComponent,
     ProjectCoverComponent,
     RouterLink,
     PublishPreviewComponent,
@@ -140,6 +144,8 @@ export class PublishPlanTabComponent implements OnInit, OnDestroy {
   private readonly transloco = inject(TranslocoService);
   private readonly statsService = inject(PublishPlanStatsService);
   private readonly dialogGateway = inject(DialogGatewayService);
+  private readonly navigation = inject(ElementNavigationService);
+  private readonly visualNovels = inject(VisualNovelService);
   private paramSubscription: Subscription | null = null;
   private readonly resizeCleanup: (() => void) | null = null;
 
@@ -176,8 +182,42 @@ export class PublishPlanTabComponent implements OnInit, OnDestroy {
   /** Whether to use sidenav layout (desktop) or accordion (mobile) */
   protected useSidenav = signal(true);
 
+  protected readonly novels = this.visualNovels.novels;
+
+  /** Whether the plan publishes a visual novel instead of a book. */
+  protected readonly isNovel = computed(
+    () => this.plan()?.format === PublishFormat.VISUAL_NOVEL
+  );
+
+  /** The visual novel that the plan publishes, unless it was deleted. */
+  protected readonly novel = computed(() => {
+    const plan = this.plan();
+    return plan && this.isNovel()
+      ? this.visualNovels.novelOfPlan(plan)
+      : undefined;
+  });
+
+  /** Whether there is anything in the plan to publish. */
+  protected readonly hasContents = computed(() =>
+    this.isNovel()
+      ? !!this.novel()?.config.chapters.length
+      : !!this.plan()?.items.length
+  );
+
+  /**
+   * The sections of this plan. A visual novel has its chapters and its look in
+   * its own settings.
+   */
+  protected readonly sections = computed(() =>
+    this.isNovel()
+      ? this.allSections.filter(
+          ({ key }) => key !== 'contents' && key !== 'formatting'
+        )
+      : this.allSections
+  );
+
   /** Sidenav navigation items */
-  protected readonly sections: {
+  private readonly allSections: {
     key: PlanSection;
     icon: string;
     labelKey: string;
@@ -231,8 +271,15 @@ export class PublishPlanTabComponent implements OnInit, OnDestroy {
   /** Whether preview was auto-loaded */
   private previewAutoLoaded = false;
 
-  /** Available formats */
-  protected readonly formats = Object.values(PublishFormat);
+  /** Available formats. Only a project with a visual novel can publish one. */
+  protected readonly formats = computed(() =>
+    Object.values(PublishFormat).filter(
+      format =>
+        format !== PublishFormat.VISUAL_NOVEL ||
+        this.isNovel() ||
+        this.novels().length > 0
+    )
+  );
   protected readonly chapterNumberings = Object.values(ChapterNumbering);
   protected readonly chapterHeadingStyles = Object.values(ChapterHeadingStyle);
   /** Numeral formats offered for number-based chapter headings. */
@@ -315,6 +362,14 @@ export class PublishPlanTabComponent implements OnInit, OnDestroy {
       if (stale.length === 0) return;
       for (const id of stale) this.recounted.add(id);
       untracked(() => this.statsService.recount(stale));
+    });
+
+    // Another device can turn the plan into one without the open section.
+    effect(() => {
+      const open = this.selectedSection();
+      if (!this.sections().some(({ key }) => key === open)) {
+        this.selectedSection.set('metadata');
+      }
     });
 
     // Reactively load published files when project becomes available (handles refresh)
@@ -429,14 +484,29 @@ export class PublishPlanTabComponent implements OnInit, OnDestroy {
     const plan = this.plan();
     if (!plan) return;
     const format = (event.target as HTMLSelectElement).value as PublishFormat;
-    this.updatePlan({ format });
+    this.updateFormatSelect({ value: format });
   }
 
   /** Handle mat-select format change */
   updateFormatSelect(event: { value: PublishFormat }): void {
     const plan = this.plan();
     if (!plan) return;
-    this.updatePlan({ format: event.value });
+    const { value: format } = event;
+    // Say which novel, so that adding another one doesn't change the plan.
+    const novelId =
+      format === PublishFormat.VISUAL_NOVEL
+        ? this.visualNovels.novelOfPlan(plan)?.element.id
+        : undefined;
+    this.updatePlan({ format, ...(novelId ? { novelId } : {}) });
+  }
+
+  protected updateNovel(novelId: string): void {
+    this.updatePlan({ novelId });
+  }
+
+  protected openNovel(): void {
+    const novel = this.novel();
+    if (novel) this.navigation.openElement(novel.element);
   }
 
   // ─────────────────────────────────────────────────────────────────────────────
@@ -924,6 +994,7 @@ export class PublishPlanTabComponent implements OnInit, OnDestroy {
       [PublishFormat.PDF_SIMPLE]: 'PDF',
       [PublishFormat.HTML]: 'HTML',
       [PublishFormat.HTML_SITE]: 'Website',
+      [PublishFormat.VISUAL_NOVEL]: 'Novel',
       [PublishFormat.MARKDOWN]: 'Markdown',
     };
     return names[format] || format;
@@ -970,6 +1041,7 @@ export class PublishPlanTabComponent implements OnInit, OnDestroy {
       [PublishFormat.PDF_SIMPLE]: 'PDF',
       [PublishFormat.HTML]: 'HTML (Single Page)',
       [PublishFormat.HTML_SITE]: 'Website (Multi-Page HTML)',
+      [PublishFormat.VISUAL_NOVEL]: 'Visual Novel (Playable HTML)',
       [PublishFormat.MARKDOWN]: 'Markdown',
     };
     return names[format] || format;
@@ -1060,6 +1132,8 @@ export class PublishPlanTabComponent implements OnInit, OnDestroy {
         return 'code';
       case PublishFormat.HTML_SITE:
         return 'web';
+      case PublishFormat.VISUAL_NOVEL:
+        return 'theater_comedy';
       case PublishFormat.MARKDOWN:
         return 'description';
       default:
@@ -1073,7 +1147,7 @@ export class PublishPlanTabComponent implements OnInit, OnDestroy {
   async generatePublication(): Promise<void> {
     if (!this.projectState.canWrite()) return;
     const plan = this.plan();
-    if (!plan || plan.items.length === 0) return;
+    if (!plan || !this.hasContents()) return;
 
     // Prevent double-click
     if (this.isGenerating()) return;
