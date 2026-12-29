@@ -185,7 +185,7 @@ differently by each format:
 
 | Format   | Merged cells                                                                                                      |
 | -------- | ----------------------------------------------------------------------------------------------------------------- |
-| PDF      | Cells merged across columns are kept                                                                              |
+| PDF      | Merges across columns and rows are kept                                                                           |
 | EPUB     | Merges across columns and rows are kept                                                                           |
 | Markdown | Markdown tables cannot merge cells, so the text stays in the first cell and the columns it spanned are left empty |
 | HTML     | The merge is not written out, so a merged cell takes up a single column                                           |

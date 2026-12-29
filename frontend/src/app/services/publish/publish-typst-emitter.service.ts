@@ -35,9 +35,9 @@ const PAGE_TYPST: Record<PageStyle['size'], PageDims> = {
  *
  * - Sets `#set page(...)` from the page style.
  * - Sets `#set text(...)` from the base text style.
- * - Defines helper functions (`#let doc-paragraph`, `doc-heading`,
- *   `doc-blockquote`, `chapter-title`, `scene-break`, `wb-entry`,
- *   `wb-field`, ...) used by the PDF generator when emitting markup.
+ * - Defines helper functions (`#let doc-heading-1`, `doc-blockquote`,
+ *   `doc-picture`, `chapter-title`, `scene-break`, `wb-entry`, `wb-field`,
+ *   ...) used by the PDF generator when emitting markup.
  *
  * Generators concatenate the preamble with the document body produced via
  * the helper functions.
@@ -87,12 +87,13 @@ export class PublishTypstEmitterService {
     ) {
       const key = `heading${lvl}` as DocNodeKey;
       const r = this.resolver.resolveNode(styles, key);
-      const headingBody = wrapAlignTransform(
-        r.text,
-        `[#text(${typstTextArgs(r.text)})[#body]]`
-      );
+      const headingText = `text(${typstTextArgs(r.text)}, body)`;
+      const headingBody =
+        r.text.transform === 'uppercase'
+          ? `upper(${headingText})`
+          : headingText;
       headingHelpers.push(
-        `#let doc-heading-${lvl}(body) = block(sticky: true, above: ${r.box?.marginTop ?? 12}pt, below: ${r.box?.marginBottom ?? 6}pt)[#${headingBody}]`
+        `#let doc-heading-${lvl}(side: ${typstAlign(r.text.align) ?? 'start'}, body) = block(sticky: true, width: 100%, above: ${r.box?.marginTop ?? 12}pt, below: ${r.box?.marginBottom ?? 6}pt, align(side, par(justify: false, ${headingBody})))`
       );
     }
 
@@ -148,8 +149,25 @@ ${paperLine}
   first-line-indent: (amount: ${indent}em, all: false),
   justify: ${base.align === 'justify' ? 'true' : 'false'},
 )`,
+      // The quotation marks of a text are curled before it gets here, in the
+      // book's language, unless the writer wants them as typed.
+      `#set smartquote(enabled: false)`,
+      // Every font of the app has these signs.
+      `#set list(marker: ([•], [–]))`,
+      // A cell is too narrow to stretch its lines to the same width.
+      `#show table: set par(justify: false, first-line-indent: 0pt)`,
       ...headingHelpers,
-      `#let doc-paragraph(body) = par[#body]`,
+      // A line that the writer set to one side with the toolbar.
+      `#let doc-aligned(side, body) = align(side, par(justify: false, ..if side != left { (first-line-indent: 0pt) }, body))`,
+      // Empty lines that the writer left between two paragraphs.
+      `#let empty-lines(count) = context v(count * (measure[X].height + par.leading.to-absolute()) + par.spacing.to-absolute(), weak: true)`,
+      // A picture is never wider than `most` of the text around it. Without
+      // `contain`, Typst crops one that is taller than the page.
+      `#let doc-picture(path, width: none, most: 100%, side: center, alt: none, caption: none) = align(side, block(above: 10pt, below: 10pt, breakable: false, layout(size => {
+  let room = most * size.width
+  image(path, width: if width == none { room } else { calc.min(width, room) }, fit: "contain", alt: alt)
+  if caption != none { block(above: 4pt, text(size: 0.85em, style: "italic", caption)) }
+})))`,
       `#let doc-blockquote(body) = block(inset: (left: ${bq.box?.marginLeft ?? 24}pt, right: ${bq.box?.marginRight ?? 24}pt), above: ${bq.box?.marginTop ?? 10}pt, below: ${bq.box?.marginBottom ?? 10}pt)[#text(${typstTextArgs(bq.text)})[#body]]`,
       `#let doc-code-block(body) = block(fill: ${typstColor(cb.box?.background ?? '#f5f5f5')}, inset: ${cb.box?.paddingLeft ?? 12}pt, above: ${cb.box?.marginTop ?? 10}pt, below: ${cb.box?.marginBottom ?? 10}pt, radius: ${cb.box?.borderRadius ?? 4}pt)[#text(${typstTextArgs(cb.text)})[#raw(body)]]`,
       // An invisible heading puts each chapter in the table of contents

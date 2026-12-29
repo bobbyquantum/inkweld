@@ -66,12 +66,17 @@ Each export includes:
 Tables export to every format. Merged cells are the one thing that does not
 survive everywhere:
 
-- **EPUB** keeps merges across columns and rows
-- **PDF** keeps merges across columns
+- **EPUB** and **PDF** keep merges across columns and rows
 - **Markdown** cannot merge cells, so the text stays in the first cell and the columns it spanned are left empty
 - **HTML and Website** do not write the merge out, so a merged cell takes up a single column
 
-Column alignment is kept in EPUB, HTML, Website and Markdown; PDF ignores cell alignment. Merges across rows are only kept in EPUB.
+Column alignment is kept in every format.
+
+### Images in a PDF
+
+An image that you have resized in the document is printed at that size, with 96 pixels to the inch. Any other image is printed at its own size, but never wider than the text. Square and upright images get less than the whole width, so that they fit on a page.
+
+A small image, such as an ornament, stays in its line of text. A larger one stands on its own, between the text before it and the text after it.
 
 ## Client-Side Generation
 

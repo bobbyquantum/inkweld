@@ -45,6 +45,22 @@ readers. Pure helpers live in `epub-utils.ts`. Rules that are easy to break:
 - Element references are written with an `inkweld-element:` sentinel href and
   rewritten to the target chapter file (or unlinked) in `resolveElementRefs`.
 
+## PDF output
+
+`typst-document.ts` turns a document into Typst markup, one writer for each kind
+of block. How a block looks is decided by `PublishTypstEmitterService`, which
+defines the functions that the writers call (`doc-heading-N`, `doc-aligned`,
+`doc-picture` and so on).
+
+- **One mistake in the markup stops the whole book.** Text goes through
+  `escapeTypst`, a string for a function through `typstString`
+  (`typst-text.ts`). Never put either into the markup as it is.
+- A call inside a line ends with `;`. Without it, Typst takes a bracket in the
+  text behind it for another argument.
+- Documents can be broken: a merged cell may reach over the edge of its table,
+  and a block may be of a kind that isn't known here. Give each a form that
+  Typst accepts, and leave no text out.
+
 ## Images
 
 A photo carries what the camera wrote in it, such as where it was taken, and an

@@ -1004,3 +1004,21 @@ export async function openCharacterTemplate(page: Page): Promise<void> {
     .click();
   await expect(page.getByTestId('template-editor-page')).toBeVisible();
 }
+
+/**
+ * Paste what another program put on the clipboard. The browser cleans the HTML
+ * that a page puts there itself, so Word's can't get in that way.
+ */
+export async function pasteHtml(chapter: Locator, html: string): Promise<void> {
+  await chapter.evaluate((element, copied) => {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData('text/html', copied);
+    element.dispatchEvent(
+      new ClipboardEvent('paste', {
+        clipboardData,
+        bubbles: true,
+        cancelable: true,
+      })
+    );
+  }, html);
+}

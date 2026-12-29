@@ -132,8 +132,8 @@ describe('PdfGeneratorService', () => {
     documentServiceMock = {
       getDocumentContent: vi.fn().mockResolvedValue([
         {
-          nodeName: 'paragraph',
-          children: ['Sample document text content.'],
+          type: 'paragraph',
+          content: [{ type: 'text', text: 'Sample document text content.' }],
         },
       ]),
     };
@@ -216,47 +216,6 @@ describe('PdfGeneratorService', () => {
     expect(logged).toBeDefined();
     return logged!.slice(prefix.length);
   }
-
-  describe('escapeTypst', () => {
-    const escape = (text: string): string =>
-      (service as unknown as { escapeTypst(t: string): string }).escapeTypst(
-        text
-      );
-
-    it('escapes comment openers so text cannot comment out markup', () => {
-      expect(escape('and/or//later /* x */')).toBe(
-        String.raw`and\/or\/\/later \/\* x \*\/`
-      );
-    });
-
-    it('escapes labels, no-break spaces and line-start markup', () => {
-      expect(escape('<label> a~b')).toBe(String.raw`\<label\> a\~b`);
-      expect(escape('= Heading\n- item\n  + more')).toBe(
-        '\\= Heading\n\\- item\n  \\+ more'
-      );
-    });
-  });
-
-  describe('inline code', () => {
-    const marked = (node: unknown): string =>
-      (
-        service as unknown as {
-          extractMarkedTypstText(n: unknown): string;
-        }
-      ).extractMarkedTypstText(node);
-
-    it('emits code as a raw string so markup escapes do not show', () => {
-      expect(marked({ text: 'a/b <x> `y` "z"', marks: ['code'] })).toBe(
-        '#raw("a/b <x> `y` \\"z\\"");'
-      );
-    });
-
-    it('keeps other marks around inline code', () => {
-      expect(marked({ text: 'x*y', marks: ['code', 'bold'] })).toBe(
-        '#strong[#raw("x*y");];'
-      );
-    });
-  });
 
   describe('cancel', () => {
     it('should update progress to idle with cancelled message', () => {
@@ -453,153 +412,6 @@ describe('PdfGeneratorService', () => {
     });
   });
 
-  describe('table rendering', () => {
-    /** Run a plan through the generator and return the Typst markup it produced. */
-    async function markupFor(content: unknown[]): Promise<string> {
-      documentServiceMock.getDocumentContent.mockResolvedValue(content);
-
-      const planWithElement: PublishPlan = {
-        ...mockPlan,
-        items: [
-          {
-            id: 'item-1',
-            type: PublishPlanItemType.Element,
-            elementId: 'doc-1',
-            includeChildren: false,
-            isChapter: true,
-          },
-        ],
-      };
-
-      const result = await service.generatePdf(planWithElement);
-      expect(result.success).toBe(true);
-
-      // Read the markup from the per-test logger rather than the $typst.pdf
-      // mock: with isolate:false the service module can hold a $typst object
-      // from an earlier spec file, so the mock patched here may never be called.
-      const prefix = 'Compiling Typst markup:\n';
-      const logged = (loggerMock.debug.mock.calls as unknown[][])
-        .map(args => args[1])
-        .filter(
-          (msg): msg is string =>
-            typeof msg === 'string' && msg.startsWith(prefix)
-        )
-        .at(-1);
-      expect(logged).toBeDefined();
-      return logged!.slice(prefix.length);
-    }
-
-    it('typesets quotes and dashes in the markup', async () => {
-      const markup = await markupFor([
-        {
-          type: 'paragraph',
-          content: [{ type: 'text', text: '"It\'s" -- ok' }],
-        },
-      ]);
-      expect(markup).toContain('\u201CIt\u2019s\u201D \u2014 ok');
-    });
-
-    const cell = (text: string, type = 'table_cell', attrs = {}) => ({
-      type,
-      attrs: { colspan: 1, ...attrs },
-      content: [{ type: 'paragraph', content: [{ type: 'text', text }] }],
-    });
-
-    it('should emit a Typst table with the right column count', async () => {
-      const markup = await markupFor([
-        {
-          type: 'table',
-          content: [
-            {
-              type: 'table_row',
-              content: [
-                cell('Name', 'table_header'),
-                cell('Age', 'table_header'),
-              ],
-            },
-            {
-              type: 'table_row',
-              content: [cell('Alice'), cell('30')],
-            },
-          ],
-        },
-      ]);
-
-      expect(markup).toContain('#table(');
-      expect(markup).toContain('columns: 2');
-      expect(markup).toContain('Alice');
-    });
-
-    it('should wrap header cells in strong', async () => {
-      const markup = await markupFor([
-        {
-          type: 'table',
-          content: [
-            { type: 'table_row', content: [cell('Name', 'table_header')] },
-          ],
-        },
-      ]);
-
-      expect(markup).toContain('[#strong[Name]]');
-    });
-
-    it('should express a merged cell as table.cell(colspan:)', async () => {
-      const markup = await markupFor([
-        {
-          type: 'table',
-          content: [
-            {
-              type: 'table_row',
-              content: [cell('Wide', 'table_cell', { colspan: 2 })],
-            },
-            { type: 'table_row', content: [cell('a'), cell('b')] },
-          ],
-        },
-      ]);
-
-      expect(markup).toContain('table.cell(colspan: 2)[Wide]');
-      expect(markup).toContain('columns: 2');
-    });
-
-    it('should pad a short row so the next row starts in column one', async () => {
-      const markup = await markupFor([
-        {
-          type: 'table',
-          content: [
-            { type: 'table_row', content: [cell('a'), cell('b')] },
-            { type: 'table_row', content: [cell('c')] },
-          ],
-        },
-      ]);
-
-      // The short row gains one empty cell to fill the second column.
-      expect(markup).toContain('columns: 2');
-      expect(markup).toContain('[c],\n  []');
-    });
-
-    it('should clamp an absurd colspan rather than emitting it verbatim', async () => {
-      const markup = await markupFor([
-        {
-          type: 'table',
-          content: [
-            {
-              type: 'table_row',
-              content: [cell('x', 'table_cell', { colspan: 10_000 })],
-            },
-          ],
-        },
-      ]);
-
-      expect(markup).toContain('table.cell(colspan: 64)');
-      expect(markup).not.toContain('colspan: 10000');
-    });
-
-    it('should emit nothing for a table with no rows', async () => {
-      const markup = await markupFor([{ type: 'table', content: [] }]);
-      expect(markup).not.toContain('#table(');
-    });
-  });
-
   describe('complete$', () => {
     it('should emit result when generation completes', async () => {
       const results: PdfResult[] = [];
@@ -767,155 +579,66 @@ describe('PdfGeneratorService', () => {
     });
   });
 
-  describe('ProseMirror conversion', () => {
-    const marked = (types: string[]) => ({
-      type: 'paragraph',
-      content: [{ text: 'Styled', marks: types.map(type => ({ type })) }],
-    });
-
-    it.each<[string, unknown, string]>([
-      [
-        'heading',
-        [
-          {
-            type: 'heading',
-            attrs: { level: 2 },
-            content: [{ text: 'My Heading' }],
-          },
-        ],
-        '#doc-heading-2[My Heading]',
-      ],
-      [
-        'blockquote',
-        [
-          {
-            type: 'blockquote',
-            content: [{ type: 'paragraph', content: [{ text: 'A quote' }] }],
-          },
-        ],
-        '#doc-blockquote[A quote]',
-      ],
-      [
-        'bullet_list',
-        [
-          {
-            type: 'bullet_list',
-            content: [{ type: 'list_item', content: [{ text: 'Item' }] }],
-          },
-        ],
-        '- Item\n',
-      ],
-      [
-        'ordered_list',
-        [
-          {
-            type: 'ordered_list',
-            content: [{ type: 'list_item', content: [{ text: 'First' }] }],
-          },
-        ],
-        '+ First\n',
-      ],
-      [
-        'code_block',
-        [{ type: 'code_block', content: [{ text: 'const x = 1;' }] }],
-        '#doc-code-block("const x = 1;")',
-      ],
-      ['hard_break', [{ type: 'hard_break' }], ' #h(0pt) \\ \n'],
-      [
-        'horizontal_rule',
-        [{ type: 'horizontal_rule' }],
-        '#line(length: 100%, stroke: 0.5pt + gray)',
-      ],
-      [
-        'nodeName instead of type',
-        [{ nodeName: 'paragraph', children: [{ text: 'By nodeName' }] }],
-        '\nBy nodeName\n',
-      ],
-      [
-        'a top-level object',
+  describe('document content handling', () => {
+    it('prints a chapter as it stands in the editor', async () => {
+      documentServiceMock.getDocumentContent.mockResolvedValue([
         {
-          type: 'doc',
+          type: 'paragraph',
           content: [
-            { type: 'paragraph', content: [{ text: 'Single object' }] },
+            { type: 'text', text: '"' },
+            {
+              type: 'elementRef',
+              attrs: { elementId: 'doc-2', displayText: 'Ada' },
+            },
+            { type: 'text', text: ' was--"' },
+            { type: 'hard_break' },
+            { type: 'text', text: '12. March' },
           ],
         },
-        '\nSingle object\n',
-      ],
-      ['a string node', ['Plain text node'], '\nPlain text node\n'],
-      [
-        'nested arrays',
-        [[{ type: 'paragraph', content: [{ text: 'Nested' }] }]],
-        '\nNested\n',
-      ],
-      ['bold', [marked(['strong'])], '\n#strong[Styled];\n'],
-      ['italic', [marked(['em'])], '\n#emph[Styled];\n'],
-      ['code', [marked(['code'])], '\n#raw("Styled");\n'],
-      ['strike', [marked(['s'])], '\n#strike[Styled];\n'],
-      ['underline', [marked(['u'])], '\n#underline[Styled];\n'],
-      ['superscript', [marked(['sup'])], '\n#super[Styled];\n'],
-      ['subscript', [marked(['sub'])], '\n#sub[Styled];\n'],
-      [
-        'a word that is only partly marked',
-        [
-          {
-            type: 'paragraph',
-            content: [
-              { type: 'text', text: 're', marks: [{ type: 'em' }] },
-              { type: 'text', text: 'write' },
-            ],
-          },
-        ],
-        '\n#emph[re];write\n',
-      ],
-      [
-        'a bracket behind a marked word',
-        [
-          {
-            type: 'paragraph',
-            content: [
-              { type: 'text', text: 'Titanic', marks: [{ type: 'strong' }] },
-              { type: 'text', text: '(1912)' },
-            ],
-          },
-        ],
-        '\n#strong[Titanic];(1912)\n',
-      ],
-      [
-        'several marks',
-        [marked(['strong', 'em', 'code'])],
-        '\n#emph[#strong[#raw("Styled");];];\n',
-      ],
-      ['an unknown mark', [marked(['unknown-mark'])], '\nStyled\n'],
-      [
-        'an elementRef with display text',
-        [
-          {
-            type: 'paragraph',
-            content: [
-              { type: 'elementRef', attrs: { displayText: 'A Character' } },
-            ],
-          },
-        ],
-        '\nA Character\n',
-      ],
-      [
-        'an elementRef without display text',
-        [
-          {
-            type: 'paragraph',
-            content: [{ type: 'elementRef', attrs: { elementId: 'ref-2' } }],
-          },
-        ],
-        '\n#v(0.5em)\n',
-      ],
-    ])('should convert %s', async (_label, content, expected) => {
-      documentServiceMock.getDocumentContent.mockResolvedValue(content);
+        { type: 'paragraph' },
+        {
+          type: 'table',
+          content: [
+            {
+              type: 'table_row',
+              content: [
+                {
+                  type: 'table_cell',
+                  attrs: { align: 'center' },
+                  content: [
+                    {
+                      type: 'paragraph',
+                      content: [{ type: 'text', text: "It's" }],
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      ]);
 
-      expect(await compiledMarkup(mockPlan)).toContain(expected);
+      const markup = await compiledMarkup(mockPlan);
+
+      expect(markup).toContain(String.raw`“Ada was—” \ 12\. March`);
+      expect(markup).toContain('#empty-lines(1)');
+      expect(markup).toContain('table.cell(align: center)[It’s]');
     });
-  });
 
-  describe('document content handling', () => {
+    it('leaves quotes and dashes as typed when the plan says so', async () => {
+      documentServiceMock.getDocumentContent.mockResolvedValue([
+        {
+          type: 'paragraph',
+          content: [{ type: 'text', text: `"It's" -- ok` }],
+        },
+      ]);
+
+      const options = { ...mockPlan.options, typographicQuotes: false };
+      expect(await compiledMarkup({ ...mockPlan, options })).toContain(
+        String.raw`"It's" \-- ok`
+      );
+    });
+
     it('should handle null document content', async () => {
       documentServiceMock.getDocumentContent.mockResolvedValue(null);
 
@@ -1467,26 +1190,7 @@ describe('PdfGeneratorService', () => {
         'map-1'
       );
       expect(markup).toContain(
-        'image("/images/img-1.png", width: 80%, fit: "contain", alt: "Map of Saltmere")'
-      );
-      expect(markup).toContain('#block(breakable: false');
-    });
-
-    it('keeps a bracket behind an image in a line of text', async () => {
-      localStorageMock.getMedia.mockResolvedValue(pngBlob());
-      documentServiceMock.getDocumentContent.mockResolvedValue([
-        {
-          type: 'paragraph',
-          content: [
-            { type: 'text', text: 'Her seal ' },
-            { type: 'image', attrs: { src: 'media:seal', alt: 'Seal' } },
-            { type: 'text', text: '(in wax)' },
-          ],
-        },
-      ]);
-
-      expect(await compiledMarkup(mockPlan)).toContain(
-        'Her seal #box(height: 2em, image("/images/img-1.png", height: 100%, alt: "Seal"));(in wax)'
+        '#doc-picture("/images/img-1.png", most: 80%, alt: "Map of Saltmere")'
       );
     });
 
@@ -1505,7 +1209,7 @@ describe('PdfGeneratorService', () => {
       const markup = await compiledMarkup(mockPlan);
 
       expect(markup).toContain('Before');
-      expect(markup).not.toContain('image("images/');
+      expect(markup).not.toContain('/images/');
     });
 
     it('lays worldbuilding fields out on the schema grid', async () => {

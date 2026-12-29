@@ -6,7 +6,6 @@ import {
   PdfImageAssets,
   type PreparedImage,
   prepareImageForTypst,
-  typstImageWidth,
 } from './pdf-image-assets';
 
 const png = (): PreparedImage => ({
@@ -14,24 +13,6 @@ const png = (): PreparedImage => ({
   ext: 'png',
   width: 800,
   height: 600,
-});
-
-describe('typstImageWidth', () => {
-  it('sets landscapes full width and taller images narrower', () => {
-    expect(typstImageWidth({ path: 'a', width: 1536, height: 1024 })).toBe(
-      '100%'
-    );
-    expect(typstImageWidth({ path: 'a', width: 1024, height: 1024 })).toBe(
-      '70%'
-    );
-    expect(typstImageWidth({ path: 'a', width: 1024, height: 1536 })).toBe(
-      '55%'
-    );
-  });
-
-  it('falls back to a safe width when the size is unknown', () => {
-    expect(typstImageWidth({ path: 'a' })).toBe('80%');
-  });
 });
 
 describe('collectImageSources', () => {
@@ -67,6 +48,32 @@ describe('prepareImageForTypst', () => {
 
     const prepared = await prepareImageForTypst(photo);
     expect([...(prepared?.bytes ?? [])]).toEqual(photoBytes());
+  });
+
+  it.each([
+    ['its size', '<svg width="120" height="24" viewBox="0 0 9 9"/>', [120, 24]],
+    [
+      'pixels',
+      "<svg xmlns='x'\n height = '24px' width='120.5px'>",
+      [120.5, 24],
+    ],
+    ['a part of the room', '<svg width="100%" height="24">', undefined],
+    ['millimetres', '<svg width="210mm" height="297mm">', undefined],
+    ['only a shape', '<svg viewBox="0 0 120 24">', undefined],
+    [
+      'the size of something in it',
+      '<svg stroke-width="3"><rect width="5" height="5"/></svg>',
+      undefined,
+    ],
+    ['nothing', 'no drawing', undefined],
+  ])('reads from a drawing that gives %s', async (_, svg, size) => {
+    const prepared = await prepareImageForTypst(
+      new Blob([svg], { type: 'image/svg+xml' })
+    );
+    expect(prepared?.ext).toBe('svg');
+    expect([prepared?.width, prepared?.height]).toEqual(
+      size ?? [undefined, undefined]
+    );
   });
 
   it('refuses types Typst cannot read', async () => {

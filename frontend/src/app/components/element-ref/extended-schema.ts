@@ -64,9 +64,7 @@ function cellSpan(name: 'colspan' | 'rowspan') {
  * The extra `align` cell attribute carries GFM column alignment
  * (`| :--- | :---: | ---: |`). It lives on the cell rather than on the
  * paragraph inside it because alignment in a markdown table is a property
- * of the column, and because the publish pipeline does not currently read
- * ngx-editor's paragraph-level `align` attribute at all — riding on it
- * would silently drop alignment from every export.
+ * of the column.
  */
 const inkweldTableNodes = tableNodes({
   tableGroup: 'block',

@@ -11,7 +11,6 @@ import { BehaviorSubject, type Observable, Subject } from 'rxjs';
 
 import {
   type BackmatterItem,
-  ChapterNumbering,
   type ElementItem,
   type FrontmatterItem,
   FrontmatterType,
@@ -32,13 +31,14 @@ import { ProjectStateService } from '../project/project-state.service';
 import { BookCoverService } from './book-cover.service';
 import { chapterHeadingFor } from './chapter-heading';
 import { flattenConversation } from './conversation-publish';
+import { blocksOf } from './document-node';
+import { keepEmptyLines } from './empty-lines';
 import { emptyMatterWarning, matterContent } from './matter-content';
 import { nestHeadings, TAB_HEADING_LEVEL } from './nested-headings';
 import {
   collectImageSources,
   type PdfImageAsset,
   PdfImageAssets,
-  typstImageWidth,
 } from './pdf-image-assets';
 import {
   packFieldRows,
@@ -46,7 +46,6 @@ import {
   splitLongText,
   typstLinearGradient,
 } from './publish-entry-format';
-import { styledTypst } from './publish-marks-helper';
 import { PublishStyleResolverService } from './publish-style-resolver.service';
 import {
   PublishTypstEmitterService,
@@ -59,6 +58,9 @@ import {
   typesetPlan,
   typographyLanguageFor,
 } from './typography';
+import { typstDocument } from './typst-document';
+import { typstPicture } from './typst-picture';
+import { escapeTypst, typstString } from './typst-text';
 import {
   type RenderedWorldbuildingEntry,
   type RenderedWorldbuildingField,
@@ -151,8 +153,6 @@ interface PdfContext {
 }
 
 // ProseMirror node type for conversion
-type ProseMirrorNode =
-  string | { [key: string]: unknown } | ProseMirrorNode[] | null | undefined;
 
 /**
  * URLs of bundled font files preloaded into the Typst WASM compiler.
@@ -651,7 +651,7 @@ export class PdfGeneratorService {
     );
     if (item.title) {
       ctx.markup += `#pagebreak(weak: true)\n`;
-      ctx.markup += `#wb-section-title(float: true)[${this.escapeTypst(item.title)}]\n\n`;
+      ctx.markup += `#wb-section-title(float: true)[${escapeTypst(item.title)}]\n\n`;
     }
     // Sequential: entries are appended in order.
     await forEachSequential(entries, async entry => {
@@ -664,7 +664,7 @@ export class PdfGeneratorService {
     ctx: PdfContext
   ): Promise<string> {
     const parts: string[] = [];
-    const titleArg = `[${this.escapeTypst(entry.title)}]`;
+    const titleArg = `[${escapeTypst(entry.title)}]`;
     const body: string[] = [];
     // The identity image was registered with Typst in processWorldbuilding;
     // one that failed to load is simply left out.
@@ -672,7 +672,7 @@ export class PdfGeneratorService {
       ? this.resolvedImages.get(entry.imageRef)
       : undefined;
     const description = entry.description
-      ? `#emph[${this.escapeTypst(entry.description)}]`
+      ? `#emph[${escapeTypst(entry.description)}]`
       : '';
     if (image) {
       body.push(this.worldbuildingImageTypst(image, description), '#v(4pt)');
@@ -682,7 +682,7 @@ export class PdfGeneratorService {
     // Sequential: tabs are appended in order.
     await forEachSequential(entry.tabs, async tab => {
       const tabBody = await this.renderWorldbuildingTabTypst(entry, tab, ctx);
-      body.push(`#wb-tab([${this.escapeTypst(tab.label)}], [\n${tabBody}\n])`);
+      body.push(`#wb-tab([${escapeTypst(tab.label)}], [\n${tabBody}\n])`);
     });
     const fillArg = this.entryBackgroundArgs(entry);
     parts.push(
@@ -708,11 +708,10 @@ export class PdfGeneratorService {
       return tabCtx.markup;
     }
     if (tab.canvasImage) {
-      const alt = `${entry.title}: ${tab.label}`;
-      return this.imageBlockTypst({
-        type: 'image',
-        attrs: { src: tab.canvasImage, alt },
-      });
+      const canvas = this.resolvedImages.get(tab.canvasImage);
+      return canvas
+        ? typstPicture(canvas, { alt: `${entry.title}: ${tab.label}` })
+        : '';
     }
     // Fields sit on the schema's 12-column layout grid, as in the editor
     // and the HTML output, so six ability scores share a row.
@@ -722,7 +721,7 @@ export class PdfGeneratorService {
       const f = tab.fields[index];
       if (start > 0) cells.push(`grid.cell(colspan: ${start})[]`);
       cells.push(
-        `grid.cell(colspan: ${spans[index]})[#wb-cell([${this.escapeTypst(f.label)}], [${this.fieldValueTypst(f)}])]`
+        `grid.cell(colspan: ${spans[index]})[#wb-cell([${escapeTypst(f.label)}], [${this.fieldValueTypst(f)}])]`
       );
     }
     return `#wb-fields(${cells.join(', ')})`;
@@ -757,13 +756,13 @@ export class PdfGeneratorService {
    */
   private fieldValueTypst(f: RenderedWorldbuildingField): string {
     const lines = f.type === 'textarea' ? splitLongText(f.displayValue) : null;
-    if (!lines) return this.escapeTypst(f.displayValue);
+    if (!lines) return escapeTypst(f.displayValue);
     return lines
       .map(line => {
-        if (line.kind === 'bullet') return `- ${this.escapeTypst(line.text)}`;
+        if (line.kind === 'bullet') return `- ${escapeTypst(line.text)}`;
         return line.lead
-          ? `#strong[#emph[${this.escapeTypst(line.lead)}]] ${this.escapeTypst(line.text)}`
-          : this.escapeTypst(line.text);
+          ? `#strong[#emph[${escapeTypst(line.lead)}]] ${escapeTypst(line.text)}`
+          : escapeTypst(line.text);
       })
       .join('\n\n');
   }
@@ -826,7 +825,7 @@ export class PdfGeneratorService {
         children.length > 0 &&
         children.every(child => isWorldbuildingType(child.type))
       ) {
-        ctx.markup += `#wb-section-title[${this.escapeTypst(item.titleOverride || element.name)}]\n\n`;
+        ctx.markup += `#wb-section-title[${escapeTypst(item.titleOverride || element.name)}]\n\n`;
       }
 
       // Sequential: markup is appended in reading order.
@@ -859,7 +858,7 @@ export class PdfGeneratorService {
         break;
 
       case SeparatorStyle.SceneBreak: {
-        const text = this.escapeTypst(
+        const text = escapeTypst(
           item.customText || ctx.options.sceneBreakText || '* * *'
         );
         ctx.markup += `#scene-break([${text}])\n\n`;
@@ -899,7 +898,7 @@ export class PdfGeneratorService {
       return;
     }
     const heading = content.heading
-      ? `= ${this.escapeTypst(content.heading)}\n\n`
+      ? `= ${escapeTypst(content.heading)}\n\n`
       : '';
     const text = this.plainTextTypst(content.text);
 
@@ -925,7 +924,7 @@ export class PdfGeneratorService {
         paragraph
           .trim()
           .split('\n')
-          .map(line => this.escapeTypst(line))
+          .map(line => escapeTypst(line))
           .join(' \\\n')
       )
       .join('\n\n');
@@ -971,19 +970,19 @@ export class PdfGeneratorService {
       ctx.markup += '  #v(4em)\n';
     }
 
-    ctx.markup += `  #text(size: 28pt, weight: "bold")[${this.escapeTypst(
+    ctx.markup += `  #text(size: 28pt, weight: "bold")[${escapeTypst(
       metadata.title
     )}]\n`;
 
     if (metadata.subtitle) {
       ctx.markup += `  #v(1em)\n`;
-      ctx.markup += `  #text(size: 18pt, style: "italic")[${this.escapeTypst(
+      ctx.markup += `  #text(size: 18pt, style: "italic")[${escapeTypst(
         metadata.subtitle
       )}]\n`;
     }
 
     ctx.markup += `  #v(3em)\n`;
-    ctx.markup += `  #text(size: 16pt)[${this.escapeTypst(metadata.author)}]\n`;
+    ctx.markup += `  #text(size: 16pt)[${escapeTypst(metadata.author)}]\n`;
     ctx.markup += ']\n\n';
     this.endFrontPage(ctx);
   }
@@ -996,23 +995,23 @@ export class PdfGeneratorService {
     ctx.markup += '#v(1fr)\n';
     ctx.markup += '#set text(size: 10pt, fill: gray.darken(20%))\n';
 
-    ctx.markup += `*${this.escapeTypst(metadata.title)}*\n`;
+    ctx.markup += `*${escapeTypst(metadata.title)}*\n`;
     if (metadata.subtitle)
-      ctx.markup += `_${this.escapeTypst(metadata.subtitle)}_\n`;
+      ctx.markup += `_${escapeTypst(metadata.subtitle)}_\n`;
 
     ctx.markup += '\n';
-    ctx.markup += `${this.escapeTypst(
+    ctx.markup += `${escapeTypst(
       metadata.copyright ||
         `Copyright © ${new Date().getFullYear()} ${metadata.author}`
     )}\n`;
     ctx.markup += 'All rights reserved.\n\n';
 
     if (metadata.publisher) {
-      ctx.markup += `Published by ${this.escapeTypst(metadata.publisher)}\n`;
+      ctx.markup += `Published by ${escapeTypst(metadata.publisher)}\n`;
     }
 
     if (metadata.isbn) {
-      ctx.markup += `ISBN: ${this.escapeTypst(metadata.isbn)}\n`;
+      ctx.markup += `ISBN: ${escapeTypst(metadata.isbn)}\n`;
     }
 
     ctx.markup += `#set text(fill: black)\n`;
@@ -1060,16 +1059,19 @@ export class PdfGeneratorService {
         return;
       }
       await this.registerImages(collectImageSources(content));
-      if (heading && !this.startsWithHeading(content)) {
-        ctx.markup += `#chapter-title[${this.escapeTypst(heading)}]\n\n`;
+      if (heading && blocksOf(content)[0]?.type !== 'heading') {
+        ctx.markup += `#chapter-title[${escapeTypst(heading)}]\n\n`;
       }
       const typeset = this.typography
         ? smartenDocument(content, this.typography)
         : content;
-      this.processProseMirrorNode(
-        headingLevel ? nestHeadings(typeset, headingLevel) : typeset,
-        ctx
+      const text = typstDocument(
+        keepEmptyLines(
+          headingLevel ? nestHeadings(typeset, headingLevel) : typeset
+        ),
+        src => this.resolvedImages.get(src)
       );
+      ctx.markup += `${text}\n\n`;
     } catch (error) {
       this.logger.warn(
         'PdfGenerator',
@@ -1094,211 +1096,6 @@ export class PdfGeneratorService {
       n => this.toRoman(n),
       n => this.toWritten(n)
     );
-  }
-
-  /** Whether a document's first block is a heading (skipping the doc wrapper). */
-  private startsWithHeading(content: unknown): boolean {
-    let node: unknown = Array.isArray(content) ? content[0] : content;
-    if (node && typeof node === 'object' && !Array.isArray(node)) {
-      const name = this.getNodeName(node as ProseMirrorNode);
-      if (name === 'doc') {
-        node = this.getChildren(node as ProseMirrorNode)[0];
-      }
-    }
-    return (
-      !!node &&
-      typeof node === 'object' &&
-      this.getNodeName(node as ProseMirrorNode) === 'heading'
-    );
-  }
-
-  /**
-   * Convert ProseMirror document to Typst markup
-   */
-  private processProseMirrorNode(data: unknown, ctx: PdfContext): void {
-    if (!data) return;
-
-    if (Array.isArray(data)) {
-      data.forEach(node => this.nodeToTypst(node as ProseMirrorNode, ctx));
-    } else if (typeof data === 'object') {
-      this.nodeToTypst(data as ProseMirrorNode, ctx);
-    }
-  }
-
-  private nodeToTypst(node: ProseMirrorNode, ctx: PdfContext): void {
-    if (!node) return;
-
-    if (typeof node === 'string') {
-      ctx.markup += `${this.escapeTypst(node)}\n\n`;
-      return;
-    }
-
-    if (Array.isArray(node)) {
-      node.forEach(n => this.nodeToTypst(n, ctx));
-      return;
-    }
-
-    const nodeName = this.getNodeName(node);
-    const children = this.getChildren(node);
-
-    switch (nodeName) {
-      case 'paragraph': {
-        if (this.isImageOnly(children)) {
-          children.forEach(c => this.nodeToTypst(c, ctx));
-          return;
-        }
-        const text = this.extractTypstText(node);
-        if (!text.trim()) {
-          ctx.markup += '#v(0.5em)\n\n';
-          return;
-        }
-        ctx.markup += `${text}\n\n`;
-        break;
-      }
-
-      case 'heading': {
-        const level = Math.min(6, Math.max(1, this.getAttr(node, 'level', 1)));
-        const text = children.map(c => this.extractPlainText(c)).join('');
-        ctx.markup += `#doc-heading-${level}[${this.escapeTypst(text)}]\n\n`;
-        break;
-      }
-
-      case 'blockquote': {
-        const inner = children.map(c => this.extractTypstText(c)).join(' ');
-        ctx.markup += `#doc-blockquote[${inner}]\n\n`;
-        break;
-      }
-
-      case 'bullet_list':
-        children.forEach(item => {
-          ctx.markup += `- ${this.extractTypstText(item)}\n`;
-        });
-        ctx.markup += '\n';
-        break;
-
-      case 'ordered_list':
-        children.forEach(item => {
-          ctx.markup += `+ ${this.extractTypstText(item)}\n`;
-        });
-        ctx.markup += '\n';
-        break;
-
-      case 'hard_break':
-        ctx.markup += ' #h(0pt) \\ \n';
-        break;
-
-      case 'horizontal_rule':
-        ctx.markup += '#line(length: 100%, stroke: 0.5pt + gray)\n\n';
-        break;
-
-      case 'image':
-        ctx.markup += this.imageBlockTypst(node);
-        break;
-
-      case 'code_block':
-      case 'codeblock': {
-        const text = children.map(c => this.extractPlainText(c)).join('');
-        ctx.markup += `#doc-code-block(${typstString(text)})\n\n`;
-        break;
-      }
-
-      case 'table':
-        ctx.markup += this.renderTypstTable(children);
-        break;
-
-      // Rows and cells are consumed by `renderTypstTable`; if one is
-      // reached on its own (a malformed document) fall through to the
-      // default child-walking behaviour rather than emitting stray markup.
-
-      default:
-        // Process children for unknown nodes
-        children.forEach(c => this.nodeToTypst(c, ctx));
-    }
-  }
-
-  /**
-   * Render a table as Typst's `#table(...)`.
-   *
-   * Typst wants a flat list of cells plus an explicit column count, so the
-   * rows are flattened here. Ragged rows are padded to the widest row —
-   * Typst fills a short final row silently, which would shift every cell
-   * after the gap into the wrong column.
-   *
-   * Merged cells become `#table.cell(colspan: n)[…]`, which Typst supports
-   * directly, so unlike the markdown path no padding is needed for them.
-   */
-  private renderTypstTable(rows: ProseMirrorNode[]): string {
-    const grid = rows
-      .filter(row => this.getNodeName(row).startsWith('table_row'))
-      .map(row =>
-        this.getChildren(row).filter(cell =>
-          this.getNodeName(cell).startsWith('table_')
-        )
-      );
-
-    if (grid.length === 0) return '';
-
-    const columns = Math.max(
-      ...grid.map(row =>
-        row.reduce((sum, cell) => sum + this.tableCellSpan(cell), 0)
-      )
-    );
-    if (columns === 0) return '';
-
-    const cells: string[] = [];
-    for (const row of grid) {
-      let used = 0;
-      for (const cell of row) {
-        const span = this.tableCellSpan(cell);
-        const body = this.extractTypstText(cell).trim();
-
-        // A Typst content block; header cells are wrapped in `strong`.
-        const content =
-          this.getNodeName(cell) === 'table_header'
-            ? `[#strong[${body}]]`
-            : `[${body}]`;
-
-        cells.push(
-          span > 1 ? `table.cell(colspan: ${span})${content}` : content
-        );
-        used += span;
-      }
-      // Pad the row out so the next row starts in column one.
-      for (; used < columns; used++) cells.push('[]');
-    }
-
-    return (
-      `#table(\n  columns: ${columns},\n  stroke: 0.5pt + gray,\n  inset: 6pt,\n  ` +
-      `${cells.join(',\n  ')},\n)\n\n`
-    );
-  }
-
-  /** A cell's `colspan`, clamped to a sane range. */
-  private tableCellSpan(cell: ProseMirrorNode): number {
-    const attrs = (cell as Record<string, unknown>)['attrs'] as
-      Record<string, unknown> | undefined;
-    const raw = attrs?.['colspan'];
-    const n = typeof raw === 'number' ? raw : Number(raw);
-    if (!Number.isFinite(n) || n < 1) return 1;
-    return Math.min(64, Math.trunc(n));
-  }
-
-  private extractTypstText(node: ProseMirrorNode): string {
-    if (!node) return '';
-
-    if (typeof node === 'string') return this.escapeTypst(node);
-    if (Array.isArray(node))
-      return node.map(n => this.extractTypstText(n)).join('');
-
-    const nodeName = this.getNodeName(node);
-    if (nodeName === 'elementref') return this.extractElementRefTypstText(node);
-    if (nodeName === 'image') return this.inlineImageTypst(node);
-    if (nodeName === 'text' || !nodeName)
-      return this.extractMarkedTypstText(node);
-
-    return this.getChildren(node)
-      .map(c => this.extractTypstText(c))
-      .join('');
   }
 
   /** Start a run with no images registered. */
@@ -1336,79 +1133,6 @@ export class PdfGeneratorService {
     );
   }
 
-  private imageSrc(node: ProseMirrorNode): string | undefined {
-    const attrs = (node as Record<string, unknown>)['attrs'] as
-      Record<string, unknown> | undefined;
-    const src = attrs?.['src'];
-    return typeof src === 'string' ? src : undefined;
-  }
-
-  /**
-   * `image(...)` call for a registered image. `size` is the sizing argument
-   * (`width: 70%`, `height: 100%`); alt text comes from the document node.
-   */
-  private imageCallTypst(
-    asset: PdfImageAsset,
-    size: string,
-    node?: ProseMirrorNode
-  ): string {
-    const attrs = node
-      ? ((node as Record<string, unknown>)['attrs'] as
-          Record<string, unknown> | undefined)
-      : undefined;
-    const alt = attrs?.['alt'];
-    const altArg =
-      typeof alt === 'string' && alt.trim() ? `, alt: ${typstString(alt)}` : '';
-    return `image(${typstString(asset.path)}, ${size}${altArg})`;
-  }
-
-  /** A paragraph holding nothing but images (and whitespace). */
-  private isImageOnly(children: ProseMirrorNode[]): boolean {
-    let images = 0;
-    for (const child of children) {
-      const name = this.getNodeName(child);
-      if (name === 'image') {
-        images++;
-      } else if (name === 'hard_break') {
-        continue;
-      } else if (name === 'text' && !this.extractPlainText(child).trim()) {
-        continue;
-      } else {
-        return false;
-      }
-    }
-    return images > 0;
-  }
-
-  /** A document image on its own: centred, sized for its shape, kept whole. */
-  private imageBlockTypst(node: ProseMirrorNode): string {
-    const src = this.imageSrc(node);
-    const asset = src ? this.resolvedImages.get(src) : undefined;
-    if (!asset) return '';
-    const attrs = (node as Record<string, unknown>)['attrs'] as
-      Record<string, unknown> | undefined;
-    const title = attrs?.['title'];
-    const caption =
-      typeof title === 'string' && title.trim()
-        ? `\n  #v(4pt)\n  #text(size: 0.85em, style: "italic")[${this.escapeTypst(title)}]`
-        : '';
-    // Without `contain`, Typst crops a picture that is taller than the page.
-    const widthArg = `width: ${typstImageWidth(asset)}, fit: "contain"`;
-    return (
-      `#block(breakable: false, above: 10pt, below: 10pt, width: 100%)[#align(center)[\n` +
-      `  #${this.imageCallTypst(asset, widthArg, node)}${caption}\n]]\n\n`
-    );
-  }
-
-  /** An image inside running text: kept to the height of a line or two. */
-  private inlineImageTypst(node: ProseMirrorNode): string {
-    const src = this.imageSrc(node);
-    const asset = src ? this.resolvedImages.get(src) : undefined;
-    if (!asset) return '';
-    // The `;` ends the call, or a bracket behind the image would belong to it.
-    return `#box(height: 2em, ${this.imageCallTypst(asset, 'height: 100%', node)});`;
-  }
-
   /**
    * An entry's identity image beside its description, or centred above the
    * fields when there is no description.
@@ -1417,165 +1141,11 @@ export class PdfGeneratorService {
     asset: PdfImageAsset,
     description: string
   ): string {
-    const image = this.imageCallTypst(asset, 'width: 100%');
+    const image = `image(${typstString(asset.path)}, width: 100%)`;
     if (!description) {
       return `#align(center)[#box(width: 45%)[#${image}]]`;
     }
     return `#grid(columns: (34%, 1fr), column-gutter: 10pt, align: (top, horizon), ${image}, [${description}])`;
-  }
-
-  private extractElementRefTypstText(node: ProseMirrorNode): string {
-    const attrs = (node as Record<string, unknown>)['attrs'] as
-      Record<string, unknown> | undefined;
-    const displayText = attrs?.['displayText'];
-    return typeof displayText === 'string' && displayText
-      ? this.escapeTypst(displayText)
-      : '';
-  }
-
-  private extractMarkedTypstText(node: ProseMirrorNode): string {
-    const rawText = (node as Record<string, unknown>)['text'];
-    const text = typeof rawText === 'string' ? rawText : '';
-    const marks = this.getMarks(node);
-
-    // Markup escapes would show literally inside a raw span, so inline code
-    // goes through #raw() with a string literal. The trailing ';' ends the
-    // embedded expression so following text can't extend the call.
-    if (marks.includes('code')) {
-      const code = text ? `#raw(${typstString(text)});` : '';
-      return this.applyTypstMarks(
-        code,
-        marks.filter(m => m !== 'code')
-      );
-    }
-
-    const baseText = this.escapeTypst(text);
-    if (marks.length === 0) return baseText;
-
-    return this.applyTypstMarks(baseText, marks);
-  }
-
-  private applyTypstMarks(text: string, marks: string[]): string {
-    return marks.reduce(styledTypst, text);
-  }
-
-  private extractPlainText(node: ProseMirrorNode): string {
-    if (!node) return '';
-    if (typeof node === 'string') return node;
-    if (Array.isArray(node))
-      return node.map(n => this.extractPlainText(n)).join('');
-
-    const nodeName = this.getNodeName(node);
-    if (nodeName === 'elementref') {
-      const attrs = node['attrs'] as Record<string, unknown> | undefined;
-      const displayText = attrs?.['displayText'];
-      return typeof displayText === 'string' ? displayText : '';
-    }
-
-    const text = node['text'];
-    if (typeof text === 'string') return text;
-
-    const children = this.getChildren(node);
-    return children.map(c => this.extractPlainText(c)).join('');
-  }
-
-  private getNodeName(node: ProseMirrorNode): string {
-    if (typeof node !== 'object' || !node) return '';
-    if ('nodeName' in node) return String(node['nodeName']).toLowerCase();
-    if ('type' in node) return String(node['type']).toLowerCase();
-    return '';
-  }
-
-  private getChildren(node: ProseMirrorNode): ProseMirrorNode[] {
-    if (typeof node !== 'object' || !node) return [];
-    if ('content' in node && Array.isArray(node['content']))
-      return node['content'] as ProseMirrorNode[];
-    if ('children' in node && Array.isArray(node['children']))
-      return node['children'] as ProseMirrorNode[];
-    return [];
-  }
-
-  private getMarks(node: ProseMirrorNode): string[] {
-    if (typeof node !== 'object' || !node) return [];
-    const marks = (node as Record<string, unknown>)['marks'];
-    if (!Array.isArray(marks)) return [];
-    return marks
-      .map(m => {
-        if (typeof m === 'string') return m;
-        if (typeof m === 'object' && m && 'type' in m)
-          return String((m as Record<string, unknown>)['type']);
-        return '';
-      })
-      .filter(Boolean);
-  }
-
-  private getAttr(
-    node: ProseMirrorNode,
-    key: string,
-    defaultValue: number
-  ): number {
-    if (typeof node !== 'object' || !node) return defaultValue;
-    const attrs = (node as Record<string, unknown>)['attrs'];
-    if (typeof attrs !== 'object' || !attrs) return defaultValue;
-    const value = (attrs as Record<string, unknown>)[key];
-    return typeof value === 'number' ? value : defaultValue;
-  }
-
-  private formatChapterTitle(
-    title: string,
-    chapterNumber: number,
-    isChapter: boolean,
-    options: PublishOptions
-  ): string {
-    if (!isChapter || options.chapterNumbering === ChapterNumbering.None) {
-      return title;
-    }
-    return title;
-  }
-
-  private formatChapterNumber(
-    chapterNumber: number,
-    isChapter: boolean,
-    options: PublishOptions
-  ): string {
-    if (!isChapter || options.chapterNumbering === ChapterNumbering.None) {
-      return '';
-    }
-    switch (options.chapterNumbering) {
-      case ChapterNumbering.Numeric:
-        return `Chapter ${chapterNumber + 1}`;
-      case ChapterNumbering.Roman:
-        return `Chapter ${this.toRoman(chapterNumber + 1)}`;
-      case ChapterNumbering.Written:
-        return `Chapter ${this.toWritten(chapterNumber + 1)}`;
-      default:
-        return '';
-    }
-  }
-
-  private escapeTypst(text: string): string {
-    if (!text) return '';
-    return (
-      text
-        .replaceAll('\\', String.raw`\\`)
-        .replaceAll('#', String.raw`\#`)
-        .replaceAll('$', String.raw`\$`)
-        .replaceAll('_', String.raw`\_`)
-        .replaceAll('*', String.raw`\*`)
-        .replaceAll('@', String.raw`\@`)
-        .replaceAll('[', String.raw`\[`)
-        .replaceAll(']', String.raw`\]`)
-        .replaceAll('`', String.raw`\``)
-        // `/` starts comments (`//`, `/*`): an unclosed `/*` could swallow
-        // later markup and let a code block's text close it and run as code.
-        .replaceAll('/', String.raw`\/`)
-        // `<label>` and `~` (no-break space) are markup too.
-        .replaceAll('<', String.raw`\<`)
-        .replaceAll('>', String.raw`\>`)
-        .replaceAll('~', String.raw`\~`)
-        // Headings and list items at the start of a line.
-        .replaceAll(/(^|\n)([ \t]*)([=+-])/g, String.raw`$1$2\$3`)
-    );
   }
 
   private toRoman(num: number): string {
@@ -1676,18 +1246,4 @@ export class PdfGeneratorService {
     if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
     return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
   }
-}
-
-/**
- * Wrap a raw string as a Typst string literal (escapes `\` and `"`).
- */
-function typstString(s: string): string {
-  // Single backslash and double quote derived from char codes to avoid
-  // double-escaped sequences in source (Sonar S7780).
-  const BACKSLASH = String.fromCodePoint(92);
-  const QUOTE = String.fromCodePoint(34);
-  const escaped = s
-    .replaceAll(BACKSLASH, BACKSLASH + BACKSLASH)
-    .replaceAll(QUOTE, BACKSLASH + QUOTE);
-  return QUOTE + escaped + QUOTE;
 }

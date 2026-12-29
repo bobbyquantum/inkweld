@@ -44,7 +44,9 @@ describe('PublishTypstEmitterService', () => {
   describe('keeping titles with their content', () => {
     it('keeps headings and entry titles with what follows them', () => {
       const out = emit();
-      expect(out).toMatch(/#let doc-heading-1\(body\) = block\(sticky: true,/);
+      expect(out).toMatch(
+        /#let doc-heading-1\(side: left, body\) = block\(sticky: true,/
+      );
       expect(out).toMatch(/#let wb-tab[\s\S]*block\(sticky: true, above: 8pt/);
       expect(out).toMatch(
         /#let wb-entry[\s\S]*#block\(sticky: true, below: 6pt\)/
@@ -273,7 +275,45 @@ describe('PublishTypstEmitterService', () => {
       const left = emit(s => {
         s.baseText.align = 'left';
       });
-      expect(left).toContain('justify: false');
+      expect(left).not.toContain('justify: true');
+    });
+  });
+
+  describe('text of a chapter', () => {
+    it.each([
+      ...[1, 2, 3, 4, 5, 6].map(level => `doc-heading-${level}`),
+      'doc-aligned',
+      'doc-blockquote',
+      'doc-code-block',
+      'doc-picture',
+      'empty-lines',
+    ])('defines %s, which the document writer calls', name => {
+      expect(emit()).toContain(`#let ${name}(`);
+    });
+
+    it('leaves quotes to the typography of the book', () => {
+      expect(emit()).toContain('#set smartquote(enabled: false)');
+    });
+
+    it('stretches no lines in headings and tables', () => {
+      const out = emit(s => {
+        s.baseText.align = 'justify';
+      });
+      expect(out).toMatch(/#let doc-heading-2\(.*par\(justify: false,/);
+      expect(out).toContain('#show table: set par(justify: false,');
+    });
+
+    it('sets a heading to the side and in the capitals of its style', () => {
+      const out = emit(s => {
+        s.nodes.heading1 = {
+          text: { align: 'center', transform: 'uppercase' },
+        };
+      });
+      expect(out).toMatch(
+        /#let doc-heading-1\(side: center, body\) = .*width: 100%.*upper\(text\(/
+      );
+      expect(out).toMatch(/#let doc-heading-2\(side: left, body\) = /);
+      expect(out).not.toMatch(/#let doc-heading-2\(.*upper\(/);
     });
   });
 

@@ -11,11 +11,13 @@
  *   emptied again and reloaded
  * - Test B: drag-and-drop from the project tree (a folder + two documents)
  * - Test C: add everything lists a top-level folder as one item
+ * - Tests D and E: PDFs of partly marked words, and of every kind of block
  */
 import { type Page } from '@playwright/test';
 
 import {
   openProjectFromGrid,
+  pasteHtml,
   waitForElementsDocPersisted,
 } from '../common/test-helpers';
 import { expect, test } from './fixtures';
@@ -85,6 +87,25 @@ test.describe('Local Publishing Workflow', () => {
         .textContent();
       throw new Error(`Publication generation failed with error: ${errorText}`);
     }
+  }
+
+  /**
+   * Helper to print the whole project as a PDF. It goes through the real
+   * typesetter, which refuses the book over one wrong sign in its markup.
+   */
+  async function makePdfOfEverything(page: Page): Promise<void> {
+    await navigateToPublishingTab(page);
+    await page.getByTestId('create-publish-plan-button').click();
+    await expect(page.getByTestId('publish-plan-container')).toBeVisible();
+    await page.getByTestId('format-select').click();
+    await page.getByTestId('format-option-PDF_SIMPLE').click();
+    await selectSection(page, 'contents');
+    await page.getByTestId('add-everything-button').click();
+    await expect(page.getByTestId('content-item-0')).toBeVisible();
+
+    await generatePublication(page);
+
+    await expect(page.getByTestId('filename')).toContainText('.pdf');
   }
 
   /**
@@ -454,17 +475,39 @@ test.describe('Local Publishing Workflow', () => {
     await expect(prose.locator('em')).toHaveText('re');
     await expect(prose.locator('strong')).toHaveText('un');
 
-    await navigateToPublishingTab(page);
-    await page.getByTestId('create-publish-plan-button').click();
-    await expect(page.getByTestId('publish-plan-container')).toBeVisible();
-    await page.getByTestId('format-select').click();
-    await page.getByTestId('format-option-PDF_SIMPLE').click();
-    await selectSection(page, 'contents');
-    await page.getByTestId('add-everything-button').click();
-    await expect(page.getByTestId('content-item-0')).toBeVisible();
+    await makePdfOfEverything(page);
+  });
 
-    await generatePublication(page);
+  // ───────────────────────────────────────────────────────────────────────────
+  // Test E: every kind of block, and signs that mean something to the typesetter
+  // ───────────────────────────────────────────────────────────────────────────
 
-    await expect(page.getByTestId('filename')).toContainText('.pdf');
+  test('makes a PDF of a chapter with everything that can stand in one', async ({
+    localPageWithProject: page,
+  }) => {
+    await openProjectFromGrid(page);
+    await page.waitForURL(/\/.+\/.+/);
+    await createDocumentElement(page, 'Ledger');
+
+    const prose = page.getByTestId('document-editor').locator('.ProseMirror');
+    await prose.click();
+    await pasteHtml(
+      prose,
+      `<h2>#1: The *Ledger*</h2>
+       <p style="text-align: center">- $5 = a_b [sic] @noon // <u>no</u>te</p>
+       <blockquote><p>Mind the <a href="https://a.example/x_y">gap</a>;</p>
+         <ul><li><p>one</p><ol start="3"><li><p>1. two</p></li></ol></li></ul>
+       </blockquote>
+       <pre><code>#let x = "\\"</code></pre><hr>
+       <table><tr><th colspan="2">Name</th><td rowspan="2">Ada</td></tr>
+         <tr><td><p>C:\\new</p></td><td></td></tr></table>
+       <p>1912. That was the year.</p>`
+    );
+    await expect(prose.locator('h2')).toHaveText('#1: The *Ledger*');
+    await expect(prose.locator('blockquote ol')).toHaveText('1. two');
+    await expect(prose.locator('pre')).toContainText('#let x');
+    await expect(prose.locator('th[colspan="2"]')).toHaveText('Name');
+
+    await makePdfOfEverything(page);
   });
 });
