@@ -21,6 +21,14 @@ startup the same way, only for server profiles. These three check
 `destroyRef.destroyed` before starting a scheduler: the fetch can fail after
 the service is gone (a spec's TestBed reset), and nothing would ever stop a
 scheduler started then.
+A server out of reach (a home server while away, VPN off) often doesn't
+refuse: requests and sockets just hang, for minutes. So nothing that a page
+waits for may go without a limit. `UserService` waits 4 s when the user is
+remembered, and a project whose tree is on the device 3 s. So does a
+worldbuilding element whose content is on the device; one that isn't here waits
+10 s, and none waits while another one has been left without an answer for 3 s.
+`createAuthenticatedWebsocketProvider` gives a handshake up after 30 s, so that
+the next attempt can start.
 An unreachable `/health` leaves compatibility unknown; never store it as
 incompatible, or `syncBlocked` keeps every connection local after the network
 is back. `createAuthenticatedWebsocketProvider` destroys its provider on any
@@ -102,7 +110,7 @@ insert the whole list again**: two devices that do so at the same moment, or
 offline, merge into two copies of everything.
 
 - Writers touch only the rows that changed. A row moved or edited is still
-  deleted and inserted, so two edits of the *same* row leave two copies.
+  deleted and inserted, so two edits of the _same_ row leave two copies.
 - Readers settle on one copy of each row, by the same rules on every client
   and on the server (top of `rows.ts`): the first one, and for `elements` the
   content of the copy with the highest `version` at the place of the copy with
@@ -153,6 +161,20 @@ server side (revision tokens on Bun and Workers) is in `backend/AGENTS.md` and
 The planner is deliberately conservative: a bug can only cause extra syncs,
 never a missed edit. Keep it that way. The priority document is always
 force-synced.
+
+## Before a book or an archive is made
+
+Both are made from the copies on this device, so they call
+`DocumentRefreshService.refresh()` first. It never rejects: each document ends
+up as `current`, `stored` (an older copy may be all there is) or `missing`, and
+the caller has to name those that aren't current.
+
+- **Never open a document's database to find out whether the document is here.**
+  Opening one creates it, and from then on a chapter that never reached this
+  device counts as an empty one. Ask `DocumentService.hasLocalContent()`;
+  `getYDoc()` and `getDocumentContent()` do so themselves and return `null`.
+- `reached: false` means that the server gave nothing at all. Don't ask it for
+  media or snapshots then: each request may take half a minute to fail.
 
 ## Sending a whole project
 

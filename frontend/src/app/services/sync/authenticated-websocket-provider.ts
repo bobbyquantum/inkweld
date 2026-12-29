@@ -82,6 +82,14 @@ const KEEPALIVE_INTERVAL_MS = 25_000;
 export const WS_MAX_BACKOFF_TIME = 60_000;
 
 /**
+ * How long the first handshake may take, sign-in included. An address out of
+ * reach often gives no answer at all, and a browser then waits for minutes,
+ * during which nobody tries again. The same time after which y-websocket gives
+ * up a socket that has gone quiet.
+ */
+const HANDSHAKE_LIMIT_MS = 30_000;
+
+/**
  * Sockets we've already wrapped with the resilient message guard, so a
  * re-auth handler running after the guard doesn't double-wrap the same
  * `WebSocket` instance.
@@ -269,7 +277,7 @@ export function installWebSocketResilience(
  * 2. Send auth token as first TEXT message
  * 3. Wait for "authenticated" or "access-denied" response
  * 4. If authenticated, allow normal Yjs sync to proceed
- * 5. If denied, disconnect and reject the promise
+ * 5. If denied, or without an answer for 30 s, disconnect and reject the promise
  *
  * Any failure before step 4 destroys the provider before rejecting. The
  * caller never receives it, so left alive its y-websocket loop would keep
@@ -370,6 +378,7 @@ export function createAuthenticatedWebsocketProvider(
     const fail = (error: Error) => {
       if (settled) return;
       settled = true;
+      clearTimeout(limit);
       provider.off('status', handleStatus);
       try {
         provider.destroy();
@@ -402,6 +411,7 @@ export function createAuthenticatedWebsocketProvider(
             if (response === 'authenticated') {
               authCompleted = true;
               settled = true;
+              clearTimeout(limit);
 
               // Restore original message handler for Yjs protocol
               ws.onmessage = originalHandler;
@@ -433,6 +443,11 @@ export function createAuthenticatedWebsocketProvider(
         fail(new Error('WebSocket disconnected before authentication'));
       }
     };
+
+    const limit = setTimeout(
+      () => fail(new Error('WebSocket gave no answer')),
+      HANDSHAKE_LIMIT_MS
+    );
 
     // Listen for connection status
     provider.on('status', handleStatus);

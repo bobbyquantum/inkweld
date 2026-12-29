@@ -32,7 +32,6 @@ import { UnifiedProjectService } from '@services/local/unified-project.service';
 import { AutoSnapshotService } from '@services/project/auto-snapshot.service';
 import { CoverSourceService } from '@services/project/cover-source.service';
 import { DocumentService } from '@services/project/document.service';
-import { ProjectExportService } from '@services/project/project-export.service';
 import { ProjectStateService } from '@services/project/project-state.service';
 import { RecentFilesService } from '@services/project/recent-files.service';
 import { ZenModeService } from '@services/project/zen-mode.service';
@@ -124,7 +123,6 @@ describe('ProjectComponent', () => {
   let breakpointObserver: Partial<BreakpointObserver>;
   let snackBar: Partial<MatSnackBar>;
   let router: Partial<Router>;
-  let exportService: Partial<ProjectExportService>;
   let projectService: Partial<UnifiedProjectService>;
   let dialogGateway: Partial<DialogGatewayService>;
   let settingsService: Partial<SettingsService>;
@@ -281,10 +279,6 @@ describe('ProjectComponent', () => {
       },
     };
 
-    exportService = {
-      exportProject: vi.fn().mockResolvedValue({ mediaIncomplete: false }),
-    };
-
     projectService = {};
 
     dialogGateway = {
@@ -345,7 +339,6 @@ describe('ProjectComponent', () => {
             maybeAutoStart: vi.fn().mockReturnValue(false),
           },
         },
-        { provide: ProjectExportService, useValue: exportService },
         { provide: UnifiedProjectService, useValue: projectService },
         { provide: DialogGatewayService, useValue: dialogGateway },
         { provide: CoverSourceService, useFactory: startLiveCover },
@@ -979,55 +972,6 @@ describe('ProjectComponent', () => {
         'View',
         { duration: 5000 }
       );
-    });
-  });
-
-  describe('file export', () => {
-    it('should show a success snackbar when export completes', async () => {
-      await component.onExportClicked();
-
-      expect(exportService.exportProject).toHaveBeenCalledTimes(1);
-      expect(snackBar.open).toHaveBeenCalledWith(
-        'Project exported successfully',
-        'Close',
-        { duration: 3000 }
-      );
-    });
-
-    it('says so when some media could not be downloaded', async () => {
-      vi.mocked(exportService.exportProject!).mockResolvedValue({
-        mediaIncomplete: true,
-      });
-
-      await component.onExportClicked();
-
-      expect(snackBar.open).toHaveBeenCalledWith(
-        expect.stringContaining('some media files could not be downloaded'),
-        'Close',
-        { duration: 8000 }
-      );
-    });
-
-    it('should show an error snackbar when export fails', async () => {
-      const consoleSpy = vi
-        .spyOn(console, 'error')
-        .mockImplementation(() => {});
-      (
-        exportService.exportProject as ReturnType<typeof vi.fn>
-      ).mockRejectedValue(new Error('export failed'));
-
-      await component.onExportClicked();
-
-      expect(consoleSpy).toHaveBeenCalledWith(
-        'Export failed:',
-        expect.any(Error)
-      );
-      expect(snackBar.open).toHaveBeenCalledWith(
-        'Failed to export project',
-        'Close',
-        { duration: 5000 }
-      );
-      consoleSpy.mockRestore();
     });
   });
 

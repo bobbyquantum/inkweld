@@ -9,13 +9,25 @@ import { generateUserColor } from '@services/presence/user-color';
 import { type Node as ProseMirrorDoc, Schema } from 'prosemirror-model';
 import { type Plugin } from 'prosemirror-state';
 import { firstValueFrom, of } from 'rxjs';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  type MockInstance,
+  vi,
+} from 'vitest';
 import { type DeepMockProxy } from 'vitest-mock-extended';
 import { type IndexeddbPersistence } from 'y-indexeddb';
 import { type WebsocketProvider } from 'y-websocket';
 import * as Y from 'yjs';
 
 import templateDocuments from '../../../../public/assets/project-templates/worldbuilding-empty/documents.json';
+import {
+  deleteDatabase,
+  seedDatabase,
+} from '../../../testing/document-database';
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
 import { DocumentSyncState } from '../../models/document-sync-state';
 import { AuthTokenService } from '../auth/auth-token.service';
@@ -460,29 +472,51 @@ describe('DocumentService', () => {
       expect(() => atob(digest!)).not.toThrow();
     });
 
-    it('stores and reads documents under the active profile prefix', async () => {
-      const names = vi.spyOn(
-        service as unknown as { localDbName: (id: string) => string },
-        'localDbName'
-      );
+    describe('in the browser', () => {
+      let names: MockInstance<(documentId: string) => string>;
 
-      await service.getLocalStateDigest(testDocumentId);
-      await service.getDocumentContent(testDocumentId);
-      await service.getYDoc(testDocumentId);
-      await service.setupCollaboration(mockEditor, testDocumentId);
+      beforeEach(() => {
+        names = vi.spyOn(
+          service as unknown as {
+            localDbName: (documentId: string) => string;
+          },
+          'localDbName'
+        );
+      });
 
-      // "local:" is the prefix when no configuration is stored. The editor
-      // connection names both its database and its cross-tab channel.
-      expect(names.mock.results.map(r => r.value as string)).toEqual(
-        Array.from({ length: 5 }, () => `local:${testDocumentId}`)
-      );
-      // The cross-tab channel is scoped the same way
-      const connections = (
-        service as unknown as { connections: Map<string, DocumentConnection> }
-      ).connections;
-      expect(connections.get(testDocumentId)?.broadcastProvider?.docId).toBe(
-        `local:${testDocumentId}`
-      );
+      afterEach(() => deleteDatabase(`local:${testDocumentId}`));
+
+      it('stores and reads documents under the active profile prefix', async () => {
+        await seedDatabase(`local:${testDocumentId}`, 1);
+
+        await service.getLocalStateDigest(testDocumentId);
+        await service.getDocumentContent(testDocumentId);
+        await service.getYDoc(testDocumentId);
+        await service.setupCollaboration(mockEditor, testDocumentId);
+
+        // "local:" is the prefix when no configuration is stored. The editor
+        // connection names both its database and its cross-tab channel.
+        expect(names.mock.results.map(r => r.value)).toEqual(
+          Array.from({ length: 5 }, () => `local:${testDocumentId}`)
+        );
+        // The cross-tab channel is scoped the same way
+        const connections = (
+          service as unknown as { connections: Map<string, DocumentConnection> }
+        ).connections;
+        expect(connections.get(testDocumentId)?.broadcastProvider?.docId).toBe(
+          `local:${testDocumentId}`
+        );
+      });
+
+      // It would count as a document that is here from then on.
+      it('gives a document that is not here no database by reading it', async () => {
+        await expect(
+          service.getDocumentContent(testDocumentId)
+        ).resolves.toBeNull();
+        await expect(service.getYDoc(testDocumentId)).resolves.toBeNull();
+
+        expect(names).not.toHaveBeenCalled();
+      });
     });
 
     it('still returns the digest when closing the local store fails', async () => {
@@ -2608,6 +2642,32 @@ describe('DocumentService', () => {
             `ws://localhost:8333/api/v1/ws/yjs?documentId=${testDocumentId}`
           );
         }
+      });
+
+      it('opens the local database first only for a document that is here', async () => {
+        mockWebSocketProvider.on.mockImplementation(
+          (event: string, callback: any) => {
+            if (event === 'sync') callback(true);
+            return () => {};
+          }
+        );
+        const sync = vi.spyOn(
+          service as unknown as {
+            syncViaWebSocket: (params: {
+              indexeddbProvider?: IndexeddbPersistence;
+            }) => Promise<string>;
+          },
+          'syncViaWebSocket'
+        );
+
+        await service.syncDocumentToServer(testDocumentId, 1000);
+        await seedDatabase(`local:${testDocumentId}`, 1);
+        await service.syncDocumentToServer(testDocumentId, 1000);
+        await deleteDatabase(`local:${testDocumentId}`);
+
+        const [[elsewhere], [here]] = sync.mock.calls;
+        expect(elsewhere.indexeddbProvider).toBeUndefined();
+        expect(here.indexeddbProvider).toBeDefined();
       });
 
       it('returns the post-sync state digest', async () => {

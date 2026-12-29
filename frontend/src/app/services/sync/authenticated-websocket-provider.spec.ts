@@ -342,6 +342,31 @@ describe('authenticated-websocket-provider', () => {
       expect(mockProvider._destroySpy).toHaveBeenCalledTimes(1);
     });
 
+    it('gives up a server that gives no answer', async () => {
+      vi.useFakeTimers();
+      try {
+        const failed = vi.fn();
+        createAuthenticatedWebsocketProvider(
+          'ws://localhost:8333/api/v1/ws/yjs?documentId=test:doc:id',
+          '',
+          mockDoc,
+          'test-token'
+        ).catch(failed);
+        const mockProvider = mockProviderInstances[0];
+
+        await vi.advanceTimersByTimeAsync(29_000);
+        expect(failed).not.toHaveBeenCalled();
+        await vi.advanceTimersByTimeAsync(1_000);
+
+        expect(failed).toHaveBeenCalledWith(
+          new Error('WebSocket gave no answer')
+        );
+        expect(mockProvider._destroySpy).toHaveBeenCalledTimes(1);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it('destroys the provider when the first connection fails, so it stops retrying unauthenticated', async () => {
       const providerPromise = createAuthenticatedWebsocketProvider(
         'ws://localhost:8333/api/v1/ws/yjs?documentId=test:doc:id',
@@ -455,13 +480,13 @@ describe('authenticated-websocket-provider', () => {
       await expect(providerPromise).rejects.toThrow();
     });
 
-    it('should pass options to WebsocketProvider', () => {
+    it('should pass options to WebsocketProvider', async () => {
       const authToken = 'test-token';
       const wsUrl = 'ws://localhost:8333/api/v1/ws/yjs?documentId=test:doc:id';
       const options = { resyncInterval: 5000 };
 
       // Start auth - don't await yet
-      void createAuthenticatedWebsocketProvider(
+      const providerPromise = createAuthenticatedWebsocketProvider(
         wsUrl,
         'room',
         mockDoc,
@@ -473,10 +498,14 @@ describe('authenticated-websocket-provider', () => {
         resyncInterval: 5000,
         connect: false,
       });
+
+      // End the attempt, or it fails 30 s later, during another test
+      mockProviderInstances[0]._emitStatus('disconnected');
+      await expect(providerPromise).rejects.toThrow();
     });
 
-    it('pins shouldReconnect to the y-websocket 3.1 permanent band (4400-4499)', () => {
-      void createAuthenticatedWebsocketProvider(
+    it('pins shouldReconnect to the y-websocket 3.1 permanent band (4400-4499)', async () => {
+      const providerPromise = createAuthenticatedWebsocketProvider(
         'ws://localhost:8333/api/v1/ws/yjs?documentId=test:doc:id',
         '',
         mockDoc,
@@ -500,6 +529,10 @@ describe('authenticated-websocket-provider', () => {
       expect(shouldReconnect({ code: 4529 })).toBe(true);
       expect(shouldReconnect({ code: 1006 })).toBe(true);
       expect(shouldReconnect({ code: 1000 })).toBe(true);
+
+      // End the attempt, or it fails 30 s later, during another test
+      mockProvider._emitStatus('disconnected');
+      await expect(providerPromise).rejects.toThrow();
     });
   });
 

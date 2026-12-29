@@ -69,6 +69,43 @@ export function getApiBaseUrl(): string {
 }
 
 /**
+ * Makes the API server unreachable for one page: refusing, or just silent. To
+ * be called before the page opens its Yjs sockets; those that are open stay
+ * connected until the page is reloaded.
+ */
+export async function controlServer(page: Page) {
+  const apiRoutes = `${getApiBaseUrl()}/api/**`;
+  let state: 'up' | 'down' | 'silent' = 'up';
+  const abortApi = (route: { abort: (code: string) => Promise<void> }) =>
+    route.abort('connectionfailed');
+  const leaveWaiting = (): void => {};
+
+  await page.routeWebSocket(/\/api\/v1\/ws\/yjs/, ws => {
+    if (state === 'up') {
+      ws.connectToServer();
+    } else if (state === 'down') {
+      void ws.close();
+    }
+  });
+
+  return {
+    async takeDown(): Promise<void> {
+      state = 'down';
+      await page.route(apiRoutes, abortApi);
+    },
+    /** What an address out of reach is like: no refusal and no answer. */
+    async fallSilent(): Promise<void> {
+      state = 'silent';
+      await page.route(apiRoutes, leaveWaiting);
+    },
+    async bringUp(): Promise<void> {
+      state = 'up';
+      await page.unroute(apiRoutes, abortApi);
+    },
+  };
+}
+
+/**
  * Default admin credentials (must match playwright.online.config.ts)
  */
 export const DEFAULT_ADMIN = {

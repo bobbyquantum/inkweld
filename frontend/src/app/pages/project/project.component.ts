@@ -51,7 +51,6 @@ import { AutoSnapshotService } from '@services/project/auto-snapshot.service';
 import { DocumentService } from '@services/project/document.service';
 import { ElementNavigationService } from '@services/project/element-navigation.service';
 import { HomePageDraftService } from '@services/project/home-page-draft.service';
-import { ProjectExportService } from '@services/project/project-export.service';
 import { ProjectStateService } from '@services/project/project-state.service';
 import { ZenModeService } from '@services/project/zen-mode.service';
 import { appUrl } from '@utils/app-base';
@@ -134,7 +133,6 @@ export class ProjectComponent implements OnInit, OnDestroy, AfterViewInit {
   protected readonly snackBar = inject(MatSnackBar);
   protected readonly route = inject(ActivatedRoute);
   protected readonly router = inject(Router);
-  protected readonly exportService = inject(ProjectExportService);
   protected readonly projectService = inject(UnifiedProjectService);
   private readonly dialogGateway = inject(DialogGatewayService);
   private readonly transloco = inject(TranslocoService);
@@ -836,28 +834,6 @@ export class ProjectComponent implements OnInit, OnDestroy, AfterViewInit {
         }
       });
   };
-
-  async onExportClicked(): Promise<void> {
-    try {
-      const { mediaIncomplete } = await this.exportService.exportProject();
-      this.snackBar.open(
-        this.transloco.translate(
-          mediaIncomplete
-            ? 'project.snackbar.projectExportedMediaMissing'
-            : 'project.snackbar.projectExported'
-        ),
-        this.transloco.translate('close'),
-        { duration: mediaIncomplete ? 8000 : 3000 }
-      );
-    } catch (error) {
-      console.error('Export failed:', error);
-      this.snackBar.open(
-        this.transloco.translate('project.snackbar.exportFailed'),
-        this.transloco.translate('close'),
-        { duration: 5000 }
-      );
-    }
-  }
 
   exitProject() {
     if (this.publicContext.active()) {

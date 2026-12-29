@@ -63,7 +63,11 @@ describe('element tools', () => {
       ),
     };
     exporter = {
-      exportProject: vi.fn().mockResolvedValue({ mediaIncomplete: false }),
+      exportProject: vi.fn().mockResolvedValue({
+        missing: [],
+        mayBeOutdated: false,
+        mediaIncomplete: false,
+      }),
     };
     tags = { hasTag: vi.fn((id: string) => id === 'elena') };
     newDoc = new Y.Doc();
@@ -521,13 +525,29 @@ describe('element tools', () => {
     it('exports the project archive', async () => {
       const { data } = await callTool(tools, 'export_project');
       expect(exporter.exportProject).toHaveBeenCalled();
-      expect(data.ok).toBe(true);
-      expect(data.mediaIncomplete).toBe(false);
+      expect(data).toEqual({
+        ok: true,
+        missing: [],
+        mayBeOutdated: false,
+        mediaIncomplete: false,
+        message: 'The archive download has started.',
+      });
+    });
 
-      exporter.exportProject.mockResolvedValue({ mediaIncomplete: true });
-      const partial = await callTool(tools, 'export_project');
-      expect(partial.data.mediaIncomplete).toBe(true);
-      expect(partial.data.message).toContain('may be missing');
+    it('says what the project archive lacks', async () => {
+      const lacks = {
+        missing: ['The storm', 'Ada'],
+        mayBeOutdated: true,
+        mediaIncomplete: true,
+      };
+      exporter.exportProject.mockResolvedValue(lacks);
+
+      const { data } = await callTool(tools, 'export_project');
+
+      expect(data).toMatchObject(lacks);
+      expect(data.message).toContain('no text of The storm, Ada');
+      expect(data.message).toContain('newer changes');
+      expect(data.message).toContain('Some media files');
     });
   });
 });
