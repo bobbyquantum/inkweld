@@ -3,7 +3,6 @@ import { signal } from '@angular/core';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { ActivatedRoute } from '@angular/router';
 import { ThemeService } from '@themes/theme.service';
-import cytoscape from 'cytoscape';
 import { BehaviorSubject, of } from 'rxjs';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -20,7 +19,10 @@ import { ProjectStateService } from '../../../../services/project/project-state.
 import { RelationshipService } from '../../../../services/relationship/relationship.service';
 import { RelationshipChartService } from '../../../../services/relationship-chart/relationship-chart.service';
 import { WorldbuildingService } from '../../../../services/worldbuilding/worldbuilding.service';
-import { RelationshipChartTabComponent } from './relationship-chart-tab.component';
+import {
+  CREATE_CHART,
+  RelationshipChartTabComponent,
+} from './relationship-chart-tab.component';
 
 // Cytoscape requires ResizeObserver which is not available in jsdom
 class MockResizeObserver {
@@ -29,38 +31,26 @@ class MockResizeObserver {
   disconnect(): void {}
 }
 
-// Cytoscape cannot fully initialize in jsdom (canvas renderer); mock the
-// module so renderGraph's post-init code (layout handlers, event wiring)
-// is exercisable in unit tests.
-const cyMockInstances: Array<Record<string, unknown>> = [];
-vi.mock('cytoscape', () => {
-  const makeInstance = (): Record<string, unknown> => ({
-    on: vi.fn(),
-    one: vi.fn(),
-    fit: vi.fn(),
-    maxZoom: vi.fn(),
-    style: vi.fn(),
-    layout: vi.fn(() => ({ run: vi.fn(), on: vi.fn() })),
-    destroy: vi.fn(),
-    add: vi.fn(),
-    batchDraw: vi.fn(),
-    nodes: vi.fn(() => []),
-    elements: vi.fn(() => []),
-    json: vi.fn(),
-    resize: vi.fn(),
-    width: vi.fn(() => 800),
-    height: vi.fn(() => 600),
-  });
-  const core = Object.assign(
-    vi.fn(() => {
-      const inst = makeInstance();
-      cyMockInstances.push(inst);
-      return inst;
-    }),
-    { use: vi.fn() }
-  );
-  return { default: core };
-});
+// Cytoscape cannot fully initialize in jsdom (canvas renderer). With this in
+// its place, renderGraph's post-init code (layout handlers, event wiring) is
+// exercisable in unit tests.
+const createChart = vi.fn(() => ({
+  on: vi.fn(),
+  one: vi.fn(),
+  fit: vi.fn(),
+  maxZoom: vi.fn(),
+  style: vi.fn(),
+  layout: vi.fn(() => ({ run: vi.fn(), on: vi.fn() })),
+  destroy: vi.fn(),
+  add: vi.fn(),
+  batchDraw: vi.fn(),
+  nodes: vi.fn(() => []),
+  elements: vi.fn(() => []),
+  json: vi.fn(),
+  resize: vi.fn(),
+  width: vi.fn(() => 800),
+  height: vi.fn(() => 600),
+}));
 
 describe('RelationshipChartTabComponent', () => {
   let component: RelationshipChartTabComponent;
@@ -182,6 +172,7 @@ describe('RelationshipChartTabComponent', () => {
         { provide: SetupService, useValue: mockSetupService },
         { provide: RelationshipService, useValue: mockRelationshipService },
         { provide: WorldbuildingService, useValue: mockWorldbuildingService },
+        { provide: CREATE_CHART, useValue: createChart },
         {
           provide: ThemeService,
           useValue: { getCurrentTheme: () => theme$ },
@@ -542,7 +533,7 @@ describe('RelationshipChartTabComponent', () => {
     expect(startOrder).toBeLessThan(cy.layout.mock.invocationCallOrder[0]);
 
     // Fitting stops at a readable size, and the user can zoom on from there.
-    expect(vi.mocked(cytoscape)).toHaveBeenLastCalledWith(
+    expect(createChart).toHaveBeenLastCalledWith(
       expect.objectContaining({ maxZoom: 1.5 })
     );
   });
