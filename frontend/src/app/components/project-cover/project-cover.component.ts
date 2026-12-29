@@ -15,7 +15,7 @@ import {
 import { type Project } from '@inkweld/index';
 import { TranslocoModule } from '@jsverse/transloco';
 import { isLocalOrCloudMode } from '@services/core/storage-context.service';
-import { encodePathSegment } from '@utils/url-path';
+import { projectCoverUrl } from '@utils/project-cover-url';
 import { firstValueFrom } from 'rxjs';
 
 import { SetupService } from '../../services/core/setup.service';
@@ -183,10 +183,6 @@ export class ProjectCoverComponent implements OnChanges, OnDestroy {
 
   /**
    * Fetch cover image from server API.
-   *
-   * The server has one address for every cover of a project. `coverId` makes it
-   * a new one with each cover, because servers up to 1.0.0-beta.12 tell the
-   * browser to keep the first answer for a year.
    */
   private async fetchCoverFromServer(
     project: Project,
@@ -199,7 +195,12 @@ export class ProjectCoverComponent implements OnChanges, OnDestroy {
       return null;
     }
 
-    const url = `${baseUrl}/api/v1/projects/${encodePathSegment(project.username)}/${encodePathSegment(project.slug)}/cover?v=${encodeURIComponent(coverId)}`;
+    const url = projectCoverUrl(
+      baseUrl,
+      project.username,
+      project.slug,
+      coverId
+    );
 
     try {
       const blob = await firstValueFrom(

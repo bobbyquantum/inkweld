@@ -7,6 +7,7 @@ import {
   type ProjectAccess,
   ProjectsService,
 } from '@inkweld/index';
+import { projectCoverUrl } from '@utils/project-cover-url';
 import { encodePathSegment } from '@utils/url-path';
 import {
   catchError,
@@ -849,9 +850,7 @@ export class ProjectService {
         void (async () => {
           try {
             const freshBlob = await firstValueFrom(
-              this.imagesApi
-                .getProjectCover(username, slug)
-                .pipe(retry(MAX_RETRIES))
+              this.fetchCover(username, slug, cacheId).pipe(retry(MAX_RETRIES))
             );
             await this.localStorage.saveMedia(projectKey, cacheId, freshBlob);
           } catch {
@@ -872,7 +871,7 @@ export class ProjectService {
 
     try {
       const blob = await firstValueFrom(
-        this.imagesApi.getProjectCover(username, slug).pipe(
+        this.fetchCover(username, slug, cacheId).pipe(
           retry(MAX_RETRIES),
           catchError((error: unknown) => {
             const projectError = this.formatError(error);
@@ -898,6 +897,21 @@ export class ProjectService {
     } catch (err: unknown) {
       return this.handleCoverFetchError(err);
     }
+  }
+
+  private fetchCover(
+    username: string,
+    slug: string,
+    coverId: string | undefined
+  ): Observable<Blob> {
+    const serverUrl = this.setupService.getServerUrl();
+    if (!coverId || !serverUrl) {
+      return this.imagesApi.getProjectCover(username, slug);
+    }
+    return this.http.get(projectCoverUrl(serverUrl, username, slug, coverId), {
+      responseType: 'blob',
+      withCredentials: true,
+    });
   }
 
   /** Record and rethrow an error from cover image fetching. */
