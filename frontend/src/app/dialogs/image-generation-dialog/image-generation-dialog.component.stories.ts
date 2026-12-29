@@ -6,7 +6,7 @@ import {
   PublicImageModelProfileProvider,
 } from '@inkweld/index';
 import { type Meta, type StoryObj } from '@storybook/angular-vite';
-import { expect, screen, userEvent } from 'storybook/test';
+import { expect, screen, userEvent, waitFor } from 'storybook/test';
 
 import {
   API_PENDING,
@@ -125,8 +125,12 @@ function generation(
   );
 }
 
-const openPrompt = async () =>
-  userEvent.click(await screen.findByTestId('image-gen-next-button'));
+/** Goes to the prompt, and waits until the stepper really shows that step. */
+const openPrompt = async () => {
+  const next = await screen.findByTestId('image-gen-next-button');
+  await userEvent.click(next);
+  await waitFor(() => expect(next).not.toBeVisible());
+};
 
 const startGenerating = async () => {
   await openPrompt();
