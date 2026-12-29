@@ -2,7 +2,6 @@ import {
   type CanvasLinkKind,
   canvasLinkRelationshipType,
 } from '@inkweld/canvas';
-import { type CanvasPin } from '@models/canvas.model';
 import type { RelationshipCategory } from '@models/element-ref.model';
 import type { RelationshipService } from '@services/relationship/relationship.service';
 
@@ -36,16 +35,6 @@ export function createLinkRelationship(
   return rel.id;
 }
 
-/** Remove the ElementRelationship backing an object's link, if it exists. */
-export function removeLinkRelationship(
-  relationshipService: RelationshipService,
-  obj: { relationshipId?: string }
-): void {
-  if (obj.relationshipId) {
-    relationshipService.removeRelationship(obj.relationshipId);
-  }
-}
-
 /**
  * Ensure a canvas link relationship type exists in the project. If it's
  * missing (e.g. older project created before the feature), add it as a
@@ -63,7 +52,7 @@ export function ensureCanvasLinkRelationshipType(
   });
 }
 
-// ─── Pin-flavored wrappers (existing call sites) ────────────────────────────
+// ─── Pin-flavored wrapper (existing call sites) ─────────────────────────────
 
 /** Create a pin → element relationship. */
 export function createPinRelationship(
@@ -77,12 +66,4 @@ export function createPinRelationship(
     targetElementId,
     'pin'
   );
-}
-
-/** Remove the ElementRelationship backing a pin link, if it exists. */
-export function removePinRelationship(
-  relationshipService: RelationshipService,
-  pin: CanvasPin
-): void {
-  removeLinkRelationship(relationshipService, pin);
 }

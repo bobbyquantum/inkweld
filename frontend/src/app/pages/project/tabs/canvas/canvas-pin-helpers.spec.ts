@@ -1,14 +1,10 @@
-import {
-  CANVAS_PIN_RELATIONSHIP_TYPE,
-  type CanvasPin,
-} from '@models/canvas.model';
+import { CANVAS_PIN_RELATIONSHIP_TYPE } from '@models/canvas.model';
 import type { RelationshipService } from '@services/relationship/relationship.service';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   createPinRelationship,
   ensureCanvasLinkRelationshipType,
-  removePinRelationship,
 } from './canvas-pin-helpers';
 
 // ─────────────────────────────────────────────────────────────────────────
@@ -18,23 +14,10 @@ import {
 function createMockRelationshipService() {
   return {
     addRelationship: vi.fn().mockReturnValue({ id: 'rel-123' }),
-    removeRelationship: vi.fn(),
     getTypeById: vi.fn(),
     addRawType: vi.fn(),
   } as unknown as RelationshipService;
 }
-
-const baseObj = {
-  id: 'pin-1',
-  layerId: 'l',
-  x: 0,
-  y: 0,
-  rotation: 0,
-  scaleX: 1,
-  scaleY: 1,
-  visible: true,
-  locked: false,
-};
 
 // ─────────────────────────────────────────────────────────────────────────
 // createPinRelationship
@@ -60,44 +43,6 @@ describe('createPinRelationship', () => {
   it('should ensure the pin relationship type exists before creating', () => {
     createPinRelationship(svc, 'canvas-el', 'target-el');
     expect(svc.getTypeById).toHaveBeenCalledWith(CANVAS_PIN_RELATIONSHIP_TYPE);
-  });
-});
-
-// ─────────────────────────────────────────────────────────────────────────
-// removePinRelationship
-// ─────────────────────────────────────────────────────────────────────────
-
-describe('removePinRelationship', () => {
-  let svc: ReturnType<typeof createMockRelationshipService>;
-
-  beforeEach(() => {
-    svc = createMockRelationshipService();
-  });
-
-  it('should remove relationship when pin has relationshipId', () => {
-    const pin: CanvasPin = {
-      ...baseObj,
-      type: 'pin',
-      label: 'Test',
-      icon: 'place',
-      color: '#f00',
-      linkedElementId: 'el-1',
-      relationshipId: 'rel-abc',
-    };
-    removePinRelationship(svc, pin);
-    expect(svc.removeRelationship).toHaveBeenCalledWith('rel-abc');
-  });
-
-  it('should not call removeRelationship when pin has no relationshipId', () => {
-    const pin: CanvasPin = {
-      ...baseObj,
-      type: 'pin',
-      label: 'Test',
-      icon: 'place',
-      color: '#f00',
-    };
-    removePinRelationship(svc, pin);
-    expect(svc.removeRelationship).not.toHaveBeenCalled();
   });
 });
 

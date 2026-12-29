@@ -29,9 +29,7 @@
           <mat-option
             [value]="font"
             [attr.data-testid]="'canvas-text-font-' + font">
-            <span [style.font-family]="'&quot;' + font + '&quot;'">{{
-              font
-            }}</span>
+            <span [style.font-family]="cssFontFamily(font)">{{ font }}</span>
           </mat-option>
         }
       </mat-select>

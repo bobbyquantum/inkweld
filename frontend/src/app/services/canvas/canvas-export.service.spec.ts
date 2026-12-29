@@ -12,6 +12,7 @@ import { CanvasExportService } from './canvas-export.service';
 import { CanvasRendererService } from './canvas-renderer.service';
 
 interface MockStage {
+  getLayers: ReturnType<typeof vi.fn>;
   toDataURL: ReturnType<typeof vi.fn>;
   batchDraw: ReturnType<typeof vi.fn>;
   width: ReturnType<typeof vi.fn>;
@@ -29,6 +30,7 @@ interface MockStage {
 function makeStage(): MockStage {
   return {
     add: vi.fn(),
+    getLayers: vi.fn(() => []),
     toDataURL: vi.fn(() => 'data:image/png;base64,abc'),
     batchDraw: vi.fn(),
     width: vi.fn(() => 800),
@@ -524,6 +526,35 @@ describe('CanvasExportService', () => {
       const svg = await exported(image);
       expect(svg).not.toContain('V0hPTEU=');
       expect(svg).toContain('fill="#ccc"');
+    });
+
+    it('draws nothing where a picture leaves its box empty', async () => {
+      // The box reaches 50 into the frame, the picture ends 100 above it
+      const boxed = { ...image, y: -150, height: 400, fit: 'contain' };
+      const svg = await exported(boxed);
+      expect(svg).toContain('width="0" height="0"');
+      expect(svg).not.toContain('fill="#ccc"');
+      expect(svg).not.toContain('V0hPTEU=');
+    });
+
+    it('has round corners where the picture is that is fitted into its box', async () => {
+      // 200 x 100 pixels in a box of 200 x 200
+      const boxed = { x: 200, height: 200, fit: 'contain', cornerRadius: 9 };
+      const svg = await exported({ ...image, ...boxed });
+      expect(svg).toContain(
+        '<rect x="0" y="50" width="200" height="100" rx="9"/></clipPath>'
+      );
+      // It shows as a whole, so it is not cut
+      expect(svg).toContain('V0hPTEU=');
+    });
+
+    it('has the round corners of its box when it cannot be read', async () => {
+      decode.mockRejectedValue(new Error('broken'));
+      const boxed = { x: 200, height: 200, fit: 'contain', cornerRadius: 9 };
+      const svg = await exported({ ...image, ...boxed });
+      expect(svg).toContain(
+        '<rect width="200" height="200" rx="9"/></clipPath>'
+      );
     });
 
     it('tries a smaller size when the browser refuses a large one', async () => {

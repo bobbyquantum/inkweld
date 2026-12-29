@@ -1,6 +1,14 @@
 import { TestBed } from '@angular/core/testing';
 import type Konva from 'konva';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from 'vitest';
 
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
 import {
@@ -43,8 +51,18 @@ function windowPointerEvent(type: string, pointerId: number): Event {
   return Object.assign(new Event(type), { pointerId });
 }
 
-function touch(clientX: number, clientY: number) {
-  return { clientX, clientY };
+/** A touch event of the browser, for fingers that are all on the canvas. */
+function touchEvent(type: string, ...fingers: [number, number][]): Event {
+  const touches = fingers.map(([clientX, clientY], identifier) => ({
+    identifier,
+    clientX,
+    clientY,
+  }));
+  return Object.assign(new Event(type, { bubbles: true, cancelable: true }), {
+    touches,
+    targetTouches: touches,
+    changedTouches: touches,
+  });
 }
 
 describe('CanvasStageEventsService', () => {
@@ -52,6 +70,8 @@ describe('CanvasStageEventsService', () => {
   let zoom: { zoomToPoint: ReturnType<typeof vi.fn> };
   let callbacks: StageEventCallbacks;
   let container: HTMLDivElement;
+  /** Konva's own element, which has its listeners and gets the events first. */
+  let content: HTMLElement;
   let position: { x: number; y: number };
   let stage: {
     on: ReturnType<typeof vi.fn>;
@@ -83,9 +103,12 @@ describe('CanvasStageEventsService', () => {
       onDrawEnd: vi.fn(),
       onDrawCancel: vi.fn(),
       onPointerFrame: vi.fn(),
+      onLongPress: vi.fn(),
     };
 
     container = document.createElement('div');
+    content = document.createElement('canvas');
+    container.append(content);
     document.body.append(container);
     position = { x: 0, y: 0 };
 
@@ -190,6 +213,53 @@ describe('CanvasStageEventsService', () => {
     expect(callbacks.onDrawMove).not.toHaveBeenCalled();
   });
 
+  describe('tap', () => {
+    function tap(target: unknown = stage) {
+      const evt = new Event('touchend', { cancelable: true });
+      fire('tap', { type: 'tap', target, evt });
+      return evt;
+    }
+
+    function focused(parent: Element): HTMLInputElement {
+      const field = parent.appendChild(document.createElement('input'));
+      field.focus();
+      return field;
+    }
+
+    it('counts once: the browser sends no click after it', () => {
+      expect(tap().defaultPrevented).toBe(true);
+      expect(callbacks.onStageClick).toHaveBeenCalledTimes(1);
+    });
+
+    it('leaves a click with the mouse to the browser', () => {
+      const evt = new Event('mouseup', { cancelable: true });
+      fire('click', { type: 'click', target: stage, evt });
+
+      expect(evt.defaultPrevented).toBe(false);
+      expect(callbacks.onStageClick).toHaveBeenCalledTimes(1);
+    });
+
+    it('takes the focus from a field, on an object too', () => {
+      const field = focused(document.body);
+      tap({ not: 'stage' });
+
+      expect(document.activeElement).not.toBe(field);
+      expect(callbacks.onStageClick).not.toHaveBeenCalled();
+      field.remove();
+    });
+
+    it('leaves the focus in an open menu', () => {
+      const overlay = document.createElement('div');
+      overlay.className = 'cdk-overlay-container';
+      document.body.append(overlay);
+      const item = focused(overlay);
+      tap();
+
+      expect(document.activeElement).toBe(item);
+      overlay.remove();
+    });
+  });
+
   // ── Pointer stream ─────────────────────────────────────────────────────
 
   describe('pointer stream', () => {
@@ -220,6 +290,36 @@ describe('CanvasStageEventsService', () => {
         shiftKey: true,
         altKey: false,
       });
+    });
+
+    it('passes on where the pointer was between two events', () => {
+      const between = [
+        { clientX: 90, clientY: 45 },
+        { clientX: 96, clientY: 52 },
+        { clientX: 100, clientY: 50 },
+      ] as PointerEvent[];
+      fire('pointerdown', pointerEvent());
+      fire(
+        'pointermove',
+        pointerEvent({
+          clientX: 100,
+          clientY: 50,
+          getCoalescedEvents: () => between,
+        })
+      );
+      const passed = [
+        { dx: -10, dy: -5 },
+        { dx: -4, dy: 2 },
+        { dx: 0, dy: 0 },
+      ];
+      expect(callbacks.onDrawMove).toHaveBeenLastCalledWith(
+        expect.objectContaining({ passed })
+      );
+
+      // Not every browser keeps them
+      fire('pointermove', pointerEvent({ clientX: 120, clientY: 50 }));
+      const [input] = vi.mocked(callbacks.onDrawMove).mock.lastCall ?? [];
+      expect(input?.passed).toBeUndefined();
     });
 
     it('finishes a stroke released outside the canvas', () => {
@@ -299,58 +399,161 @@ describe('CanvasStageEventsService', () => {
     });
   });
 
-  // ── Pinch ──────────────────────────────────────────────────────────────
+  // ── Two fingers ────────────────────────────────────────────────────────
 
-  describe('pinch', () => {
-    function pinch(a: [number, number], b: [number, number]) {
-      return {
-        evt: {
-          preventDefault: vi.fn(),
-          touches: [touch(...a), touch(...b)],
-        },
-      };
+  describe('two fingers', () => {
+    /** Send a touch event, and say whether it reached Konva. */
+    function send(type: string, ...fingers: [number, number][]): boolean {
+      const konva = vi.fn();
+      content.addEventListener(type, konva);
+      content.dispatchEvent(touchEvent(type, ...fingers));
+      content.removeEventListener(type, konva);
+      return konva.mock.calls.length > 0;
     }
 
-    it('ignores a single-finger touch move', () => {
-      fire('touchmove', {
-        evt: { preventDefault: vi.fn(), touches: [touch(0, 0)] },
-      });
+    it('leaves a single finger to Konva', () => {
+      expect(send('touchstart', [0, 0])).toBe(true);
+      expect(send('touchmove', [50, 0])).toBe(true);
+      expect(send('touchend')).toBe(true);
       expect(zoom.zoomToPoint).not.toHaveBeenCalled();
     });
 
-    it('needs two frames before it scales', () => {
-      fire('touchmove', pinch([0, 0], [100, 0]));
+    it('zooms by the distance, from the second frame on', () => {
+      send('touchstart', [0, 0], [100, 0]);
+      send('touchmove', [0, 0], [100, 0]);
       expect(zoom.zoomToPoint).not.toHaveBeenCalled();
 
-      fire('touchmove', pinch([0, 0], [200, 0]));
+      send('touchmove', [0, 0], [200, 0]);
       expect(zoom.zoomToPoint).toHaveBeenCalledWith({ x: 100, y: 0 }, 2);
       expect(callbacks.onZoomChange).toHaveBeenCalledWith(1.5);
     });
 
     it('pans by the movement of the gesture midpoint', () => {
-      fire('touchmove', pinch([0, 0], [100, 0]));
-      fire('touchmove', pinch([20, 10], [120, 10]));
+      send('touchstart', [0, 0], [100, 0]);
+      send('touchmove', [0, 0], [100, 0]);
+      send('touchmove', [20, 10], [120, 10]);
 
       expect(position).toEqual({ x: 20, y: 10 });
     });
 
-    it('abandons an in-flight stroke when a second finger lands', () => {
-      fire('pointerdown', pointerEvent({ pointerType: 'touch' }));
-      fire('touchmove', pinch([0, 0], [100, 0]));
-
-      expect(callbacks.onDrawCancel).toHaveBeenCalled();
-    });
-
     it('starts a fresh gesture after the fingers lift', () => {
-      fire('touchmove', pinch([0, 0], [100, 0]));
-      fire('touchend');
-      fire('touchmove', pinch([0, 0], [200, 0]));
+      send('touchstart', [0, 0], [100, 0]);
+      send('touchmove', [0, 0], [100, 0]);
+      send('touchend');
+      send('touchstart', [0, 0], [100, 0]);
+      send('touchmove', [0, 0], [200, 0]);
 
       expect(zoom.zoomToPoint).not.toHaveBeenCalled();
+    });
+
+    it('ends what the first finger began, here and in Konva', () => {
+      const cancelled: { changedTouches: { identifier: number }[] }[] = [];
+      content.addEventListener('touchcancel', event =>
+        cancelled.push(event as unknown as (typeof cancelled)[number])
+      );
+      fire('pointerdown', pointerEvent({ pointerType: 'touch' }));
+      send('touchstart', [0, 0]);
+      expect(cancelled).toHaveLength(0);
+
+      expect(send('touchstart', [0, 0], [100, 0])).toBe(false);
+
+      expect(callbacks.onDrawCancel).toHaveBeenCalledTimes(1);
+      expect(cancelled).toHaveLength(1);
+      expect(cancelled[0].changedTouches.map(t => t.identifier)).toEqual([
+        0, 1,
+      ]);
+    });
+
+    it('keeps the finger that is left from dragging anything', () => {
+      send('touchstart', [0, 0], [100, 0]);
+      send('touchmove', [0, 0], [100, 0]);
+      send('touchend', [0, 0]);
+
+      expect(send('touchmove', [300, 0])).toBe(false);
+      expect(zoom.zoomToPoint).not.toHaveBeenCalled();
+      expect(position).toEqual({ x: 0, y: 0 });
+
+      send('touchend');
+      send('touchstart', [0, 0]);
+      expect(send('touchmove', [50, 0])).toBe(true);
+    });
+
+    it('lets the pen go on beside a resting palm', () => {
+      fire('pointerdown', pointerEvent({ pointerType: 'pen' }));
+      expect(send('touchstart', [0, 0], [100, 0])).toBe(true);
+
+      expect(callbacks.onDrawCancel).not.toHaveBeenCalled();
+    });
+
+    it('zooms without being lifted once the pen has been put away', () => {
+      vi.useFakeTimers();
+      onTestFinished(() => void vi.useRealTimers());
+      fire('pointerdown', pointerEvent({ pointerType: 'pen' }));
+      vi.advanceTimersByTime(2000);
+      // The pen rests, but it is still down.
+      send('touchstart', [0, 0], [100, 0]);
+      expect(send('touchmove', [0, 0], [150, 0])).toBe(true);
+
+      fire('pointerup', pointerEvent({ pointerType: 'pen' }));
+      vi.advanceTimersByTime(1201);
+      expect(send('touchmove', [0, 0], [100, 0])).toBe(false);
+      send('touchmove', [0, 0], [200, 0]);
+      expect(zoom.zoomToPoint).toHaveBeenCalledExactlyOnceWith(
+        { x: 100, y: 0 },
+        2
+      );
+    });
+
+    it('is not listened to after detach', () => {
+      service.detach();
+      expect(send('touchstart', [0, 0], [100, 0])).toBe(true);
     });
   });
 
   // ── Brush cursor tracking ──────────────────────────────────────────────
+
+  describe('long press', () => {
+    const touch = (type: string, ...fingers: [number, number][]) =>
+      content.dispatchEvent(touchEvent(type, ...fingers));
+
+    beforeEach(() => vi.useFakeTimers());
+    afterEach(() => vi.useRealTimers());
+
+    it('is a finger that rests, and may tremble', () => {
+      touch('touchstart', [40, 50]);
+      touch('touchmove', [43, 54]);
+      vi.advanceTimersByTime(499);
+      expect(callbacks.onLongPress).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1);
+      expect(callbacks.onLongPress).toHaveBeenCalledExactlyOnceWith(40, 50);
+    });
+
+    it.each<[string, () => void]>([
+      ['moves', () => touch('touchmove', [60, 50])],
+      ['is lifted', () => touch('touchend')],
+      ['is taken away by the system', () => touch('touchcancel')],
+      ['gets company', () => touch('touchstart', [40, 50], [90, 50])],
+      ['has opened the menu in the browser', () => touch('contextmenu')],
+      [
+        'was on a window that is left',
+        () => window.dispatchEvent(new Event('blur')),
+      ],
+      ['was on a canvas that is closed', () => service.detach()],
+    ])('is over when the finger %s', (_what, happen) => {
+      touch('touchstart', [40, 50]);
+      vi.advanceTimersByTime(300);
+      happen();
+      vi.advanceTimersByTime(600);
+      expect(callbacks.onLongPress).not.toHaveBeenCalled();
+    });
+
+    it('is no palm that rests beside the pen', () => {
+      fire('pointerdown', pointerEvent({ pointerType: 'pen' }));
+      touch('touchstart', [40, 50]);
+      vi.advanceTimersByTime(600);
+      expect(callbacks.onLongPress).not.toHaveBeenCalled();
+    });
+  });
 
   describe('pointer frames', () => {
     it('reports container-relative pointer positions', () => {

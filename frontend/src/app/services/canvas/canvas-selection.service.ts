@@ -4,6 +4,7 @@ import { CanvasRendererService } from '@services/canvas/canvas-renderer.service'
 import Konva from 'konva';
 
 import { rectsIntersect } from '../../pages/project/tabs/canvas/canvas-utils';
+import { isChangeable } from './canvas-handles';
 
 /**
  * Callbacks the selection service uses to notify the host component about
@@ -29,41 +30,30 @@ export class CanvasSelectionService {
   private readonly renderer = inject(CanvasRendererService);
   private readonly canvasService = inject(CanvasService);
 
-  /** Attach the transformer to the given Konva node and redraw. */
+  /** Give the object the handles that suit it. */
   selectNode(node: Konva.Node): void {
-    const transformer = this.renderer.transformer;
-    if (!transformer) return;
     // Background images can be picked in the objects sidebar, but must never
     // grow transform handles — they are moved by detaching them first.
-    transformer.nodes(node.getAttr('inkBackground') === true ? [] : [node]);
-    this.renderer.selectionLayer?.batchDraw();
+    const isBackground = node.getAttr('inkBackground') === true;
+    this.renderer.attachHandles(isBackground ? [] : [node]);
   }
 
   /**
-   * Attach the transformer to several objects at once. Objects without a node
-   * yet are skipped, so a pasted group is picked up once it has rendered.
+   * Give several objects handles together. Objects without a node yet are
+   * skipped, so a pasted group is picked up once it has rendered.
    */
   selectNodes(objectIds: readonly string[]): void {
-    const transformer = this.renderer.transformer;
-    if (!transformer) return;
-    const nodes = objectIds.flatMap(id => {
-      const node = this.renderer.konvaNodes.get(id);
-      return node ? [node] : [];
-    });
-    const attached = transformer.nodes();
-    if (
-      attached.length === nodes.length &&
-      nodes.every(node => attached.includes(node))
-    ) {
-      return;
-    }
-    transformer.nodes(nodes);
-    this.renderer.selectionLayer?.batchDraw();
+    this.renderer.attachHandles(
+      objectIds.flatMap(id => {
+        const node = this.renderer.konvaNodes.get(id);
+        return node ? [node] : [];
+      })
+    );
   }
 
   /**
    * Select all Konva nodes whose bounding box intersects the given rect.
-   * Objects on hidden or locked layers can't be edited, so they are left out.
+   * What is locked or on a hidden layer can't be edited, so it is left out.
    * Notifies callbacks about none, one or several so the host can keep its
    * selection signals in sync.
    */
@@ -71,28 +61,36 @@ export class CanvasSelectionService {
     rect: { x: number; y: number; width: number; height: number },
     callbacks: SelectionCallbacks
   ): void {
-    const transformer = this.renderer.transformer;
-    if (!transformer) return;
+    this.selectWhere(
+      (node, kLayer) =>
+        rectsIntersect(rect, node.getClientRect({ relativeTo: kLayer })),
+      callbacks
+    );
+  }
 
-    const selected: Konva.Node[] = [];
+  /** Select everything that a rectangle around the whole canvas would. */
+  selectAll(callbacks: SelectionCallbacks): void {
+    this.selectWhere(() => true, callbacks);
+  }
+
+  private selectWhere(
+    matches: (node: Konva.Node, kLayer: Konva.Layer) => boolean,
+    callbacks: SelectionCallbacks
+  ): void {
     const searchLayers: Konva.Layer[] = [...this.renderer.konvaLayers.values()];
-    // Pins live on the annotations overlay but stay rect-selectable.
+    // Pins live on the annotations overlay but can be selected with the rest.
     if (this.renderer.annotationsLayer) {
       searchLayers.push(this.renderer.annotationsLayer);
     }
-    for (const kLayer of searchLayers) {
-      if (!kLayer.visible() || kLayer.getAttr('inkLocked') === true) continue;
-      kLayer.getChildren().forEach(child => {
-        if ((child as Konva.Node).getAttr('inkBackground') === true) return;
-        if (!child.visible()) return;
-        const box = child.getClientRect({ relativeTo: kLayer });
-        if (rectsIntersect(rect, box)) {
-          selected.push(child);
-        }
-      });
-    }
-
-    transformer.nodes(selected);
+    const selected = searchLayers.flatMap(kLayer =>
+      kLayer
+        .getChildren()
+        .filter(
+          (child: Konva.Node) =>
+            isChangeable(child) && child.visible() && matches(child, kLayer)
+        )
+    );
+    this.renderer.attachHandles(selected);
 
     const ids = selected.map(node => node.id()).filter(Boolean);
     if (ids.length === 0) callbacks.onCleared();
@@ -121,10 +119,9 @@ export class CanvasSelectionService {
     }
   }
 
-  /** Clear transformer selection and redraw the selection layer. */
+  /** Take the handles away. */
   clearSelection(): void {
-    this.renderer.transformer?.nodes([]);
-    this.renderer.selectionLayer?.batchDraw();
+    this.renderer.attachHandles([]);
   }
 
   /**
@@ -136,8 +133,8 @@ export class CanvasSelectionService {
   }
 
   /**
-   * The given objects that are not on a locked or hidden layer. Pins belong to
-   * no layer, so they always count.
+   * The given objects that are neither locked nor on a locked or hidden layer.
+   * Pins belong to no layer.
    */
   editableIds(objectIds: readonly string[]): string[] {
     const config = this.canvasService.activeConfig();
@@ -146,7 +143,7 @@ export class CanvasSelectionService {
     );
     const kept = new Set(
       config?.objects
-        .filter(o => o.type !== 'pin' && closed.has(o.layerId))
+        .filter(o => o.locked || (o.type !== 'pin' && closed.has(o.layerId)))
         .map(o => o.id)
     );
     return objectIds.filter(id => !kept.has(id));

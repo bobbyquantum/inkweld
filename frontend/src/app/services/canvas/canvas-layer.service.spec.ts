@@ -16,7 +16,7 @@ describe('CanvasLayerService', () => {
       activeConfig: vi.fn(() => null),
       addLayer: vi.fn(() => 'new-layer'),
       updateLayer: vi.fn(),
-      addObject: vi.fn(),
+      duplicateLayer: vi.fn(),
       removeLayer: vi.fn(),
       getObjectsForLayer: vi.fn(() => []),
     };
@@ -153,123 +153,26 @@ describe('CanvasLayerService', () => {
   });
 
   describe('duplicateLayer', () => {
-    it('creates copies of all objects in the source layer', () => {
+    it('names the copy after the layer', () => {
       canvasService.activeConfig.mockReturnValue({
-        layers: [{ id: 'L1', name: 'Layer 1' }],
-        objects: [
-          {
-            id: 'O1',
-            layerId: 'L1',
-            type: 'text',
-            x: 10,
-            y: 20,
-            rotation: 0,
-            scaleX: 1,
-            scaleY: 1,
-            visible: true,
-            locked: false,
-          },
-        ],
-      });
-      canvasService.addLayer.mockReturnValue('L2');
-      service.duplicateLayer('L1');
-      expect(canvasService.addObject).toHaveBeenCalledTimes(1);
-      const added = canvasService.addObject.mock.calls[0][0];
-      expect(added.layerId).toBe('L2');
-      expect(added.id).not.toBe('O1');
-      expect(added.x).toBe(10);
-    });
-
-    it('skips pins and strips element links from duplicated artwork', () => {
-      canvasService.activeConfig.mockReturnValue({
-        layers: [{ id: 'L1', name: 'Layer 1' }],
-        objects: [
-          {
-            id: 'P1',
-            layerId: 'L1',
-            type: 'pin',
-            x: 0,
-            y: 0,
-            rotation: 0,
-            scaleX: 1,
-            scaleY: 1,
-            visible: true,
-            locked: false,
-            color: '#f00',
-            label: 'pin',
-            icon: '',
-            relationshipId: 'R1',
-            linkedElementId: 'E1',
-          },
-          {
-            id: 'S1',
-            layerId: 'L1',
-            type: 'shape',
-            shapeType: 'rect',
-            x: 0,
-            y: 0,
-            width: 10,
-            height: 10,
-            rotation: 0,
-            scaleX: 1,
-            scaleY: 1,
-            visible: true,
-            locked: false,
-            stroke: '#000',
-            strokeWidth: 1,
-            relationshipId: 'R2',
-            linkedElementId: 'E1',
-          },
-        ],
-      });
-      canvasService.addLayer.mockReturnValue('L2');
-      service.duplicateLayer('L1');
-
-      // Pins are annotations, not layer content — never duplicated.
-      expect(canvasService.addObject).toHaveBeenCalledTimes(1);
-      const added = canvasService.addObject.mock.calls[0][0];
-      expect(added.type).toBe('shape');
-      expect(added.relationshipId).toBeUndefined();
-      expect(added.linkedElementId).toBeUndefined();
-    });
-
-    it('does nothing when config is null', () => {
-      canvasService.activeConfig.mockReturnValue(null);
-      service.duplicateLayer('L1');
-      expect(canvasService.addObject).not.toHaveBeenCalled();
-    });
-
-    it('does nothing when layer not found', () => {
-      canvasService.activeConfig.mockReturnValue({
-        layers: [],
+        layers: [{ id: 'L1', name: 'Forest' }],
         objects: [],
       });
-      service.duplicateLayer('missing');
-      expect(canvasService.addObject).not.toHaveBeenCalled();
+      service.duplicateLayer('L1');
+      expect(canvasService.duplicateLayer).toHaveBeenCalledWith(
+        'L1',
+        'Forest (copy)'
+      );
     });
 
-    it('does nothing when addLayer returns falsy', () => {
-      canvasService.activeConfig.mockReturnValue({
-        layers: [{ id: 'L1', name: 'Layer 1' }],
-        objects: [
-          {
-            id: 'O1',
-            layerId: 'L1',
-            type: 'text',
-            x: 0,
-            y: 0,
-            rotation: 0,
-            scaleX: 1,
-            scaleY: 1,
-            visible: true,
-            locked: false,
-          },
-        ],
-      });
-      canvasService.addLayer.mockReturnValue(null);
-      service.duplicateLayer('L1');
-      expect(canvasService.addObject).not.toHaveBeenCalled();
-    });
+    it.each([null, { layers: [], objects: [] }])(
+      'does nothing without the layer (%j)',
+      config => {
+        canvasService.activeConfig.mockReturnValue(config);
+        service.duplicateLayer('missing');
+        expect(canvasService.duplicateLayer).not.toHaveBeenCalled();
+      }
+    );
   });
 
   describe('deleteLayer', () => {

@@ -6,9 +6,11 @@ export {
   normalizeToOrigin,
   pickAt,
   rawWidthFactor,
+  refineByCurve,
   refineByValue,
   roundCoords,
   sampleWidthFactor,
   simplifyIndices,
   simplifyPath,
+  smoothPath,
 } from '@inkweld/canvas';

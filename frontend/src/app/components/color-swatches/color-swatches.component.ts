@@ -125,13 +125,24 @@ export class ColorSwatchesComponent implements OnChanges {
     // consumer's state follows what is on screen.
     if (mode === 'solid') {
       this.emitColor(this.solidColor());
-    } else if (this.gradientValue()) {
-      this.emitColor(this.gradientValue());
+      return;
     }
+    if (!this.gradientValue()) {
+      const color = this.solidColor();
+      this.gradientValue.set(
+        `linear-gradient(90deg, ${color} 0%, ${contrastText(color)} 100%)`
+      );
+    }
+    this.emitColor(this.gradientValue());
   }
 
   protected togglePicker(): void {
     this.pickerOpen.update(open => !open);
+  }
+
+  /** Keys pressed in a picker are for its fields, except to close the window. */
+  protected keepKey(event: KeyboardEvent): void {
+    if (event.key !== 'Escape') event.stopPropagation();
   }
 
   selectColor(color: string): void {

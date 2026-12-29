@@ -52,6 +52,21 @@ export function rasterise(svg: string, options?: ResvgRenderOptions): Uint8Array
   }
 }
 
+/**
+ * The size an SVG gives itself, or null when resvg cannot read it: it leaves a
+ * gap for one that is embedded, and says nothing.
+ */
+export function readSvgSize(data: Uint8Array): { width: number; height: number } | null {
+  try {
+    const tree = new Resvg(data);
+    const { width, height } = tree;
+    tree.free();
+    return { width, height };
+  } catch {
+    return null;
+  }
+}
+
 /** An image as an SVG embeds it. */
 export function dataUri(mimeType: string, bytes: Uint8Array): string {
   return `data:${mimeType};base64,${Buffer.from(bytes).toString('base64')}`;

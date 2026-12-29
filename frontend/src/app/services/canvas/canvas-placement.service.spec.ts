@@ -13,8 +13,9 @@ import { CoverSourceService } from '@services/project/cover-source.service';
 import { ProjectStateService } from '@services/project/project-state.service';
 import { RelationshipService } from '@services/relationship/relationship.service';
 import { of } from 'rxjs';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { closedDialog } from '../../../testing/closed-dialog';
 import { createCoverSourceMock } from '../../../testing/cover-source.mock';
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
 
@@ -38,7 +39,7 @@ describe('CanvasPlacementService', () => {
   };
   let relationship: {
     addRelationship: ReturnType<typeof vi.fn>;
-    removeRelationship: ReturnType<typeof vi.fn>;
+    getTypeById: ReturnType<typeof vi.fn>;
   };
 
   const handlers = {
@@ -67,7 +68,7 @@ describe('CanvasPlacementService', () => {
     };
     relationship = {
       addRelationship: vi.fn().mockReturnValue({ id: 'rel-1' }),
-      removeRelationship: vi.fn(),
+      getTypeById: vi.fn(() => ({})),
     };
 
     TestBed.configureTestingModule({
@@ -84,6 +85,12 @@ describe('CanvasPlacementService', () => {
       ],
     });
     service = TestBed.inject(CanvasPlacementService);
+    // Nothing to measure with, so a letter counts as half its font's height
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
   });
 
   describe('placePin', () => {
@@ -125,13 +132,38 @@ describe('CanvasPlacementService', () => {
       expect(dialog.open).not.toHaveBeenCalled();
     });
 
+    /** What the dialog hands back for a new text. */
+    const entered = {
+      text: 'Hello',
+      color: '#111',
+      fontFamily: 'Arial',
+      fontStyle: 'normal',
+      fontSize: 16,
+    };
+
     it('adds text object on confirm', () => {
-      dialog.open.mockReturnValue({
-        afterClosed: () => of({ text: 'Hello', color: '#111' }),
-      });
+      dialog.open.mockReturnValue(closedDialog(entered));
       service.placeText(handlers, settings);
       expect(canvasService.addObject).toHaveBeenCalledWith(
         expect.objectContaining({ type: 'text', text: 'Hello', fill: '#111' })
+      );
+    });
+
+    it.each([
+      ['a canvas without an end', [], 0],
+      [
+        'a page',
+        [{ kind: 'canvas', x: 0, y: 0, width: 300, height: 500 }],
+        300,
+      ],
+    ])('gives a title the room it needs on %s', (_, frames, width) => {
+      canvasService.activeConfig.mockReturnValue({ frames });
+      dialog.open.mockReturnValue(
+        closedDialog({ ...entered, text: 'THE LONG ROAD', fontSize: 100 })
+      );
+      service.placeText(handlers, settings);
+      expect(canvasService.addObject).toHaveBeenCalledWith(
+        expect.objectContaining({ width })
       );
     });
 
@@ -217,6 +249,22 @@ describe('CanvasPlacementService', () => {
         expect.objectContaining({ type: 'shape', shapeType: 'rect' })
       );
     });
+
+    it.each([
+      ['rect', { x: 50, y: 150, width: 100, height: 100 }],
+      ['ellipse', { x: 100, y: 200, width: 100, height: 100 }],
+      ['line', { x: 50, y: 200, width: 100, height: 0 }],
+      ['arrow', { x: 50, y: 200, width: 100, height: 0 }],
+    ] as const)(
+      'puts the middle of the %s at the pointer',
+      (shapeType, box) => {
+        const settings = { shapeType, stroke: '#000', strokeWidth: 2 };
+        service.placeDefaultShape(handlers, settings as CanvasToolSettings);
+        expect(canvasService.addObject).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({ shapeType, ...box })
+        );
+      }
+    );
 
     it('creates a line with points when shapeType is line', () => {
       const settings: CanvasToolSettings = {
@@ -310,6 +358,20 @@ describe('CanvasPlacementService', () => {
       });
     });
 
+    it('keeps the words whole when their font grows', () => {
+      canvasService.activeConfig.mockReturnValue({
+        objects: [{ ...text, width: 200, letterSpacing: 0 }],
+      });
+      dialog.open.mockReturnValue(
+        closedDialog({ ...unchanged, letterSpacing: 0, fontSize: 200 })
+      );
+      service.openTextEditDialog('t1');
+      expect(canvasService.updateObject).toHaveBeenCalledWith('t1', {
+        fontSize: 200,
+        width: 300,
+      });
+    });
+
     it('saves nothing when nothing was changed', () => {
       dialog.open.mockReturnValue({ afterClosed: () => of(unchanged) });
       service.openTextEditDialog('t1');
@@ -349,10 +411,26 @@ describe('CanvasPlacementService', () => {
         afterClosed: () => of({ label: 'old', color: '#000' }),
       });
       service.openPinEditDialog(pin, 'elem-1');
-      expect(relationship.removeRelationship).toHaveBeenCalledWith('rel-9');
+      expect(relationship.addRelationship).not.toHaveBeenCalled();
+      // Strict: a property that is left out would keep its value
+      expect(canvasService.updateObject.mock.lastCall).toStrictEqual([
+        'p1',
+        { linkedElementId: undefined, relationshipId: undefined },
+      ]);
+    });
+
+    it('makes a relationship for a link to another element', () => {
+      dialog.open.mockReturnValue(
+        closedDialog({ label: 'old', color: '#000', linkedElementId: 'el-7' })
+      );
+      service.openPinEditDialog(pin, 'elem-1');
+      expect(relationship.addRelationship.mock.calls[0].slice(0, 2)).toEqual([
+        'elem-1',
+        'el-7',
+      ]);
       expect(canvasService.updateObject).toHaveBeenCalledWith('p1', {
-        linkedElementId: undefined,
-        relationshipId: undefined,
+        linkedElementId: 'el-7',
+        relationshipId: 'rel-1',
       });
     });
   });

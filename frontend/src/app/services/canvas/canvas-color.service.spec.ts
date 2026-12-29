@@ -179,7 +179,8 @@ describe('CanvasColorService', () => {
 
       expect(mockCanvasService.updateObject).toHaveBeenCalledWith(
         's',
-        expect.objectContaining({ fill: '#aabb00', stroke: '#112233' })
+        expect.objectContaining({ fill: '#aabb00', stroke: '#112233' }),
+        undefined
       );
       expect(batchDraw).toHaveBeenCalled();
     });
@@ -201,9 +202,11 @@ describe('CanvasColorService', () => {
       service.openEditColorsDialog('s');
 
       expect(mockDialog.open.mock.calls[0][1].data.allowNoFill).toBe(true);
-      expect(mockCanvasService.updateObject).toHaveBeenCalledWith('s', {
-        fill: undefined,
-      });
+      expect(mockCanvasService.updateObject).toHaveBeenCalledWith(
+        's',
+        { fill: undefined },
+        undefined
+      );
       expect(node.setAttr).toHaveBeenCalledWith('fill', undefined);
     });
 
@@ -226,7 +229,8 @@ describe('CanvasColorService', () => {
       service.openEditColorsDialog('p');
       expect(mockCanvasService.updateObject).toHaveBeenCalledWith(
         'p',
-        expect.objectContaining({ color: '#00FF00' })
+        expect.objectContaining({ color: '#00FF00' }),
+        undefined
       );
     });
 
@@ -237,6 +241,25 @@ describe('CanvasColorService', () => {
       mockDialog.open.mockReturnValue({ afterClosed: () => of(undefined) });
       service.openEditColorsDialog('s');
       expect(mockCanvasService.updateObject).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('applyColor', () => {
+    it.each([
+      ['text', { fill: '#123456' }, { fill: '#123456' }],
+      ['shape', { stroke: '#123456' }, { stroke: '#123456' }],
+      ['pin', { fill: '#123456' }, { color: '#123456' }],
+    ])('stores the colour of a %s in the given step', (type, color, stored) => {
+      mockCanvasService.activeConfig.set({ objects: [{ id: 'o', type }] });
+      const step = { coalesceKey: 'drag-1' };
+
+      service.applyColor('o', color, step);
+
+      expect(mockCanvasService.updateObject).toHaveBeenCalledWith(
+        'o',
+        stored,
+        step
+      );
     });
   });
 
@@ -335,7 +358,8 @@ describe('CanvasColorService', () => {
       service.openEditColorsDialog('s');
       expect(mockCanvasService.updateObject).toHaveBeenCalledWith(
         's',
-        expect.objectContaining({ fill: '#aaa', stroke: '#bbb' })
+        expect.objectContaining({ fill: '#aaa', stroke: '#bbb' }),
+        undefined
       );
     });
   });

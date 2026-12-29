@@ -7,12 +7,11 @@
 import { fail, isRecord, CanvasInputError } from './agent-fields';
 import type { CanvasContents } from './edit';
 import { canvasSizeFrame, type CanvasObject, isBackgroundImage } from './model';
+import { type CanvasRect, rectsOverlap } from './rect';
 import {
   canvasObjectBounds,
   canvasPaintedBounds,
   computeSvgViewBox,
-  type CanvasRect,
-  rectsOverlap,
 } from './svg';
 import { estimateTextSize, type TextMeasurer } from './text-layout';
 

@@ -1,7 +1,8 @@
-import type Konva from 'konva';
+import Konva from 'konva';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { installCanvas2dStub } from '../../../testing/canvas-2d-stub';
+import { fadeLayer } from './canvas-layer-fade';
 import {
   clampPixelRatio,
   dataUrlToBlob,
@@ -27,6 +28,7 @@ function makeLayer(visible = true) {
 function makeStage(dataUrl = 'data:image/png;base64,abc') {
   const added: unknown[] = [];
   const stage = {
+    getLayers: vi.fn(() => []),
     toDataURL: vi.fn(() => dataUrl),
     batchDraw: vi.fn(),
     width: vi.fn(() => 800),
@@ -117,6 +119,35 @@ describe('canvas-raster', () => {
       expect(stage.toDataURL).toHaveBeenCalledWith(
         expect.objectContaining({ mimeType: 'image/jpeg', quality: 0.9 })
       );
+    });
+
+    it.each([
+      ['a rendered', () => 'data:image/png;base64,abc'],
+      [
+        'a failed',
+        () => {
+          throw new Error('tainted');
+        },
+      ],
+    ])('fades a layer as one picture, also after %s image', (_l, draw) => {
+      const container = document.createElement('div');
+      const stage = new Konva.Stage({ container, width: 80, height: 60 });
+      const layer = new Konva.Layer();
+      layer.add(new Konva.Rect({ id: 'a' }), new Konva.Rect({ id: 'b' }));
+      stage.add(layer);
+      fadeLayer(layer, 0.5);
+      const drawn: string[] = [];
+      vi.spyOn(stage, 'toDataURL').mockImplementation(() => {
+        const group = layer.getChildren()[0] as Konva.Group;
+        drawn.push(`${group.isolated()} ${group.opacity()}`);
+        return draw();
+      });
+
+      renderStageRegion(stage, rect);
+
+      expect(drawn).toEqual(['true 0.5']);
+      expect(layer.getChildren().map(node => node.id())).toEqual(['a', 'b']);
+      stage.destroy();
     });
 
     it('returns null when the browser refuses to render', () => {

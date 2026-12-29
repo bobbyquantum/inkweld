@@ -1,5 +1,6 @@
 import { Component, EventEmitter, Input, Output } from '@angular/core';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
@@ -91,12 +92,54 @@ describe('ColorSwatchesComponent', () => {
     expect(gradientFixture.componentInstance['mode']()).toBe('gradient');
   });
 
+  it.each([
+    ['#1E88E5', '#000000'],
+    ['#1b2a4a', '#ffffff'],
+  ])('uses the first gradient it shows, from %s to %s', (color, end) => {
+    fixture.componentRef.setInput('allowGradient', true);
+    fixture.componentRef.setInput('selectedColor', color);
+    fixture.detectChanges();
+    const chosen = vi.fn();
+    component.colorChange.subscribe(chosen);
+    const nativeEl = fixture.nativeElement as HTMLElement;
+    nativeEl
+      .querySelector<HTMLElement>('[data-testid="color-mode-gradient"]')!
+      .click();
+    fixture.detectChanges();
+    const gradient = `linear-gradient(90deg, ${color} 0%, ${end} 100%)`;
+    expect(chosen).toHaveBeenCalledExactlyOnceWith(gradient);
+    const designer = fixture.debugElement.query(
+      By.directive(GradientDesignerStubComponent)
+    ).componentInstance as GradientDesignerStubComponent;
+    expect(designer.value).toBe(gradient);
+  });
+
   it('starts in gradient mode when the value is a gradient', () => {
     component.allowGradient = true;
     component.selectedColor =
       'linear-gradient(90deg, #ff0000 0%, #0000ff 100%)';
     component.ngOnChanges();
     expect(component['mode']()).toBe('gradient');
+  });
+
+  it.each([
+    ['Escape', true],
+    ['a', false],
+    ['ArrowDown', false],
+  ])('lets %s out of a picker: %s', (key, leaves) => {
+    fixture.componentRef.setInput('allowGradient', true);
+    fixture.componentRef.setInput(
+      'selectedColor',
+      'linear-gradient(90deg, #000 0%, #fff 100%)'
+    );
+    fixture.detectChanges();
+    const nativeEl = fixture.nativeElement as HTMLElement;
+    const pressed = vi.fn();
+    nativeEl.addEventListener('keydown', pressed);
+    nativeEl
+      .querySelector('app-gradient-designer')!
+      .dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+    expect(pressed).toHaveBeenCalledTimes(leaves ? 1 : 0);
   });
 
   it('switching back to solid re-emits the last solid color', () => {

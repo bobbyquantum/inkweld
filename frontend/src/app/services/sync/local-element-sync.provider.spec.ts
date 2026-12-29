@@ -544,6 +544,39 @@ describe('LocalElementSyncProvider', () => {
       expect(seen).toEqual([['own', 'agent']]);
     });
 
+    it('reports nothing when only the rest of the project changes', async () => {
+      await provider.connect(config);
+      const folder: Element = { ...mockElement, id: 'folder', name: 'Notes' };
+      provider.updateElements([canvasElement, folder]);
+      const seen: string[][] = [];
+      provider
+        .canvasContents$('canvas-1')
+        .subscribe(contents => seen.push(contents.objects.map(o => o.id)));
+      provider.applyCanvasEdit('canvas-1', {
+        layers,
+        upserts: [makePath('own')],
+      });
+
+      // An open canvas would take a report for somebody else's edit
+      const rename = (id: string, name: string) =>
+        provider.updateElements(
+          provider.getElements().map(e => (e.id === id ? { ...e, name } : e))
+        );
+      rename('folder', 'Old notes');
+      rename('canvas-1', 'Map');
+      provider.updateElements(
+        provider.getElements().filter(e => e.id !== 'folder')
+      );
+      expect(seen).toEqual([]);
+
+      provider.applyCanvasEdit(
+        'canvas-1',
+        { deletes: ['own'] },
+        { external: true }
+      );
+      expect(seen).toEqual([[]]);
+    });
+
     it('applies successive edits on top of each other', async () => {
       await provider.connect(config);
       provider.updateElements([canvasElement]);
@@ -558,6 +591,31 @@ describe('LocalElementSyncProvider', () => {
       expect(
         provider.getCanvasContents('canvas-1')?.objects.map(o => o.id)
       ).toEqual(['b', 'c']);
+    });
+
+    it('reads a canvas again only when it has changed since its last edit', async () => {
+      await provider.connect(config);
+      provider.updateElements([canvasElement]);
+      const parse = vi.spyOn(JSON, 'parse');
+      const draw = (id: string) =>
+        provider.applyCanvasEdit('canvas-1', { upserts: [makePath(id)] });
+      const ids = () =>
+        provider.getCanvasContents('canvas-1')?.objects.map(o => o.id);
+
+      draw('a');
+      draw('b');
+      draw('c');
+      expect(parse).not.toHaveBeenCalled();
+      expect(ids()).toEqual(['a', 'b', 'c']);
+
+      // The element as it was with one stroke, say from a snapshot
+      const [element] = provider.getElements();
+      const metadata = {
+        canvasConfig: JSON.stringify({ layers, objects: [makePath('a')] }),
+      };
+      provider.updateElements([{ ...element, metadata }]);
+      draw('d');
+      expect(ids()).toEqual(['a', 'd']);
     });
 
     it('warns when the element does not exist', async () => {

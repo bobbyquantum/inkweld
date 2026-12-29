@@ -3,12 +3,25 @@
  * embedded in the SVG and can only decode PNG, JPEG, GIF and SVG.
  */
 
-import { type CanvasObject, isMediaReference, MAX_RENDER_SIZE } from '@inkweld/canvas';
-import { Resvg } from '@resvg/resvg-wasm';
-import { imageService, readImageSize, sniffImageType } from '../image.service';
-import { logger } from '../logger.service';
+import { mapSequential } from '@inkweld/async';
+import {
+  type CanvasImage,
+  type CanvasObject,
+  isMediaReference,
+  type SvgImagePart,
+} from '@inkweld/canvas';
 import { mapWithConcurrency } from '../../utils/concurrency';
-import { dataUri } from './rasterise';
+import { imageService, type PixelSize } from '../image.service';
+import { logger } from '../logger.service';
+import {
+  type ImageProblem,
+  MAX_RENDER_IMAGE_BYTES,
+  type ReadImage,
+  readRasterImage,
+  type RenderView,
+  TOO_LARGE,
+} from './raster-image';
+import { dataUri, readSvgSize } from './rasterise';
 
 const imageLog = logger.child('CanvasRenderImages');
 
@@ -22,24 +35,37 @@ export interface CanvasMediaSource {
   sizeOf(filename: string): Promise<number | null>;
 }
 
-/** Beyond these a render could run out of memory on Workers. */
-export const MAX_RENDER_IMAGE_BYTES = 16 * 1024 * 1024;
+/** Beyond this a render could run out of memory on Workers. */
 export const MAX_RENDER_TOTAL_IMAGE_BYTES = 40 * 1024 * 1024;
 
 /**
- * A file's size says little about the image in it: a 1.5 MB PNG of one colour
- * can hold 400 million pixels. Each takes 4 bytes once decoded, in WebAssembly
- * memory that never shrinks, so one such image would keep a server process at
- * gigabytes until it restarts, and hold its thread for seconds.
+ * How large a file may be where sharp can make the copy that the rasteriser
+ * gets. The app saves a map with up to 4096 x 4096 pixels, and a painted one
+ * takes about 25 MB as a PNG.
  */
-export const MAX_RENDER_IMAGE_PIXELS = 16 * 1024 * 1024;
-export const MAX_RENDER_TOTAL_IMAGE_PIXELS = 100 * 1024 * 1024;
+export const MAX_COPIED_IMAGE_BYTES = 32 * 1024 * 1024;
 
-/** resvg's GIF decoder refuses a frame past 50 MB, and leaves a gap with no error. */
-export const MAX_RENDER_GIF_PIXELS = 12_500_000;
+/**
+ * Eight images that each fill the largest render. The rasteriser holds all of
+ * them decoded, at 4 bytes a pixel.
+ */
+export const MAX_RENDER_TOTAL_IMAGE_PIXELS = 32 * 1024 * 1024;
 
-const DIRECT_FORMATS = new Set(['image/png', 'image/jpeg', 'image/gif']);
+/**
+ * About 85 photos of 12 megapixels, decoded to make smaller copies of them. One
+ * photo is decoded again for each place that shows it at another size.
+ */
+export const MAX_RENDER_DECODED_PIXELS = 1024 * 1024 * 1024;
+
 const READ_CONCURRENCY = 4;
+
+const PAST_THE_BUDGET = 'is past what one render can hold';
+const UNREADABLE = 'could not be read';
+
+interface ImageFile {
+  data: Buffer;
+  svg: boolean;
+}
 
 function isSvg(filename: string): boolean {
   return /\.svg$/i.test(filename);
@@ -51,60 +77,11 @@ async function findFile(src: string, media: CanvasMediaSource): Promise<string |
   return media.findByMediaId(src.substring('media:'.length));
 }
 
-/** A placed image, in a form the rasteriser can draw. */
-type PreparedImage = { mimeType: string; data: Uint8Array; pixels: number } | { problem: string };
-
-const TOO_LARGE: PreparedImage = { problem: 'is too large to draw here' };
-const PAST_THE_BUDGET = 'is past what one render can hold';
-
-/** resvg leaves a gap for an embedded SVG it cannot parse, and says nothing. */
-function parsesAsSvg(data: Uint8Array): boolean {
-  try {
-    new Resvg(data).free();
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-function pixelsIn(data: Buffer, type: string): number {
-  const size = readImageSize(data, type);
-  return size ? size.width * size.height : 0;
-}
-
-async function prepareBytes(data: Buffer, svg: boolean): Promise<PreparedImage> {
-  if (data.byteLength > MAX_RENDER_IMAGE_BYTES) return TOO_LARGE;
-  if (svg) {
-    // Its pixels need no counting: resvg draws no image inside an embedded SVG.
-    return parsesAsSvg(data)
-      ? { mimeType: 'image/svg+xml', data, pixels: 0 }
-      : { problem: 'is not an SVG that can be read' };
-  }
-
-  const type = sniffImageType(data);
-  const direct = type !== null && DIRECT_FORMATS.has(type);
-  if (direct) {
-    const pixels = pixelsIn(data, type);
-    if (pixels === 0) return { problem: 'is a damaged image file' };
-    const limit = type === 'image/gif' ? MAX_RENDER_GIF_PIXELS : MAX_RENDER_IMAGE_PIXELS;
-    if (pixels <= limit) return { mimeType: type, data, pixels };
-  }
-  // WebP and AVIF, or too many pixels to decode here. Sharp can convert them
-  // where it runs, which is not Workers. No render shows more than this.
-  const converted = await imageService.convertToPng(data, MAX_RENDER_SIZE);
-  if (converted) {
-    return {
-      mimeType: 'image/png',
-      data: converted,
-      pixels: pixelsIn(converted, 'image/png'),
-    };
-  }
-  return direct
-    ? TOO_LARGE
-    : { problem: `is ${type ?? 'an unknown format'}, which cannot be drawn here` };
-}
-
-async function prepareMediaImage(src: string, media: CanvasMediaSource): Promise<PreparedImage> {
+async function loadMediaFile(
+  src: string,
+  media: CanvasMediaSource,
+  maxBytes: number
+): Promise<ImageFile | ImageProblem> {
   // Anyone who can edit the project can store any reference, through the sync
   // socket as well as the tools, so a stored one must not reach outside it.
   if (!isMediaReference(src)) return { problem: 'is not a valid media reference' };
@@ -114,14 +91,16 @@ async function prepareMediaImage(src: string, media: CanvasMediaSource): Promise
     filename = await findFile(src, media);
     // Before reading, as media can be far larger than a render will hold.
     const size = filename ? await media.sizeOf(filename) : null;
-    if (size !== null && size > MAX_RENDER_IMAGE_BYTES) return TOO_LARGE;
+    if (size !== null && size > maxBytes) return TOO_LARGE;
     data = filename ? await media.read(filename) : null;
   } catch (error) {
     imageLog.warn(`Could not read canvas image ${src}`, { error });
-    return { problem: 'could not be read' };
+    return { problem: UNREADABLE };
   }
   if (!filename || !data) return { problem: "is not in the project's media" };
-  return prepareBytes(Buffer.from(data), isSvg(filename));
+  // The same bytes rather than a copy of them, which `Buffer.from(data)` makes.
+  const file = Buffer.from(data.buffer, data.byteOffset, data.byteLength);
+  return { data: file, svg: isSvg(filename) };
 }
 
 function percentDecoded(body: string): Buffer | null {
@@ -132,7 +111,7 @@ function percentDecoded(body: string): Buffer | null {
   }
 }
 
-function prepareInlineImage(src: string): Promise<PreparedImage> | PreparedImage {
+function readInlineFile(src: string, maxBytes: number): ImageFile | ImageProblem {
   const header = /^data:image\/(png|jpeg|gif|svg\+xml)(;[^,]*)?,/.exec(src);
   if (!header) return { problem: 'is an inline format that cannot be drawn here' };
   const body = src.substring(header[0].length);
@@ -142,29 +121,77 @@ function prepareInlineImage(src: string): Promise<PreparedImage> | PreparedImage
   // by the fewest bytes each encoding could decode to.
   if (header[2]?.endsWith(';base64')) {
     const fewestBytes = body.replaceAll(/\s/g, '').length * 0.75 - 2;
-    if (fewestBytes > MAX_RENDER_IMAGE_BYTES) return TOO_LARGE;
-    return prepareBytes(Buffer.from(body, 'base64'), svg);
+    if (fewestBytes > maxBytes) return TOO_LARGE;
+    return { data: Buffer.from(body, 'base64'), svg };
   }
-  if (body.length / 3 > MAX_RENDER_IMAGE_BYTES) return TOO_LARGE;
+  if (body.length / 3 > maxBytes) return TOO_LARGE;
   const data = percentDecoded(body);
-  return data ? prepareBytes(data, svg) : { problem: 'cannot be read' };
+  return data ? { data, svg } : { problem: 'cannot be read' };
 }
 
-function prepareImage(
+function loadFile(
   src: string,
-  media: CanvasMediaSource
-): Promise<PreparedImage> | PreparedImage {
-  if (src.startsWith('media:')) return prepareMediaImage(src, media);
-  if (src.startsWith('data:')) return prepareInlineImage(src);
+  media: CanvasMediaSource,
+  maxBytes: number
+): Promise<ImageFile | ImageProblem> | ImageFile | ImageProblem {
+  if (src.startsWith('media:')) return loadMediaFile(src, media, maxBytes);
+  if (src.startsWith('data:')) return readInlineFile(src, maxBytes);
   // The server fetches nothing on a canvas's say-so: that would let anyone
   // with edit access make it request any address it can reach.
   return { problem: 'is an external URL, which the server does not fetch' };
 }
 
+function readSvgImage(data: Buffer): ReadImage | ImageProblem {
+  const size = readSvgSize(data);
+  if (!size) return { problem: 'is not an SVG that can be read' };
+  // Its pixels need no counting: resvg draws no image inside an embedded SVG.
+  const copy = { href: dataUri('image/svg+xml', data), bytes: data.byteLength, pixels: 0 };
+  return { size, copyFor: () => Promise.resolve(copy) };
+}
+
 export interface CanvasImageSources {
-  /** What to draw for an image source, or null for a placeholder. */
-  resolve(src: string): string | null;
+  /** What to draw for an image, or null for a placeholder. */
+  resolve(src: string, image: CanvasImage): string | SvgImagePart | null;
+  /** The size of an image's file, once it stands upright. */
+  sizeOf(src: string): PixelSize | undefined;
   warnings: string[];
+}
+
+/** The images among some objects, by the file they show. */
+function imagesBySource(objects: readonly CanvasObject[]): Map<string, CanvasImage[]> {
+  const bySource = new Map<string, CanvasImage[]>();
+  for (const obj of objects) {
+    if (obj.type !== 'image') continue;
+    const sharing = bySource.get(obj.src);
+    if (sharing) sharing.push(obj);
+    else bySource.set(obj.src, [obj]);
+  }
+  return bySource;
+}
+
+/** An image's file, and the places that show it. */
+type SharedImage = [src: string, places: CanvasImage[]];
+
+/** Resolves with what is wrong with an image, or null when it can be drawn. */
+type PrepareImage = (image: SharedImage, maxBytes: number) => Promise<string | null>;
+
+/**
+ * Prepare images side by side, and then the ones whose file is so large that
+ * only sharp can make a copy for the rasteriser.
+ */
+async function prepareAll(
+  images: SharedImage[],
+  prepare: PrepareImage
+): Promise<(string | null)[]> {
+  const problems = await mapWithConcurrency(images, READ_CONCURRENCY, (image) =>
+    prepare(image, MAX_RENDER_IMAGE_BYTES)
+  );
+  if (!(await imageService.canResize())) return problems;
+
+  // One after the other, as a server may have only 512 MB for everything
+  return mapSequential(images, async (image, index) =>
+    problems[index] === TOO_LARGE.problem ? prepare(image, MAX_COPIED_IMAGE_BYTES) : problems[index]
+  );
 }
 
 /**
@@ -173,45 +200,68 @@ export interface CanvasImageSources {
  */
 export async function loadCanvasImages(
   objects: readonly CanvasObject[],
-  media: CanvasMediaSource
+  media: CanvasMediaSource,
+  view: RenderView
 ): Promise<CanvasImageSources> {
-  // Each place an image is drawn embeds and decodes a copy of its own.
-  const placements = new Map<string, number>();
-  for (const obj of objects) {
-    if (obj.type === 'image') placements.set(obj.src, (placements.get(obj.src) ?? 0) + 1);
-  }
-  const sources = [...placements.keys()];
-
-  const uris = new Map<string, string>();
+  const bySource = [...imagesBySource(objects)];
+  const sizes = new Map<string, PixelSize>();
+  const drawn = new Map<CanvasImage, string | SvgImagePart>();
   let totalBytes = 0;
   let totalPixels = 0;
+  let decodedPixels = 0;
   let full = false;
+
+  const mayDecode = (pixels: number): boolean => {
+    decodedPixels += pixels;
+    full ||= decodedPixels > MAX_RENDER_DECODED_PIXELS;
+    return !full;
+  };
 
   // Decided as each one arrives, so a canvas of large images only ever holds what
   // fits. Once one does not, the rest are not read, even any small enough to fit.
-  const problems = await mapWithConcurrency(sources, READ_CONCURRENCY, async (src) => {
+  const prepare: PrepareImage = async ([src, places], maxBytes) => {
     if (full) return PAST_THE_BUDGET;
-    const image = await prepareImage(src, media);
+    const file = await loadFile(src, media, maxBytes);
+    if ('problem' in file) return file.problem;
+    if (file.data.byteLength > (file.svg ? MAX_RENDER_IMAGE_BYTES : maxBytes)) {
+      return TOO_LARGE.problem;
+    }
+    const image = file.svg ? readSvgImage(file.data) : await readRasterImage(file.data, mayDecode);
     if ('problem' in image) return image.problem;
-    const copies = placements.get(src) ?? 1;
-    const bytes = totalBytes + image.data.byteLength * copies;
-    const pixels = totalPixels + image.pixels * copies;
+
+    const made = await mapWithConcurrency(places, READ_CONCURRENCY, (place) =>
+      image.copyFor(place, view)
+    );
+    const copies = made.filter((copy) => copy !== null);
+    if (copies.length < places.length) return full ? PAST_THE_BUDGET : UNREADABLE;
+
+    // Each place embeds and decodes a copy of its own, even of the same text.
+    const bytes = copies.reduce((sum, copy) => sum + copy.bytes, totalBytes);
+    const pixels = copies.reduce((sum, copy) => sum + copy.pixels, totalPixels);
     if (bytes > MAX_RENDER_TOTAL_IMAGE_BYTES || pixels > MAX_RENDER_TOTAL_IMAGE_PIXELS) {
       full = true;
       return PAST_THE_BUDGET;
     }
     totalBytes = bytes;
     totalPixels = pixels;
-    uris.set(src, dataUri(image.mimeType, image.data));
+    sizes.set(src, image.size);
+    copies.forEach(({ href, placed }, index) => {
+      drawn.set(places[index], placed ? { href, ...placed } : href);
+    });
     return null;
-  });
+  };
 
-  const warnings = sources.flatMap((src, index) => {
+  const problems = await prepareAll(bySource, prepare);
+  const warnings = bySource.flatMap(([src], index) => {
     const problem = problems[index];
     if (!problem) return [];
     const label = src.startsWith('data:') ? 'An inline image' : `Image ${src}`;
     return [`${label} ${problem}, so it shows as a grey box.`];
   });
 
-  return { resolve: (src) => uris.get(src) ?? null, warnings };
+  return {
+    resolve: (_src, image) => drawn.get(image) ?? null,
+    sizeOf: (src) => sizes.get(src),
+    warnings,
+  };
 }

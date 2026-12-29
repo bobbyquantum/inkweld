@@ -94,6 +94,7 @@ export class CanvasClipboardService {
       const copy: CanvasObject = {
         ...this.stripRelationshipId(obj),
         id: nanoid(),
+        locked: false,
         ...place(obj),
       };
       this.relinkCopy(copy, elementId);

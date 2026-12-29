@@ -257,13 +257,17 @@ export interface CanvasPath extends CanvasObjectBase {
   closed: boolean;
   /** Fill color (only used when closed=true) */
   fill?: string;
-  /** Spline tension. 0 = straight segments, > 0 = smooth curves. */
+  /**
+   * Spline tension. 0 = straight segments, > 0 = curves through the points.
+   * About a third is round, and the curves swing out with more than a half.
+   */
   tension: number;
   /**
    * Per-point width multipliers (0–1), one per point in {@link points}.
    * Present only for pressure/velocity-modulated ink; when set the stroke is
    * rendered as a filled outline whose half-width is
    * `strokeWidth / 2 * pressures[i]` instead of a uniform stroked polyline.
+   * It follows the same curves as any other path.
    */
   pressures?: number[];
 }

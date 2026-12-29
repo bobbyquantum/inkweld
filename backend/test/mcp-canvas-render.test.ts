@@ -12,7 +12,11 @@ import {
   tabCanvasId,
   writeCanvasEdit,
   type CanvasEdit,
+  type CanvasImage,
+  type CanvasLayer,
   type CanvasObject,
+  type CanvasPin,
+  type CanvasShape,
   type CanvasText,
 } from '@inkweld/canvas';
 import { Resvg } from '@resvg/resvg-wasm';
@@ -35,11 +39,13 @@ import { fileCanvasRenderAssets } from '../src/services/canvas-render/assets.fil
 import { CanvasFontSet, readFontPack } from '../src/services/canvas-render/font-set';
 import {
   loadCanvasImages,
+  MAX_COPIED_IMAGE_BYTES,
+  MAX_RENDER_TOTAL_IMAGE_BYTES,
+} from '../src/services/canvas-render/images';
+import {
   MAX_RENDER_IMAGE_BYTES,
   MAX_RENDER_IMAGE_PIXELS,
-  MAX_RENDER_TOTAL_IMAGE_BYTES,
-  MAX_RENDER_TOTAL_IMAGE_PIXELS,
-} from '../src/services/canvas-render/images';
+} from '../src/services/canvas-render/raster-image';
 import { parseFontMetrics, readFontFamily } from '../src/services/canvas-render/ttf';
 import { FileStorageService } from '../src/services/file-storage.service';
 import { imageService } from '../src/services/image.service';
@@ -304,11 +310,93 @@ describe('render_canvas', () => {
     expect(await pixelAt(png, 130, 130)).toEqual([255, 255, 255]);
   });
 
+  describe('a close look at a part of something large', () => {
+    const LAND = '#cde0a9';
+    const land = (extra: Partial<CanvasShape> = {}): CanvasShape => ({
+      ...(rect('land', 0, 0, LAND) as CanvasShape),
+      width: 1400,
+      height: 1000,
+      ...extra,
+    });
+    /** 40 to each side of (1150, 780), on the far side of the land. */
+    const town = (extra: Partial<CanvasShape> = {}): CanvasShape => ({
+      ...(rect('town', 1150, 780, '#ff0000') as CanvasShape),
+      shapeType: 'ellipse',
+      width: 80,
+      height: 80,
+      ...extra,
+    });
+    const shadow = { color: '#000000', blur: 12, offsetX: 3, offsetY: 4, opacity: 0.4 };
+    const half = { opacity: 0.5 };
+
+    const LAND_RGB = [205, 224, 169];
+    const TOWN_RGB = [255, 0, 0];
+    const mix = (a: number[], b: number[]) => a.map((value, i) => (value + b[i]) / 2);
+    const WHITE = [255, 255, 255];
+    const cases: Array<[string, CanvasObject[], Partial<CanvasLayer>, number[], number[]]> = [
+      ['with shadows', [land({ shadow }), town({ shadow })], {}, LAND_RGB, TOWN_RGB],
+      ['with something faded on it', [land(), town(half)], {}, LAND_RGB, mix(LAND_RGB, TOWN_RGB)],
+      [
+        'faded, with a shadow on it',
+        [land(half), town({ shadow })],
+        {},
+        mix(LAND_RGB, WHITE),
+        TOWN_RGB,
+      ],
+      [
+        'on a faded layer',
+        [land({ shadow }), town({ shadow })],
+        half,
+        mix(LAND_RGB, WHITE),
+        mix(TOWN_RGB, WHITE),
+      ],
+      [
+        'with something mixed into it',
+        [land({ shadow }), town({ blendMode: 'multiply' })],
+        {},
+        LAND_RGB,
+        [205, 0, 0],
+      ],
+    ];
+
+    it.each(cases)('shows it %s', async (_, upserts, layer, around, middle) => {
+      seed({ layers: [{ ...LAYER, ...layer }], background: '#ffffff', upserts });
+      const region = { x: 1050, y: 680, width: 200, height: 200 };
+      const png = imageOf(await call('render_canvas', { region, maxSize: 200 }));
+      const expectColour = async (x: number, y: number, expected: number[]) => {
+        const seen = await pixelAt(png, x, y);
+        // Halves are rounded one way or the other
+        seen.forEach((value, i) => expect(Math.abs(value - expected[i])).toBeLessThanOrEqual(1));
+      };
+      await expectColour(100, 100, middle);
+      for (const at of [2, 197]) {
+        await expectColour(at, 2, around);
+        await expectColour(at, 197, around);
+      }
+    });
+  });
+
   it.each(CANVAS_BUNDLED_FONTS)('draws text in %s', async (fontFamily) => {
     seed({ frames: [PAGE], background: '#ffffff', upserts: [text('t', { fontFamily, y: 20 })] });
     const json = await call('render_canvas', { maxSize: 400 });
     const png = imageOf(json);
     expect(await inkIn(png, { left: 0, top: 20, width: 300, height: 60 })).toBeGreaterThan(500);
+    expect(warningsOf(json)).toEqual([]);
+  });
+
+  it.each([
+    ['the soft line break of a slide', 'North\u000Breach'],
+    ['a hyphen out of a PDF', 'North\u0002reach'],
+    ['half a character', 'North\uD83Dreach'],
+  ])('draws a text with %s in it', async (_, pasted) => {
+    seed({
+      frames: [PAGE],
+      background: '#ffffff',
+      upserts: [text('t', { text: pasted, y: 20 })],
+    });
+    const json = await call('render_canvas', { maxSize: 400 });
+    const area = { left: 0, top: 20, width: 300, height: 60 };
+    expect(await inkIn(imageOf(json), area)).toBeGreaterThan(500);
     expect(warningsOf(json)).toEqual([]);
   });
 
@@ -422,6 +510,25 @@ describe('render_canvas', () => {
     expect(await pixelAt(png, 250, 150)).toEqual([0, 0, 255]);
   });
 
+  it.each([1, 0.5])('keeps the colour of a shadow, from an object faded to %p', async (opacity) => {
+    seed({
+      frames: [PAGE],
+      background: '#ffffff',
+      upserts: [
+        {
+          ...rect('r', 0, 0, '#ff0000'),
+          opacity,
+          shadow: { color: '#336699', blur: 0, offsetX: 200, offsetY: 0, opacity: 0.5 },
+        },
+      ],
+    });
+    const png = imageOf(await call('render_canvas', { maxSize: 400 }));
+    const strength = opacity / 2;
+    const expected = [0x33, 0x66, 0x99].map((part) => 255 + (part - 255) * strength);
+    const seen = await pixelAt(png, 250, 50);
+    seen.forEach((part, i) => expect(Math.abs(part - expected[i])).toBeLessThan(2));
+  });
+
   it('casts a shadow from a line, which has no height', async () => {
     seed({
       frames: [PAGE],
@@ -466,6 +573,37 @@ describe('render_canvas', () => {
     expect(leftBlue).toBeLessThan(15);
     expect(rightRed).toBeLessThan(15);
     expect(rightBlue).toBeGreaterThan(240);
+  });
+
+  it('draws colours in the newer notations of CSS', async () => {
+    seed({
+      frames: [PAGE],
+      background: 'hsl(120deg 100% 50%)',
+      upserts: [
+        rect('see-through', 0, 0, 'rgb(255 0 0 / 20%)'),
+        rect('name', 100, 0, 'rebeccapurple'),
+        rect('perceived', 200, 0, 'oklch(0.7 0.15 200)'),
+      ],
+    });
+    const png = imageOf(await call('render_canvas', { maxSize: 400 }));
+    expect(await pixelAt(png, 350, 50)).toEqual([0, 255, 0]);
+    expect(await pixelAt(png, 50, 50)).toEqual([51, 204, 0]);
+    expect(await pixelAt(png, 150, 50)).toEqual([102, 51, 153]);
+    expect(await pixelAt(png, 250, 50)).toEqual([0, 185, 195]);
+  });
+
+  it('draws the stripes of a flag, and leaves out what is no colour', async () => {
+    const fill =
+      'linear-gradient(0.25turn, #0000ff 0% 25%, #ffff00000, #ffffff 25% 75%, #ff0000 75% 100%)';
+    seed({
+      frames: [PAGE],
+      upserts: [{ ...rect('flag', 0, 0, fill), width: 400, height: 100 }],
+    });
+    const png = imageOf(await call('render_canvas', { maxSize: 400 }));
+    expect(await pixelAt(png, 90, 50)).toEqual([0, 0, 255]);
+    expect(await pixelAt(png, 110, 50)).toEqual([255, 255, 255]);
+    expect(await pixelAt(png, 290, 50)).toEqual([255, 255, 255]);
+    expect(await pixelAt(png, 310, 50)).toEqual([255, 0, 0]);
   });
 
   it('draws an SVG from media', async () => {
@@ -532,8 +670,55 @@ describe('render_canvas', () => {
     expect(await pixelAt(imageOf(json), 50, 50)).toEqual([0, 0, 255]);
   });
 
+  it('finds its way around an object with text where a number belongs', async () => {
+    const damaged = {
+      ...rect('b', 0, 0, '#0000ff'),
+      x: '0,0)"/><g x="',
+    } as unknown as CanvasObject;
+    seed({ background: '#ffffff', upserts: [rect('a', 100, 100, '#ff0000'), damaged] });
+    // All there is, 0 to 200 each way, and a margin of 20
+    const png = imageOf(await call('render_canvas', { maxSize: 240 }));
+    expect(await pixelAt(png, 170, 170)).toEqual([255, 0, 0]);
+    expect(await pixelAt(png, 70, 70)).toEqual([0, 0, 255]);
+  });
+
+  describe('pins', () => {
+    const pin = (extra: Partial<CanvasPin> = {}): CanvasPin => ({
+      ...base,
+      id: 'p',
+      type: 'pin',
+      x: 200,
+      y: 200,
+      label: 'Northreach',
+      icon: 'place',
+      color: '#e53935',
+      ...extra,
+    });
+    /** Under the marker, where the canvas has the name too. */
+    const under = { left: 160, top: 216, width: 80, height: 16 };
+
+    it('shows their names, as the canvas does', async () => {
+      seed({ frames: [PAGE], background: '#ffffff', upserts: [pin()] });
+      const named = await call('render_canvas', { maxSize: 400 });
+      expect(await inkIn(imageOf(named), under)).toBeGreaterThan(50);
+      expect(warningsOf(named)).toEqual([]);
+
+      seed({ frames: [PAGE], background: '#ffffff', upserts: [pin({ label: '' })] });
+      const nameless = await call('render_canvas', { maxSize: 400 });
+      expect(await inkIn(imageOf(nameless), under)).toBe(0);
+    });
+
+    it('says when it has no letters for a name', async () => {
+      seed({ frames: [PAGE], upserts: [pin({ label: '第三の港' })] });
+      const [warning, ...more] = warningsOf(await call('render_canvas'));
+      expect(warning).toContain('Pin "p" has characters the server\'s fonts lack');
+      expect(warning).toContain('第 三 の 港');
+      expect(more).toEqual([]);
+    });
+  });
+
   describe('warnings', () => {
-    const image = (src: string): CanvasObject => ({
+    const image = (src: string): CanvasImage => ({
       ...base,
       id: 'i',
       type: 'image',
@@ -541,6 +726,21 @@ describe('render_canvas', () => {
       width: 50,
       height: 50,
     });
+
+    /** What becomes of one image on the page. */
+    const load = async (src: string, media = NO_MEDIA) => {
+      const place = image(src);
+      const view = { region: PAGE, scale: 1 };
+      const { resolve, warnings } = await loadCanvasImages([place], media, view);
+      return { drawn: resolve(src, place), warnings };
+    };
+
+    const withoutSharp = () =>
+      spies.push(
+        spyOn(imageService, 'canResize').mockResolvedValue(false),
+        spyOn(imageService, 'readUprightSize').mockResolvedValue(null),
+        spyOn(imageService, 'cutOut').mockResolvedValue(null)
+      );
 
     it('says when an image is not there, and draws the rest', async () => {
       spies.push(
@@ -573,12 +773,12 @@ describe('render_canvas', () => {
     });
 
     it('turns a failed read into a grey box, as a rejecting R2 read would be', async () => {
-      const { resolve, warnings } = await loadCanvasImages([image('media://a.png')], {
+      const { drawn, warnings } = await load('media://a.png', {
         ...NO_MEDIA,
         read: () => Promise.reject(new Error('storage is down')),
       });
       expect(warnings[0]).toContain('could not be read');
-      expect(resolve('media://a.png')).toBeNull();
+      expect(drawn).toBeNull();
     });
 
     it('holds an inline image to the same size limit as a file', async () => {
@@ -587,11 +787,11 @@ describe('render_canvas', () => {
       })
         .png()
         .toBuffer();
-      const big = Buffer.concat([png, Buffer.alloc(MAX_RENDER_IMAGE_BYTES)]);
+      const big = Buffer.concat([png, Buffer.alloc(MAX_COPIED_IMAGE_BYTES)]);
       const src = `data:image/png;base64,${big.toString('base64')}`;
-      const { resolve, warnings } = await loadCanvasImages([image(src)], NO_MEDIA);
+      const { drawn, warnings } = await load(src);
       expect(warnings[0]).toContain('An inline image is too large');
-      expect(resolve(src)).toBeNull();
+      expect(drawn).toBeNull();
     });
 
     it('turns a failed lookup into a grey box too', async () => {
@@ -665,9 +865,7 @@ describe('render_canvas', () => {
           .toBuffer();
 
       it('brings it down to size where sharp is available', async () => {
-        const convert = spyOn(imageService, 'convertToPng');
         spies.push(
-          convert,
           spyOn(FileStorageService.prototype, 'readProjectFile').mockResolvedValue(
             (await huge()) as never
           )
@@ -675,16 +873,12 @@ describe('render_canvas', () => {
         seed({ frames: [PAGE], background: '#ffffff', upserts: [image('media://huge.png')] });
         const json = await call('render_canvas', { maxSize: 400 });
         expect(warningsOf(json)).toEqual([]);
-        expect(convert).toHaveBeenCalledTimes(1);
-        const smaller = (await convert.mock.results[0]?.value) as Buffer;
-        const { width, height } = await sharp(smaller).metadata();
-        expect(Math.max(width, height)).toBe(2048);
         expect(await pixelAt(imageOf(json), 25, 25)).toEqual([255, 0, 0]);
       });
 
       it('leaves it out where sharp is not, without decoding it', async () => {
+        withoutSharp();
         spies.push(
-          spyOn(imageService, 'convertToPng').mockResolvedValue(null),
           spyOn(FileStorageService.prototype, 'readProjectFile').mockResolvedValue(
             (await huge()) as never
           )
@@ -696,7 +890,7 @@ describe('render_canvas', () => {
       });
 
       it('does the same for an inline image', async () => {
-        spies.push(spyOn(imageService, 'convertToPng').mockResolvedValue(null));
+        withoutSharp();
         const inline = `data:image/png;base64,${(await huge()).toString('base64')}`;
         seed({ frames: [PAGE], upserts: [image(inline)] });
         const warnings = warningsOf(await call('render_canvas'));
@@ -712,31 +906,6 @@ describe('render_canvas', () => {
       );
       seed({ frames: [PAGE], upserts: [image('media://broken.jpg')] });
       expect(warningsOf(await call('render_canvas'))[0]).toContain('grey box');
-    });
-
-    it('counts an image once for each place it is drawn', async () => {
-      const side = Math.floor(Math.sqrt(MAX_RENDER_IMAGE_PIXELS));
-      const copies = Math.ceil(MAX_RENDER_TOTAL_IMAGE_PIXELS / MAX_RENDER_IMAGE_PIXELS) + 1;
-      const big = await sharp({
-        create: { width: side, height: side, channels: 3, background: '#ff0000' },
-      })
-        .png()
-        .toBuffer();
-      spies.push(
-        spyOn(FileStorageService.prototype, 'readProjectFile').mockResolvedValue(big as never)
-      );
-      seed({
-        frames: [PAGE],
-        upserts: Array.from({ length: copies }, (_, i) => ({
-          ...image('media://big.png'),
-          id: `i${i}`,
-        })),
-      });
-      const json = await call('render_canvas', { maxSize: 400 });
-      const warnings = warningsOf(json);
-      expect(warnings).toHaveLength(1);
-      expect(warnings[0]).toContain('past what one render');
-      expect(await pixelAt(imageOf(json), 25, 25)).toEqual([204, 204, 204]);
     });
 
     it('stops reading images once a render is full', async () => {
@@ -771,7 +940,7 @@ describe('render_canvas', () => {
       spies.push(
         read,
         spyOn(FileStorageService.prototype, 'listProjectFiles').mockResolvedValue([
-          { filename: 'huge.png', size: MAX_RENDER_IMAGE_BYTES + 1 },
+          { filename: 'huge.png', size: MAX_COPIED_IMAGE_BYTES + 1 },
         ] as never)
       );
       seed({ frames: [PAGE], upserts: [image('media://huge.png')] });
@@ -797,6 +966,7 @@ describe('render_canvas', () => {
     });
 
     it('does not count the line breaks of a wrapped inline image', async () => {
+      withoutSharp();
       const png = await sharp({
         create: { width: 4, height: 4, channels: 3, background: '#ff0000' },
       })
@@ -806,9 +976,9 @@ describe('render_canvas', () => {
       const data = Buffer.concat([png, Buffer.alloc(MAX_RENDER_IMAGE_BYTES - png.length - 1000)]);
       const wrapped = data.toString('base64').replaceAll(/.{76}/g, '$&\n');
       const src = `data:image/png;base64,${wrapped}`;
-      const { resolve, warnings } = await loadCanvasImages([image(src)], NO_MEDIA);
+      const { drawn, warnings } = await load(src);
       expect(warnings).toEqual([]);
-      expect(resolve(src)).not.toBeNull();
+      expect(drawn).not.toBeNull();
     });
 
     it('does not decode a picture inside an SVG, so its pixels need no counting', async () => {
@@ -833,8 +1003,8 @@ describe('render_canvas', () => {
     it('does not decode an inline image it can tell is too long', async () => {
       const decode = spyOn(Buffer, 'from');
       spies.push(decode);
-      const src = `data:image/png;base64,${'A'.repeat((MAX_RENDER_IMAGE_BYTES * 4) / 3 + 8)}`;
-      const { warnings } = await loadCanvasImages([image(src)], NO_MEDIA);
+      const src = `data:image/png;base64,${'A'.repeat((MAX_COPIED_IMAGE_BYTES * 4) / 3 + 8)}`;
+      const { warnings } = await load(src);
       expect(warnings[0]).toContain('An inline image is too large');
       expect(decode).not.toHaveBeenCalled();
     });
@@ -861,8 +1031,8 @@ describe('render_canvas', () => {
       });
 
       it('shows a grey box where sharp is not', async () => {
+        withoutSharp();
         spies.push(
-          spyOn(imageService, 'convertToPng').mockResolvedValue(null),
           spyOn(FileStorageService.prototype, 'readProjectFile').mockResolvedValue(
             (await gif()) as never
           )
@@ -940,10 +1110,89 @@ describe('render_canvas', () => {
       ]);
     });
 
+    describe('of a painted map, which can take 25 MB as a PNG', () => {
+      const RED = { width: 4, height: 4, channels: 3, background: '#ff0000' } as const;
+
+      /** Padded past the end of the picture, which decoders ignore. */
+      const large = async (size = MAX_COPIED_IMAGE_BYTES) => {
+        const png = await sharp({ create: RED }).png().toBuffer();
+        return Buffer.concat([png, Buffer.alloc(size - png.length)]);
+      };
+
+      it('draws a smaller copy of the file', async () => {
+        spies.push(
+          spyOn(FileStorageService.prototype, 'readProjectFile').mockResolvedValue(
+            (await large()) as never
+          )
+        );
+        seed({ frames: [PAGE], background: '#ffffff', upserts: [image('media://map.png')] });
+        const json = await call('render_canvas', { maxSize: 400 });
+        expect(warningsOf(json)).toEqual([]);
+        expect(await pixelAt(imageOf(json), 25, 25)).toEqual([255, 0, 0]);
+      });
+
+      it('never gives the file itself to the rasteriser', async () => {
+        const file = await large(MAX_RENDER_IMAGE_BYTES + 1);
+        const { drawn } = await load('media://map.png', {
+          ...NO_MEDIA,
+          read: () => Promise.resolve(file),
+        });
+        expect(JSON.stringify(drawn).length).toBeLessThan(1000);
+      });
+
+      it('holds one such file at a time, with room for others in small servers', async () => {
+        const file = await large(MAX_RENDER_IMAGE_BYTES + 1);
+        const steps: string[] = [];
+        const cutOut = imageService.cutOut.bind(imageService);
+        spies.push(
+          spyOn(imageService, 'cutOut').mockImplementation(async (...args) => {
+            const copy = await cutOut(...args);
+            steps.push('copied');
+            return copy;
+          })
+        );
+        const { warnings } = await loadCanvasImages(
+          ['a', 'b', 'c'].map((name) => image(`media://${name}.png`)),
+          {
+            ...NO_MEDIA,
+            sizeOf: () => Promise.resolve(file.length),
+            read: (name) => {
+              steps.push(name);
+              return Promise.resolve(file);
+            },
+          },
+          { region: PAGE, scale: 1 }
+        );
+        expect(warnings).toEqual([]);
+        expect(steps).toEqual(['a.png', 'copied', 'b.png', 'copied', 'c.png', 'copied']);
+      });
+
+      it('leaves the file out on Workers, which has no room for it', async () => {
+        withoutSharp();
+        const read = mock(() => Promise.resolve(null));
+        const { drawn, warnings } = await load('media://map.png', {
+          ...NO_MEDIA,
+          read,
+          sizeOf: () => Promise.resolve(MAX_RENDER_IMAGE_BYTES + 1),
+        });
+        expect(warnings[0]).toContain('too large');
+        expect(drawn).toBeNull();
+        expect(read).not.toHaveBeenCalled();
+      });
+
+      it('leaves out an SVG of that size, which cannot be copied', async () => {
+        const { warnings } = await load('media://map.svg', {
+          ...NO_MEDIA,
+          read: () => Promise.resolve(Buffer.alloc(MAX_RENDER_IMAGE_BYTES + 1, ' ')),
+        });
+        expect(warnings[0]).toContain('too large');
+      });
+    });
+
     it('says when an image is too large to hold', async () => {
       spies.push(
         spyOn(FileStorageService.prototype, 'readProjectFile').mockResolvedValue(
-          Buffer.alloc(MAX_RENDER_IMAGE_BYTES + 1) as never
+          Buffer.alloc(MAX_COPIED_IMAGE_BYTES + 1) as never
         )
       );
       seed({ frames: [PAGE], upserts: [image('media://huge.png')] });
@@ -1215,6 +1464,20 @@ describe('render_canvas', () => {
     expect(treeFree).toHaveBeenCalledTimes(1);
   });
 
+  it('tells what went wrong in a crash, after which nothing can be freed', async () => {
+    const fail = (message: string) => () => {
+      throw new Error(message);
+    };
+    spies.push(
+      spyOn(Resvg.prototype, 'render').mockImplementation(fail('unreachable')),
+      spyOn(Resvg.prototype, 'free').mockImplementation(fail('recursive use of an object'))
+    );
+    seed({ frames: [PAGE] });
+    const json = await call('render_canvas');
+    expect(json.result?.isError).toBe(true);
+    expect(json.result?.content?.[0]?.text).toContain('unreachable');
+  });
+
   it('frees its memory: many renders do not grow without bound', async () => {
     seed({ frames: [PAGE], upserts: [text('t', { fontSize: 20 })] });
     // One at a time: each has to be freed before the next, not all held at once.
@@ -1441,6 +1704,21 @@ describe('the bundled fonts', () => {
     expect(whole).toBeLessThan(350);
     const measured = fonts.measure('x', font);
     expect(measured.ascent).toBeGreaterThan(measured.descent);
+  });
+
+  it.each([
+    ['a soft hyphen', 'un\u00ADbe', 'unbe'],
+    ['a zero-width space', 'north\u200Bwest', 'northwest'],
+    ['a tab', 'one\ttwo', 'one two'],
+    ['a character that XML does not allow', 'one\u0002two', 'one two'],
+    ['an accent of its own', 'e\u0301tude', '\u00E9tude'],
+  ])('measures %s as it is drawn', (_, text, drawn) => {
+    const fonts = new CanvasFontSet(entries, faces);
+    for (const family of CANVAS_BUNDLED_FONTS) {
+      const font = { family, size: 100, bold: false, italic: false };
+      expect(fonts.measure(text, font).width).toBe(fonts.measure(drawn, font).width);
+      expect(fonts.missingCharacters(text, font)).toEqual([]);
+    }
   });
 
   it.each([

@@ -16,7 +16,11 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
 import { MatSelectModule } from '@angular/material/select';
 import { ColorSwatchesComponent } from '@components/color-swatches/color-swatches.component';
-import { CANVAS_BUNDLED_FONTS, type CanvasText } from '@inkweld/canvas';
+import {
+  CANVAS_BUNDLED_FONTS,
+  type CanvasText,
+  cssFontFamily,
+} from '@inkweld/canvas';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 
 /** How a text object's letters look, as the dialog edits it. */
@@ -86,6 +90,7 @@ export class CanvasTextDialogComponent {
   private readonly transloco = inject(TranslocoService);
 
   protected readonly fontStyles = FONT_STYLES;
+  protected readonly cssFontFamily = cssFontFamily;
   /** The shipped fonts first, then system fonts, then the text's own if other. */
   protected readonly fonts = [
     ...new Set([

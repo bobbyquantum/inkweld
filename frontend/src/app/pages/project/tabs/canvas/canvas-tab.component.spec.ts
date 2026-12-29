@@ -2,11 +2,14 @@ import { BreakpointObserver } from '@angular/cdk/layout';
 import { signal } from '@angular/core';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { MatDialog, type MatDialogRef } from '@angular/material/dialog';
+import { MatMenuTrigger } from '@angular/material/menu';
+import { By } from '@angular/platform-browser';
 import { ActivatedRoute } from '@angular/router';
 import {
   type CanvasConfig,
   type CanvasFrame,
   type CanvasImage,
+  type CanvasLayer,
   type CanvasObject,
   type CanvasPath,
   type CanvasPin,
@@ -15,9 +18,13 @@ import {
   type CanvasTool,
   createDefaultCanvasConfig,
   createDefaultToolSettings,
+  firstCanvasLayer,
 } from '@models/canvas.model';
 import { tabCanvasId } from '@models/canvas-edit';
-import { CanvasService } from '@services/canvas/canvas.service';
+import {
+  CanvasService,
+  type SaveOptions,
+} from '@services/canvas/canvas.service';
 import { CanvasRendererService } from '@services/canvas/canvas-renderer.service';
 import { DialogGatewayService } from '@services/core/dialog-gateway.service';
 import { LoggerService } from '@services/core/logger.service';
@@ -46,6 +53,7 @@ import {
 
 import { type Element, ElementType } from '../../../../../api-client';
 import { installCanvas2dStub } from '../../../../../testing/canvas-2d-stub';
+import { closedDialog } from '../../../../../testing/closed-dialog';
 import { createCoverSourceMock } from '../../../../../testing/cover-source.mock';
 import { translocoTestProvider } from '../../../../../testing/transloco-test-provider';
 import { CanvasTabComponent } from './canvas-tab.component';
@@ -91,6 +99,7 @@ describe('CanvasTabComponent', () => {
       destroy: vi.fn(),
       draggable: vi.fn(),
       batchDraw: vi.fn(),
+      getLayers: vi.fn(() => []),
       container: vi.fn(() => document.createElement('div')),
       ...overrides,
     };
@@ -106,11 +115,13 @@ describe('CanvasTabComponent', () => {
 
   const mockCanvasService = {
     activeConfig: signal<CanvasConfig | null>(defaultConfig),
+    loadCount: signal(0),
     loadConfig: vi.fn(() => defaultConfig),
     saveConfig: vi.fn(),
     addLayer: vi.fn(() => 'new-layer-id'),
     removeLayer: vi.fn(),
     updateLayer: vi.fn(),
+    duplicateLayer: vi.fn(),
     reorderLayers: vi.fn(),
     reorderObject: vi.fn(),
     getSortedLayers: vi.fn(() => defaultConfig.layers),
@@ -235,7 +246,6 @@ describe('CanvasTabComponent', () => {
 
   const mockRelationshipService = {
     addRelationship: vi.fn(() => ({ id: 'relationship-1' })),
-    removeRelationship: vi.fn(() => true),
     getTypeById: vi.fn(() => ({ id: 'canvas-pin' })),
     addRawType: vi.fn(),
   };
@@ -303,10 +313,13 @@ describe('CanvasTabComponent', () => {
     });
 
     r.syncKonvaFromConfig = vi.fn();
+    r.putBack = vi.fn();
     r.rebuildAllKonvaNodes = vi.fn();
     r.buildKonvaLayers = vi.fn();
     r.buildKonvaObjects = vi.fn();
     r.setContentInteractive = vi.fn();
+    r.setContentMovable = vi.fn();
+    r.attachHandles = vi.fn(nodes => r._transformer?.nodes(nodes));
     r.syncFrames = vi.fn();
     r.syncPage = vi.fn();
     r.setFrameEditing = vi.fn();
@@ -502,57 +515,13 @@ describe('CanvasTabComponent', () => {
       expect(mockCanvasService.updateLayer).not.toHaveBeenCalled();
     });
 
-    it('should duplicate layer objects and clear pin relationships', () => {
-      const shape: CanvasShape = {
-        id: 'shape-1',
-        layerId: defaultConfig.layers[0].id,
-        type: 'shape',
-        shapeType: 'rect',
-        x: 10,
-        y: 20,
-        rotation: 0,
-        scaleX: 1,
-        scaleY: 1,
-        visible: true,
-        locked: false,
-        width: 20,
-        height: 30,
-        fill: '#fff',
-        stroke: '#000',
-        strokeWidth: 1,
-      };
-      const pin: CanvasPin = {
-        id: 'pin-1',
-        layerId: defaultConfig.layers[0].id,
-        type: 'pin',
-        x: 30,
-        y: 40,
-        rotation: 0,
-        scaleX: 1,
-        scaleY: 1,
-        visible: true,
-        locked: false,
-        label: 'Pin',
-        icon: 'place',
-        color: '#f00',
-        linkedElementId: 'character-1',
-        relationshipId: 'rel-1',
-      };
-
-      mockCanvasService.activeConfig.set({
-        ...defaultConfig,
-        objects: [shape, pin],
-      });
-
-      component['onDuplicateLayer'](defaultConfig.layers[0].id);
-
-      expect(mockCanvasService.addLayer).toHaveBeenCalledWith('Layer 1 (copy)');
-      // Pins are annotations, not layer content - only the artwork copies.
-      expect(mockCanvasService.addObject).toHaveBeenCalledTimes(1);
-      expect(mockCanvasService.addObject.mock.calls[0][0]).toMatchObject({
-        layerId: 'new-layer-id',
-        type: 'shape',
-      });
+    it('should duplicate a layer under a name that says so', () => {
+      const { id } = defaultConfig.layers[0];
+      component['onDuplicateLayer'](id);
+      expect(mockCanvasService.duplicateLayer).toHaveBeenCalledWith(
+        id,
+        'Layer 1 (copy)'
+      );
     });
 
     it('should delegate delete layer to service on confirm', async () => {
@@ -587,7 +556,11 @@ describe('CanvasTabComponent', () => {
         'setOpacity'
       );
       component['onLayerOpacityChange']('layer-1', '0.75');
-      expect(setOpacitySpy).toHaveBeenCalledWith('layer-1', 0.75);
+      expect(setOpacitySpy).toHaveBeenCalledWith(
+        'layer-1',
+        0.75,
+        expect.anything()
+      );
     });
 
     it('should pass numeric value directly to opacity service', () => {
@@ -596,7 +569,11 @@ describe('CanvasTabComponent', () => {
         'setOpacity'
       );
       component['onLayerOpacityChange']('layer-1', 0.5);
-      expect(setOpacitySpy).toHaveBeenCalledWith('layer-1', 0.5);
+      expect(setOpacitySpy).toHaveBeenCalledWith(
+        'layer-1',
+        0.5,
+        expect.anything()
+      );
     });
 
     it('should not call setOpacity when value is not a finite number', () => {
@@ -621,8 +598,7 @@ describe('CanvasTabComponent', () => {
 
     it('should delegate delete object to service', () => {
       component['selectedObjectId'].set('obj-1');
-      const event = new Event('click');
-      component['onDeleteObject']('obj-1', event);
+      component['onDeleteObject']('obj-1');
 
       expect(mockCanvasService.removeObject).toHaveBeenCalledWith('obj-1');
       expect(component['selectedObjectId']()).toBeNull();
@@ -725,215 +701,6 @@ describe('CanvasTabComponent', () => {
   });
 
   // ─────────────────────────────────────────────────────────────────────────
-  // Object Icons & Labels
-  // ─────────────────────────────────────────────────────────────────────────
-
-  describe('getObjectIcon', () => {
-    it('should return correct icon for each type', () => {
-      const base = {
-        id: 'x',
-        layerId: 'l',
-        x: 0,
-        y: 0,
-        rotation: 0,
-        scaleX: 1,
-        scaleY: 1,
-        visible: true,
-        locked: false,
-      };
-      expect(
-        component['getObjectIcon']({
-          ...base,
-          type: 'image',
-          src: '',
-          width: 1,
-          height: 1,
-        })
-      ).toBe('image');
-      expect(
-        component['getObjectIcon']({
-          ...base,
-          type: 'text',
-          text: '',
-          fontSize: 16,
-          fontFamily: 'Arial',
-          fontStyle: 'normal',
-          fill: '#000',
-          width: 100,
-          align: 'left',
-        })
-      ).toBe('title');
-      expect(
-        component['getObjectIcon']({
-          ...base,
-          type: 'path',
-          points: [],
-          stroke: '#000',
-          strokeWidth: 2,
-          closed: false,
-          tension: 0,
-        })
-      ).toBe('draw');
-      expect(
-        component['getObjectIcon']({
-          ...base,
-          type: 'shape',
-          shapeType: 'rect',
-          width: 50,
-          height: 50,
-          fill: '#fff',
-          stroke: '#000',
-          strokeWidth: 1,
-        })
-      ).toBe('crop_square');
-      expect(
-        component['getObjectIcon']({
-          ...base,
-          type: 'pin',
-          label: 'Pin',
-          icon: 'place',
-          color: '#f00',
-        })
-      ).toBe('place');
-    });
-  });
-
-  describe('getObjectLabel', () => {
-    it('should return Image for image objects', () => {
-      const obj: CanvasImage = {
-        id: 'x',
-        layerId: 'l',
-        type: 'image',
-        x: 0,
-        y: 0,
-        rotation: 0,
-        scaleX: 1,
-        scaleY: 1,
-        visible: true,
-        locked: false,
-        src: 'image.png',
-        width: 100,
-        height: 100,
-      };
-
-      expect(component['getObjectLabel'](obj)).toBe('Image');
-    });
-
-    it('should return text content for text objects', () => {
-      const obj: CanvasText = {
-        id: 'x',
-        layerId: 'l',
-        type: 'text',
-        x: 0,
-        y: 0,
-        rotation: 0,
-        scaleX: 1,
-        scaleY: 1,
-        visible: true,
-        locked: false,
-        text: 'Hello World',
-        fontSize: 16,
-        fontFamily: 'Arial',
-        fontStyle: 'normal',
-        fill: '#000',
-        width: 200,
-        align: 'left',
-      };
-      const label = component['getObjectLabel'](obj);
-      expect(label).toBe('Hello World');
-    });
-
-    it('should fall back to Text when the text object is empty', () => {
-      const obj: CanvasText = {
-        id: 'x',
-        layerId: 'l',
-        type: 'text',
-        x: 0,
-        y: 0,
-        rotation: 0,
-        scaleX: 1,
-        scaleY: 1,
-        visible: true,
-        locked: false,
-        text: '',
-        fontSize: 16,
-        fontFamily: 'Arial',
-        fontStyle: 'normal',
-        fill: '#000',
-        width: 200,
-        align: 'left',
-      };
-
-      expect(component['getObjectLabel'](obj)).toBe('Text');
-    });
-
-    it('should return point count for path objects', () => {
-      const obj: CanvasPath = {
-        id: 'x',
-        layerId: 'l',
-        type: 'path',
-        x: 0,
-        y: 0,
-        rotation: 0,
-        scaleX: 1,
-        scaleY: 1,
-        visible: true,
-        locked: false,
-        points: [0, 0, 10, 10, 20, 20],
-        stroke: '#000',
-        strokeWidth: 2,
-        closed: false,
-        tension: 0,
-      };
-
-      expect(component['getObjectLabel'](obj)).toBe('Drawing');
-    });
-
-    it('should return pin label for pin objects', () => {
-      const obj: CanvasPin = {
-        id: 'x',
-        layerId: 'l',
-        type: 'pin',
-        x: 0,
-        y: 0,
-        rotation: 0,
-        scaleX: 1,
-        scaleY: 1,
-        visible: true,
-        locked: false,
-        label: 'My Location',
-        icon: 'place',
-        color: '#f00',
-      };
-      const label = component['getObjectLabel'](obj);
-      expect(label).toBe('My Location');
-    });
-
-    it('should return shape type for shape objects', () => {
-      const obj: CanvasShape = {
-        id: 'x',
-        layerId: 'l',
-        type: 'shape',
-        x: 0,
-        y: 0,
-        rotation: 0,
-        scaleX: 1,
-        scaleY: 1,
-        visible: true,
-        locked: false,
-        shapeType: 'ellipse',
-        width: 50,
-        height: 50,
-        fill: '#fff',
-        stroke: '#000',
-        strokeWidth: 1,
-      };
-      const label = component['getObjectLabel'](obj);
-      expect(label).toBe('Ellipse');
-    });
-  });
-
-  // ─────────────────────────────────────────────────────────────────────────
   // Shape Type Change
   // ─────────────────────────────────────────────────────────────────────────
 
@@ -1017,6 +784,20 @@ describe('CanvasTabComponent', () => {
       expect(mockCanvasRenderer.initStage).toHaveBeenCalled();
       expect(component['zoomLevel']()).toBe(1);
       expect((stage as { on: ReturnType<typeof vi.fn> }).on).toHaveBeenCalled();
+    });
+
+    it('tells the eraser when the pointer leaves the canvas', () => {
+      const attach = vi.spyOn(component['canvasStageEvents'], 'attach');
+      const pointerLeft = vi.spyOn(component['canvasDrawing'], 'pointerLeft');
+      fixture.detectChanges();
+      mockCanvasRenderer.stage = createStageStub({ on: vi.fn() }) as never;
+      vi.runAllTimers();
+
+      const { onPointerFrame } = attach.mock.calls[0][1];
+      onPointerFrame?.({ x: 10, y: 10 });
+      expect(pointerLeft).not.toHaveBeenCalled();
+      onPointerFrame?.(null);
+      expect(pointerLeft).toHaveBeenCalledOnce();
     });
 
     it('has keyboard shortcuts only while the user may edit', () => {
@@ -1205,17 +986,6 @@ describe('CanvasTabComponent', () => {
       expect(mockCanvasService.addObjects).toHaveBeenCalledTimes(2);
     });
 
-    it('should auto-select the first layer when pasting with no active layer', () => {
-      component['selectedObjectId'].set('shape-1');
-      component['onCopy']();
-      component['activeLayerId'].set('');
-
-      component['onPaste']();
-
-      expect(component['activeLayerId']()).toBe(defaultConfig.layers[0].id);
-      expect(mockCanvasService.addObjects).toHaveBeenCalled();
-    });
-
     describe('when a multi-selection changes under the user', () => {
       const other = { ...testObj, id: 'shape-2', x: 200 };
       const third = { ...testObj, id: 'shape-3', x: 400 };
@@ -1223,7 +993,7 @@ describe('CanvasTabComponent', () => {
         component['syncGroupSelection'](objects, canWrite);
 
       beforeEach(() => {
-        component['onRectSelected'](['shape-1', 'shape-2']);
+        component['onNodesSelected'](['shape-1', 'shape-2']);
       });
 
       it('drops an object that a collaborator deleted', () => {
@@ -1233,7 +1003,7 @@ describe('CanvasTabComponent', () => {
       });
 
       it('drops an image that became a backdrop', () => {
-        component['onRectSelected'](['shape-1', 'shape-2', 'shape-3']);
+        component['onNodesSelected'](['shape-1', 'shape-2', 'shape-3']);
         const backdrop = {
           ...third,
           type: 'image',
@@ -1266,12 +1036,12 @@ describe('CanvasTabComponent', () => {
         objects: [testObj, other],
       });
       component['activeTool'].set('rectSelect');
-      component['onRectSelected'](['shape-1', 'shape-2']);
+      component['onNodesSelected'](['shape-1', 'shape-2']);
 
       // Ready to drag the group, and to act on all of it
       expect(component['activeTool']()).toBe('select');
       expect(component['selectedIds']()).toEqual(['shape-1', 'shape-2']);
-      expect(component['isObjectSelected']('shape-2')).toBe(true);
+      expect([...component['selection']()]).toEqual(['shape-1', 'shape-2']);
 
       component['onCopy']();
       expect(component['clipboard']()?.map(o => o.id)).toEqual([
@@ -1282,7 +1052,7 @@ describe('CanvasTabComponent', () => {
       component['onDuplicateObject']();
       expect(mockCanvasService.addObjects.mock.calls[0][0]).toHaveLength(2);
 
-      component['onRectSelected'](['shape-1', 'shape-2']);
+      component['onNodesSelected'](['shape-1', 'shape-2']);
       component['deleteSelectedObjects']();
       expect(mockCanvasService.removeObjects).toHaveBeenCalledWith([
         'shape-1',
@@ -1388,6 +1158,221 @@ describe('CanvasTabComponent', () => {
       fixture.detectChanges();
       component['selectedObjectId'].set(null);
       expect(component['getSelectedObjectLayerId']()).toBe('');
+    });
+  });
+
+  describe('what is locked or hidden', () => {
+    const [layer] = defaultConfig.layers;
+    const base = {
+      layerId: layer.id,
+      x: 0,
+      y: 0,
+      rotation: 0,
+      scaleX: 1,
+      scaleY: 1,
+      visible: true,
+      locked: false,
+    };
+    const box = { ...base, width: 10, height: 10 };
+    const shape: CanvasShape = {
+      ...box,
+      id: 'shape-1',
+      type: 'shape',
+      shapeType: 'rect',
+      stroke: '#000',
+      strokeWidth: 1,
+    };
+    const linkedShape: CanvasShape = {
+      ...shape,
+      linkedElementId: 'test-canvas',
+      relationshipId: 'rel-1',
+    };
+    const image: CanvasImage = {
+      ...box,
+      id: 'image-1',
+      type: 'image',
+      src: 'media:abc',
+    };
+    const text: CanvasText = {
+      ...base,
+      id: 'text-1',
+      type: 'text',
+      text: 'The Long Road',
+      fontSize: 12,
+      fontFamily: 'Arial',
+      fontStyle: 'normal',
+      fill: '#000',
+      width: 0,
+      align: 'left',
+    };
+    const pin: CanvasPin = {
+      ...base,
+      id: 'pin-1',
+      type: 'pin',
+      label: 'Harbour',
+      icon: 'place',
+      color: '#f00',
+    };
+
+    beforeEach(() => {
+      mockDialog.open.mockReturnValue(closedDialog(undefined));
+    });
+
+    function show(objects: CanvasObject[], layerChange = {}): void {
+      mockCanvasService.activeConfig.set({
+        ...defaultConfig,
+        layers: [{ ...layer, ...layerChange }],
+        objects,
+      });
+      fixture.detectChanges();
+      component['setSelectedIds'](objects.map(o => o.id));
+    }
+
+    // An empty list of edits changes nothing.
+    const isEdit = ([first]: unknown[]) =>
+      !Array.isArray(first) || first.length > 0;
+
+    /** All edits, and the windows that were opened to make one. */
+    const edits = () =>
+      [
+        mockCanvasService.addObjects,
+        mockCanvasService.removeObject,
+        mockCanvasService.removeObjects,
+        mockCanvasService.reorderObject,
+        mockCanvasService.updateObject,
+        mockCanvasService.updateObjects,
+        mockDialogGateway.openElementPickerDialog,
+        mockDialog.open,
+      ].flatMap(fn => (fn.mock.calls as unknown[][]).filter(isEdit));
+
+    const actions: [string, CanvasObject, () => unknown][] = [
+      ['Cut', shape, () => component['onCut']()],
+      ['Duplicate', shape, () => component['onDuplicateObject']()],
+      ['Delete', shape, () => component['onContextDelete']()],
+      [
+        'the bin in the list',
+        shape,
+        () => component['onDeleteObject']('shape-1'),
+      ],
+      ['Send to layer', shape, () => component['onSendToLayer']('other')],
+      ['Bring to front', shape, () => component['onReorderObject']('front')],
+      ['Edit colors', shape, () => component['onEditObjectColors']()],
+      ['Effects', shape, () => component['onEditObjectEffects']()],
+      ['Link to element', shape, () => component['onLinkShape']()],
+      ['Remove link', linkedShape, () => component['onUnlinkShape']()],
+      [
+        'Set as background',
+        image,
+        () => component['onToggleObjectBackground']('image-1'),
+      ],
+      [
+        'a double click on a text',
+        text,
+        () => component['nodeHandlers'].onDblClickText(text),
+      ],
+    ];
+
+    describe.each([
+      ['locked by itself', { locked: true }, {}],
+      ['on a locked layer', {}, { locked: true }],
+      ['on a hidden layer', {}, { visible: false }],
+    ])('%s', (_, objectChange, layerChange) => {
+      it.each(actions)('stays as it is with %s', (_name, object, act) => {
+        show([{ ...object, ...objectChange }], layerChange);
+        const snack = vi.spyOn(component['snackBar'], 'open');
+
+        act();
+
+        expect(edits()).toEqual([]);
+        expect(snack).toHaveBeenCalledTimes(1);
+        expect(snack.mock.calls[0][0]).toContain('Unlock or show it first');
+        expect(component['selectedIds']()).toEqual([object.id]);
+      });
+
+      it('keeps its colors while one is chosen for the pen', () => {
+        show([{ ...shape, ...objectChange }], layerChange);
+        const snack = vi.spyOn(component['snackBar'], 'open');
+
+        component['onStrokeColorChange']('#ff0000');
+        component['onFillColorChange']('#00ff00');
+
+        expect(edits()).toEqual([]);
+        expect(snack).not.toHaveBeenCalled();
+        expect(component['toolSettings']()).toMatchObject({
+          stroke: '#ff0000',
+          fill: '#00ff00',
+        });
+      });
+    });
+
+    it.each(actions)('is all that stops %s', (_, object, act) => {
+      show([object]);
+      const snack = vi.spyOn(component['snackBar'], 'open');
+
+      act();
+
+      expect(edits()).not.toEqual([]);
+      expect(snack).not.toHaveBeenCalled();
+    });
+
+    it('stays behind when the rest of the selection is sent away', () => {
+      show([
+        { ...shape, locked: true },
+        { ...shape, id: 'shape-2' },
+      ]);
+      const snack = vi.spyOn(component['snackBar'], 'open');
+
+      component['onSendToLayer']('other');
+
+      expect(mockCanvasService.updateObjects).toHaveBeenCalledWith([
+        { id: 'shape-2', updates: { layerId: 'other' } },
+      ]);
+      expect(snack).toHaveBeenCalledTimes(1);
+    });
+
+    it('is a pin only when it is locked by itself', () => {
+      show([pin], { locked: true });
+      component['onEditPin']();
+      expect(mockDialog.open).toHaveBeenCalledTimes(1);
+
+      show([{ ...pin, locked: true }]);
+      component['onEditPin']();
+      expect(mockDialog.open).toHaveBeenCalledTimes(1);
+    });
+
+    it('is marked in the list when it is locked by itself', () => {
+      show([{ ...shape, locked: true }, text, { ...pin, locked: true }]);
+      const rows = (fixture.nativeElement as HTMLElement).querySelectorAll(
+        '[data-testid="object-item"], [data-testid="pin-item"]'
+      );
+      expect(rows).toHaveLength(3);
+
+      const marked = [...rows].filter(row =>
+        row.querySelector('[data-testid="object-locked"]')
+      );
+      expect(marked.map(row => row.getAttribute('data-testid'))).toEqual([
+        'object-item',
+        'pin-item',
+      ]);
+    });
+
+    it('can be unlocked in the menu when it is locked by itself', () => {
+      const unlock = () => {
+        component['contextMenuTrigger']()!.openMenu();
+        fixture.detectChanges();
+        return document.querySelector<HTMLElement>(
+          '[data-testid="context-unlock"]'
+        );
+      };
+      show([shape, text], { locked: true });
+      expect(unlock()).toBeNull();
+      component['contextMenuTrigger']()!.closeMenu();
+
+      show([shape, { ...text, locked: true }]);
+      unlock()!.click();
+      expect(mockCanvasService.updateObjects).toHaveBeenCalledWith([
+        { id: 'text-1', updates: { locked: false } },
+      ]);
     });
   });
 
@@ -1683,44 +1668,6 @@ describe('CanvasTabComponent', () => {
   });
 
   // ─────────────────────────────────────────────────────────────────────────
-  // ensureActiveLayer
-  // ─────────────────────────────────────────────────────────────────────────
-
-  describe('ensureActiveLayer', () => {
-    it('should return the current activeLayerId when it exists in the config', () => {
-      fixture.detectChanges();
-      const layerId = defaultConfig.layers[0].id;
-      component['activeLayerId'].set(layerId);
-      expect(component['ensureActiveLayer']()).toBe(layerId);
-    });
-
-    it('should fall back to the first layer when activeLayerId is stale', () => {
-      fixture.detectChanges();
-      component['activeLayerId'].set('nonexistent-layer');
-      const result = component['ensureActiveLayer']();
-      expect(result).toBe(defaultConfig.layers[0].id);
-      expect(component['activeLayerId']()).toBe(defaultConfig.layers[0].id);
-    });
-
-    it('should fall back to the first layer when activeLayerId is empty', () => {
-      fixture.detectChanges();
-      component['activeLayerId'].set('');
-      const result = component['ensureActiveLayer']();
-      expect(result).toBe(defaultConfig.layers[0].id);
-    });
-
-    it('should return empty string when config has no layers', () => {
-      mockCanvasService.activeConfig.set({
-        ...defaultConfig,
-        layers: [],
-      });
-      fixture.detectChanges();
-      component['activeLayerId'].set('');
-      expect(component['ensureActiveLayer']()).toBe('');
-    });
-  });
-
-  // ─────────────────────────────────────────────────────────────────────────
   // Pin-Aware Clipboard Operations
   // ─────────────────────────────────────────────────────────────────────────
 
@@ -1794,8 +1741,7 @@ describe('CanvasTabComponent', () => {
     });
 
     it('should delete a linked pin via sidebar through removeObject', () => {
-      const event = new MouseEvent('click');
-      component['onDeleteObject']('pin-linked', event);
+      component['onDeleteObject']('pin-linked');
       expect(mockCanvasService.removeObject).toHaveBeenCalledWith('pin-linked');
     });
   });
@@ -2093,7 +2039,8 @@ describe('CanvasTabComponent', () => {
 
       expect(mockCanvasService.updateObject).toHaveBeenCalledWith(
         'shape-1',
-        expect.objectContaining({ fill: '#AABB00', stroke: '#112233' })
+        expect.objectContaining({ fill: '#AABB00', stroke: '#112233' }),
+        undefined
       );
     });
 
@@ -2126,7 +2073,8 @@ describe('CanvasTabComponent', () => {
 
       expect(mockCanvasService.updateObject).toHaveBeenCalledWith(
         'pin-2',
-        expect.objectContaining({ color: '#00FF00' })
+        expect.objectContaining({ color: '#00FF00' }),
+        undefined
       );
     });
 
@@ -2249,75 +2197,6 @@ describe('CanvasTabComponent', () => {
   // ─────────────────────────────────────────────────────────────────────────
   // onDeleteLayer – post-delete layer selection
   // ─────────────────────────────────────────────────────────────────────────
-
-  describe('onDeleteLayer post-delete selection', () => {
-    it('should select first remaining layer after deletion', async () => {
-      const config: CanvasConfig = {
-        ...defaultConfig,
-        layers: [
-          {
-            id: 'layer-a',
-            name: 'A',
-            order: 0,
-            visible: true,
-            locked: false,
-            opacity: 1,
-          },
-          {
-            id: 'layer-b',
-            name: 'B',
-            order: 1,
-            visible: true,
-            locked: false,
-            opacity: 1,
-          },
-        ],
-      };
-      mockCanvasService.activeConfig.set(config);
-      mockDialog.open.mockReturnValue({
-        afterClosed: () => of(true),
-      } as MatDialogRef<unknown>);
-
-      // Delete layer-b; layer-a remains first and is not the deleted one
-      await component['onDeleteLayer']('layer-b');
-
-      expect(component['activeLayerId']()).toBe('layer-a');
-    });
-
-    it('should select second layer when first layer is the deleted one', async () => {
-      const config: CanvasConfig = {
-        ...defaultConfig,
-        layers: [
-          {
-            id: 'layer-a',
-            name: 'A',
-            order: 0,
-            visible: true,
-            locked: false,
-            opacity: 1,
-          },
-          {
-            id: 'layer-b',
-            name: 'B',
-            order: 1,
-            visible: true,
-            locked: false,
-            opacity: 1,
-          },
-        ],
-      };
-      mockCanvasService.activeConfig.set(config);
-      mockDialog.open.mockReturnValue({
-        afterClosed: () => of(true),
-      } as MatDialogRef<unknown>);
-
-      // Delete layer-a; it's still first in sortedLayers (not yet removed from signal),
-      // so fallback to second remaining layer
-      await component['onDeleteLayer']('layer-a');
-
-      expect(component['activeLayerId']()).toBe('layer-b');
-    });
-  });
 
   // ─────────────────────────────────────────────────────────────────────────
   // handleStageClick – tool dispatch branches
@@ -2475,6 +2354,17 @@ describe('CanvasTabComponent', () => {
       );
     });
 
+    it('leaves the objects in their places while panning', () => {
+      component['onToolChange']('pan');
+      expect(mockCanvasRenderer.setContentMovable).toHaveBeenLastCalledWith(
+        false
+      );
+      component['onToolChange']('select');
+      expect(mockCanvasRenderer.setContentMovable).toHaveBeenLastCalledWith(
+        true
+      );
+    });
+
     it('drags the stage rather than objects while space-panning', () => {
       component['onToolChange']('select');
       component['setSpacePanning'](true);
@@ -2507,43 +2397,194 @@ describe('CanvasTabComponent', () => {
     });
 
     it('ignores space while a stroke is being drawn', () => {
-      vi.spyOn(component['canvasDrawing'], 'isDrawing').mockReturnValue(true);
+      vi.spyOn(component['canvasDrawing'], 'isPressed').mockReturnValue(true);
       component['setSpacePanning'](true);
       expect(component.toolClass).not.toBe('tool-pan');
     });
   });
 
-  describe('active layer', () => {
-    it('adopts the first layer when the canvas loads after the tab', () => {
-      fixture.detectChanges();
-      component['activeLayerId'].set('layer-from-a-default-config');
-
-      const config = mockCanvasService.activeConfig();
-      mockCanvasService.activeConfig.set({
-        ...config!,
-        layers: [
-          {
-            id: 'real-layer',
-            name: 'Loaded',
-            visible: true,
-            locked: false,
-            opacity: 1,
-            order: 0,
-          },
-        ],
+  describe('keys on the canvas', () => {
+    function press(key: string, init: KeyboardEventInit = {}): KeyboardEvent {
+      const event = new KeyboardEvent('keydown', {
+        key,
+        cancelable: true,
+        ...init,
       });
-      fixture.detectChanges();
+      document.dispatchEvent(event);
+      return event;
+    }
 
-      expect(component['activeLayerId']()).toBe('real-layer');
+    /** Click the canvas with the region pen. */
+    function corner(x: number, y: number): void {
+      mockCanvasRenderer.getCanvasPointerPosition.mockReturnValue({ x, y });
+      component['handleStageClick'](
+        {} as Parameters<(typeof component)['handleStageClick']>[0]
+      );
+    }
+
+    const undoButton = () => {
+      fixture.detectChanges();
+      return fixture.debugElement.query(By.css('[data-testid="undo-button"]'))
+        .nativeElement as HTMLButtonElement;
+    };
+
+    beforeEach(() => {
+      fixture.detectChanges();
+      mockCanvasRenderer.stage = createStageStub({ on: vi.fn() }) as never;
+      vi.runAllTimers();
+      mockCanvasService.addObject.mockClear();
+      mockCanvasService.removeObjects.mockClear();
+      mockCanvasService.undo.mockClear();
+      mockCanvasService.redo.mockClear();
     });
 
-    it('leaves a still-valid active layer alone', () => {
-      fixture.detectChanges();
-      const layerId = mockCanvasService.activeConfig()!.layers[0].id;
-      component['activeLayerId'].set(layerId);
+    it('take back the corners of a region, and nothing that is stored', () => {
+      expect(undoButton().disabled).toBe(true);
+      component['selectedObjectId'].set('shape-1');
+      component['onToolChange']('polygon');
+      [0, 50, 90, 200, 300].forEach(place => corner(place, place * place));
 
+      press('z', { ctrlKey: true });
+      press('Backspace');
+      expect(undoButton().disabled).toBe(false);
+      undoButton().click();
+      press('z', { ctrlKey: true, shiftKey: true });
+      corner(0, 0);
+
+      expect(mockCanvasService.addObject).toHaveBeenCalledWith(
+        expect.objectContaining({ points: [0, 0, 50, 2500, 90, 8100] })
+      );
+      expect(mockCanvasService.undo).not.toHaveBeenCalled();
+      expect(mockCanvasService.redo).not.toHaveBeenCalled();
+      expect(mockCanvasService.removeObjects).not.toHaveBeenCalled();
+    });
+
+    it('go back to what is stored once the outline is closed or given up', () => {
+      component['onToolChange']('polygon');
+      corner(0, 0);
+      press('z', { ctrlKey: true });
+      press('z', { ctrlKey: true });
+      expect(mockCanvasService.undo).toHaveBeenCalledTimes(1);
+
+      corner(0, 0);
+      press('Escape');
+      press('y', { ctrlKey: true });
+      expect(mockCanvasService.redo).toHaveBeenCalledTimes(1);
+    });
+
+    it('move the map with Space while a region is traced', () => {
+      component['onToolChange']('polygon');
+      corner(0, 0);
+      corner(50, 0);
+
+      press(' ');
+      expect(component.toolClass).toBe('tool-pan');
+      corner(200, 200);
+      document.dispatchEvent(new KeyboardEvent('keyup', { key: ' ' }));
+      expect(component.toolClass).toBe('tool-polygon');
+
+      corner(50, 50);
+      corner(0, 0);
+      expect(mockCanvasService.addObject).toHaveBeenCalledWith(
+        expect.objectContaining({ points: [0, 0, 50, 0, 50, 50] })
+      );
+    });
+
+    it('select everything with Ctrl+A, unless something is being drawn', () => {
+      const selectAll = vi
+        .spyOn(component['canvasSelection'], 'selectAll')
+        .mockImplementation(({ onMultiSelected }) =>
+          onMultiSelected(['shape-1', 'shape-2'])
+        );
+      component['onToolChange']('pan');
+
+      expect(press('a', { ctrlKey: true }).defaultPrevented).toBe(true);
+      expect(component['selectedIds']()).toEqual(['shape-1', 'shape-2']);
+      // Ready to drag them.
+      expect(component['activeTool']()).toBe('select');
+      expect(mockCanvasRenderer.setContentMovable).toHaveBeenLastCalledWith(
+        true
+      );
+
+      component['onToolChange']('polygon');
+      corner(0, 0);
+      expect(press('a', { ctrlKey: true }).defaultPrevented).toBe(true);
+      expect(selectAll).toHaveBeenCalledTimes(1);
+    });
+
+    it('leave no marked text that a stroke would drag along', () => {
+      const drag = new Event('dragstart', { bubbles: true, cancelable: true });
+      fixture.debugElement
+        .query(By.css('[data-testid="canvas-stage"]'))
+        .nativeElement.dispatchEvent(drag);
+      expect(drag.defaultPrevented).toBe(true);
+    });
+  });
+
+  describe('active layer', () => {
+    const layer = (id: string, order: number, locked = false): CanvasLayer => ({
+      id,
+      name: id,
+      visible: true,
+      locked,
+      opacity: 1,
+      order,
+    });
+    const map = layer('map', 0, true);
+    const [coast, rivers, towns] = ['coast', 'rivers', 'towns'].map((id, i) =>
+      layer(id, i + 1)
+    );
+    const active = () => component['activeLayerId']();
+
+    /** The canvas gets these layers: it is loaded, or somebody changes it. */
+    const show = (...layers: CanvasLayer[]) => {
+      mockCanvasService.activeConfig.update(config => ({ ...config!, layers }));
       fixture.detectChanges();
-      expect(component['activeLayerId']()).toBe(layerId);
+    };
+
+    it('can be drawn on when the canvas loads after the tab', () => {
+      fixture.detectChanges();
+      show(towns, map, rivers);
+      expect(active()).toBe('rivers');
+      expect(component['checkActiveLayerEditable']()).toBe(true);
+    });
+
+    it('is chosen anew when the stored canvas has the same first layer', () => {
+      const first = firstCanvasLayer();
+      show(first);
+      expect(active()).toBe(first.id);
+
+      mockCanvasService.loadCount.update(count => count + 1);
+      show({ ...first, locked: true }, rivers);
+      expect(active()).toBe('rivers');
+
+      // Locked by hand, it stays the current one.
+      show({ ...first, locked: true }, { ...rivers, locked: true });
+      expect(active()).toBe('rivers');
+    });
+
+    it('stays when another layer is deleted', async () => {
+      mockCanvasService.removeLayer.mockImplementationOnce((id: string) => {
+        show(...[coast, rivers, towns].filter(l => l.id !== id));
+      });
+      show(coast, rivers, towns);
+      component['onSelectLayer']('towns');
+
+      await component['onDeleteLayer']('rivers');
+      expect(active()).toBe('towns');
+    });
+
+    it('is followed by the one below it, not by the lowest', () => {
+      show(coast, rivers, towns);
+      component['onSelectLayer']('towns');
+
+      show(coast, rivers);
+      expect(active()).toBe('rivers');
+    });
+
+    it('is none on a canvas without layers', () => {
+      show();
+      expect(active()).toBe('');
     });
   });
 
@@ -2787,7 +2828,11 @@ describe('CanvasTabComponent', () => {
 
       component['onStrokeColorChange']('#00FF00');
 
-      expect(applyColor).toHaveBeenCalledWith('obj-1', { stroke: '#00FF00' });
+      expect(applyColor).toHaveBeenCalledWith(
+        'obj-1',
+        { stroke: '#00FF00' },
+        expect.anything()
+      );
       expect(component['toolSettings']().stroke).toBe('#00FF00');
     });
 
@@ -2802,6 +2847,142 @@ describe('CanvasTabComponent', () => {
       expect(applyColor).not.toHaveBeenCalled();
       expect(component['toolSettings']().fill).toBe('#0000FF');
       expect(component['toolSettings']().fillEnabled).toBe(true);
+    });
+  });
+
+  describe('undo steps of colours and opacity', () => {
+    const drawn: CanvasShape = {
+      id: 'obj-1',
+      layerId: 'layer-1',
+      type: 'shape',
+      shapeType: 'rect',
+      x: 0,
+      y: 0,
+      width: 20,
+      height: 20,
+      rotation: 0,
+      scaleX: 1,
+      scaleY: 1,
+      visible: true,
+      locked: false,
+      stroke: '#000000',
+      strokeWidth: 1,
+    };
+
+    /** The undo step of each edit that reached the canvas so far. */
+    const steps = () => {
+      const { updateObject, updateLayer } = mockCanvasService;
+      return [...updateObject.mock.calls, ...updateLayer.mock.calls].map(
+        ([, , options]) => (options as SaveOptions | undefined)?.coalesceKey
+      );
+    };
+
+    /** Opens a chooser; what it returns presses into its colour field. */
+    function openChooser(kind: 'stroke' | 'fill'): () => void {
+      fixture.nativeElement
+        .querySelector(`[data-testid="${kind}-color-button"]`)
+        .click();
+      fixture.detectChanges();
+      const swatches = document.querySelector(
+        `[data-testid="${kind}-color-panel"] [data-testid="color-swatches"]`
+      )!;
+      return () =>
+        swatches.dispatchEvent(
+          new PointerEvent('pointerdown', { bubbles: true })
+        );
+    }
+
+    beforeEach(() => {
+      mockCanvasService.activeConfig.set({
+        ...defaultConfig,
+        objects: [drawn],
+      });
+      component['selectedObjectId'].set(drawn.id);
+      fixture.detectChanges();
+      mockCanvasService.updateObject.mockClear();
+      mockCanvasService.updateLayer.mockClear();
+    });
+
+    it.each(['stroke', 'fill'] as const)(
+      'makes each drag through the %s chooser one step',
+      kind => {
+        const press = openChooser(kind);
+        const change = (color: string) =>
+          kind === 'stroke'
+            ? component['onStrokeColorChange'](color)
+            : component['onFillColorChange'](color);
+
+        press();
+        change('#110000');
+        change('#220000');
+        press();
+        change('#330000');
+        change('#440000');
+
+        const [first, , third] = steps();
+        expect(first).toBeTruthy();
+        expect(third).not.toBe(first);
+        expect(steps()).toEqual([first, first, third, third]);
+      }
+    );
+
+    it('starts a new step after the chooser was closed', () => {
+      openChooser('stroke');
+      component['onStrokeColorChange']('#110000');
+      fixture.debugElement
+        .queryAll(By.directive(MatMenuTrigger))
+        .forEach(trigger => trigger.injector.get(MatMenuTrigger).closeMenu());
+      openChooser('stroke');
+      component['onStrokeColorChange']('#220000');
+
+      const [first, second] = steps();
+      expect(second).not.toBe(first);
+    });
+
+    it('stores all that a drag at a handle changed as one step', () => {
+      const { onGestureStart, onTransformEnd } = component['nodeHandlers'];
+      const changes = { x: 5, y: 6, scaleX: 1, scaleY: 1, rotation: 0 };
+      onGestureStart();
+      onTransformEnd('title', { ...changes, width: 640 });
+
+      expect(mockCanvasService.updateObject).toHaveBeenCalledExactlyOnceWith(
+        'title',
+        { ...changes, width: 640 },
+        { coalesceKey: component['gestureKey'] }
+      );
+      expect(component['gestureKey']).toBeTruthy();
+    });
+
+    it('keeps a colour apart from the drag before it', () => {
+      const { onGestureStart, onDragEnd } = component['nodeHandlers'];
+      onGestureStart();
+      onDragEnd(drawn.id, 5, 5);
+      component['onStrokeColorChange']('#110000');
+
+      const [drag, color] = steps();
+      expect(drag).toBeTruthy();
+      expect(color).not.toBe(drag);
+    });
+
+    it('makes each slide of a layer opacity one step', () => {
+      const slider: HTMLInputElement = fixture.nativeElement.querySelector(
+        '[data-testid="layer-opacity"]'
+      );
+      const slide = (...values: string[]) => {
+        values.forEach(value => {
+          slider.value = value;
+          slider.dispatchEvent(new Event('input', { bubbles: true }));
+        });
+        slider.dispatchEvent(new Event('change', { bubbles: true }));
+      };
+
+      slide('0.9', '0.8');
+      slide('0.7', '0.6');
+
+      const [first, , third] = steps();
+      expect(first).toBeTruthy();
+      expect(third).not.toBe(first);
+      expect(steps()).toEqual([first, first, third, third]);
     });
   });
 
@@ -3397,14 +3578,11 @@ describe('CanvasTabComponent', () => {
       expect(mockCanvasService.updateObject).not.toHaveBeenCalled();
     });
 
-    it('unlinks a shape and drops its relationship', () => {
+    it('unlinks a shape', () => {
       withObjects([linkedShape]);
       component['selectedObjectId'].set('shape-linked');
 
       component['onUnlinkShape']();
-      expect(mockRelationshipService.removeRelationship).toHaveBeenCalledWith(
-        'rel-9'
-      );
       expect(mockCanvasService.updateObject).toHaveBeenCalledWith(
         'shape-linked',
         { linkedElementId: undefined, relationshipId: undefined }
@@ -3609,80 +3787,49 @@ describe('CanvasTabComponent', () => {
       expect(component['isMobile']()).toBe(false);
     });
 
-    it('a still touch on the stage opens the context menu', () => {
-      vi.useFakeTimers();
-      try {
-        const openAt = vi.spyOn(component['canvasContextMenu'], 'openAt');
-        component['onStagePointerDown']({
-          pointerType: 'touch',
-          clientX: 40,
-          clientY: 50,
-        } as PointerEvent);
-        expect(openAt).not.toHaveBeenCalled();
-        vi.advanceTimersByTime(500);
-        expect(openAt).toHaveBeenCalledWith(40, 50, null);
-      } finally {
-        vi.useRealTimers();
-      }
+    it('a long press opens the menu, unless it draws or nothing may change', () => {
+      const openAt = vi.spyOn(component['canvasContextMenu'], 'openAt');
+      const attach = vi.spyOn(component['canvasStageEvents'], 'attach');
+      mockCanvasRenderer.stage = createStageStub({
+        on: vi.fn(),
+        getPointerPosition: () => null,
+      }) as never;
+      component['initStage']();
+      const { onLongPress } = attach.mock.calls[0][1];
+
+      component['activeTool'].set('draw');
+      onLongPress?.(40, 50);
+      component['activeTool'].set('select');
+      mockProjectState.canWrite.set(false);
+      onLongPress?.(40, 50);
+      mockProjectState.canWrite.set(true);
+      expect(openAt).not.toHaveBeenCalled();
+
+      onLongPress?.(40, 50);
+      expect(openAt).toHaveBeenCalledWith(40, 50, null);
     });
 
-    it('a moving finger, a mouse, or a drawing tool never long-presses', () => {
-      vi.useFakeTimers();
-      try {
-        const openAt = vi.spyOn(component['canvasContextMenu'], 'openAt');
+    it('keeps nothing of what the press that opens the menu has drawn', () => {
+      const abandon = vi.spyOn(component['canvasDrawing'], 'cancelStroke');
+      const openAt = vi.spyOn(component['canvasContextMenu'], 'openAt');
 
-        // Drift beyond the slop cancels the press.
-        component['onStagePointerDown']({
-          pointerType: 'touch',
-          clientX: 40,
-          clientY: 50,
-        } as PointerEvent);
-        component['onStagePointerMove']({
-          clientX: 60,
-          clientY: 50,
-        } as PointerEvent);
-        vi.advanceTimersByTime(600);
-        expect(openAt).not.toHaveBeenCalled();
+      component['onContextMenu'](new MouseEvent('contextmenu'));
+      expect(abandon).toHaveBeenCalled();
+      expect(openAt).toHaveBeenCalled();
+    });
+  });
 
-        // Mouse pointers have a real right-click.
-        component['onStagePointerDown']({
-          pointerType: 'mouse',
-          clientX: 40,
-          clientY: 50,
-        } as PointerEvent);
-        vi.advanceTimersByTime(600);
-        expect(openAt).not.toHaveBeenCalled();
-
-        // With a creation tool active a press is the start of a stroke.
-        component['activeTool'].set('draw');
-        component['onStagePointerDown']({
-          pointerType: 'touch',
-          clientX: 40,
-          clientY: 50,
-        } as PointerEvent);
-        vi.advanceTimersByTime(600);
-        expect(openAt).not.toHaveBeenCalled();
-      } finally {
-        vi.useRealTimers();
-      }
+  it('puts an object back where it is stored now when its drag is cancelled', () => {
+    const stored = { id: 'o1', type: 'path', x: 7, y: 8 } as CanvasObject;
+    mockCanvasService.activeConfig.set({
+      ...defaultConfig,
+      objects: [stored],
     });
 
-    it('lifting the finger before the delay cancels the press', () => {
-      vi.useFakeTimers();
-      try {
-        const openAt = vi.spyOn(component['canvasContextMenu'], 'openAt');
-        component['onStagePointerDown']({
-          pointerType: 'touch',
-          clientX: 1,
-          clientY: 2,
-        } as PointerEvent);
-        component['cancelLongPress']();
-        vi.advanceTimersByTime(600);
-        expect(openAt).not.toHaveBeenCalled();
-      } finally {
-        vi.useRealTimers();
-      }
-    });
+    component['nodeHandlers'].onGestureCancel('o1');
+    component['nodeHandlers'].onGestureCancel('gone');
+
+    expect(mockCanvasRenderer.putBack.mock.calls).toEqual([[stored]]);
   });
 
   describe('with several objects selected', () => {
@@ -3709,24 +3856,6 @@ describe('CanvasTabComponent', () => {
       component['nodeHandlers'].onSelect('b');
       expect(component['selectedIds']()).toEqual(['b']);
     });
-  });
-
-  it('opens no menu on a long press for someone who can only look', () => {
-    vi.useFakeTimers();
-    try {
-      mockProjectState.canWrite.set(false);
-      const openAt = vi.spyOn(component['canvasContextMenu'], 'openAt');
-      component['onStagePointerDown']({
-        pointerType: 'touch',
-        clientX: 40,
-        clientY: 50,
-      } as PointerEvent);
-      vi.advanceTimersByTime(600);
-      expect(openAt).not.toHaveBeenCalled();
-    } finally {
-      mockProjectState.canWrite.set(true);
-      vi.useRealTimers();
-    }
   });
 
   describe('guided tour', () => {

@@ -337,6 +337,18 @@ describe('FindInDocumentComponent', () => {
       expect(preventDefaultSpy).toHaveBeenCalled();
     });
 
+    it('knows Ctrl+F on a Cyrillic keyboard', () => {
+      const event = new KeyboardEvent('keydown', {
+        key: 'а',
+        code: 'KeyF',
+        ctrlKey: true,
+        cancelable: true,
+      });
+
+      component.onKeydown(event);
+      expect(event.defaultPrevented).toBe(true);
+    });
+
     it('should prevent default and select text on Ctrl+Shift+F (uppercase)', () => {
       const event = new KeyboardEvent('keydown', { key: 'F', ctrlKey: true });
       const preventDefaultSpy = vi.spyOn(event, 'preventDefault');

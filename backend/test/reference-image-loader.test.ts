@@ -76,7 +76,11 @@ describe('loadReferenceImages', () => {
     return { width, height, orientation };
   };
 
-  const withoutSharp = () => spies.push(spyOn(imageService, 'uprightCopy').mockResolvedValue(null));
+  const withoutSharp = () =>
+    spies.push(
+      spyOn(imageService, 'readUprightSize').mockResolvedValue(null),
+      spyOn(imageService, 'cutOut').mockResolvedValue(null)
+    );
 
   beforeAll(() => {
     registerCanvasRenderAssets(fileCanvasRenderAssets);

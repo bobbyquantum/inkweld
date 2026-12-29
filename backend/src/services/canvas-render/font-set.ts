@@ -7,8 +7,11 @@
 import {
   CANVAS_BUNDLED_FONTS,
   type CanvasFontSpec,
+  fontStackNames,
+  GENERIC_FONT_FAMILIES,
   type MeasuredText,
   type TextMeasurer,
+  xmlText,
 } from '@inkweld/canvas';
 import { type FontMetrics, parseFontMetrics } from './ttf';
 
@@ -60,26 +63,15 @@ const SUBSTITUTES: readonly [RegExp, string][] = [
 
 const DEFAULT_FAMILY = 'Source Sans 3';
 
-/** A browser always has these, so it never looks further down a stack. */
-const GENERIC_FAMILIES = new Set([
-  'serif',
-  'sans-serif',
-  'monospace',
-  'cursive',
-  'fantasy',
-  'system-ui',
-  'ui-serif',
-  'ui-sans-serif',
-  'ui-monospace',
-  'ui-rounded',
-  'math',
-  'emoji',
-  'fangsong',
-]);
+/** Characters that take no room and show nothing, such as a soft hyphen. */
+const INVISIBLE = /\p{Default_Ignorable_Code_Point}/gu;
 
-/** The names in a CSS font stack, as written. */
-function stackNames(family: string): string[] {
-  return family.split(',').map((name) => name.trim());
+/** What a font is asked to draw of a text, with accents on their letters. */
+function drawnText(text: string): string {
+  return xmlText(text)
+    .normalize('NFC')
+    .replaceAll(INVISIBLE, '')
+    .replaceAll(/[\t\n\r]/g, ' ');
 }
 
 function withoutQuotes(name: string): string {
@@ -102,9 +94,10 @@ export class CanvasFontSet {
    * name in a stack that it has, and here that is the first one that ships.
    */
   familyFor(requested: string): string {
-    const stack = stackNames(requested).map((name) => name.toLowerCase());
+    const stack = fontStackNames(requested).map((name) => name.toLowerCase());
+    // A browser always has a font for a generic name, so it never looks further.
     // Before taking quotes off: quoted, it is only the name of some family.
-    const generic = stack.findIndex((name) => GENERIC_FAMILIES.has(name));
+    const generic = stack.findIndex((name) => GENERIC_FONT_FAMILIES.has(name));
     const names = (generic === -1 ? stack : stack.slice(0, generic + 1)).map(withoutQuotes);
     for (const name of names) {
       const shipped = [...this.families].find((family) => family.toLowerCase() === name);
@@ -137,7 +130,7 @@ export class CanvasFontSet {
   readonly measure: TextMeasurer = (text, font): MeasuredText => {
     const { metrics } = this.face(font);
     let units = 0;
-    for (const char of text) units += metrics.advance(char.codePointAt(0) ?? 0);
+    for (const char of drawnText(text)) units += metrics.advance(char.codePointAt(0) ?? 0);
     const scale = font.size / metrics.unitsPerEm;
     return {
       width: units * scale,
@@ -160,7 +153,7 @@ export class CanvasFontSet {
   missingCharacters(text: string, font: CanvasFontSpec): string[] {
     const { metrics } = this.face(font);
     const missing = new Set<string>();
-    for (const char of text) {
+    for (const char of drawnText(text)) {
       if (char.trim() && !metrics.hasGlyph(char.codePointAt(0) ?? 0)) {
         missing.add(char);
       }
@@ -177,7 +170,7 @@ export class CanvasFontSet {
 /** Why a family is not drawn as named, in words, or null when it is. */
 export function fontSubstitutionWarning(fonts: CanvasFontSet, requested: string): string | null {
   const family = fonts.familyFor(requested);
-  const first = withoutQuotes(stackNames(requested)[0] ?? '');
+  const first = withoutQuotes(fontStackNames(requested)[0] ?? '');
   if (family.toLowerCase() === first.toLowerCase()) return null;
   return `The font "${requested}" is not one that ships with Inkweld, so this image uses ${family}. In the app it depends on what the viewer has installed, and text may wrap differently. For the same result everywhere, use ${CANVAS_BUNDLED_FONTS.join(', ')}.`;
 }

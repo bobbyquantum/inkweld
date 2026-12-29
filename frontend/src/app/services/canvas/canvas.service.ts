@@ -35,6 +35,7 @@ import {
   type CanvasViewport,
   createDefaultCanvasConfig,
   createDefaultLayer,
+  isBackgroundImage,
   isLinkableObject,
   normalizeToolSettings,
 } from '@models/canvas.model';
@@ -48,6 +49,7 @@ import {
   seedCanvasEdit,
 } from '@models/canvas-edit';
 import { UndoHistory } from '@services/canvas/canvas-history';
+import { CanvasLinks } from '@services/canvas/canvas-links';
 import { LoggerService } from '@services/core/logger.service';
 import { StorageContextService } from '@services/core/storage-context.service';
 import { CoverSourceService } from '@services/project/cover-source.service';
@@ -71,7 +73,7 @@ export interface SaveOptions {
    * key (a slider drag, a multi-object nudge) collapse to one entry.
    */
   coalesceKey?: string;
-  /** Skip the undo stack entirely — used by undo/redo themselves. */
+  /** Skip the undo stack entirely — for tidying up, not for an edit. */
   skipHistory?: boolean;
 }
 
@@ -80,6 +82,20 @@ function demoteCanvasFrames(frames: CanvasFrame[]): CanvasFrame[] {
   return frames.map(f =>
     f.kind === 'canvas' ? { ...f, kind: 'crop' as const } : f
   );
+}
+
+/**
+ * What an object lies in one pile with: all pins, which are drawn above every
+ * layer, the backdrops of a layer, or the artwork above them.
+ */
+function pileOf(obj: CanvasObject): string {
+  if (obj.type === 'pin') return 'pins';
+  return `${isBackgroundImage(obj) ? 'backdrops' : 'artwork'} of ${obj.layerId}`;
+}
+
+/** The order of a layer that goes above all others. */
+function nextLayerOrder(layers: readonly CanvasLayer[]): number {
+  return layers.reduce((max, l) => Math.max(max, l.order), -1) + 1;
 }
 
 /** LocalStorage key prefix for per-user canvas viewport */
@@ -128,11 +144,24 @@ export class CanvasService {
   /** Whether the bound canvas's contents have been read yet. */
   private contentsLoaded = false;
 
+  /**
+   * Goes up when a stored canvas takes the place of the empty one that stands
+   * in for it. Both can have a layer with the same id.
+   */
+  private readonly loadCountSignal = signal(0);
+  readonly loadCount = this.loadCountSignal.asReadonly();
+
   // ─────────────────────────────────────────────────────────────────────────
   // Undo / redo
   // ─────────────────────────────────────────────────────────────────────────
 
   private readonly history = new UndoHistory<CanvasConfig>();
+
+  // Resolved lazily: RelationshipService is root-provided and only needed for
+  // canvases with links.
+  private readonly links = new CanvasLinks(() =>
+    this.injector.get(RelationshipService)
+  );
 
   /** Bumped whenever the history stack changes so the UI can re-read it. */
   private readonly historyVersion = signal(0);
@@ -153,24 +182,30 @@ export class CanvasService {
 
   /** Undo the last local change. Returns true when something was undone. */
   undo(): boolean {
-    const current = this.activeConfigSignal();
-    if (!current) return false;
-    const previous = this.history.undo(current);
-    if (!previous) return false;
-    this.applyConfig(previous);
-    this.historyVersion.update(v => v + 1);
-    return true;
+    return this.step(current => this.history.undo(current));
   }
 
   /** Redo the most recently undone change. */
   redo(): boolean {
+    return this.step(current => this.history.redo(current));
+  }
+
+  private step(move: (current: CanvasConfig) => CanvasConfig | null): boolean {
     const current = this.activeConfigSignal();
-    if (!current) return false;
-    const next = this.history.redo(current);
-    if (!next) return false;
-    this.applyConfig(next);
+    const config = current && move(current);
+    if (!config) return false;
+    this.links.follow(current.objects, config.objects);
+    this.applyConfig(config);
     this.historyVersion.update(v => v + 1);
+    // An element can be gone since the object that comes back was linked to it.
+    this.unlinkDanglingObjects(this.projectState.elements());
     return true;
+  }
+
+  private clearHistory(): void {
+    this.history.clear();
+    this.links.forget();
+    this.historyVersion.update(v => v + 1);
   }
 
   /**
@@ -209,8 +244,7 @@ export class CanvasService {
    */
   loadConfig(canvasId: string): CanvasConfig {
     this.unbind();
-    this.history.clear();
-    this.historyVersion.update(v => v + 1);
+    this.clearHistory();
 
     this.boundCanvasId = canvasId;
     this.activeConfigSignal.set(createDefaultCanvasConfig(canvasId));
@@ -257,6 +291,7 @@ export class CanvasService {
         ? synced
         : null;
     this.lastSyncedContents = stored;
+    this.loadCountSignal.update(count => count + 1);
     this.activeConfigSignal.set(
       this.toConfig(canvasId, stored ?? this.readUnstoredContents(canvasId))
     );
@@ -298,14 +333,16 @@ export class CanvasService {
     if (this.boundCanvasId !== canvasId) return;
 
     this.contentsLoaded = true;
+    if (!this.lastSyncedContents) {
+      this.loadCountSignal.update(count => count + 1);
+    }
     this.lastSyncedContents = contents;
     this.activeConfigSignal.set(this.toConfig(canvasId, contents));
 
     // Someone else's work landed underneath us. Every snapshot on the stack
     // predates it, so undoing one would send deletes for objects the other
     // author just added — drop the history instead.
-    this.history.clear();
-    this.historyVersion.update(v => v + 1);
+    this.clearHistory();
   }
 
   /**
@@ -326,8 +363,9 @@ export class CanvasService {
 
   /**
    * Persist a canvas config and record the previous state on the undo stack.
-   * Only the objects that actually changed are sent to the sync provider.
-   * Excludes viewport (local-only state).
+   * Only the objects that actually changed are sent to the sync provider, and
+   * a link that goes takes its relationship along. Excludes viewport
+   * (local-only state).
    */
   saveConfig(config: CanvasConfig, options?: SaveOptions): void {
     if (!this.projectState.canWrite()) {
@@ -338,6 +376,7 @@ export class CanvasService {
     if (previous && !options?.skipHistory) {
       this.history.push(previous, options?.coalesceKey);
       this.historyVersion.update(v => v + 1);
+      this.links.follow(previous.objects, config.objects);
     }
     this.applyConfig(config);
   }
@@ -414,13 +453,9 @@ export class CanvasService {
     const config = this.activeConfigSignal();
     if (!config) return '';
 
-    const maxOrder = config.layers.reduce(
-      (max, l) => Math.max(max, l.order),
-      -1
-    );
     const layer = createDefaultLayer(
       name ?? `Layer ${config.layers.length + 1}`,
-      maxOrder + 1
+      nextLayerOrder(config.layers)
     );
 
     this.saveConfig({
@@ -445,11 +480,6 @@ export class CanvasService {
     const layers = config.layers.filter(l => l.id !== layerId);
     const fallbackLayerId = [...layers].sort((a, b) => a.order - b.order)[0].id;
 
-    // Linked artwork on the layer dies with it — drop its relationships.
-    this.cleanupRelationshipsFor(
-      config.objects.filter(o => o.type !== 'pin' && o.layerId === layerId)
-    );
-
     this.saveConfig({
       ...config,
       layers,
@@ -463,17 +493,58 @@ export class CanvasService {
     });
   }
 
-  /** Update layer properties */
-  updateLayer(layerId: string, updates: Partial<CanvasLayer>): void {
+  /**
+   * Add a copy of a layer and its artwork above all others, as one edit: one
+   * undo step, and one write however much is on the layer. Pins are
+   * annotations rather than artwork, so they are not copied, and a copied
+   * region has no link: every link has a relationship of its own behind it.
+   */
+  duplicateLayer(layerId: string, name: string): void {
     const config = this.activeConfigSignal();
-    if (!config) return;
+    const source = config?.layers.find(l => l.id === layerId);
+    if (!config || !source) return;
+
+    const layer: CanvasLayer = {
+      ...createDefaultLayer(name, nextLayerOrder(config.layers)),
+      opacity: source.opacity,
+    };
+    const copies = config.objects
+      .filter(o => o.layerId === layerId && o.type !== 'pin')
+      .map((o): CanvasObject => ({
+        ...o,
+        id: nanoid(),
+        layerId: layer.id,
+        ...(isLinkableObject(o) && {
+          linkedElementId: undefined,
+          relationshipId: undefined,
+        }),
+      }));
 
     this.saveConfig({
       ...config,
-      layers: config.layers.map(l =>
-        l.id === layerId ? { ...l, ...updates, id: layerId } : l
-      ),
+      layers: [...config.layers, layer],
+      objects: [...config.objects, ...copies],
     });
+  }
+
+  /** Update layer properties */
+  updateLayer(
+    layerId: string,
+    updates: Partial<CanvasLayer>,
+    options?: SaveOptions
+  ): void {
+    const config = this.activeConfigSignal();
+    if (!config) return;
+
+    this.saveConfig(
+      {
+        ...config,
+        layers: config.layers.map(l =>
+          l.id === layerId ? { ...l, ...updates, id: layerId } : l
+        ),
+      },
+      options
+    );
   }
 
   /** Reorder layers by setting new order values */
@@ -614,10 +685,6 @@ export class CanvasService {
   /**
    * Remove several objects in one edit — one undo step and one write for a
    * whole eraser sweep or multi-object delete.
-   *
-   * This is the single choke point for object deletion (sidebar, keyboard,
-   * context menu, eraser), so it also removes the relationships backing any
-   * deleted linked object (pins and region shapes).
    */
   removeObjects(objectIds: string[]): void {
     const config = this.activeConfigSignal();
@@ -627,21 +694,7 @@ export class CanvasService {
     const objects = config.objects.filter(o => !doomed.has(o.id));
     if (objects.length === config.objects.length) return;
 
-    this.cleanupRelationshipsFor(config.objects.filter(o => doomed.has(o.id)));
     this.saveConfig({ ...config, objects });
-  }
-
-  /** Remove the relationships backing any linked objects in `objects`. */
-  private cleanupRelationshipsFor(objects: CanvasObject[]): void {
-    // Resolved lazily: RelationshipService is root-provided and only needed
-    // on deletions.
-    const ids = objects.flatMap(obj =>
-      'relationshipId' in obj && obj.relationshipId ? [obj.relationshipId] : []
-    );
-    if (ids.length === 0) return;
-    // One write for the whole batch: each relationship removal rewrites the
-    // shared relationships array and broadcasts it.
-    this.injector.get(RelationshipService).removeRelationships(ids);
   }
 
   /**
@@ -722,10 +775,9 @@ export class CanvasService {
   }
 
   /**
-   * Reorder an object within its layer's z-order. Object z-order is
-   * determined by position in the `objects` array — later entries render
-   * on top. This method reorders only relative to other objects on the
-   * same layer; objects on other layers retain their relative order.
+   * Reorder an object within its pile. Object z-order is determined by
+   * position in the `objects` array — later entries render on top. Objects of
+   * other piles are passed over: nobody would see a change of places with them.
    */
   reorderObject(
     objectId: string,
@@ -733,23 +785,22 @@ export class CanvasService {
   ): void {
     const config = this.activeConfigSignal();
     if (!config) return;
-    const target = config.objects.find(o => o.id === objectId);
-    if (!target) return;
-
-    // Indices within the global objects array of all objects on this layer
-    const layerIndices: number[] = [];
-    config.objects.forEach((o, i) => {
-      if (o.layerId === target.layerId) layerIndices.push(i);
-    });
     const myGlobal = config.objects.findIndex(o => o.id === objectId);
-    const myPos = layerIndices.indexOf(myGlobal);
-    if (myPos === -1) return;
+    if (myGlobal === -1) return;
+
+    // Indices within the global objects array of all objects in this pile
+    const pile = pileOf(config.objects[myGlobal]);
+    const pileIndices: number[] = [];
+    config.objects.forEach((o, i) => {
+      if (pileOf(o) === pile) pileIndices.push(i);
+    });
+    const myPos = pileIndices.indexOf(myGlobal);
 
     const next = this.computeReorderedObjects(
       config.objects,
       myGlobal,
       myPos,
-      layerIndices,
+      pileIndices,
       direction
     );
     if (next === null) return;
@@ -761,13 +812,13 @@ export class CanvasService {
     objects: CanvasObject[],
     myGlobal: number,
     myPos: number,
-    layerIndices: number[],
+    pileIndices: number[],
     direction: 'front' | 'back' | 'forward' | 'backward'
   ): CanvasObject[] | null {
     if (direction === 'forward' || direction === 'backward') {
       const swapPos = direction === 'forward' ? myPos + 1 : myPos - 1;
-      if (swapPos < 0 || swapPos >= layerIndices.length) return null;
-      const swapGlobal = layerIndices[swapPos];
+      if (swapPos < 0 || swapPos >= pileIndices.length) return null;
+      const swapGlobal = pileIndices[swapPos];
       const next = [...objects];
       [next[myGlobal], next[swapGlobal]] = [next[swapGlobal], next[myGlobal]];
       return next;
@@ -775,7 +826,7 @@ export class CanvasService {
 
     // front / back
     const targetGlobal =
-      direction === 'front' ? layerIndices.at(-1) : layerIndices[0];
+      direction === 'front' ? pileIndices.at(-1) : pileIndices[0];
     if (targetGlobal === undefined || targetGlobal === myGlobal) return null;
     const next = [...objects];
     const [moved] = next.splice(myGlobal, 1);

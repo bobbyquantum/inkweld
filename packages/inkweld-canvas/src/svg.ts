@@ -5,6 +5,8 @@
  * in as {@link SvgOptions}.
  */
 
+import { plainColor } from './color';
+import { cssFontFamily } from './font-family';
 import {
   canvasGradientBox,
   isGradientFill,
@@ -12,18 +14,40 @@ import {
   parseCssGradient,
   svgEsc,
 } from './gradient';
-import { buildInkOutline, buildPathData, pathHullPoints } from './ink-stroke';
 import {
+  canvasImageRect,
+  hasPictureCorners,
+  type ImageSize,
+} from './image-crop';
+import {
+  buildInkOutline,
+  buildPathData,
+  MAX_RADIUS_RATIO,
+  pathHullPoints,
+  roundCoords,
+} from './ink-stroke';
+import { arrowHead, lineInk, MITER_LIMIT } from './line-ink';
+import {
+  CANVAS_BLEND_MODES,
   type CanvasConfig,
   type CanvasImage,
   type CanvasLayer,
   type CanvasObject,
   type CanvasPath,
   type CanvasPin,
+  type CanvasShadow,
   type CanvasShape,
   type CanvasText,
   isBackgroundImage,
 } from './model';
+import { canvasPinLabel } from './pin';
+import {
+  type CanvasRect,
+  grownRect,
+  rectAround,
+  rectIntersection,
+  rectUnion,
+} from './rect';
 import {
   estimateTextSize,
   layoutCanvasText,
@@ -42,9 +66,23 @@ export interface SvgOptions {
    * What an image shows, or null for a placeholder. By default an image from
    * project media is a placeholder, since an exported file cannot reach it.
    */
-  resolveImage?: (src: string, image: CanvasImage) => string | SvgImagePart | null;
-  /** Whether a pin shows its label. The canvas itself does not. Default true. */
-  pinLabels?: boolean;
+  resolveImage?: (
+    src: string,
+    image: CanvasImage,
+  ) => string | SvgImagePart | null;
+  /**
+   * The size of an image's file, which is only asked for an image that
+   * {@link hasPictureCorners}. Without it, its box gets the round corners.
+   */
+  imageSize?: (src: string, image: CanvasImage) => ImageSize | undefined;
+  /**
+   * The area that is drawn, when the document only becomes a picture of it and
+   * nobody sees the rest. Shadows are then worked out for that area alone, and
+   * a group that reaches far past it is cut to it. Without this, resvg takes
+   * seconds for a close look at a large object with a shadow, and can lose what
+   * is drawn or crash: see {@link reachesFar}.
+   */
+  shown?: CanvasRect;
 }
 
 /** A part of an image, and where it goes in the image's own coordinates. */
@@ -73,35 +111,18 @@ interface Bounds {
   maxY: number;
 }
 
-/** A rectangular area in canvas coordinates. */
-export interface CanvasRect {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-}
-
-/**
- * The space a pin's marker takes up either side of its position. Its label
- * sits below, so an export needs room for that too.
- */
+/** The space a pin's marker takes up either side of its position. */
 const PIN_REACH = 15;
-
-/** The space an arrow's head takes up either side of its line. */
-const ARROW_HEAD_REACH = 5;
 
 /** How far a shadow's blur shows: three standard deviations, each half a blur. */
 const SHADOW_FADE = 1.5;
 
-/** Whether two areas share any space. Touching edges do not count. */
-export function rectsOverlap(a: CanvasRect, b: CanvasRect): boolean {
-  return (
-    a.x < b.x + b.width &&
-    a.x + a.width > b.x &&
-    a.y < b.y + b.height &&
-    a.y + a.height > b.y
-  );
-}
+/** The filter that cuts a group to the area shown, and changes nothing in it. */
+const SHOWN_FILTER = 'canvas-shown';
+const CUT_TO_SHOWN = ` filter="url(#${SHOWN_FILTER})"`;
+
+/** Corners as sharp as the canvas draws them. SVG would cut more of them off. */
+const SHARP_CORNERS = ` stroke-miterlimit="${MITER_LIMIT}"`;
 
 /**
  * The box around an area once its object has turned, which it does around its
@@ -130,6 +151,27 @@ function rotatedBounds(obj: CanvasObject, rect: CanvasRect): CanvasRect {
   };
 }
 
+/**
+ * An object's shadow as it falls on the page, or null when it has none. The
+ * canvas scales a shadow with its object but doesn't turn it, and takes an
+ * object that is flipped left to right for one that is upside down and turned.
+ */
+function pageShadow(obj: CanvasObject): Required<CanvasShadow> | null {
+  // Pins are annotations with a fixed look.
+  if (obj.type === 'pin' || !obj.shadow) return null;
+  const { color, blur, offsetX, offsetY, opacity = 1 } = obj.shadow;
+  const across = Math.abs(obj.scaleX || 1);
+  const down = Math.abs(obj.scaleY || 1);
+  const flipped = obj.scaleX * obj.scaleY < 0;
+  return {
+    color,
+    blur: blur * Math.min(across, down),
+    offsetX: offsetX * across,
+    offsetY: offsetY * (flipped ? -down : down),
+    opacity,
+  };
+}
+
 /** The area an object's ink covers. Null when it draws nothing. */
 export function canvasObjectBounds(
   obj: CanvasObject,
@@ -149,10 +191,9 @@ export function canvasPaintedBounds(
   measure: TextMeasurer = estimateTextSize,
 ): CanvasRect | null {
   const rect = canvasObjectBounds(obj, measure);
-  if (!rect || obj.type === 'pin' || !obj.shadow || obj.shadow.opacity === 0) {
-    return rect;
-  }
-  const { blur, offsetX, offsetY } = obj.shadow;
+  const shadow = pageShadow(obj);
+  if (!rect || !shadow || shadow.opacity === 0) return rect;
+  const { blur, offsetX, offsetY } = shadow;
   const fade = blur * SHADOW_FADE;
   const left = Math.min(rect.x, rect.x + offsetX - fade);
   const top = Math.min(rect.y, rect.y + offsetY - fade);
@@ -169,15 +210,15 @@ export function canvasPaintedBounds(
 /**
  * A box in an object's own coordinates, as it lands on the page. A negative
  * scale flips it back across the position, which a drag past the opposite edge
- * does. `reach` is ink past the box, which scales with the object.
+ * does.
  */
-function placedBox(obj: CanvasObject, box: CanvasRect, reach = 0): CanvasRect {
+function placedBox(obj: CanvasObject, box: CanvasRect): CanvasRect {
   const scaleX = obj.scaleX || 1;
   const scaleY = obj.scaleY || 1;
-  const x1 = obj.x + (box.x - reach) * scaleX;
-  const x2 = obj.x + (box.x + box.width + reach) * scaleX;
-  const y1 = obj.y + (box.y - reach) * scaleY;
-  const y2 = obj.y + (box.y + box.height + reach) * scaleY;
+  const x1 = obj.x + box.x * scaleX;
+  const x2 = obj.x + (box.x + box.width) * scaleX;
+  const y1 = obj.y + box.y * scaleY;
+  const y2 = obj.y + (box.y + box.height) * scaleY;
   return {
     x: Math.min(x1, x2),
     y: Math.min(y1, y2),
@@ -208,92 +249,73 @@ function unrotatedBounds(
       return shapeBounds(obj);
     case 'text':
       return textBounds(obj, measure);
-    case 'pin': {
-      const reach =
-        PIN_REACH * Math.max(Math.abs(obj.scaleX), Math.abs(obj.scaleY));
-      return {
-        x: obj.x - reach,
-        y: obj.y - reach,
-        width: reach * 2,
-        height: reach * 2,
-      };
-    }
+    case 'pin':
+      return pinBounds(obj, measure);
     default:
       return placedBox(obj, { x: 0, y: 0, width: obj.width, height: obj.height });
   }
 }
 
-function pointsBounds(
-  obj: CanvasObject,
-  points: number[],
-  reach: number,
-): CanvasRect | null {
-  if (points.length < 2) return null;
-  const b: Bounds = {
-    minX: Infinity,
-    minY: Infinity,
-    maxX: -Infinity,
-    maxY: -Infinity,
-  };
-  for (let i = 0; i < points.length - 1; i += 2) {
-    const x = points[i] ?? 0;
-    const y = points[i + 1] ?? 0;
-    b.minX = Math.min(b.minX, x);
-    b.minY = Math.min(b.minY, y);
-    b.maxX = Math.max(b.maxX, x);
-    b.maxY = Math.max(b.maxY, y);
-  }
-  const box = {
-    x: b.minX,
-    y: b.minY,
-    width: b.maxX - b.minX,
-    height: b.maxY - b.minY,
-  };
-  return placedBox(obj, box, reach);
+function pathBounds(obj: CanvasPath): CanvasRect | null {
+  // Ink that swells is one open line, whatever else the path says.
+  const swells = !!obj.pressures?.length;
+  const swell = swells ? MAX_RADIUS_RATIO : 1;
+  const points = pathHullPoints(obj.points, obj.tension, obj.closed && !swells);
+  const box = rectAround(points);
+  // Its corners are round, so its ink ends half its width past the points.
+  return box && placedBox(obj, grownRect(box, (obj.strokeWidth / 2) * swell));
 }
 
-function pathBounds(obj: CanvasPath): CanvasRect | null {
-  if (obj.pressures?.length) {
-    return pointsBounds(obj, obj.points, (obj.strokeWidth / 2) * 1.4);
+/** The points of a line or arrow, which may only have a width. */
+const linePoints = (obj: CanvasShape): number[] =>
+  obj.points ?? [0, 0, obj.width, 0];
+
+/** The area of a shape's ink in its own coordinates. */
+function shapeInk(obj: CanvasShape, reach: number): CanvasRect | null {
+  const { width, height } = obj;
+  switch (obj.shapeType) {
+    case 'line':
+      return lineInk(linePoints(obj), reach);
+    case 'arrow': {
+      const line = lineInk(linePoints(obj), reach);
+      const head = lineInk(arrowHead(linePoints(obj)), reach, true);
+      return line && head ? rectUnion(line, head) : line;
+    }
+    case 'polygon':
+      return lineInk(obj.points ?? [], reach, true);
+    case 'ellipse':
+      // Ellipses draw around their origin; everything else from the top-left.
+      return grownRect({ x: -width / 2, y: -height / 2, width, height }, reach);
+    default:
+      return grownRect({ x: 0, y: 0, width, height }, reach);
   }
-  return pointsBounds(
-    obj,
-    pathHullPoints(obj.points, obj.tension),
-    obj.strokeWidth / 2,
-  );
 }
 
 function shapeBounds(obj: CanvasShape): CanvasRect | null {
-  const reach = strokeReach(obj.stroke, obj.strokeWidth);
-  if (obj.shapeType === 'line') {
-    return pointsBounds(obj, obj.points ?? [0, 0, obj.width, 0], reach);
-  }
-  if (obj.shapeType === 'arrow') {
-    return pointsBounds(
-      obj,
-      obj.points ?? [0, 0, obj.width, 0],
-      Math.max(reach, ARROW_HEAD_REACH),
-    );
-  }
-  if (obj.shapeType === 'polygon') {
-    return pointsBounds(obj, obj.points ?? [], reach);
-  }
-  const { width, height } = obj;
-  // Ellipses draw around their origin; everything else from the top-left.
-  const box =
-    obj.shapeType === 'ellipse'
-      ? { x: -width / 2, y: -height / 2, width, height }
-      : { x: 0, y: 0, width, height };
-  return placedBox(obj, box, reach);
+  const ink = shapeInk(obj, strokeReach(obj.stroke, obj.strokeWidth));
+  return ink && placedBox(obj, ink);
 }
 
 function textBounds(obj: CanvasText, measure: TextMeasurer): CanvasRect {
   const { width, height } = layoutCanvasText(obj, measure);
-  return placedBox(
-    obj,
-    { x: 0, y: 0, width, height },
-    strokeReach(obj.stroke, obj.strokeWidth),
-  );
+  const reach = strokeReach(obj.stroke, obj.strokeWidth);
+  return placedBox(obj, grownRect({ x: 0, y: 0, width, height }, reach));
+}
+
+function pinBounds(obj: CanvasPin, measure: TextMeasurer): CanvasRect {
+  const marker = grownRect({ x: 0, y: 0, width: 0, height: 0 }, PIN_REACH);
+  const label = centredPinLabel(obj, measure);
+  const box = label ? rectUnion(marker, textBounds(label, measure)) : marker;
+  return placedBox(obj, box);
+}
+
+/** The name of a pin, moved left until its middle is under the marker. */
+function centredPinLabel(
+  obj: CanvasPin,
+  measure: TextMeasurer,
+): CanvasText | null {
+  const label = canvasPinLabel(obj);
+  return label && { ...label, x: -layoutCanvasText(label, measure).width / 2 };
 }
 
 /** Compute SVG viewBox from visible objects across visible layers */
@@ -345,33 +367,124 @@ function buildTransformAttr(obj: CanvasObject): string {
   return `transform="${transforms.join(' ')}"`;
 }
 
-/** Shadow and blend mode, which the canvas applies outside the object's transform. */
+/**
+ * Whether a group has to be cut to the area shown.
+ *
+ * resvg draws a group with an effect as a picture of its own, and cuts that to
+ * twice the size of the drawing past its left and top edge. It cuts any group
+ * inside in the same way, but forgets that the first cut has moved everything:
+ * what is shown then lies past the second cut. Such a group goes missing, or
+ * the render crashes. Half the size is well before that.
+ */
+function reachesFar(bounds: CanvasRect | null, shown?: CanvasRect): boolean {
+  if (!bounds || !shown) return false;
+  return (
+    bounds.x < shown.x - shown.width / 2 ||
+    bounds.y < shown.y - shown.height / 2
+  );
+}
+
+/** The area of a shadow's filter, which cuts off anything outside it. */
+function shadowArea(
+  painted: CanvasRect,
+  { blur, offsetX, offsetY }: CanvasShadow,
+  shown?: CanvasRect,
+): CanvasRect {
+  // The margin is for text that comes out wider than measured, in an export read
+  // without the font.
+  const margin = Math.max(painted.width, painted.height) / 2;
+  const area = grownRect(painted, margin);
+  if (!shown) return area;
+  // What casts a shadow into the area shown can lie outside it, though resvg
+  // needs a limit to that too.
+  const fade = blur * SHADOW_FADE;
+  const across = Math.min(Math.abs(offsetX) + fade, shown.width);
+  const down = Math.min(Math.abs(offsetY) + fade, shown.height);
+  return rectIntersection(area, grownRect(shown, across, down));
+}
+
+/**
+ * The area of a filter, in page units. That also works for a line, whose height
+ * is no use as a base for percentages.
+ */
+const filterArea = ({ x, y, width, height }: CanvasRect): string =>
+  `filterUnits="userSpaceOnUse" x="${x}" y="${y}" width="${width}" height="${height}"`;
+
+/**
+ * The steps of a filter that draw a shadow under the picture named `object`.
+ * One feDropShadow says the same, but resvg makes the colour of that too light.
+ */
+function shadowSteps(
+  { color, blur, offsetX, offsetY, opacity }: Required<CanvasShadow>,
+  object: string,
+): string {
+  return [
+    // A canvas shadow's blur is twice the standard deviation of its Gaussian.
+    `<feGaussianBlur in="${object}" stdDeviation="${blur / 2}"/>`,
+    `<feOffset dx="${offsetX}" dy="${offsetY}" result="fallen"/>`,
+    `<feFlood flood-color="${colorAttr(color)}" flood-opacity="${opacity}"/>`,
+    '<feComposite in2="fallen" operator="in" result="shadow"/>',
+    `<feMerge><feMergeNode in="shadow"/><feMergeNode in="${object}"/></feMerge>`,
+  ].join('');
+}
+
+/**
+ * The group an object needs for its opacity, shadow and blend mode, which the
+ * canvas applies outside its transform. Without attributes it needs none.
+ */
 function objectEffects(
   obj: CanvasObject,
-  options: SvgOptions,
+  { measureText, shown }: SvgOptions,
 ): { defs: string; attrs: string } {
-  // Pins are annotations with a fixed look.
-  if (obj.type === 'pin') return { defs: '', attrs: '' };
-  let defs = '';
-  let attrs = '';
-  const painted = obj.shadow ? canvasPaintedBounds(obj, options.measureText) : null;
-  if (obj.shadow && painted) {
-    const { color, blur, offsetX, offsetY, opacity } = obj.shadow;
-    const id = `shadow-${++svgIdCounter}`;
-    // The filter cuts off anything outside its area, the object included. The
-    // margin is for text that comes out wider than measured, in an export read
-    // without the font. An area in page units also works for a line, whose
-    // height is no use as a base for percentages.
-    const margin = Math.max(painted.width, painted.height) / 2;
-    const area = `filterUnits="userSpaceOnUse" x="${painted.x - margin}" y="${painted.y - margin}" width="${painted.width + margin * 2}" height="${painted.height + margin * 2}"`;
-    // A canvas shadow's blur is twice the standard deviation of its Gaussian.
-    defs = `<defs><filter id="${id}" ${area}><feDropShadow dx="${offsetX}" dy="${offsetY}" stdDeviation="${blur / 2}" flood-color="${svgEsc(color)}" flood-opacity="${opacity ?? 1}"/></filter></defs>`;
-    attrs += ` filter="url(#${id})"`;
+  const opacity = obj.opacity ?? 1;
+  // Pins are annotations with a fixed look. Anything but a blend mode could
+  // style the drawing in other ways.
+  const blend =
+    obj.blendMode &&
+    obj.type !== 'pin' &&
+    CANVAS_BLEND_MODES.includes(obj.blendMode)
+      ? ` style="mix-blend-mode:${obj.blendMode}"`
+      : '';
+  const shadow = pageShadow(obj);
+  if (!shadow && !blend && opacity >= 1) return { defs: '', attrs: '' };
+
+  const painted = canvasPaintedBounds(obj, measureText);
+  if (!shadow || !painted) {
+    const faded = opacity < 1 ? ` opacity="${opacity}"` : '';
+    const cut = reachesFar(painted, shown) ? CUT_TO_SHOWN : '';
+    return { defs: '', attrs: faded + cut + blend };
   }
-  if (obj.blendMode) {
-    attrs += ` style="mix-blend-mode:${svgEsc(obj.blendMode)}"`;
-  }
-  return { defs, attrs };
+
+  const id = `shadow-${++svgIdCounter}`;
+  const area = filterArea(shadowArea(painted, shadow, shown));
+  // Faded before the shadow falls, which then shows through as on the canvas.
+  const steps =
+    opacity < 1
+      ? `<feComponentTransfer result="faded"><feFuncA type="linear" slope="${opacity}"/></feComponentTransfer>${shadowSteps(shadow, 'faded')}`
+      : shadowSteps(shadow, 'SourceGraphic');
+  return {
+    // A canvas mixes colours as they are; a filter would do it in linear light.
+    defs: `<defs><filter id="${id}" ${area} color-interpolation-filters="sRGB">${steps}</filter></defs>`,
+    attrs: ` filter="url(#${id})"${blend}`,
+  };
+}
+
+/** What the group of a layer needs beside its opacity. */
+function layerEffects(
+  layer: CanvasLayer,
+  objects: CanvasObject[],
+  { measureText, shown }: SvgOptions,
+): string {
+  // Each layer is its own canvas in the app, so a blend mode only mixes with
+  // what is on its own layer.
+  const isolated = objects.some((obj) => obj.blendMode)
+    ? ' style="isolation:isolate"'
+    : '';
+  if (!isolated && layer.opacity >= 1) return '';
+  const far = objects.some((obj) =>
+    reachesFar(canvasPaintedBounds(obj, measureText), shown),
+  );
+  return (far ? CUT_TO_SHOWN : '') + isolated;
 }
 
 /** Convert a CanvasObject to an SVG element string */
@@ -384,10 +497,7 @@ export function canvasObjectToSvgElement(
   if (!element) return element;
 
   const { defs, attrs } = objectEffects(obj, options);
-  const opacity = obj.opacity ?? 1;
-  const opacityAttr = opacity < 1 ? ` opacity="${opacity}"` : '';
-  if (!attrs && !opacityAttr) return element;
-  return `${defs}<g${opacityAttr}${attrs}>${element}</g>`;
+  return attrs ? `${defs}<g${attrs}>${element}</g>` : element;
 }
 
 function canvasObjectToSvgShape(
@@ -449,6 +559,19 @@ function svgGradientFill(
   return { defs, fillRef: `url(#${id})` };
 }
 
+/** A colour as the value of an attribute. */
+function colorAttr(color: string): string {
+  return svgEsc(plainColor(color));
+}
+
+/** The attribute for round corners, no rounder than half the shorter side. */
+function cornersAttr(
+  radius: number | undefined,
+  { width, height }: ImageSize,
+): string {
+  return radius ? ` rx="${Math.min(radius, width / 2, height / 2)}"` : '';
+}
+
 /** A flat coordinate array as the value of an SVG `points` attribute. */
 function pointsAttr(points: number[]): string {
   const pairs: string[] = [];
@@ -458,17 +581,17 @@ function pointsAttr(points: number[]): string {
   return pairs.join(' ');
 }
 
-/** Convert a line or arrow, whose head has a fixed size as on the canvas. */
+/**
+ * Convert a line or arrow. The outline of an arrow's head is as wide as its
+ * line, as on the canvas, so the head of a thick arrow is larger.
+ */
 function canvasLineToSvg(obj: CanvasShape, tf: string, dash: string): string {
-  const points = pointsAttr(obj.points ?? [0, 0, obj.width, 0]);
-  const stroke = svgEsc(obj.stroke);
-  const line = `fill="none" stroke="${stroke}" stroke-width="${obj.strokeWidth}"${dash}`;
-  if (obj.shapeType === 'line') {
-    return `<polyline ${tf} points="${points}" ${line}/>`;
-  }
-  const marker = `arrow-${++svgIdCounter}`;
-  const defs = `<defs><marker id="${marker}" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" refX="10" refY="5" orient="auto"><polygon points="0 0,10 5,0 10" fill="${stroke}"/></marker></defs>`;
-  return `${defs}<polyline ${tf} points="${points}" ${line} marker-end="url(#${marker})"/>`;
+  const points = linePoints(obj);
+  const stroke = `stroke="${colorAttr(obj.stroke)}" stroke-width="${obj.strokeWidth}"${SHARP_CORNERS}`;
+  const line = `<polyline ${tf} points="${pointsAttr(points)}" fill="none" ${stroke}${dash}/>`;
+  const head = obj.shapeType === 'arrow' ? pointsAttr(arrowHead(points)) : '';
+  if (!head) return line;
+  return `${line}<polygon ${tf} points="${head}" fill="${colorAttr(obj.stroke)}" ${stroke}/>`;
 }
 
 /** Convert a CanvasShape to its SVG element string */
@@ -476,18 +599,16 @@ export function canvasShapeToSvg(obj: CanvasShape, tf: string): string {
   const gradient = isGradientFill(obj.fill)
     ? svgGradientFill(obj, obj.fill)
     : null;
-  const fill = gradient?.fillRef ?? svgEsc(obj.fill ?? 'none');
+  const fill = gradient?.fillRef ?? colorAttr(obj.fill ?? 'none');
   const gradientDefs = gradient?.defs ?? '';
-  const base = `fill="${fill}" stroke="${svgEsc(obj.stroke)}" stroke-width="${obj.strokeWidth}"`;
+  const base = `fill="${fill}" stroke="${colorAttr(obj.stroke)}" stroke-width="${obj.strokeWidth}"${SHARP_CORNERS}`;
   const dash = obj.dash?.length
     ? ` stroke-dasharray="${obj.dash.join(',')}"`
     : '';
 
   switch (obj.shapeType) {
-    case 'rect': {
-      const cr = obj.cornerRadius ? ` rx="${obj.cornerRadius}"` : '';
-      return `${gradientDefs}<rect ${tf} width="${obj.width}" height="${obj.height}" ${base}${dash}${cr}/>`;
-    }
+    case 'rect':
+      return `${gradientDefs}<rect ${tf} width="${obj.width}" height="${obj.height}" ${base}${dash}${cornersAttr(obj.cornerRadius, obj)}/>`;
     case 'ellipse': {
       // Ellipses draw around their origin, as on the canvas.
       const rx = obj.width / 2;
@@ -528,19 +649,27 @@ export function canvasTextToSvg(
 
   const attrs = [
     tf,
-    `fill="${svgEsc(obj.fill)}"`,
-    `font-family="${svgEsc(family)}"`,
+    `fill="${colorAttr(obj.fill)}"`,
+    `font-family="${svgEsc(cssFontFamily(family))}"`,
     `font-size="${obj.fontSize}"`,
     `font-weight="${bold}"`,
     `font-style="${italic}"`,
     `text-anchor="${anchor}"`,
     'xml:space="preserve"',
   ];
-  if (obj.letterSpacing) attrs.push(`letter-spacing="${obj.letterSpacing}"`);
+  if (obj.letterSpacing) {
+    attrs.push(
+      `letter-spacing="${obj.letterSpacing}"`,
+      // The canvas places such letters one by one.
+      'style="font-kerning:none"',
+    );
+  }
   if (obj.stroke && obj.strokeWidth) {
     attrs.push(
-      `stroke="${svgEsc(obj.stroke)}"`,
+      `stroke="${colorAttr(obj.stroke)}"`,
       `stroke-width="${obj.strokeWidth}"`,
+      // The canvas cuts the corners of letters sooner, or they grow spikes.
+      'stroke-miterlimit="2"',
       'paint-order="stroke"',
     );
   }
@@ -560,16 +689,21 @@ export function canvasPathToSvg(obj: CanvasPath, tf: string): string {
 
   // Pressure ink is a filled outline, matching how it renders on the canvas.
   if (obj.pressures?.length) {
-    const outline = buildInkOutline(obj.points, obj.pressures, obj.strokeWidth);
-    const d = buildPathData(outline, 0, true);
+    const outline = buildInkOutline(
+      obj.points,
+      obj.pressures,
+      obj.strokeWidth,
+      obj.tension,
+    );
+    const d = buildPathData(roundCoords(outline), 0, true);
     if (!d) return '';
-    return `<path ${tf} d="${d}" fill="${svgEsc(obj.stroke)}" stroke="none"/>`;
+    return `<path ${tf} d="${d}" fill="${colorAttr(obj.stroke)}" stroke="none"/>`;
   }
 
   const d = buildPathData(obj.points, obj.tension, obj.closed);
   if (!d) return '';
-  const fill = obj.closed && obj.fill ? svgEsc(obj.fill) : 'none';
-  return `<path ${tf} d="${d}" fill="${fill}" stroke="${svgEsc(obj.stroke)}" stroke-width="${obj.strokeWidth}" stroke-linecap="round" stroke-linejoin="round"/>`;
+  const fill = obj.closed && obj.fill ? colorAttr(obj.fill) : 'none';
+  return `<path ${tf} d="${d}" fill="${fill}" stroke="${colorAttr(obj.stroke)}" stroke-width="${obj.strokeWidth}" stroke-linecap="round" stroke-linejoin="round"/>`;
 }
 
 const IMAGE_FIT: Record<NonNullable<CanvasImage['fit']>, string> = {
@@ -587,10 +721,8 @@ export function canvasImageToSvg(
   const resolved = options.resolveImage
     ? options.resolveImage(obj.src, obj)
     : defaultImageSource(obj.src);
-  const radius = obj.cornerRadius ?? 0;
   if (!resolved) {
-    const rx = radius ? ` rx="${radius}"` : '';
-    return `<rect ${tf} width="${obj.width}" height="${obj.height}" fill="#ccc" stroke="#999" stroke-width="1"${rx}/>`;
+    return `<rect ${tf} width="${obj.width}" height="${obj.height}" fill="#ccc" stroke="#999" stroke-width="1"${cornersAttr(obj.cornerRadius, obj)}/>`;
   }
 
   const size = `width="${obj.width}" height="${obj.height}"`;
@@ -601,12 +733,23 @@ export function canvasImageToSvg(
       : `href="${svgEsc(resolved.href)}" x="${resolved.x}" y="${resolved.y}" width="${resolved.width}" height="${resolved.height}" preserveAspectRatio="none"`;
   const image = (extra: string): string => `<image ${tf} ${content}${extra}/>`;
   const spills = typeof resolved !== 'string' && isPastBox(resolved, obj);
-  if (!radius && !spills) return image('');
+  if (!obj.cornerRadius && !spills) return image('');
 
   const clip = `image-clip-${++svgIdCounter}`;
-  const corners = radius ? ` rx="${radius}"` : '';
   const clipped = image(` clip-path="url(#${clip})"`);
-  return `<defs><clipPath id="${clip}"><rect ${size}${corners}/></clipPath></defs>${clipped}`;
+  return `<defs><clipPath id="${clip}">${imageOutline(obj, options)}</clipPath></defs>${clipped}`;
+}
+
+/** What an image is cut to: its box, or the picture that is fitted into it. */
+function imageOutline(obj: CanvasImage, options: SvgOptions): string {
+  const file = hasPictureCorners(obj)
+    ? options.imageSize?.(obj.src, obj)
+    : undefined;
+  const { x, y, width, height } = file
+    ? canvasImageRect(obj, file)
+    : { x: 0, y: 0, width: obj.width, height: obj.height };
+  const place = x || y ? `x="${x}" y="${y}" ` : '';
+  return `<rect ${place}width="${width}" height="${height}"${cornersAttr(obj.cornerRadius, { width, height })}/>`;
 }
 
 /** Whether a part, which ends on whole pixels, reaches past the image's box. */
@@ -624,18 +767,18 @@ function defaultImageSource(src: string): string | null {
   return src.startsWith('media:') ? null : src;
 }
 
-/** Convert a CanvasPin to an SVG circle marker with label */
+/** Convert a CanvasPin to an SVG circle marker with its name under it */
 export function canvasPinToSvg(
   obj: CanvasPin,
   tf: string,
   options: SvgOptions = {},
 ): string {
-  const color = svgEsc(obj.color);
-  const label =
-    obj.label && options.pinLabels !== false
-      ? `<text y="24" text-anchor="middle" font-size="12" fill="${color}">${svgEsc(obj.label)}</text>`
-      : '';
-  return `<g ${tf}><circle r="12" fill="${color}" stroke="#fff" stroke-width="2"/>${label}</g>`;
+  const marker = `<circle r="12" fill="${colorAttr(obj.color)}" stroke="#fff" stroke-width="2"/>`;
+  const label = centredPinLabel(obj, options.measureText ?? estimateTextSize);
+  const name = label
+    ? canvasTextToSvg(label, buildTransformAttr(label), options)
+    : '';
+  return `<g ${tf}>${marker}${name}</g>`;
 }
 
 /** A rectangular export region in canvas world coordinates. */
@@ -671,7 +814,13 @@ export function buildSvgDocument(
   // page becomes light ink on whatever the viewer's background happens to be.
   if (source.background) {
     lines.push(
-      `  <rect id="page" x="${vX}" y="${vY}" width="${vW}" height="${vH}" fill="${svgEsc(source.background)}"/>`,
+      `  <rect id="page" x="${vX}" y="${vY}" width="${vW}" height="${vH}" fill="${colorAttr(source.background)}"/>`,
+    );
+  }
+
+  if (options.shown) {
+    lines.push(
+      `  <defs><filter id="${SHOWN_FILTER}" ${filterArea(options.shown)} color-interpolation-filters="sRGB"><feOffset dx="0" dy="0"/></filter></defs>`,
     );
   }
 
@@ -685,10 +834,8 @@ export function buildSvgDocument(
       ...layerObjs.filter((o) => !isBackgroundImage(o)),
     ];
     if (!objs.length) continue;
-    // Each layer is its own canvas in the app, so a blend mode only mixes
-    // with what is on its own layer.
     lines.push(
-      `  <g id="${svgEsc(layer.id)}" opacity="${layer.opacity}" style="isolation:isolate">`,
+      `  <g id="${svgEsc(layer.id)}" opacity="${layer.opacity}"${layerEffects(layer, objs, options)}>`,
     );
     for (const obj of objs) {
       lines.push('    ' + canvasObjectToSvgElement(obj, options));
