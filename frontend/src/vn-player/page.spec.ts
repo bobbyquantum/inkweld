@@ -1,4 +1,4 @@
-import { type Story } from '@inkweld/visual-novel';
+import { createNovelLook, designOf } from '@inkweld/visual-novel';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -14,6 +14,11 @@ const setup: PageSetup = {
   strings: STRINGS,
   images: { 'media://cover.png': 'data:image/png;base64,AAAA' },
 };
+
+const parts = (script = '') => ({
+  script,
+  fonts: '@font-face{font-family:"vn-nunito";src:url(data:font/woff2;base64,)}',
+});
 
 const { story } = novel(
   { a: [p('One')] },
@@ -31,7 +36,7 @@ function embedded(page: Document, id: string): unknown {
 
 describe('novelPage', () => {
   it('holds the story, the setup and the player', () => {
-    const html = novelPage(story, setup, 'play()');
+    const html = novelPage(story, setup, parts('play()'));
     const page = parse(html);
     expect(html).toMatch(/^<!doctype html>/);
     expect(page.documentElement.lang).toBe('en');
@@ -47,26 +52,30 @@ describe('novelPage', () => {
   it('names author and subtitle only when there are any', () => {
     const content = (page: Document, name: string) =>
       page.querySelector(`meta[name="${name}"]`)?.getAttribute('content');
-    const page = parse(novelPage(story, setup, ''));
+    const page = parse(novelPage(story, setup, parts()));
     expect(content(page, 'author')).toBe('Ann');
     expect(content(page, 'description')).toBe('A tale');
-    const bare = parse(novelPage(novel({}).story, setup, ''));
+    const bare = parse(novelPage(novel({}).story, setup, parts()));
     expect(content(bare, 'author')).toBeUndefined();
     expect(content(bare, 'description')).toBeUndefined();
   });
 
-  it('is coloured for the tone of the story', () => {
-    const themeOf = (tone: Story['look']['tone']) =>
-      parse(
-        novelPage({ ...story, look: { ...story.look, tone } }, setup, '')
-      ).querySelector<HTMLMetaElement>('meta[name="theme-color"]')?.content;
-    expect(themeOf('light')).not.toBe(themeOf('dark'));
+  it('has the colours, lettering and styles of its theme only', () => {
+    const look = designOf(createNovelLook('noir'));
+    const html = novelPage({ ...story, look }, setup, parts());
+    expect(
+      parse(html).querySelector<HTMLMetaElement>('meta[name="theme-color"]')
+        ?.content
+    ).toBe(look.pageColor);
+    expect(html).toContain('font-family:"vn-nunito"');
+    expect(html).toContain('[data-theme="noir"]');
+    expect(html).not.toContain('[data-theme="plain"]');
   });
 
   it('is not broken out of by what the story says', () => {
     const words = '</script><script>alert(1)</script><!-- <script> $& $1';
     const hostile = novel({ a: [p(words)] }).story;
-    const page = parse(novelPage(hostile, setup, ''));
+    const page = parse(novelPage(hostile, setup, parts()));
     expect(page.querySelectorAll('script')).toHaveLength(3);
     expect(embedded(page, STORY_ELEMENT_ID)).toEqual(hostile);
   });
@@ -77,7 +86,7 @@ describe('novelPage', () => {
       novelPage(
         { ...story, title, subtitle: title, author: title },
         { ...setup, lang: '"><img src=y>' },
-        ''
+        parts()
       )
     );
     expect(page.title).toBe(title);
@@ -93,20 +102,22 @@ describe('novelPage', () => {
 
   it('escapes line separators in its data', () => {
     const separated = novel({ a: [p('one\u2028two\u2029three')] }).story;
-    const html = novelPage(separated, setup, '');
+    const html = novelPage(separated, setup, parts());
     expect(html).not.toMatch(/[\u2028\u2029]/);
     expect(embedded(parse(html), STORY_ELEMENT_ID)).toEqual(separated);
   });
 
   it('keeps a closing tag inside the player from ending it', () => {
-    const page = parse(novelPage(story, setup, 'say("</script></SCRIPT>")'));
+    const page = parse(
+      novelPage(story, setup, parts('say("</script></SCRIPT>")'))
+    );
     expect(page.querySelector('script:not([type])')?.textContent).toBe(
       String.raw`say("<\/script><\/SCRIPT>")`
     );
   });
 
   it('loads nothing from elsewhere', () => {
-    const html = novelPage(story, setup, '');
+    const html = novelPage(story, setup, parts());
     expect(html).not.toMatch(/https?:|@import|url\(\s*["']?\/\//i);
     expect(parse(html).querySelector('[src], link')).toBeNull();
   });

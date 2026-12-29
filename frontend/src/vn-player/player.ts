@@ -7,14 +7,20 @@
  */
 import {
   countWords,
+  inkOn,
+  isReadable,
+  labelInkOn,
   type MenuOption,
+  NOVEL_FONTS,
   plainText,
+  readableOn,
   type StageSide,
   type Story,
   type StoryText,
 } from '@inkweld/visual-novel';
 
 import { button, el, icon, type IconName } from './dom';
+import { fontStack } from './fonts';
 import { choiceOf, openPanel, type PanelHandle } from './panels';
 import {
   type Frame,
@@ -44,6 +50,9 @@ const AUTOPLAY_WORD_MS = 260;
 /** Pointer travel, in pixels, that marks words rather than turning the page. */
 const DRAG_PX = 6;
 
+/** Below this the words need a glow, to be read over what shines through. */
+const SHEER_PERCENT = 70;
+
 /** What the stage gives the whole page to. */
 const CARDS = new Set(['chapter', 'picture', 'end', 'stuck']);
 
@@ -51,6 +60,8 @@ export interface PlayerHandle {
   /** Start again from a place in the story. */
   play(start: PlayerStart): void;
   toTitle(): void;
+  /** Whether the reader is past the title screen. */
+  readonly inStory: boolean;
   destroy(): void;
 }
 
@@ -138,8 +149,11 @@ class Player implements PlayerHandle {
         role: 'group',
         'aria-label': story.title,
         tabindex: '-1',
-        'data-tone': story.look.tone,
-        'data-font': story.look.font,
+        'data-theme': story.look.theme,
+        'data-box': story.look.boxPosition,
+        'data-choices': story.look.choices,
+        'data-sheer': story.look.boxOpacity < SHEER_PERCENT ? '' : null,
+        'data-effects': story.look.effects ? '' : null,
         'data-testid': 'novel-player',
       },
       this.scene,
@@ -149,7 +163,7 @@ class Player implements PlayerHandle {
       this.toasts,
       this.spoken
     );
-    this.setAccent(story.look.accent);
+    this.applyDesign();
     this.applySettings();
     host.append(this.root);
 
@@ -163,6 +177,7 @@ class Player implements PlayerHandle {
 
     if (options.startAt) this.play(options.startAt);
     else this.toTitle();
+    if (options.resume) this.resume();
   }
 
   // ── What the page can ask for ───────────────────────────────────────
@@ -307,7 +322,7 @@ class Player implements PlayerHandle {
     this.render(false, true);
   }
 
-  private get inStory(): boolean {
+  get inStory(): boolean {
     return this.root.dataset['screen'] === 'story';
   }
 
@@ -445,7 +460,9 @@ class Player implements PlayerHandle {
 
   /** Focus what scrolls, so that the keys for that work. */
   private focusPage(): void {
-    const target = this.page.querySelector<HTMLElement>('.vn-scroll, .vn-box');
+    const target = this.page.querySelector<HTMLElement>(
+      '.vn-scroll, .vn-box__body'
+    );
     (target ?? this.root).focus({ preventScroll: true });
   }
 
@@ -461,7 +478,8 @@ class Player implements PlayerHandle {
       this.root.classList.remove('is-typing');
       this.planAutoplay(frame);
     };
-    if (!words || atOnce || speed === 'instant') {
+    const whole = this.story.look.words === 'whole';
+    if (!words || atOnce || whole || speed === 'instant') {
       done();
       return;
     }
@@ -515,20 +533,42 @@ class Player implements PlayerHandle {
     }
     const shown = moment ?? this.lastWords();
     const words = shown ? this.wordsOf(shown.text) : null;
+    const options = menu && this.menu(menu);
+    const inBox = this.story.look.choices !== 'screen';
     this.page.replaceChildren(
       el(
         'div',
         {
           class: `vn-box is-${shown?.type ?? 'menu'}`,
-          tabindex: '-1',
           'data-testid': 'novel-line',
+          ...this.besideWhom(frame),
         },
         shown?.type === 'line' && this.speakerName(shown),
-        words,
-        menu ? this.menu(menu) : this.nextButton()
-      )
+        el(
+          'div',
+          { class: 'vn-box__body', tabindex: '-1' },
+          words,
+          inBox ? options : null
+        ),
+        menu ? null : this.nextButton()
+      ),
+      ...(options && !inBox ? [options] : [])
     );
     return moment ? words : null;
+  }
+
+  /** The side of whoever speaks, and the side that leaves for the box. */
+  private besideWhom({ state, moment }: Frame): Record<string, string | null> {
+    const { left, right } = state.stage;
+    const speaking = moment?.type === 'line' ? moment.speaker : null;
+    let speaker: StageSide | null = null;
+    if (speaking && left?.speaker === speaking) speaker = 'left';
+    if (speaking && right?.speaker === speaking) speaker = 'right';
+    const covered = speaker ?? (left && !right ? 'left' : 'right');
+    return {
+      'data-speaker': speaker,
+      'data-beside': covered === 'left' ? 'right' : 'left',
+    };
   }
 
   /**
@@ -659,9 +699,11 @@ class Player implements PlayerHandle {
       case 'line': {
         const same =
           previous?.type === 'line' && previous.speaker === entry.speaker;
+        const own = entry.speaker === this.story.protagonist;
+        const kind = `is-line${same ? ' is-same' : ''}${own ? ' is-you' : ''}`;
         return el(
           'div',
-          { class: `vn-entry is-line${same ? ' is-same' : ''}` },
+          { class: `vn-entry ${kind}` },
           same ? null : this.speakerName(entry, true),
           this.wordsOf(entry.text)
         );
@@ -715,7 +757,8 @@ class Player implements PlayerHandle {
     const manner = [
       line.unseen === 'os' && strings.offscreen,
       line.unseen === 'vo' && strings.voiceover,
-      line.note,
+      // The name of an expression is only there to pick its picture.
+      !isExpression(member, line.note) && line.note,
     ].filter(Boolean);
     const name = el(
       'div',
@@ -725,7 +768,7 @@ class Player implements PlayerHandle {
       manner.length > 0 &&
         el('span', { class: 'vn-name__how' }, manner.join(', '))
     );
-    if (member) name.style.setProperty('--vn-speaker', member.color);
+    if (member) this.setSpeaker(name, member.color);
     return name;
   }
 
@@ -745,7 +788,7 @@ class Player implements PlayerHandle {
     const member = this.story.cast[this.story.protagonist];
     if (!member) return null;
     const name = el('div', { class: 'vn-name' }, member.name);
-    name.style.setProperty('--vn-speaker', member.color);
+    this.setSpeaker(name, member.color);
     return name;
   }
 
@@ -1042,14 +1085,52 @@ class Player implements PlayerHandle {
     else this.drawScroll(frame, true);
   }
 
-  /** Keep words on and in the accent colour readable, however dark it is. */
-  private setAccent(accent: string): void {
-    const { style } = this.root;
-    style.setProperty('--vn-accent', accent);
-    const light = luminance(accent);
-    if (light < 0.18) style.setProperty('--vn-on-accent', '#fff');
-    const lift = Math.round(Math.max(0, 1 - light / 0.18) * 60);
-    style.setProperty('--vn-accent-lift', `${lift}%`);
+  /** Hand the style sheet the colours and typefaces of the story. */
+  private applyDesign(): void {
+    const { look } = this.story;
+    const { accent, second, boxColor, pageColor, textColor } = look;
+    const text = NOVEL_FONTS[look.textFont];
+    const title = NOVEL_FONTS[look.titleFont];
+    this.setProperties(this.root, {
+      page: pageColor,
+      'page-ink': isReadable(textColor, pageColor)
+        ? textColor
+        : inkOn(pageColor),
+      'box-color': boxColor,
+      'box-ink': textColor,
+      'box-opacity': `${look.boxOpacity}%`,
+      accent,
+      'on-accent': labelInkOn(accent),
+      'accent-on-page': readableOn(accent, pageColor),
+      'accent-on-box': readableOn(accent, boxColor),
+      second,
+      'on-second': labelInkOn(second),
+      'second-on-page': readableOn(second, pageColor),
+      'text-font': fontStack(look.textFont),
+      'text-scale': String(text.scale),
+      'title-font': fontStack(look.titleFont),
+      'title-scale': String(title.scale),
+    });
+  }
+
+  /** A speaker's colour, and versions of it for words in that colour. */
+  private setSpeaker(name: HTMLElement, color: string): void {
+    const { boxColor, pageColor } = this.story.look;
+    this.setProperties(name, {
+      speaker: color,
+      'on-speaker': labelInkOn(color),
+      'speaker-on-box': readableOn(color, boxColor),
+      'speaker-on-page': readableOn(color, pageColor),
+    });
+  }
+
+  private setProperties(
+    { style }: HTMLElement,
+    values: Record<string, string>
+  ): void {
+    for (const [name, value] of Object.entries(values)) {
+      style.setProperty(`--vn-${name}`, value);
+    }
   }
 
   private applySettings(): void {
@@ -1062,15 +1143,6 @@ function prefersReducedMotion(): boolean {
   return (
     globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
   );
-}
-
-/** How bright a `#rrggbb` colour looks, from 0 to 1 (WCAG 2). */
-function luminance(color: string): number {
-  const [red, green, blue] = [1, 3, 5].map(at => {
-    const part = Number.parseInt(color.slice(at, at + 2), 16) / 255;
-    return part <= 0.04045 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4;
-  });
-  return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
 }
 
 function optionsOf<T extends string>(
@@ -1102,4 +1174,15 @@ function isCutOut(image: HTMLImageElement): boolean {
     // An image from another site can't be looked at.
     return false;
   }
+}
+
+/** Whether a note is nothing more than the name of a member's expression. */
+function isExpression(
+  member: Story['cast'][string] | undefined,
+  note: string | undefined
+): boolean {
+  const name = note?.trim().toLowerCase();
+  return !!member?.expressions.some(
+    expression => expression.name.trim().toLowerCase() === name
+  );
 }

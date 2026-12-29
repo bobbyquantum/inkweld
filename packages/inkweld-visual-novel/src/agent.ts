@@ -3,14 +3,11 @@
  * the browser's WebMCP tools share all of this and only differ in how they
  * read and store the project.
  */
+import { isHexColor } from './color';
 import { type ChapterSource, compileNovel, type StoryIssue } from './compile';
 import {
   CAST_SIDES,
   coerceValue,
-  isHexColor,
-  NOVEL_FONTS,
-  NOVEL_LAYOUTS,
-  NOVEL_TONES,
   type NovelCastEntry,
   type NovelConfig,
   type NovelExpression,
@@ -22,6 +19,14 @@ import {
 } from './config';
 import { isVariableName, toVariableName } from './expression';
 import { buildStoryGraph, checkNovel, type StoryLink } from './graph';
+import {
+  isPercentage,
+  LOOK_COLORS,
+  LOOK_OPTIONS,
+  NOVEL_THEME_DESIGNS,
+  NOVEL_THEMES,
+  type NovelLook,
+} from './look';
 
 export const GET_VISUAL_NOVEL_DESCRIPTION = `Read a visual novel: its settings, its chapters and passages, how they lead to each other, its endings, and the problems found in it.
 
@@ -133,15 +138,53 @@ export const UPDATE_VISUAL_NOVEL_PROPERTIES = {
   },
   look: {
     type: 'object',
+    description:
+      'How the player looks: a theme, and what is to differ from it. Fields you leave out keep their value, also when the theme changes. An empty string (null for boxOpacity) goes back to what the theme has. Colours are #rrggbb.',
     properties: {
+      theme: {
+        type: 'string',
+        enum: [...NOVEL_THEMES],
+        description: NOVEL_THEMES.map(
+          (theme) => `${theme}: ${NOVEL_THEME_DESIGNS[theme].description}`,
+        ).join('. '),
+      },
       layout: {
         type: 'string',
-        enum: [...NOVEL_LAYOUTS],
+        enum: ['', ...LOOK_OPTIONS.layout],
         description: 'stage shows one line at a time; scroll keeps them all on the page.',
       },
-      tone: { type: 'string', enum: [...NOVEL_TONES] },
-      font: { type: 'string', enum: [...NOVEL_FONTS] },
-      accent: { type: 'string', description: '#rrggbb' },
+      textFont: { type: 'string', enum: ['', ...LOOK_OPTIONS.textFont] },
+      titleFont: { type: 'string', enum: ['', ...LOOK_OPTIONS.titleFont] },
+      accent: { type: 'string', description: 'Buttons and what else stands out.' },
+      second: { type: 'string', description: 'Goes with the accent, e.g. behind a name.' },
+      boxColor: { type: 'string', description: 'Behind the words.' },
+      textColor: { type: 'string', description: 'The words in the box.' },
+      boxOpacity: {
+        type: ['number', 'null'],
+        minimum: 0,
+        maximum: 100,
+        description: 'How much of the picture behind it the box covers, in percent.',
+      },
+      boxPosition: {
+        type: 'string',
+        enum: ['', ...LOOK_OPTIONS.boxPosition],
+        description: 'Where the box stands; side is beside the figures.',
+      },
+      pageColor: { type: 'string', description: 'Behind everything, where there is no picture.' },
+      choices: {
+        type: 'string',
+        enum: ['', ...LOOK_OPTIONS.choices],
+        description: 'In the box as a list or a row, or over the picture.',
+      },
+      words: {
+        type: 'string',
+        enum: ['', ...LOOK_OPTIONS.words],
+        description: 'Whether a line appears letter by letter or at once.',
+      },
+      effects: {
+        type: 'boolean',
+        description: 'false turns off the patterns and movement that some themes have.',
+      },
     },
   },
 };
@@ -420,7 +463,7 @@ function readSpeakerKey(value: unknown, where: string, elements: readonly AgentE
 }
 
 function readColor(value: unknown, where: string): string {
-  if (!isHexColor(value)) throw new InvalidArgument(`${where} must be a colour like #d98f4e`);
+  if (!isHexColor(value)) throw new InvalidArgument(`${where} must be a colour like #1f7a8c`);
   return value;
 }
 
@@ -462,15 +505,42 @@ function readCastEntry(
   };
 }
 
-function readLook(value: unknown, before: NovelConfig['look']): NovelConfig['look'] {
-  const raw = readObject(value, 'look', ['layout', 'tone', 'font', 'accent']);
-  return {
-    layout: orCurrent(raw['layout'], before.layout, (v) =>
-      readOption(v, 'look.layout', NOVEL_LAYOUTS),
+const LOOK_FIELDS = [
+  'theme',
+  ...(Object.keys(LOOK_OPTIONS) as (keyof typeof LOOK_OPTIONS)[]),
+  ...LOOK_COLORS,
+  'boxOpacity',
+  'effects',
+] as const;
+
+function readOpacity(value: unknown): number | null {
+  if (value === null || isPercentage(value)) return value;
+  throw new InvalidArgument('look.boxOpacity must be a number from 0 to 100, or null');
+}
+
+function readFlag(value: unknown, where: string): boolean {
+  if (typeof value === 'boolean') return value;
+  throw new InvalidArgument(`${where} must be true or false`);
+}
+
+function readLook(value: unknown, before: NovelLook): NovelLook {
+  const raw = readObject(value, 'look', LOOK_FIELDS);
+  const colors = LOOK_COLORS.map((key) => [
+    key,
+    orCurrent(raw[key], before[key], (v) => (v === '' ? '' : readColor(v, `look.${key}`))),
+  ]);
+  const options = Object.entries(LOOK_OPTIONS).map(([key, allowed]) => [
+    key,
+    orCurrent(raw[key], before[key as keyof typeof LOOK_OPTIONS], (v) =>
+      v === '' ? '' : readOption(v, `look.${key}`, allowed as readonly string[]),
     ),
-    tone: orCurrent(raw['tone'], before.tone, (v) => readOption(v, 'look.tone', NOVEL_TONES)),
-    font: orCurrent(raw['font'], before.font, (v) => readOption(v, 'look.font', NOVEL_FONTS)),
-    accent: orCurrent(raw['accent'], before.accent, (v) => readColor(v, 'look.accent')),
+  ]);
+  return {
+    ...before,
+    ...Object.fromEntries([...colors, ...options]),
+    theme: orCurrent(raw['theme'], before.theme, (v) => readOption(v, 'look.theme', NOVEL_THEMES)),
+    boxOpacity: orCurrent(raw['boxOpacity'], before.boxOpacity, readOpacity),
+    effects: orCurrent(raw['effects'], before.effects, (v) => readFlag(v, 'look.effects')),
   };
 }
 

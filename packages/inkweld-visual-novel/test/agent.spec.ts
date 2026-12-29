@@ -4,6 +4,7 @@ import {
   type AgentElement,
   type ChapterSource,
   createNovelConfig,
+  createNovelLook,
   describeNovel,
   describeNovelUpdate,
   type NovelConfig,
@@ -128,14 +129,14 @@ describe('describeNovel', () => {
 describe('planNovelUpdate', () => {
   it('changes only what is given', () => {
     const before = { title: 'Old', author: 'Ada', chapters: ['ch1'] };
-    const result = plan({ title: 'New', look: { tone: 'light' } }, before);
+    const result = plan({ title: 'New', look: { theme: 'noir' } }, before);
     expect(result).toEqual({
       changed: ['title', 'look'],
       config: {
         ...createNovelConfig(),
         ...before,
         title: 'New',
-        look: { ...createNovelConfig().look, tone: 'light' },
+        look: createNovelLook('noir'),
       },
     });
   });
@@ -266,7 +267,7 @@ describe('planNovelUpdate', () => {
     it('refuses keys and values that would do nothing', () => {
       expect(refusal({ protagonist: 'Juno' })).toContain('"id:<element id>"');
       expect(refusal({ protagonist: 'id:nobody' })).toContain('not an element');
-      expect(refusal({ cast: [{ key: 'juno', color: 'red' }] })).toContain('#d98f4e');
+      expect(refusal({ cast: [{ key: 'juno', color: 'red' }] })).toContain('#1f7a8c');
       expect(refusal({ cast: [{ key: 'juno', side: 'top' }] })).toContain('one of');
       expect(refusal({ removeCast: ['id:juno'] })).toContain('no cast entry');
     });
@@ -275,5 +276,27 @@ describe('planNovelUpdate', () => {
   it('refuses a look that does not exist', () => {
     expect(refusal({ look: { layout: 'grid' } })).toContain('one of stage, scroll');
     expect(refusal({ look: { accent: 'red' } })).toContain('look.accent');
+    expect(refusal({ look: { theme: 'gothic' } })).toContain('one of plain, classic');
+    expect(refusal({ look: { boxOpacity: 120 } })).toContain('from 0 to 100');
+    expect(refusal({ look: { effects: 'no' } })).toContain('true or false');
+    expect(refusal({ look: { tone: 'dark' } })).toContain('no field "tone"');
+  });
+
+  it('changes parts of the look, and gives them back to the theme', () => {
+    const own = planned({
+      look: { theme: 'horror', accent: '#00ff00', boxOpacity: 40, choices: 'row', effects: false },
+    });
+    expect(own.look).toEqual({
+      ...createNovelLook('horror'),
+      accent: '#00ff00',
+      boxOpacity: 40,
+      choices: 'row',
+      effects: false,
+    });
+    const back = planned(
+      { look: { accent: '', boxOpacity: null, choices: '', effects: true } },
+      own,
+    );
+    expect(back.look).toEqual(createNovelLook('horror'));
   });
 });

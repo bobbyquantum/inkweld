@@ -4,7 +4,11 @@ import { ActivatedRoute, convertToParamMap } from '@angular/router';
 import { DocumentBreadcrumbsComponent } from '@components/document-breadcrumbs/document-breadcrumbs.component';
 import { TabPresenceIndicatorComponent } from '@components/tab-presence-indicator/tab-presence-indicator.component';
 import { ElementType } from '@inkweld/index';
-import { type NovelConfig, type NovelVariable } from '@inkweld/visual-novel';
+import {
+  createNovelLook,
+  type NovelConfig,
+  type NovelVariable,
+} from '@inkweld/visual-novel';
 import { DialogGatewayService } from '@services/core/dialog-gateway.service';
 import { LoggerService } from '@services/core/logger.service';
 import { PresenceService } from '@services/presence/presence.service';
@@ -613,9 +617,64 @@ describe('VisualNovelTabComponent', () => {
       await enter('novel-title', 'Low Water');
       expect(config().title).toBe('Low Water');
       expect(preview()).toContain('Low Water');
-      await click('novel-tone-light');
+    });
+
+    it('changes the look, keeping only what differs from the theme', async () => {
+      await open({}, 'look');
+      await click('novel-theme-horror');
+      expect(config().look).toEqual(createNovelLook('horror'));
+      expect(all('novel-look-reset').length > 0).toBe(false);
+
       await enter('novel-accent', '#445566');
-      expect(config().look).toMatchObject({ tone: 'light', accent: '#445566' });
+      await enter('novel-textFont', 'vt323');
+      await click('novel-choices-row');
+      await click('novel-effects');
+      const own = {
+        ...createNovelLook('horror'),
+        accent: '#445566',
+        textFont: 'vt323',
+        choices: 'row',
+        effects: false,
+      };
+      expect(config().look).toEqual(own);
+      await click('novel-choices-list');
+      expect(config().look.choices).toBe('');
+
+      // Looking at another theme does not lose the changes to this one.
+      await click('novel-theme-noir');
+      expect(config().look).toEqual(createNovelLook('noir'));
+      await click('novel-theme-horror');
+      expect(config().look).toEqual({ ...own, choices: '' });
+      await click('novel-look-reset');
+      expect(config().look).toEqual(createNovelLook('horror'));
+    });
+
+    it('warns when the words would be hard to read', async () => {
+      await open({}, 'look');
+      expect(all('novel-hard-to-read').length > 0).toBe(false);
+      await enter('novel-textColor', '#eeeeee');
+      expect(all('novel-hard-to-read').length > 0).toBe(true);
+      await enter('novel-textColor', '#000000');
+      await enter('novel-boxOpacity', '20');
+      expect(config().look.boxOpacity).toBe(20);
+      expect(all('novel-hard-to-read').length > 0).toBe(true);
+      await enter('novel-boxOpacity', '96');
+      expect(config().look.boxOpacity).toBeNull();
+    });
+
+    it('keeps the place in the preview, and the focus on the setting', async () => {
+      await open({}, 'look');
+      const inPreview = (id: string) =>
+        element()
+          .querySelector('app-novel-player')!
+          .shadowRoot!.querySelector<HTMLElement>(`[data-testid="${id}"]`);
+      inPreview('novel-start')!.click();
+      expect(inPreview('novel-chapter')).not.toBeNull();
+      get('novel-theme-comic').focus();
+      await click('novel-theme-comic');
+      expect(inPreview('novel-player')!.dataset['theme']).toBe('comic');
+      expect(inPreview('novel-chapter')).not.toBeNull();
+      expect(document.activeElement).toBe(get('novel-theme-comic'));
     });
 
     it('takes a picture for the title and lets go of it', async () => {

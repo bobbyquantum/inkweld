@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   coerceValue,
   createNovelConfig,
-  DEFAULT_ACCENT,
+  createNovelLook,
   normalizeNovelConfig,
   novelConfigMetadata,
   readNovelConfig,
@@ -76,10 +76,7 @@ describe('novel config', () => {
         expressions: [{ name: 'wry', image: '' }],
       },
     ]);
-    expect(config.look).toMatchObject({
-      layout: 'stage',
-      accent: DEFAULT_ACCENT,
-    });
+    expect(config.look).toEqual(createNovelLook());
   });
 
   it('coerces values to the variable type', () => {

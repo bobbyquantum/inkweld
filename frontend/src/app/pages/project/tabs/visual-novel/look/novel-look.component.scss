@@ -52,7 +52,10 @@
   border-radius: 8px;
   font-size: 13px;
   cursor: pointer;
+}
 
+.look__option,
+.look__theme {
   // The label shows which one is picked; the radio itself stays for keys.
   input {
     position: absolute;
@@ -74,20 +77,75 @@
   }
 }
 
-.look__accent {
+.look__themes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(86px, 1fr));
+  gap: 8px;
+}
+
+.look__theme {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 5px 5px 7px;
+  border: 1px solid var(--sys-outline-variant);
+  border-radius: 10px;
+  font-size: 12px;
+  text-align: center;
+  cursor: pointer;
+}
+
+.look__sample {
+  display: flex;
+  align-items: flex-end;
+  height: 50px;
+  padding: 5px;
+  border-radius: 6px;
+}
+
+.look__sample-box {
+  flex: 1;
+  overflow: hidden;
+  height: 34px;
+  border: 2px solid;
+  border-radius: 4px;
+  font-size: 19px;
+  line-height: 30px;
+}
+
+.look__reset {
+  margin-top: 10px;
+}
+
+.look__colors {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+  gap: 8px 12px;
+}
+
+.look__color {
   display: flex;
   align-items: center;
   gap: 10px;
+  font-size: 13px;
 
   input {
-    width: 44px;
-    height: 36px;
+    flex: none;
+    width: 40px;
+    height: 34px;
     padding: 3px;
     border: 1px solid var(--sys-outline-variant);
     border-radius: 8px;
     background: var(--sys-surface);
     cursor: pointer;
   }
+}
+
+.look__range {
+  width: 100%;
+  margin: 4px 0;
+  accent-color: var(--sys-primary);
 }
 
 .look__preview {

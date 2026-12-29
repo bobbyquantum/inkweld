@@ -5,7 +5,8 @@
  * list. Nothing here refers back to Inkweld, except ids kept so the designer
  * can open the document behind a step.
  */
-import type { CastSide, NovelLook, NovelVariable } from './config';
+import type { CastSide, NovelVariable } from './config';
+import type { NovelDesign } from './look';
 
 export type TextStyle = 'b' | 'i' | 'u' | 's';
 
@@ -100,7 +101,7 @@ export interface Story {
   subtitle: string;
   author: string;
   cover: string;
-  look: NovelLook;
+  look: NovelDesign;
   variables: NovelVariable[];
   cast: Record<string, StoryCastMember>;
   protagonist: string;

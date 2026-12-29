@@ -42,6 +42,109 @@
         </div>
       </div>
 
+      <fieldset class="look__choice" [disabled]="!store.canWrite()">
+        <legend class="novel-label">
+          {{ 'visualNovel.look.theme' | transloco }}
+        </legend>
+        <div class="look__themes">
+          @for (theme of themes; track theme.id) {
+            <label
+              class="look__theme"
+              [class.is-picked]="config.look.theme === theme.id">
+              <input
+                type="radio"
+                name="novel-theme"
+                [value]="theme.id"
+                [checked]="config.look.theme === theme.id"
+                (change)="setTheme(theme.id)"
+                [attr.data-testid]="'novel-theme-' + theme.id" />
+              <span
+                class="look__sample"
+                aria-hidden="true"
+                [style.background]="theme.design.pageColor">
+                <span
+                  class="look__sample-box"
+                  [style.background]="theme.design.boxColor"
+                  [style.color]="theme.design.textColor"
+                  [style.border-color]="theme.design.accent"
+                  [style.font-family]="theme.font"
+                  >Aa</span
+                >
+              </span>
+              {{ 'visualNovel.look.themes.' + theme.id | transloco }}
+            </label>
+          }
+        </div>
+        @if (isOwn() && store.canWrite()) {
+          <button
+            type="button"
+            class="novel-button look__reset"
+            (click)="reset()"
+            data-testid="novel-look-reset">
+            {{ 'visualNovel.look.reset' | transloco }}
+          </button>
+        }
+      </fieldset>
+
+      <fieldset class="look__choice" [disabled]="!store.canWrite()">
+        <legend class="novel-label">
+          {{ 'visualNovel.look.colors' | transloco }}
+        </legend>
+        <div class="look__colors">
+          @for (key of colors; track key) {
+            <label class="look__color">
+              <input
+                type="color"
+                [value]="design()[key]"
+                (change)="set(key, $any($event.target).value)"
+                [attr.data-testid]="'novel-' + key" />
+              {{ 'visualNovel.look.colorOf.' + key | transloco }}
+            </label>
+          }
+        </div>
+      </fieldset>
+
+      <label class="novel-field">
+        <span class="novel-label">{{
+          'visualNovel.look.boxOpacity'
+            | transloco: { percent: design().boxOpacity }
+        }}</span>
+        <input
+          class="look__range"
+          type="range"
+          min="0"
+          max="100"
+          step="1"
+          [value]="design().boxOpacity"
+          [disabled]="!store.canWrite()"
+          (change)="setOpacity($any($event.target).valueAsNumber)"
+          data-testid="novel-boxOpacity" />
+        @if (isHardToRead()) {
+          <span class="novel-hint" data-testid="novel-hard-to-read">{{
+            'visualNovel.look.hardToRead' | transloco
+          }}</span>
+        }
+      </label>
+
+      @for (key of typefaces; track key) {
+        <label class="novel-field">
+          <span class="novel-label">{{
+            'visualNovel.look.' + key | transloco
+          }}</span>
+          <select
+            class="novel-input"
+            [disabled]="!store.canWrite()"
+            (change)="set(key, $any($event.target).value)"
+            [attr.data-testid]="'novel-' + key">
+            @for (font of fontOptions; track font.id) {
+              <option [value]="font.id" [selected]="design()[key] === font.id">
+                {{ font.name }}
+              </option>
+            }
+          </select>
+        </label>
+      }
+
       @for (choice of choices; track choice.key) {
         <fieldset class="look__choice" [disabled]="!store.canWrite()">
           <legend class="novel-label">
@@ -51,16 +154,17 @@
             @for (option of choice.options; track option) {
               <label
                 class="look__option"
-                [class.is-picked]="config.look[choice.key] === option">
+                [class.is-picked]="design()[choice.key] === option">
                 <input
                   type="radio"
                   [name]="'novel-' + choice.key"
                   [value]="option"
-                  [checked]="config.look[choice.key] === option"
-                  (change)="setLook(choice.key, option)"
+                  [checked]="design()[choice.key] === option"
+                  (change)="set(choice.key, option)"
                   [attr.data-testid]="'novel-' + choice.key + '-' + option" />
                 {{
-                  'visualNovel.look.' + choice.labels + '.' + option | transloco
+                  'visualNovel.look.optionsOf.' + choice.key + '.' + option
+                    | transloco
                 }}
               </label>
             }
@@ -68,7 +172,7 @@
           @if (choice.key === 'layout') {
             <p class="novel-hint">
               {{
-                'visualNovel.look.layoutHints.' + config.look.layout | transloco
+                'visualNovel.look.layoutHints.' + design().layout | transloco
               }}
               {{ 'visualNovel.look.layoutHint' | transloco }}
             </p>
@@ -76,23 +180,26 @@
         </fieldset>
       }
 
-      <label class="look__accent">
-        <input
-          type="color"
-          [value]="config.look.accent"
-          [disabled]="!store.canWrite()"
-          (change)="setLook('accent', $any($event.target).value)"
-          data-testid="novel-accent" />
-        <span class="novel-label">{{
-          'visualNovel.look.accent' | transloco
-        }}</span>
-      </label>
+      @if (themeHasEffects()) {
+        <label class="novel-check">
+          <input
+            type="checkbox"
+            [checked]="config.look.effects"
+            [disabled]="!store.canWrite()"
+            (change)="change({ effects: $any($event.target).checked })"
+            data-testid="novel-effects" />
+          {{ 'visualNovel.look.effects' | transloco }}
+        </label>
+      }
     </div>
     <section
       class="look__preview"
       [attr.aria-label]="'visualNovel.look.preview' | transloco">
       @if (story(); as story) {
-        <app-novel-player [story]="story" [pictures]="store.pictureUrls()" />
+        <app-novel-player
+          [story]="story"
+          [pictures]="store.pictureUrls()"
+          [keepPlace]="true" />
       }
     </section>
   </div>

@@ -22,6 +22,7 @@ import {
 } from '../../../testing/visual-novel-testing';
 import { type BuiltNovel, NovelBuildService } from './novel-build.service';
 import { NovelExportService } from './novel-export.service';
+import { NovelFontsService } from './novel-fonts.service';
 import { NovelPicturesService } from './novel-pictures.service';
 import { type ProjectNovel, VisualNovelService } from './visual-novel.service';
 
@@ -31,6 +32,7 @@ describe('NovelExportService', () => {
   let project: FakeProjectState;
   let builder: MockProxy<NovelBuildService>;
   let pictures: MockProxy<NovelPicturesService>;
+  let fonts: MockProxy<NovelFontsService>;
   let http: HttpTestingController;
   let service: NovelExportService;
   let novel: ProjectNovel;
@@ -69,6 +71,8 @@ describe('NovelExportService', () => {
     pictures.dataUris.mockResolvedValue({
       'media://sky.png': 'data:image/png;base64,c2t5',
     });
+    fonts = mock<NovelFontsService>();
+    fonts.embed.mockResolvedValue({ rules: '@font-face{}', missing: 0 });
     TestBed.configureTestingModule({
       imports: [translocoTestProvider()],
       providers: [
@@ -76,6 +80,7 @@ describe('NovelExportService', () => {
         { provide: ProjectStateService, useValue: project },
         { provide: NovelBuildService, useValue: builder },
         { provide: NovelPicturesService, useValue: pictures },
+        { provide: NovelFontsService, useValue: fonts },
         { provide: LoggerService, useValue: mock<LoggerService>() },
       ],
     });
@@ -94,6 +99,7 @@ describe('NovelExportService', () => {
     expect(page.title).toBe('The Harbour');
     expect(html).toContain('data:image/png;base64,c2t5');
     expect(html).toContain('/* player */');
+    expect(html).toContain('@font-face{}');
     // Text of the story cannot end the script that holds it.
     expect(html).not.toContain('Fog </script>');
     expect(page.querySelectorAll('[src], link[href]')).toHaveLength(0);
@@ -101,6 +107,7 @@ describe('NovelExportService', () => {
 
   it('says everything that is missing', async () => {
     pictures.dataUris.mockResolvedValue({});
+    fonts.embed.mockResolvedValue({ rules: '', missing: 2 });
     builder.build.mockImplementation(n =>
       Promise.resolve({
         ...built(n),
@@ -110,6 +117,8 @@ describe('NovelExportService', () => {
         ],
       } as BuiltNovel)
     );
-    expect((await run()).warnings.join(' ')).toMatch(/Morning\..*loaded: 1/);
+    expect((await run()).warnings.join(' ')).toMatch(
+      /Morning\..*loaded: 1.*lettering/
+    );
   });
 });

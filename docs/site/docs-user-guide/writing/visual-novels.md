@@ -84,13 +84,33 @@ You can combine conditions with `and`, `or`, `not` and brackets, and calculate w
 
 Everyone who speaks appears in the **Cast** view. A speaker linked to an element uses its picture, and you can choose another one, a colour and a side of the stage. **The reader plays** says which speaker the reader is.
 
-Add **expressions** for other faces of the same person. The note on a line picks one: a line by Mara marked _(worried)_ shows the picture you called "worried". Pictures with a transparent background look best. Pictures come from the project's media library, and **Upload images** in the picker adds new ones.
+Add **expressions** for other faces of the same person. The note on a line picks one: a line by Mara marked _(worried)_ shows the picture you called "worried". Readers don't see a note that is only the name of an expression. Pictures with a transparent background look best. Pictures come from the project's media library, and **Upload images** in the picker adds new ones.
 
 A **Backdrop** block sets the picture behind the story from there on. It also clears the stage, so use one when the scene changes.
 
 ## Look
 
-The **Look** view holds the title, the picture on the title screen, the lettering and the colours, with a preview beside them. **Stage** shows one line at a time in front of a backdrop. **Page** keeps the conversation on the page as it grows. Readers can switch between the two while they play.
+The **Look** view holds the title, the picture on the title screen and everything about how the story appears, with a preview beside it.
+
+<ThemedImage
+  src="/img/features/visual-novel-look"
+  alt="The Look view: a grid of themes and colours beside a preview of the title screen"
+/>
+
+Start with a **Theme**: Plain, Classic, Fantasy, Horror, Cyberpunk, Noir, Pixel, Comic or Phone chat. A theme sets the colours, the lettering, the text box and the way things move. Then change what you like:
+
+| Setting                       | What it does                                                                                                                                           |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Colours**                   | Two accents, the text box, its words and the background                                                                                                |
+| **How solid the text box is** | Lets the picture show through                                                                                                                          |
+| **Lettering**                 | One typeface for the words and one for titles and names, out of fifteen                                                                                |
+| **How it is read**            | **Stage** shows one line at a time in front of a backdrop. **Page** keeps the conversation on the page as it grows. Readers can switch while they play |
+| **Where the text box stands** | Below, above or beside the speaker                                                                                                                     |
+| **Where the choices are**     | In a list, in a row or over the picture                                                                                                                |
+| **How words appear**          | Letter by letter or all at once                                                                                                                        |
+| **Patterns and movement**     | Turns off the extras of the theme, such as scan lines or a flicker                                                                                     |
+
+**Back to the theme** undoes your changes. If you try another theme and come back, they are still there. A hint appears when words would be hard to read on the colours you picked.
 
 ## Check and play
 
@@ -111,7 +131,7 @@ A visual novel is published from the **Publishing** tab, like everything else in
 2. Look at the story in the plan's **Preview** section, or play it any time in **Play**
 3. Click **Generate**
 
-You get one file with the story, its pictures and the player inside. Send it to someone or put it on any web host: it works offline and loads nothing from elsewhere.
+You get one file with the story, its pictures, its typefaces and the player inside. Send it to someone or put it on any web host: it works offline and loads nothing from elsewhere.
 
 Readers can go back, read what was said so far, change the size and speed of the text, and close the page and continue later. **Space** or **Enter** goes on, the number keys pick a choice and **Backspace** goes back.
 

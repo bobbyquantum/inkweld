@@ -7,6 +7,7 @@ import { firstValueFrom } from 'rxjs';
 
 import { novelPage, type PlayerStrings } from '../../../vn-player';
 import { type BuiltNovel, NovelBuildService } from './novel-build.service';
+import { NovelFontsService } from './novel-fonts.service';
 import { NovelPicturesService } from './novel-pictures.service';
 import { type ProjectNovel } from './visual-novel.service';
 
@@ -26,6 +27,7 @@ export interface ExportedNovel {
 export class NovelExportService {
   private readonly builder = inject(NovelBuildService);
   private readonly pictures = inject(NovelPicturesService);
+  private readonly fonts = inject(NovelFontsService);
   private readonly transloco = inject(TranslocoService);
   private readonly http = inject(HttpClient);
 
@@ -37,7 +39,9 @@ export class NovelExportService {
   /** Build the page from the chapters as they are on this device. */
   async make(novel: ProjectNovel): Promise<ExportedNovel> {
     const built = await this.builder.build(novel);
-    const { file, missingPictures } = await this.page(built.story);
+    const { file, missingPictures, missingFonts } = await this.page(
+      built.story
+    );
     const chapters = built.issues
       .filter(({ code, detail }) => code === 'missingChapter' && detail)
       .map(({ detail }) => detail)
@@ -49,6 +53,7 @@ export class NovelExportService {
       warnings: [
         ...(chapters ? [this.say('withoutText', { chapters })] : []),
         ...(count > 0 ? [this.say('withoutPictures', { count })] : []),
+        ...(missingFonts > 0 ? [this.say('withoutFonts')] : []),
       ],
     };
   }
@@ -59,10 +64,11 @@ export class NovelExportService {
 
   private async page(
     story: Story
-  ): Promise<{ file: File; missingPictures: string[] }> {
+  ): Promise<{ file: File; missingPictures: string[]; missingFonts: number }> {
     const references = picturesIn(story);
-    const [images, script] = await Promise.all([
+    const [images, fonts, script] = await Promise.all([
       this.pictures.dataUris(references),
+      this.fonts.embed(story),
       firstValueFrom(this.http.get(PLAYER_SCRIPT, { responseType: 'text' })),
     ]);
     const html = novelPage(
@@ -72,13 +78,14 @@ export class NovelExportService {
         strings: this.playerStrings(),
         images,
       },
-      script
+      { script, fonts: fonts.rules }
     );
     return {
       file: new File([html], `${slugify(story.title) || 'story'}.html`, {
         type: 'text/html',
       }),
       missingPictures: references.filter(r => !Object.hasOwn(images, r)),
+      missingFonts: fonts.missing,
     };
   }
 }

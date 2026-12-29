@@ -1,6 +1,13 @@
+export {
+  EXTENDED_RANGE,
+  fontFaceRule,
+  fontFamily,
+  fontStack,
+  needsExtendedLetters,
+} from './fonts';
 export { novelPage, type PageSetup } from './page';
 export { mountPlayer, type PlayerHandle } from './player';
-export { PLAYER_STYLES } from './styles';
+export { playerStyles } from './themes';
 export {
   type PlayerOptions,
   type PlayerStart,

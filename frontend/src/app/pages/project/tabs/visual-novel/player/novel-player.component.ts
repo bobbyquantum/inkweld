@@ -10,11 +10,13 @@ import {
 import { type Story, type StoryState } from '@inkweld/visual-novel';
 import { TranslocoService } from '@jsverse/transloco';
 import { NovelExportService } from '@services/visual-novel/novel-export.service';
+import { NovelFontsService } from '@services/visual-novel/novel-fonts.service';
 
 import {
   mountPlayer,
-  PLAYER_STYLES,
   type PlayerStart,
+  type PlayerStorage,
+  playerStyles,
 } from '../../../../../../vn-player';
 
 /**
@@ -30,6 +32,7 @@ import {
 export class NovelPlayerComponent {
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly export = inject(NovelExportService);
+  private readonly fonts = inject(NovelFontsService);
   private readonly transloco = inject(TranslocoService);
 
   readonly story = input.required<Story>();
@@ -39,7 +42,19 @@ export class NovelPlayerComponent {
   /** Change it to start again from the same place. */
   readonly run = input(0);
 
+  /** Stay where the reader is when the story changes, as with a new look. */
+  readonly keepPlace = input(false);
+
   readonly stateChange = output<StoryState>();
+
+  /** The reader's place, for as long as this preview is open. */
+  private readonly saved = new Map<string, string>();
+  private readonly storage: PlayerStorage = {
+    getItem: key => this.saved.get(key) ?? null,
+    setItem: (key, value) => void this.saved.set(key, value),
+    removeItem: key => void this.saved.delete(key),
+  };
+  private wasInStory = false;
 
   private readonly root =
     this.host.nativeElement.shadowRoot ??
@@ -47,20 +62,32 @@ export class NovelPlayerComponent {
 
   constructor() {
     const styles = document.createElement('style');
-    styles.textContent = PLAYER_STYLES;
     this.root.append(styles);
 
     effect(onCleanup => {
       this.run();
       const pictures = this.pictures();
-      const player = mountPlayer(this.root, this.story(), {
+      const story = this.story();
+      this.fonts.use(story.look);
+      styles.textContent = playerStyles(story.look.theme);
+      const focused = document.activeElement;
+      const player = mountPlayer(this.root, story, {
         strings: this.export.playerStrings(),
         lang: this.transloco.getActiveLang(),
         image: reference => pictures[reference] ?? '',
+        ...(this.keepPlace() && {
+          storage: this.storage,
+          resume: this.wasInStory,
+        }),
         startAt: this.startAt() ?? undefined,
         onState: state => this.stateChange.emit(state),
       });
-      onCleanup(() => player.destroy());
+      // A story takes the focus, but not from the setting that redrew it.
+      if (this.wasInStory && focused instanceof HTMLElement) focused.focus();
+      onCleanup(() => {
+        this.wasInStory = player.inStory;
+        player.destroy();
+      });
     });
   }
 }

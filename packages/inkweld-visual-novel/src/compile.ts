@@ -14,6 +14,7 @@ import {
   variablesIn,
   walkExpression,
 } from './expression';
+import { designOf } from './look';
 import {
   parseTarget,
   placeholdersIn,
@@ -98,7 +99,7 @@ export interface CompileInput {
 }
 
 /** Name colours for speakers without one, readable on both tones. */
-const CAST_COLORS = ['#e0a458', '#6fb1c7', '#c98bb9', '#8fb573', '#d9776a', '#9b94d9'];
+const CAST_COLORS = ['#2f7fd1', '#d6418a', '#2f9e5b', '#e07b1f', '#8357d1', '#c93a3a'];
 
 /** Anything in braces: a name, a label or just what the writer wrote. */
 const BRACES = /\{([^{}\n]+)\}/g;
@@ -695,7 +696,7 @@ export function compileNovel(input: CompileInput): CompiledNovel {
       subtitle: config.subtitle.trim(),
       author: config.author.trim(),
       cover: config.cover,
-      look: config.look,
+      look: designOf(config.look),
       variables,
       cast,
       protagonist,

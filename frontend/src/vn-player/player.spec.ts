@@ -1,7 +1,10 @@
 import {
-  createNovelConfig,
+  createNovelLook,
+  designOf,
+  isReadable,
   type NovelCastEntry,
   type NovelLayout,
+  type NovelLook,
   type Story,
   type StoryState,
 } from '@inkweld/visual-novel';
@@ -640,6 +643,22 @@ describe('the stage', () => {
     expect(stage()).toEqual({ left: undefined, right: undefined });
   });
 
+  it('leaves out a note that only names a face', () => {
+    const { story } = novel({ a: [say('Juno', 'Hm.', 'Smiling')] });
+    begin({
+      ...story,
+      cast: {
+        'name:juno': {
+          ...story.cast['name:juno'],
+          expressions: [{ name: 'smiling', image: 'juno-smile.png' }],
+        },
+      },
+    });
+    next();
+    expect(stage()['left']).toBe('juno-smile.png');
+    expect(name()).toBe('Juno');
+  });
+
   it('keeps to the side the author chose', () => {
     begin({
       ...story,
@@ -689,7 +708,7 @@ describe('the scrolling view', () => {
     },
     {
       protagonist: 'name:me',
-      look: { ...createNovelConfig().look, layout: 'scroll' },
+      look: { ...createNovelLook(), layout: 'scroll' },
     }
   );
   const page = () => root().querySelector<HTMLElement>('.vn-scroll')!;
@@ -833,7 +852,9 @@ describe('panels', () => {
       expect(words()).toBe('One');
       expect(press('Escape')).toBe(true);
       expect(find('novel-panel')).toBeUndefined();
-      expect(document.activeElement).toBe(get('novel-line'));
+      expect(document.activeElement).toBe(
+        root().querySelector('.vn-box__body')
+      );
     }
     expect(press('Escape')).toBe(false);
     press('ArrowRight');
@@ -1134,14 +1155,112 @@ describe('for every reader', () => {
     hidden.mockRestore();
   });
 
-  it.each([
-    ['#8b0000', '#fff'],
-    ['#e0a458', ''],
-  ])('keeps the words on %s readable', (accent, ink) => {
-    mount({ ...walk, look: { ...walk.look, accent } });
+  it('keeps words readable in the colours that an author picks', () => {
+    const look = { ...walk.look, accent: '#4a0d0d', pageColor: '#101010' };
+    mount({ ...walk, look });
     const { style } = root();
-    expect(style.getPropertyValue('--vn-on-accent')).toBe(ink);
-    expect(style.getPropertyValue('--vn-accent-lift') === '0%').toBe(!ink);
+    const property = (name: string) => style.getPropertyValue(`--vn-${name}`);
+    expect(property('on-accent')).toBe('#ffffff');
+    expect(property('page-ink')).toBe('#ffffff');
+    expect(isReadable(property('accent-on-page'), look.pageColor)).toBe(true);
+    expect(isReadable(property('accent-on-box'), look.boxColor)).toBe(true);
+    expect(property('text-font')).toContain('"vn-nunito"');
+  });
+
+  it('goes on from the saved place at once when asked to', () => {
+    const storage = reader();
+    begin(walk, { storage });
+    next();
+    const before = root().textContent;
+    mount(walk, { storage, resume: true });
+    expect(player!.inStory).toBe(true);
+    expect(root().textContent).toBe(before);
+    mount(walk, { storage: reader(), resume: true });
+    expect(player!.inStory).toBe(false);
+  });
+
+  describe('design', () => {
+    const lola = [
+      { name: 'Lola', side: 'left' },
+      { name: 'Finch', side: 'right' },
+    ].map(({ name, side }) => ({
+      key: `name:${name.toLowerCase()}`,
+      color: '',
+      side,
+      portrait: `media://${name}`,
+      expressions: [],
+    })) as NovelCastEntry[];
+    const design = (own: Partial<NovelLook>) =>
+      designOf({ ...createNovelLook(), ...own });
+    const { story } = novel(
+      { a: [say('Lola', 'Well?'), say('Finch', 'No.'), choice('Yes')] },
+      { cast: lola }
+    );
+
+    it('is on the player for its style sheet', () => {
+      mount({ ...story, look: design({ theme: 'horror', boxOpacity: 40 }) });
+      expect(root().dataset).toMatchObject({
+        theme: 'horror',
+        box: 'bottom',
+        choices: 'list',
+        effects: '',
+        sheer: '',
+      });
+      mount({ ...story, look: design({ theme: 'horror', effects: false }) });
+      expect(root().dataset).not.toHaveProperty('effects');
+      expect(root().dataset).not.toHaveProperty('sheer');
+    });
+
+    it('puts the box beside whoever speaks', () => {
+      begin({ ...story, look: design({ theme: 'noir' }) });
+      next();
+      expect(get('novel-line').dataset).toMatchObject({
+        speaker: 'left',
+        beside: 'right',
+      });
+      next();
+      expect(get('novel-line').dataset).toMatchObject({
+        speaker: 'right',
+        beside: 'left',
+      });
+    });
+
+    it('has the choices in the box or over the picture', () => {
+      const inBox = (choices: NovelLook['choices']) => {
+        begin({ ...story, look: design({ choices }) });
+        next();
+        next();
+        return get('novel-line').contains(get('novel-menu'));
+      };
+      expect(inBox('list')).toBe(true);
+      expect(inBox('row')).toBe(true);
+      expect(inBox('screen')).toBe(false);
+    });
+
+    it('can show a line at once, whatever the speed', () => {
+      const typing = (words: NovelLook['words']) => {
+        begin(
+          { ...story, look: design({ words }) },
+          { storage: reader({ speed: 'slow' }) }
+        );
+        next();
+        return root().classList.contains('is-typing');
+      };
+      expect(typing('typed')).toBe(true);
+      expect(typing('whole')).toBe(false);
+    });
+
+    it("marks the reader's own lines on the page", () => {
+      begin({
+        ...story,
+        protagonist: 'name:finch',
+        look: design({ theme: 'chat' }),
+      });
+      next();
+      next();
+      const own = [...root().querySelectorAll('.is-you')];
+      expect(own.map(entry => entry.textContent)).toEqual(['FinchNo.']);
+    });
   });
 
   it('scrolls to a picture again once it has its height', () => {

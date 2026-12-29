@@ -82,6 +82,8 @@ export interface PlayerOptions {
   image?: (reference: string) => string;
   storage?: PlayerStorage | null;
   startAt?: PlayerStart;
+  /** Go on from the place in `storage` at once, when there is one. */
+  resume?: boolean;
   /** Where key presses are listened to; the player itself by default. */
   keys?: Document | HTMLElement;
   /** Called with the story's state whenever something new is shown. */

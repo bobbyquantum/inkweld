@@ -51,8 +51,8 @@ instead of taking them apart.
 - **The player has no dependencies on Angular, Transloco or the app.** It gets
   its words, pictures and storage as options. It is bundled into every export,
   so mind its size. The designer mounts the same code in a shadow root.
-- **Exports load nothing.** Pictures are data URIs; there are no fonts, links
-  or requests. `e2e/local/visual-novel.spec.ts` opens one from disk.
+- **Exports load nothing.** Pictures and typefaces are data URIs; there are no
+  links or requests. `e2e/local/visual-novel.spec.ts` opens one from disk.
 - Unknown settings in saved data are dropped by `readNovelConfig`, which
   accepts anything. Add new settings with a default there.
 - `StoryState` is saved in the reader's browser. An older one has to stay
@@ -69,6 +69,24 @@ instead of taking them apart.
   variable is what conditions use and does not change when it is relabelled.
 - The node views run outside Angular. They ask `StoryViewHost` for words and
   pictures, and `refreshStoryBlocks` redraws them when the novel changes.
+
+## Looks
+
+A novel stores a `theme` and only what the author changed about it
+(`packages/inkweld-visual-novel/src/look.ts`; empty means "as in the theme").
+`designOf` puts the two together, and the player only sees the result.
+
+To add a theme:
+
+1. Add its id to `NOVEL_THEMES` and its design to `NOVEL_THEME_DESIGNS`.
+2. Write its stylesheet in `vn-player/themes/` and add it to `themes/index.ts`.
+   Take every color and font from the `--vn-` variables, so the author's own
+   choices still apply. Rules for those choices are in `LAYOUT_STYLES`, which
+   comes after the theme.
+3. Name it in `visualNovel.json` under `look.themes`.
+
+A typeface is a `@fontsource` package plus an entry in `NOVEL_FONTS`;
+`build-novel-player.ts` copies its files and an export holds only the ones used.
 
 ## The demo
 

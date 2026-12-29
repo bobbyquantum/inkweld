@@ -20,6 +20,7 @@
   "export": {
     "withoutText": "These chapters are not in it, because their text isn’t on this device: {{chapters}}.",
     "withoutPictures": "Pictures that could not be loaded: {{count}}.",
+    "withoutFonts": "Some of its lettering could not be loaded, so readers see their own typeface instead.",
     "offline": "The newest text could not be fetched, so the chapters are as they are on this device.",
     "kept": "A copy is kept under Publishing.",
     "failed": "The story could not be exported. Try again."
@@ -141,28 +142,61 @@
     "cover": "Picture on the title screen",
     "chooseCover": "Choose a picture",
     "clearCover": "No picture",
-    "layout": "How it is read",
-    "layouts": {
-      "stage": "Stage",
-      "scroll": "Page"
+    "theme": "Theme",
+    "themes": {
+      "plain": "Plain",
+      "classic": "Classic",
+      "fantasy": "Fantasy",
+      "horror": "Horror",
+      "cyberpunk": "Cyberpunk",
+      "noir": "Noir",
+      "pixel": "Pixel",
+      "comic": "Comic",
+      "chat": "Phone chat"
     },
+    "reset": "Back to the theme",
+    "colors": "Colours",
+    "colorOf": {
+      "accent": "Accent",
+      "second": "Second accent",
+      "boxColor": "Text box",
+      "textColor": "Words",
+      "pageColor": "Background"
+    },
+    "boxOpacity": "How solid the text box is: {{percent}}%",
+    "hardToRead": "Words in this box may be hard to read.",
+    "textFont": "Lettering of the words",
+    "titleFont": "Lettering of titles and names",
+    "layout": "How it is read",
     "layoutHints": {
       "stage": "One line at a time, with the speakers over a backdrop.",
       "scroll": "The conversation stays on the page as it grows."
     },
     "layoutHint": "Readers can switch while they play.",
-    "tone": "Tone",
-    "tones": {
-      "dark": "Dark",
-      "light": "Light"
+    "boxPosition": "Where the text box stands",
+    "choices": "Where the choices are",
+    "words": "How words appear",
+    "optionsOf": {
+      "layout": {
+        "stage": "Stage",
+        "scroll": "Page"
+      },
+      "boxPosition": {
+        "bottom": "Below",
+        "top": "Above",
+        "side": "Beside the speaker"
+      },
+      "choices": {
+        "list": "In a list",
+        "row": "In a row",
+        "screen": "Over the picture"
+      },
+      "words": {
+        "typed": "Letter by letter",
+        "whole": "All at once"
+      }
     },
-    "font": "Lettering",
-    "fonts": {
-      "serif": "Serif",
-      "sans": "Sans serif",
-      "mono": "Typewriter"
-    },
-    "accent": "Accent colour",
+    "effects": "Patterns and movement of the theme",
     "preview": "Preview"
   },
   "play": {

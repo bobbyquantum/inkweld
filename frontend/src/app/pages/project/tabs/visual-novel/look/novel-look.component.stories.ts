@@ -23,6 +23,20 @@ export const Demo: Story = {
   },
 };
 
+/** Another theme, and the author's own settings on top of it. */
+export const OwnSettings: Story = {
+  decorators: novelView(),
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(await canvas.findByTestId('novel-theme-noir'));
+    await userEvent.click(canvas.getByTestId('novel-boxPosition-top'));
+    await userEvent.selectOptions(
+      canvas.getByTestId('novel-textFont'),
+      'courier-prime'
+    );
+    await expect(canvas.getByTestId('novel-look-reset')).toBeVisible();
+  },
+};
+
 /** The settings on a phone. */
 export const Phone: Story = {
   ...Demo,

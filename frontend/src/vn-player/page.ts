@@ -2,9 +2,9 @@
  * The self-contained page a novel is exported as: story, pictures, styles
  * and player in one HTML file that works from a disk, without a network.
  */
-import { type Story } from '@inkweld/visual-novel';
+import { inkOn, type Story } from '@inkweld/visual-novel';
 
-import { PLAYER_STYLES } from './styles';
+import { playerStyles } from './themes';
 import { type PlayerStrings } from './types';
 
 /** Ids of the data the player's entry point reads. */
@@ -34,11 +34,18 @@ function embeddable(value: unknown): string {
     .replaceAll('\u2029', String.raw`\u2029`);
 }
 
-/** `script` is the bundled player, see `scripts/build-novel-player.ts`. */
+/** What the page brings along, see `scripts/build-novel-player.ts`. */
+export interface PageParts {
+  /** The bundled player. */
+  script: string;
+  /** `@font-face` rules with the typefaces of the story's design in them. */
+  fonts: string;
+}
+
 export function novelPage(
   story: Story,
   setup: PageSetup,
-  script: string
+  { script, fonts }: PageParts
 ): string {
   const author = story.author
     ? `\n<meta name="author" content="${escapeHtml(story.author)}">`
@@ -46,7 +53,8 @@ export function novelPage(
   const description = story.subtitle
     ? `\n<meta name="description" content="${escapeHtml(story.subtitle)}">`
     : '';
-  const dark = story.look.tone === 'dark';
+  const { pageColor, theme } = story.look;
+  const ink = inkOn(pageColor);
   // A script element ends at the first closing tag, even inside a string.
   const safeScript = script.replaceAll(/<\/(script)/gi, String.raw`<\/$1`);
   return `<!doctype html>
@@ -55,17 +63,18 @@ export function novelPage(
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="generator" content="Inkweld">${author}${description}
-<meta name="theme-color" content="${dark ? '#12100f' : '#f6f1e8'}">
+<meta name="theme-color" content="${pageColor}">
 <title>${escapeHtml(story.title)}</title>
 <style>
-html, body { color-scheme: ${dark ? 'dark' : 'light'}; height: 100%; margin: 0; background: ${dark ? '#12100f' : '#f6f1e8'}; }
+html, body { height: 100%; margin: 0; background: ${pageColor}; }
 #novel { height: 100vh; height: 100dvh; }
-${PLAYER_STYLES}</style>
+${fonts}
+${playerStyles(theme)}</style>
 </head>
 <body>
 <div id="novel"></div>
 <noscript>
-<style>#novel { display: none; } p { margin: 3em auto; padding: 0 1.5em; max-width: 34em; color: ${dark ? '#f3ece2' : '#2a2420'}; font: 1.1em/1.6 Georgia, serif; }</style>
+<style>#novel { display: none; } p { margin: 3em auto; padding: 0 1.5em; max-width: 34em; color: ${ink}; font: 1.1em/1.5 system-ui, sans-serif; }</style>
 <p><strong>${escapeHtml(story.title)}</strong></p>
 <p>${escapeHtml(setup.strings.needsBrowser)}</p>
 </noscript>

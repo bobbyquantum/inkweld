@@ -7,7 +7,9 @@
  * and agents carry it without knowing about it. Everything read from it goes
  * through {@link readNovelConfig}, because any of those can have written it.
  */
+import { isHexColor } from './color';
 import { isVariableName, type StoryValue } from './expression';
+import { createNovelLook, type NovelLook, readNovelLook } from './look';
 
 /** Element type of a visual novel in the project tree. */
 export const VISUAL_NOVEL_ELEMENT_TYPE = 'VISUAL_NOVEL';
@@ -55,24 +57,6 @@ export interface NovelCastEntry {
   expressions: NovelExpression[];
 }
 
-export const NOVEL_LAYOUTS = ['stage', 'scroll'] as const;
-/** `stage` shows one line at a time over a backdrop; `scroll` keeps them all. */
-export type NovelLayout = (typeof NOVEL_LAYOUTS)[number];
-
-export const NOVEL_TONES = ['dark', 'light'] as const;
-export type NovelTone = (typeof NOVEL_TONES)[number];
-
-export const NOVEL_FONTS = ['serif', 'sans', 'mono'] as const;
-export type NovelFont = (typeof NOVEL_FONTS)[number];
-
-export interface NovelLook {
-  layout: NovelLayout;
-  tone: NovelTone;
-  font: NovelFont;
-  /** `#rrggbb` */
-  accent: string;
-}
-
 export interface NovelConfig {
   version: number;
   /** Empty uses the element's name. */
@@ -90,8 +74,6 @@ export interface NovelConfig {
   look: NovelLook;
 }
 
-export const DEFAULT_ACCENT = '#d98f4e';
-
 export function createNovelConfig(): NovelConfig {
   return {
     version: NOVEL_CONFIG_VERSION,
@@ -103,12 +85,7 @@ export function createNovelConfig(): NovelConfig {
     variables: [],
     cast: [],
     protagonist: '',
-    look: {
-      layout: 'stage',
-      tone: 'dark',
-      font: 'serif',
-      accent: DEFAULT_ACCENT,
-    },
+    look: createNovelLook(),
   };
 }
 
@@ -133,10 +110,6 @@ function oneOf<T extends string>(value: unknown, options: readonly T[], fallback
 
 function records(value: unknown): Raw[] {
   return Array.isArray(value) ? value.filter(isRecord) : [];
-}
-
-export function isHexColor(value: unknown): value is string {
-  return typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value);
 }
 
 /**
@@ -194,16 +167,6 @@ function readCastEntry(raw: Raw): NovelCastEntry {
   };
 }
 
-function readLook(value: unknown): NovelLook {
-  const raw = isRecord(value) ? value : {};
-  return {
-    layout: oneOf(raw['layout'], NOVEL_LAYOUTS, 'stage'),
-    tone: oneOf(raw['tone'], NOVEL_TONES, 'dark'),
-    font: oneOf(raw['font'], NOVEL_FONTS, 'serif'),
-    accent: isHexColor(raw['accent']) ? raw['accent'] : DEFAULT_ACCENT,
-  };
-}
-
 /** Build a complete config from anything, keeping only what is valid. */
 export function normalizeNovelConfig(value: unknown): NovelConfig {
   const raw = isRecord(value) ? value : {};
@@ -218,7 +181,7 @@ export function normalizeNovelConfig(value: unknown): NovelConfig {
     variables: uniqueBy(records(raw['variables']).map(readVariable), (v) => v.name),
     cast: uniqueBy(records(raw['cast']).map(readCastEntry), (c) => c.key),
     protagonist: text(raw['protagonist']),
-    look: readLook(raw['look']),
+    look: readNovelLook(isRecord(raw['look']) ? raw['look'] : {}),
   };
 }
 
