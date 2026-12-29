@@ -334,11 +334,8 @@ export class CloudSyncEngineService {
         // The folder may still be that of a deleted project with this address
         const failures = new Map(this.failures());
         failures.delete(projectKey);
-        const deletions = await this.applyLocalTombstones(
-          this.store,
-          failures,
-          projectKey
-        );
+        const deletions = await this.listLocalDeletions(projectKey);
+        await this.applyLocalDeletions(this.store, deletions, failures);
         if (isLeftOut(failures, projectKey)) {
           this.markSynced(failures);
           return { ...notDone, failures: failures.get(projectKey) ?? [] };
@@ -569,7 +566,8 @@ export class CloudSyncEngineService {
     const known = new Set(
       this.localProjects.projects().map(p => projectKeyOf(p.username, p.slug))
     );
-    const deletions = await this.applyLocalTombstones(store, failures);
+    const deletions = await this.listLocalDeletions();
+    await this.applyLocalDeletions(store, deletions, failures);
     const listing = await store.list(CLOUD_PROJECTS_ROOT, { recursive: true });
     const files = this.mirror.indexFiles(listing);
 
@@ -599,27 +597,15 @@ export class CloudSyncEngineService {
   }
 
   /**
-   * Local deletions become remote tombstones and the remote folders go.
+   * What was deleted on this device, as entries of the manifest.
    *
-   * The manifest comes first and the local record goes last. However early a
-   * sync is cut short, the project then either still counts as deleted here,
-   * and the next sync repeats all of it, or it is gone for every device.
-   *
-   * On a full storage the manifest can't be written before something is
-   * deleted. Then the files go first, and the end of the pass writes it.
-   *
-   * @param failures - Gets the new projects whose folder still has the files of
-   *   a deleted one, which would get into the new one
    * @param onlyKey - Leave the deletions of other projects to a full pass
-   * @returns the entries of these deletions in the manifest
    */
-  private async applyLocalTombstones(
-    store: RemoteStore,
-    failures: Map<string, readonly SyncFailure[]>,
+  private async listLocalDeletions(
     onlyKey?: string
   ): Promise<CloudManifestProject[]> {
     const tombstones = await this.projectSync.getAllTombstones();
-    const deletions = tombstones.flatMap(({ projectKey, deletedAt }) => {
+    return tombstones.flatMap(({ projectKey, deletedAt }) => {
       const parts = splitProjectKey(projectKey);
       return parts && projectKey === (onlyKey ?? projectKey)
         ? [
@@ -634,7 +620,27 @@ export class CloudSyncEngineService {
           ]
         : [];
     });
-    if (deletions.length === 0) return deletions;
+  }
+
+  /**
+   * Local deletions become remote tombstones and the remote folders go.
+   *
+   * The manifest comes first and the local record goes last. However early a
+   * sync is cut short, the project then either still counts as deleted here,
+   * and the next sync repeats all of it, or it is gone for every device.
+   *
+   * On a full storage the manifest can't be written before something is
+   * deleted. Then the files go first, and the end of the pass writes it.
+   *
+   * @param failures - Gets the new projects whose folder still has the files of
+   *   a deleted one, which would get into the new one
+   */
+  private async applyLocalDeletions(
+    store: RemoteStore,
+    deletions: readonly CloudManifestProject[],
+    failures: Map<string, readonly SyncFailure[]>
+  ): Promise<void> {
+    if (deletions.length === 0) return;
 
     let manifest = withDeletions(
       await this.readRemoteManifest(store),
@@ -675,7 +681,6 @@ export class CloudSyncEngineService {
       // The next sync tries again to do what is left
       if (!failure && !refusal) await this.projectSync.removeTombstone(key);
     });
-    return deletions;
   }
 
   /**
