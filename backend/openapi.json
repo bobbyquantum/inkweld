@@ -5281,8 +5281,7 @@
           }
         },
         "required": [
-          "grant_type",
-          "client_id"
+          "grant_type"
         ]
       },
       "PublicOAuthSession": {

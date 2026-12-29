@@ -14,7 +14,7 @@ export interface TokenRequest {
   redirectUri?: string;
   codeVerifier?: string;
   refreshToken?: string;
-  clientId: string;
+  clientId?: string;
   clientSecret?: string;
 }
 export enum TokenRequestGrantType {

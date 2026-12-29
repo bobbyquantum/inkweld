@@ -43,6 +43,9 @@ export const authGuard: CanActivateFn = async (
   // Check if app is configured first
   const isConfigured = setupService.checkConfiguration();
   if (!isConfigured) {
+    // Whoever sets up a server and signs in goes on to the page they opened,
+    // such as an application's request for access
+    if (state.url && state.url !== '/') saveReturnUrl(state.url);
     return router.createUrlTree(['/setup']);
   }
 

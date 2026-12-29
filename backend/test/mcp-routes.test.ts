@@ -200,6 +200,21 @@ describe('MCP stateless endpoint (2026-07-28)', () => {
     expect(json.result?.supportedVersions).toContain(VERSION);
   });
 
+  it('says how long every list and resource may be kept, as clients of this version require', async () => {
+    async function read(method: string, uri?: string): Promise<Record<string, unknown>> {
+      const res = await postMcp(rpcBody(method, uri ? { uri } : {}), standardHeaders(method, uri));
+      const { result = {} } = (await res.json()) as { result?: Record<string, unknown> };
+      expect([method, result.ttlMs, result.cacheScope]).toEqual([method, 0, 'private']);
+      return result;
+    }
+
+    expect((await read('tools/list')).tools).not.toBeEmpty();
+    await read('resources/templates/list');
+    await read('prompts/list');
+    const [project] = (await read('resources/list')).resources as Array<{ uri: string }>;
+    expect((await read('resources/read', project.uri)).contents).not.toBeEmpty();
+  });
+
   it('returns 403 when MCP is disabled via MCP_ENABLED', async () => {
     await configService.set(db, 'MCP_ENABLED', 'false');
     try {

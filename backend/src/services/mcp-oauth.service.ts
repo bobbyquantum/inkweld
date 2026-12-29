@@ -169,6 +169,8 @@ class McpOAuthService {
       policyUri?: string;
       tosUri?: string;
       clientType?: 'public' | 'confidential';
+      /** The method the client asked for; the token endpoint takes either. */
+      tokenEndpointAuthMethod?: ClientRegistrationResult['tokenEndpointAuthMethod'];
     }
   ): Promise<ClientRegistrationResult> {
     await this.enforceDynamicClientCap(db);
@@ -214,7 +216,9 @@ class McpOAuthService {
       clientSecretExpiresAt: 0, // Never expires
       clientName: data.clientName,
       redirectUris: data.redirectUris,
-      tokenEndpointAuthMethod: isConfidential ? 'client_secret_basic' : 'none',
+      tokenEndpointAuthMethod: isConfidential
+        ? (data.tokenEndpointAuthMethod ?? 'client_secret_basic')
+        : 'none',
     };
 
     // Only include URIs if they were actually provided (not empty/null)
