@@ -1,7 +1,8 @@
 import { inject, Injectable, InjectionToken } from '@angular/core';
 
-import type { typesetWithAppFiles } from './typst-app-files';
-import type { TypesetAnswer, TypesetRequest } from './typst-requests';
+import type { TypesetRequest, typesetWithAppFiles } from './typst-app-files';
+import type { BookOfPages, PagesRequest } from './typst-pages';
+import { askWorker } from './typst-requests';
 import {
   MAX_PDF_PAGES,
   type TypesetBook,
@@ -10,11 +11,13 @@ import {
   type TypstFormat,
 } from './typst-typesetter';
 
-/** Where a book can be set. */
+/** Where a book can be set, and its pages drawn. */
 export interface TypesettingPlaces {
-  /** Starts a worker for one book. */
+  /** Starts a worker that sets one book. */
   startWorker(): Worker;
-  /** Sets it in the page, which stands still in the meantime. */
+  /** Starts one that draws the pages of a book. */
+  startDrawing(): Worker;
+  /** Sets a book in the page, which stands still in the meantime. */
   typesetHere: typeof typesetWithAppFiles;
 }
 
@@ -28,13 +31,25 @@ export const TYPESETTING_PLACES = new InjectionToken<TypesettingPlaces>(
         new Worker(new URL('./typst.worker', import.meta.url), {
           type: 'module',
         }),
-      typesetHere: async (book, format, appUrl) => {
+      startDrawing: () =>
+        new Worker(new URL('./typst-pages.worker', import.meta.url), {
+          type: 'module',
+        }),
+      typesetHere: async request => {
         const app = await import('./typst-app-files');
-        return app.typesetWithAppFiles(book, format, appUrl);
+        return app.typesetWithAppFiles(request);
       },
     }),
   }
 );
+
+/** A book that is open to be looked at. */
+export interface OpenBook extends BookOfPages {
+  /** Draws a page as SVG. The first one is 0. */
+  draw(page: number): Promise<string>;
+  /** Frees the memory. Nothing can be drawn any more, what is asked for is refused. */
+  close(): void;
+}
 
 /**
  * Typesets books beside the page, so that the page can be used in the meantime.
@@ -51,16 +66,6 @@ export class TypstService {
    * @param signal Stops the work. The promise is then rejected with its reason.
    * @throws TypesettingError if there is no book.
    */
-  typeset(
-    book: TypstBook,
-    format: 'pdf',
-    signal: AbortSignal
-  ): Promise<TypesetBook<Uint8Array>>;
-  typeset(
-    book: TypstBook,
-    format: 'svg',
-    signal: AbortSignal
-  ): Promise<TypesetBook<string>>;
   async typeset(
     book: TypstBook,
     format: TypstFormat,
@@ -72,7 +77,7 @@ export class TypstService {
     } catch (error) {
       if (!fitsInThePage(error)) throw error;
     }
-    const result = await this.places.typesetHere(book, format, request.appUrl);
+    const result = await this.places.typesetHere(request);
     signal.throwIfAborted();
     return result;
   }
@@ -84,23 +89,40 @@ export class TypstService {
     signal.throwIfAborted();
     const worker = this.places.startWorker();
     try {
-      return await new Promise<TypesetBook>((resolve, reject) => {
-        worker.onmessage = ({ data }: MessageEvent<TypesetAnswer>) => {
-          if ('result' in data) resolve(data.result);
-          else {
-            reject(
-              new TypesettingError(data.failure, data.message, data.pages)
-            );
-          }
-        };
-        worker.onerror = ({ message }) => {
-          reject(new TypesettingError('engine', message));
-        };
-        signal.addEventListener('abort', () => reject(signal.reason as Error));
-        worker.postMessage(request);
-      });
+      return await askWorker(worker, request, signal);
     } finally {
       worker.terminate();
+    }
+  }
+
+  /**
+   * Typesets a book to look at. The drawings of all its pages together would
+   * need gigabytes, so each one is made when it is asked for. The worker that
+   * does it needs far less memory than the one that sets the book, and stays
+   * until the book is closed.
+   *
+   * @param signal Stops the work. The promise is then rejected with its reason.
+   * @throws TypesettingError if there is no book.
+   */
+  async open(book: TypstBook, signal: AbortSignal): Promise<OpenBook> {
+    const { content: file } = await this.typeset(book, 'pages', signal);
+    const worker = this.places.startDrawing();
+    const closed = new AbortController();
+    const close = () => {
+      closed.abort();
+      worker.terminate();
+    };
+    try {
+      const request: PagesRequest = { file, appUrl: document.baseURI };
+      const pages = await askWorker<BookOfPages>(worker, request, signal, file);
+      return {
+        ...pages,
+        draw: page => askWorker(worker, { page }, closed.signal),
+        close,
+      };
+    } catch (error) {
+      close();
+      throw error;
     }
   }
 }

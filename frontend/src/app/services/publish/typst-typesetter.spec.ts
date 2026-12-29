@@ -74,7 +74,7 @@ describe('typesetBook', () => {
       has: file => (file === 'lato-700-italic.ttf' ? LATIN : EUROPEAN),
     });
 
-    const { missingSigns } = await typesetBook(BOOK, 'svg', tools);
+    const { missingSigns } = await typesetBook(BOOK, 'pages', tools);
 
     expect(missingSigns).toEqual([]);
     expect(engine.typeset.mock.calls[0][0]).toContain('"Lato": "Carlito"');

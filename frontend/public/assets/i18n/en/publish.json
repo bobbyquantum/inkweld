@@ -160,6 +160,9 @@
     "upToDate": "Preview is up to date",
     "pageCount": "{{count}} pages",
     "pageCountOne": "1 page",
+    "page": "Page {{page}}",
+    "goToPage": "Go to page {{page}}",
+    "pageFailed": "Page {{page}} couldn't be drawn.",
     "noteEpub": "EPUB readers apply their own fonts and page sizes; this preview shows the content as a single flowing page.",
     "noteSite": "The website export produces one page per chapter. This preview shows the same content as a single page."
   },

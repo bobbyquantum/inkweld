@@ -6,8 +6,11 @@ import {
   type LoadFamily,
 } from './typst-fonts';
 
-/** What a book becomes: a PDF file, or a drawing of all its pages. */
-export type TypstFormat = 'pdf' | 'svg';
+/**
+ * What a book becomes: a PDF file, or a file of its pages, from which
+ * `typst-pages.ts` draws them one by one.
+ */
+export type TypstFormat = 'pdf' | 'pages';
 
 /** A book as Typst markup: its rules and functions, then its text. */
 export interface TypstBook extends BookText {
@@ -15,8 +18,8 @@ export interface TypstBook extends BookText {
   pictures: ReadonlyMap<string, Uint8Array>;
 }
 
-export interface TypesetBook<Content = Uint8Array | string> {
-  content: Content;
+export interface TypesetBook {
+  content: Uint8Array;
   /** Families that could not be loaded, or not completely. */
   missingFonts: string[];
   /** Signs that no font has. They are printed as empty boxes. */
@@ -63,7 +66,7 @@ export interface TypstEngine {
    */
   addFont(file: Uint8Array): Promise<readonly number[] | null>;
   addPicture(path: string, file: Uint8Array): void;
-  typeset(markup: string, format: TypstFormat): Promise<Uint8Array | string>;
+  typeset(markup: string, format: TypstFormat): Promise<Uint8Array>;
 }
 
 export interface TypesetterTools {

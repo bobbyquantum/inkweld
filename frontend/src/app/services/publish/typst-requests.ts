@@ -1,55 +1,77 @@
-import type { typesetWithAppFiles } from './typst-app-files';
-import {
-  type TypesetBook,
-  TypesettingError,
-  type TypesettingFailure,
-  type TypstBook,
-  type TypstFormat,
-} from './typst-typesetter';
+import { TypesettingError, type TypesettingFailure } from './typst-typesetter';
 
-/** What the page asks of the worker that sets a book. */
-export interface TypesetRequest {
-  book: TypstBook;
-  format: TypstFormat;
-  /** The address of the app, to which those of its files are relative. */
-  appUrl: string;
-}
-
-/** What it gets back. An error loses its own fields on the way, so they are sent apart. */
-export type TypesetAnswer =
-  | { result: TypesetBook }
+/** An error loses its own fields on the way, so they are sent apart. */
+type Answer<Result> =
+  | { result: Result }
   | { failure: TypesettingFailure; message: string; pages?: number };
 
-/** The worker's side of the connection between the two. */
-interface Connection {
-  onmessage: ((event: MessageEvent<TypesetRequest>) => unknown) | null;
-  postMessage(
-    message: TypesetAnswer,
-    options: { transfer: Transferable[] }
-  ): void;
+/** The worker's side of the connection to the page. */
+interface Connection<Request> {
+  onmessage: ((event: MessageEvent<Request>) => unknown) | null;
 }
 
-/** Answers what `TypstService` asks. */
-export function answerRequests(
-  connection: Connection,
-  typeset: typeof typesetWithAppFiles
-): void {
-  connection.onmessage = async ({ data }) => {
-    const message = await answer(data, typeset);
-    const content = 'result' in message ? message.result.content : '';
-    connection.postMessage(message, {
-      // A file goes over to the page without being copied.
-      transfer: typeof content === 'string' ? [] : [content.buffer],
+/**
+ * Has a worker of `TypstService` do something. Every request brings a channel
+ * of its own, on which the answer comes back.
+ *
+ * @param signal Stops the waiting. The promise is then rejected with its reason.
+ * @param file A file in the request. It goes over without being copied.
+ * @throws TypesettingError if the worker can't do it, or breaks down.
+ */
+export async function askWorker<Result>(
+  worker: Worker,
+  request: object,
+  signal: AbortSignal,
+  file?: Uint8Array
+): Promise<Result> {
+  signal.throwIfAborted();
+  const { port1: here, port2: there } = new MessageChannel();
+  const over = new AbortController();
+  try {
+    const answer = await new Promise<Answer<Result>>((resolve, reject) => {
+      here.onmessage = ({ data }: MessageEvent<Answer<Result>>) =>
+        resolve(data);
+      worker.addEventListener(
+        'error',
+        ({ message }) => reject(new TypesettingError('engine', message)),
+        { signal: over.signal }
+      );
+      signal.addEventListener('abort', () => reject(signal.reason as Error), {
+        signal: over.signal,
+      });
+      worker.postMessage(request, file ? [there, file.buffer] : [there]);
     });
+    if ('result' in answer) return answer.result;
+    throw new TypesettingError(answer.failure, answer.message, answer.pages);
+  } finally {
+    over.abort();
+    here.close();
+  }
+}
+
+/**
+ * Answers the requests of the page, in the worker.
+ *
+ * @param fileIn The file in a result, which goes over without being copied.
+ */
+export function answerRequests<Request, Result>(
+  connection: Connection<Request>,
+  work: (request: Request) => Promise<Result>,
+  fileIn: (result: Result) => Uint8Array | null = () => null
+): void {
+  connection.onmessage = async ({ data, ports: [there] }) => {
+    const answer = await answerTo(data, work);
+    const file = 'result' in answer ? fileIn(answer.result) : null;
+    there.postMessage(answer, file ? [file.buffer] : []);
   };
 }
 
-async function answer(
-  { book, format, appUrl }: TypesetRequest,
-  typeset: typeof typesetWithAppFiles
-): Promise<TypesetAnswer> {
+async function answerTo<Request, Result>(
+  request: Request,
+  work: (request: Request) => Promise<Result>
+): Promise<Answer<Result>> {
   try {
-    return { result: await typeset(book, format, appUrl) };
+    return { result: await work(request) };
   } catch (error) {
     if (!(error instanceof TypesettingError)) {
       return { failure: 'engine', message: String(error) };

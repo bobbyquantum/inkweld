@@ -5,6 +5,7 @@ import {
 } from '@models/publish-plan';
 import { getPublishStylePreset } from '@models/publish-style-presets';
 import { HtmlGeneratorService } from '@services/publish/html-generator.service';
+import { PdfGeneratorService } from '@services/publish/pdf-generator.service';
 import {
   componentWrapperDecorator,
   type Meta,
@@ -14,6 +15,7 @@ import {
 import { expect } from 'storybook/test';
 
 import { storyApp } from '../../../testing/stories/story-app';
+import { storyBook } from '../../../testing/stories/story-book';
 import { PublishPreviewComponent } from './publish-preview.component';
 
 /** The first two chapters of the demo novel. */
@@ -74,6 +76,29 @@ export const WebPage: Story = {
   play: async ({ canvas }) => {
     await expect(
       await canvas.findByTestId('html-preview-content', {}, SLOW)
+    ).toBeVisible();
+  },
+};
+
+/** The pages of a PDF. */
+export const Pdf: Story = {
+  decorators: [
+    storyApp({ project: 'novel-demo' }),
+    moduleMetadata({
+      providers: [
+        {
+          provide: PdfGeneratorService,
+          useValue: {
+            openPreview: () => Promise.resolve(storyBook()),
+          } satisfies Pick<PdfGeneratorService, 'openPreview'>,
+        },
+      ],
+    }),
+  ],
+  args: { plan: plan(PublishFormat.PDF_SIMPLE) },
+  play: async ({ canvas }) => {
+    await expect(
+      await canvas.findByText('Chapter 1 … 2', {}, SLOW)
     ).toBeVisible();
   },
 };

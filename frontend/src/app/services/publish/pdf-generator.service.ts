@@ -57,7 +57,7 @@ import {
   typesetPlan,
   typographyLanguageFor,
 } from './typography';
-import { TypstService } from './typst.service';
+import { type OpenBook, TypstService } from './typst.service';
 import { typstDocument } from './typst-document';
 import { typstPicture } from './typst-picture';
 import { numberOr, typstColor } from './typst-style';
@@ -1062,22 +1062,20 @@ export class PdfGeneratorService {
   }
 
   /**
-   * Render a preview of the plan as inline SVG. Returns an SVG markup string
-   * suitable for direct DOM injection.
+   * Sets the book to look at it. It has to be closed afterwards.
    *
    * @param signal Stops the work. The promise is then rejected with its reason.
    */
-  async renderSvgPreview(
+  async openPreview(
     sourcePlan: PublishPlan,
     signal: AbortSignal
-  ): Promise<string> {
+  ): Promise<OpenBook> {
     const plan = typesetPlan(sourcePlan);
     // The progress belongs to the file that may be generated at the same time.
     const ctx = this.createContext(plan, signal, () => undefined);
     try {
       await this.processContent(plan, ctx);
-      const book = this.bookOf(plan, ctx);
-      return (await this.typst.typeset(book, 'svg', signal)).content;
+      return await this.typst.open(this.bookOf(plan, ctx), signal);
     } catch (error) {
       signal.throwIfAborted();
       throw new Error(this.explain(error), { cause: error });

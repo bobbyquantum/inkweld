@@ -9,8 +9,13 @@ import {
   vi,
 } from 'vitest';
 
-import { TYPESETTING_PLACES, TypstService } from './typst.service';
-import type { typesetWithAppFiles } from './typst-app-files';
+import {
+  TYPESETTING_PLACES,
+  type TypesettingPlaces,
+  TypstService,
+} from './typst.service';
+import type { TypesetRequest, typesetWithAppFiles } from './typst-app-files';
+import type { BookOfPages, PagesRequest } from './typst-pages';
 import { answerRequests } from './typst-requests';
 import {
   type TypesetBook,
@@ -25,14 +30,18 @@ const BOOK: TypstBook = {
   pictures: new Map([['/cover', new Uint8Array([1, 2])]]),
 };
 
-const typeset = (content: string | Uint8Array): TypesetBook => ({
-  content,
+const typeset = (...content: number[]): TypesetBook => ({
+  content: new Uint8Array(content),
   missingFonts: ['Lato'],
   missingSigns: ['⎺'],
 });
 
-/** A book as it can be compared: an array from a worker is of another class. */
-const plain = ({ pictures, ...text }: TypstBook) => ({
+/** What was asked, to compare it: an array in a worker is of another class. */
+const plain = ({
+  book: { pictures, ...text },
+  ...request
+}: TypesetRequest) => ({
+  ...request,
   ...text,
   pictures: Array.from(pictures, ([path, file]) => [path, ...file]),
 });
@@ -40,15 +49,16 @@ const plain = ({ pictures, ...text }: TypstBook) => ({
 describe('TypstService', () => {
   let inWorker: Mock<typeof typesetWithAppFiles>;
   let inPage: Mock<typeof typesetWithAppFiles>;
+  let drawing: Mock<(request: PagesRequest) => Promise<BookOfPages | string>>;
   let service: TypstService;
   let workers: Worker[];
 
   /** A worker without a thread of its own, behind a real connection. */
-  function startWorker(): Worker {
+  function start(answer: (connection: MessagePort) => void): Worker {
     const { port1, port2 } = new MessageChannel();
-    answerRequests(port2, inWorker);
-    const worker = Object.assign(port1, {
-      onerror: null,
+    answer(port2);
+    const worker = Object.assign(new EventTarget(), {
+      postMessage: vi.fn(port1.postMessage.bind(port1)),
       terminate: vi.fn(() => port1.close()),
     }) as unknown as Worker;
     workers.push(worker);
@@ -56,15 +66,23 @@ describe('TypstService', () => {
   }
 
   beforeEach(() => {
-    // Without another word from a test, a book takes for ever.
+    // Without another word from a test, everything takes for ever.
     inWorker = vi.fn(() => new Promise(() => undefined));
     inPage = vi.fn();
+    drawing = vi.fn(() => new Promise(() => undefined));
     workers = [];
     TestBed.configureTestingModule({
       providers: [
         {
           provide: TYPESETTING_PLACES,
-          useValue: { startWorker, typesetHere: inPage },
+          useValue: {
+            startWorker: () =>
+              start(to =>
+                answerRequests(to, inWorker, ({ content }) => content)
+              ),
+            startDrawing: () => start(to => answerRequests(to, drawing)),
+            typesetHere: inPage,
+          } satisfies TypesettingPlaces,
         },
       ],
     });
@@ -76,24 +94,23 @@ describe('TypstService', () => {
   });
 
   it('has a book set by a worker of its own', async () => {
-    const file = new Uint8Array([37, 80]);
-    inWorker.mockResolvedValueOnce(typeset(file));
-    inWorker.mockResolvedValueOnce(typeset('<svg/>'));
+    const result = typeset(37, 80);
+    inWorker.mockResolvedValueOnce(result);
+    inWorker.mockResolvedValueOnce(typeset(1));
     const { signal } = new AbortController();
 
     const { content, ...rest } = await service.typeset(BOOK, 'pdf', signal);
-    const drawing = await service.typeset(BOOK, 'svg', signal);
+    const pages = await service.typeset(BOOK, 'pages', signal);
 
     expect([...content]).toEqual([37, 80]);
     // It has moved to the page. A copy of a large book would need twice the room.
-    expect(file).toHaveLength(0);
+    expect(result.content).toHaveLength(0);
     expect(rest).toEqual({ missingFonts: ['Lato'], missingSigns: ['⎺'] });
-    expect(drawing).toEqual(typeset('<svg/>'));
-    expect(
-      inWorker.mock.calls.map(([book, ...more]) => [plain(book), ...more])
-    ).toEqual([
-      [plain(BOOK), 'pdf', document.baseURI],
-      [plain(BOOK), 'svg', document.baseURI],
+    expect([...pages.content]).toEqual([1]);
+    const request = { book: BOOK, appUrl: document.baseURI };
+    expect(inWorker.mock.calls.map(([asked]) => plain(asked))).toEqual([
+      plain({ ...request, format: 'pdf' }),
+      plain({ ...request, format: 'pages' }),
     ]);
     expect(workers).toHaveLength(2);
     expect(inPage).not.toHaveBeenCalled();
@@ -120,7 +137,7 @@ describe('TypstService', () => {
 
   it('says that the program is missing if the worker does not start', async () => {
     const book = service.typeset(BOOK, 'pdf', new AbortController().signal);
-    workers[0].onerror!(new ErrorEvent('error', { message: 'no such file' }));
+    breakDown(workers[0], 'no such file');
 
     await expect(book).rejects.toMatchObject({
       failure: 'engine',
@@ -145,13 +162,15 @@ describe('TypstService', () => {
 
     it('sets the book in the page, which has more room', async () => {
       inWorker.mockRejectedValueOnce(tooLong(1900));
-      const file = typeset(new Uint8Array([37]));
+      const file = typeset(37);
       inPage.mockResolvedValueOnce(file);
 
       expect(
         await service.typeset(BOOK, 'pdf', new AbortController().signal)
       ).toBe(file);
-      expect(inPage.mock.calls).toEqual([[BOOK, 'pdf', document.baseURI]]);
+      expect(inPage.mock.calls).toEqual([
+        [{ book: BOOK, format: 'pdf', appUrl: document.baseURI }],
+      ]);
     });
 
     it('does not try what is too long for the page as well', async () => {
@@ -168,7 +187,7 @@ describe('TypstService', () => {
       inWorker.mockRejectedValueOnce(tooLong(1200));
       inPage.mockImplementationOnce(() => {
         abort(new Error('Cancelled'));
-        return Promise.resolve(typeset(new Uint8Array([37])));
+        return Promise.resolve(typeset(37));
       });
 
       await expect(service.typeset(BOOK, 'pdf', signal)).rejects.toThrow(
@@ -176,7 +195,101 @@ describe('TypstService', () => {
       );
     });
   });
+
+  describe('a book to look at', () => {
+    const PAGES: BookOfPages = {
+      sizes: [
+        { width: 300, height: 400 },
+        { width: 300, height: 400 },
+      ],
+      letters: '<defs></defs>',
+    };
+
+    it('stays with a second worker, which draws its pages', async () => {
+      const file = typeset(1, 2);
+      inWorker.mockResolvedValueOnce(file);
+      drawing.mockImplementation(request =>
+        Promise.resolve('page' in request ? `page ${request.page}` : PAGES)
+      );
+
+      const { sizes, letters, draw, close } = await service.open(
+        BOOK,
+        new AbortController().signal
+      );
+
+      expect({ sizes, letters }).toEqual(PAGES);
+      expect(await Promise.all([draw(1), draw(0)])).toEqual([
+        'page 1',
+        'page 0',
+      ]);
+      expect(inWorker.mock.lastCall![0].format).toBe('pages');
+      const [asked] = drawing.mock.calls[0];
+      expect('file' in asked && [[...asked.file], asked.appUrl]).toEqual([
+        [1, 2],
+        document.baseURI,
+      ]);
+      // The page kept no copy of it
+      const [sent] = vi.mocked(workers[1].postMessage).mock.calls[0];
+      expect((sent as { file: Uint8Array }).file).toHaveLength(0);
+      expect(workers.map(isRunning)).toEqual([false, true]);
+
+      close();
+      expect(workers.map(isRunning)).toEqual([false, false]);
+      await expect(draw(0)).rejects.toMatchObject({ name: 'AbortError' });
+    });
+
+    it('gives up on a page when it is closed or the worker breaks down', async () => {
+      inWorker.mockResolvedValue(typeset(1));
+      drawing.mockResolvedValueOnce(PAGES);
+      const { draw, close } = await service.open(
+        BOOK,
+        new AbortController().signal
+      );
+
+      const broken = draw(0);
+      breakDown(workers[1], 'out of memory');
+      await expect(broken).rejects.toMatchObject({ message: 'out of memory' });
+
+      const closed = draw(1);
+      close();
+      await expect(closed).rejects.toMatchObject({ name: 'AbortError' });
+    });
+
+    it('is not left open when it can not be read', async () => {
+      inWorker.mockResolvedValueOnce(typeset(1));
+      drawing.mockRejectedValueOnce(new Error('no such file'));
+
+      await expect(
+        service.open(BOOK, new AbortController().signal)
+      ).rejects.toMatchObject({
+        failure: 'engine',
+        message: 'Error: no such file',
+      });
+      expect(workers).toHaveLength(2);
+    });
+
+    it('is not left open when nobody waits for it any more', async () => {
+      const { signal, abort } = abortable();
+      inWorker.mockResolvedValueOnce(typeset(1));
+      const book = service.open(BOOK, signal);
+      await vi.waitFor(() => expect(drawing).toHaveBeenCalled());
+      const reason = new Error('Cancelled');
+
+      abort(reason);
+
+      await expect(book).rejects.toBe(reason);
+      expect(workers).toHaveLength(2);
+    });
+  });
 });
+
+function breakDown(worker: Worker, message: string): void {
+  worker.dispatchEvent(new ErrorEvent('error', { message }));
+}
+
+function isRunning({ terminate }: Worker): boolean {
+  return (terminate as Mock).mock.calls.length === 0;
+}
 
 function abortable() {
   const controller = new AbortController();

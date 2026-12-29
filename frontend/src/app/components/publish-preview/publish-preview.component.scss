@@ -180,23 +180,6 @@
   margin: 0 auto;
   width: 100%;
 
-  &.pdf-preview {
-    padding: 0;
-    width: fit-content;
-    max-width: 100%;
-
-    :host ::ng-deep svg {
-      display: block;
-      max-width: 100%;
-      height: auto;
-      margin: 0 auto;
-
-      & + svg {
-        border-top: 1px solid var(--sys-outline-variant);
-      }
-    }
-  }
-
   &.html-preview {
     display: flex;
     // Fill the stage on desktop; keep a readable minimum in the accordion

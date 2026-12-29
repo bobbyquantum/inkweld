@@ -5,7 +5,6 @@ import {
   type TypstFontBuilder,
 } from '@myriaddreamin/typst.ts/compiler';
 import { disableDefaultFontAssets } from '@myriaddreamin/typst.ts/dist/esm/options.init.mjs';
-import { createTypstRenderer } from '@myriaddreamin/typst.ts/renderer';
 
 import {
   MAX_PDF_PAGES,
@@ -13,12 +12,6 @@ import {
   type TypstEngine,
   type TypstFormat,
 } from './typst-typesetter';
-
-/** Where the two WebAssembly files of Typst are. */
-export interface TypstFiles {
-  compiler: string;
-  renderer: string;
-}
 
 const MAIN_FILE = '/book.typ';
 
@@ -29,28 +22,29 @@ const PAGE_COUNT = '\n#context [#metadata(here().page()) <page-count>]';
  * Typst itself. It is a program of 28 MB, whose memory never shrinks, and after
  * a crash it can't be used again. So it runs in a worker of its own for every
  * book (`TypstService`).
+ *
+ * @param program The address of its WebAssembly file.
  */
-export async function startTypst(files: TypstFiles): Promise<TypstEngine> {
+export async function startTypst(program: string): Promise<TypstEngine> {
   const compiler = createTypstCompiler();
   const fonts = createTypstFontBuilder();
   try {
     await compiler.init({
-      getModule: () => files.compiler,
+      getModule: () => program,
       // Its own fonts would come from another server.
       beforeBuild: [disableDefaultFontAssets()],
     });
-    await fonts.init({ getModule: () => files.compiler });
+    await fonts.init({ getModule: () => program });
   } catch (error) {
     throw new TypesettingError('engine', String(error));
   }
-  return new Typst(compiler, fonts, files.renderer);
+  return new Typst(compiler, fonts);
 }
 
 class Typst implements TypstEngine {
   constructor(
     private readonly compiler: TypstCompiler,
-    private readonly fonts: TypstFontBuilder,
-    private readonly rendererFile: string
+    private readonly fonts: TypstFontBuilder
   ) {}
 
   async addFont(file: Uint8Array): Promise<readonly number[] | null> {
@@ -66,18 +60,13 @@ class Typst implements TypstEngine {
     this.compiler.mapShadow(path, file);
   }
 
-  async typeset(
-    markup: string,
-    format: TypstFormat
-  ): Promise<Uint8Array | string> {
+  async typeset(markup: string, format: TypstFormat): Promise<Uint8Array> {
     await this.fonts.build(fonts => {
       this.compiler.setFonts(fonts);
       return Promise.resolve();
     });
     this.compiler.addSource(MAIN_FILE, markup + PAGE_COUNT);
-    return format === 'pdf'
-      ? this.compile('pdf')
-      : this.draw(await this.compile('vector'));
+    return this.compile(format === 'pdf' ? 'pdf' : 'vector');
   }
 
   /**
@@ -105,16 +94,6 @@ class Typst implements TypstEngine {
       if (error instanceof TypesettingError) throw error;
       throw crash(error, pages);
     }
-  }
-
-  /** All pages as one SVG drawing. */
-  private async draw(pages: Uint8Array): Promise<string> {
-    const renderer = createTypstRenderer();
-    await renderer.init({ getModule: () => this.rendererFile });
-    return renderer.runWithSession(
-      { format: 'vector', artifactContent: pages },
-      renderSession => renderer.renderSvg({ renderSession })
-    );
   }
 }
 

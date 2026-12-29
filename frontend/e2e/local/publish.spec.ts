@@ -14,6 +14,7 @@
  * - Tests D and E: PDFs of partly marked words, and of every kind of block
  * - Test F: a PDF in several alphabets
  * - Test G: no PDF without the typesetter, and one once it is there
+ * - Test H: the preview of a PDF, page by page
  */
 import { type Page } from '@playwright/test';
 
@@ -567,5 +568,42 @@ test.describe('Local Publishing Workflow', () => {
 
     await generatePublication(page);
     await expect(page.getByTestId('filename')).toContainText('.pdf');
+  });
+
+  // ───────────────────────────────────────────────────────────────────────────
+  // Test H: the preview of a PDF
+  // ───────────────────────────────────────────────────────────────────────────
+
+  test('draws the pages in sight, and turns to the one that the contents name', async ({
+    localPageWithProject: page,
+  }) => {
+    await openProjectFromGrid(page);
+    await page.waitForURL(/\/.+\/.+/);
+    await navigateToPublishingTab(page);
+    await page.getByTestId('create-publish-plan-button').click();
+    await expect(page.getByTestId('publish-plan-container')).toBeVisible();
+    await page.getByTestId('format-select').click();
+    await page.getByTestId('format-option-PDF_SIMPLE').click();
+    await selectSection(page, 'contents');
+    await page.getByTestId('add-everything-button').click();
+    await page.getByTestId('add-items-button').click();
+    await page.getByTestId('menu-add-toc').click();
+    await selectSection(page, 'preview');
+
+    const pages = page.getByTestId('book-page');
+    await expect(pages.first().locator('svg')).toBeVisible();
+    await expect(pages.last().locator('svg')).toHaveCount(0);
+
+    // The contents stand on the first page, the last chapter on the last one
+    const address = page.url();
+    await page
+      .getByRole('link', { name: /^Go to page \d+$/ })
+      .last()
+      .click();
+
+    await expect(pages.last()).toBeFocused();
+    await expect(pages.last().locator('svg')).toBeInViewport();
+    await expect(pages.first().locator('svg')).toHaveCount(0);
+    expect(page.url()).toBe(address);
   });
 });

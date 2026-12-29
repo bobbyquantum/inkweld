@@ -108,6 +108,10 @@ defines the functions that the writers call (`doc-heading-N`, `doc-aligned`,
 - `TypstService` has every book set in a worker of its own, which ends with the
   book: the memory of Typst never shrinks, and after a crash it can't be used
   again. What `typst.worker.ts` imports can't use the DOM or `inject()`.
+- For a preview, `TypstService.open()` keeps the book in a second worker, which
+  draws one page after the other (`typst-pages.ts`) for `app-book-pages`. A novel
+  drawn as a whole takes gigabytes. That worker stays until somebody calls
+  `close()`.
 - The markup asks for a font as `fonts("Lato")` (`typstFonts`). `chooseFonts`
   (`typst-fonts.ts`) defines that function for each book: it looks at the text,
   loads the fonts that it needs, and lists for each family who draws the letters
@@ -117,8 +121,8 @@ defines the functions that the writers call (`doc-heading-N`, `doc-aligned`,
   digests. Installing downloads them, and a build doesn't start without them.
   They are TTF files, because Typst can't read woff2.
 - In a test, provide `createTypstMock()` (`src/testing/typst.mock.ts`) for
-  `TypstService` and look at its `book()`. Only `typst-app-files.spec.ts` runs
-  the program itself.
+  `TypstService` and look at its `book()`. `createOpenBook()` is a book to look
+  at. Only `typst-app-files.spec.ts` runs the program itself.
 
 ## Images
 

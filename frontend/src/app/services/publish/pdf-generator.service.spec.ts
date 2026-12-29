@@ -1074,22 +1074,22 @@ ISBN: 978\-3`
 
   describe('the preview', () => {
     const preview = (signal = new AbortController().signal) =>
-      service.renderSvgPreview(mockPlan, signal);
+      service.openPreview(mockPlan, signal);
 
-    it('is a drawing of the same book, and leaves the progress alone', async () => {
+    it('shows the same book, and leaves the progress alone', async () => {
       const file = await service.generatePdf(mockPlan);
       const book = typst.book();
       const progress = vi.fn();
       service.progress$.subscribe(progress);
 
-      expect(await preview()).toBe('<svg></svg>');
+      expect((await preview()).sizes).toHaveLength(1);
 
       expect(file.success).toBe(true);
       expect(typst.book()).toEqual(book);
       expect(progress).toHaveBeenCalledOnce();
     });
 
-    it('can be drawn while a file is made', async () => {
+    it('can be opened while a file is made', async () => {
       typst.typeset.mockImplementationOnce(untilStopped);
       const file = service.generatePdf(mockPlan);
       await vi.waitFor(() => expect(typst.typeset).toHaveBeenCalled());
@@ -1113,13 +1113,13 @@ ISBN: 978\-3`
     it('ends with the reason of whoever stops it', async () => {
       const controller = new AbortController();
       typst.typeset.mockImplementationOnce(untilStopped);
-      const drawing = preview(controller.signal);
+      const book = preview(controller.signal);
       await vi.waitFor(() => expect(typst.typeset).toHaveBeenCalled());
       const reason = new Error('Closed');
 
       controller.abort(reason);
 
-      await expect(drawing).rejects.toBe(reason);
+      await expect(book).rejects.toBe(reason);
     });
   });
 
@@ -1194,10 +1194,7 @@ ISBN: 978\-3`
       [
         'the preview',
         () =>
-          service.renderSvgPreview(
-            planWithCover(),
-            new AbortController().signal
-          ),
+          service.openPreview(planWithCover(), new AbortController().signal),
       ],
     ])('hands the cover to Typst as it is for %s', async (_, run) => {
       // The project window stores a PNG. Under a path ending in ".jpg" Typst

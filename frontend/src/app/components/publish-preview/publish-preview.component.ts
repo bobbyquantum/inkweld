@@ -15,11 +15,7 @@ import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatTooltipModule } from '@angular/material/tooltip';
-import {
-  DomSanitizer,
-  type SafeHtml,
-  type SafeResourceUrl,
-} from '@angular/platform-browser';
+import { DomSanitizer, type SafeResourceUrl } from '@angular/platform-browser';
 import { TooltipAriaLabelDirective } from '@directives/tooltip-aria-label.directive';
 import { TranslocoModule } from '@jsverse/transloco';
 import {
@@ -30,6 +26,9 @@ import {
 import { HtmlGeneratorService } from '@services/publish/html-generator.service';
 import { MarkdownGeneratorService } from '@services/publish/markdown-generator.service';
 import { PdfGeneratorService } from '@services/publish/pdf-generator.service';
+import type { OpenBook } from '@services/publish/typst.service';
+
+import { BookPagesComponent } from '../book-pages/book-pages.component';
 
 type DevicePreset = 'phone' | 'tablet' | 'desktop';
 
@@ -47,6 +46,7 @@ export interface PreviewStats {
   changeDetection: ChangeDetectionStrategy.Eager,
   imports: [
     TooltipAriaLabelDirective,
+    BookPagesComponent,
     MatButtonModule,
     MatIconModule,
     MatProgressBarModule,
@@ -81,8 +81,8 @@ export class PublishPreviewComponent
   protected devicePreset = signal<DevicePreset>('desktop');
   protected stats = signal<PreviewStats | null>(null);
 
-  /** SVG content for PDF preview (rendered by Typst WASM) */
-  protected svgContent = signal<SafeHtml | null>(null);
+  /** The typeset book for PDF preview */
+  protected book = signal<OpenBook | null>(null);
   /** Blob URL for HTML/EPUB preview iframe */
   protected htmlBlobUrl = signal<SafeResourceUrl | null>(null);
   /** Plain text for markdown preview */
@@ -148,7 +148,7 @@ export class PublishPreviewComponent
 
   ngOnDestroy(): void {
     this.rendering.abort();
-    this.cleanupBlobUrl();
+    this.clear();
   }
 
   /** Whether the current format renders into a resizable device frame. */
@@ -218,15 +218,14 @@ export class PublishPreviewComponent
   }
 
   private async generatePdfPreview(signal: AbortSignal): Promise<void> {
-    const svg = await this.pdfGenerator.renderSvgPreview(this.plan, signal);
-    if (signal.aborted) return;
-    this.cleanupBlobUrl();
-    // SECURITY: SVG is generated internally by the Typst WASM compiler from
-    // trusted plan data — it does not contain user-supplied HTML/script content.
-    this.svgContent.set(this.sanitizer.bypassSecurityTrustHtml(svg));
-    this.htmlBlobUrl.set(null);
-    this.markdownText.set(null);
-    this.stats.set({ words: null, pages: countSvgPages(svg) });
+    const book = await this.pdfGenerator.openPreview(this.plan, signal);
+    if (signal.aborted) {
+      book.close();
+      return;
+    }
+    this.clear();
+    this.book.set(book);
+    this.stats.set({ words: null, pages: book.sizes.length });
   }
 
   private async generateHtmlPreview(signal: AbortSignal): Promise<void> {
@@ -235,14 +234,12 @@ export class PublishPreviewComponent
     if (!result.success || !result.file) {
       throw new Error(result.error || 'HTML generation failed');
     }
-    this.cleanupBlobUrl();
+    this.clear();
     const url = URL.createObjectURL(result.file);
     this.currentBlobUrl = url;
     // SECURITY: Blob URL points to locally generated HTML content from the
     // HtmlGeneratorService — it does not embed external or user-supplied scripts.
     this.htmlBlobUrl.set(this.sanitizer.bypassSecurityTrustResourceUrl(url));
-    this.svgContent.set(null);
-    this.markdownText.set(null);
     this.stats.set(statsFromResult(result.stats));
   }
 
@@ -254,32 +251,22 @@ export class PublishPreviewComponent
     }
     const text = await result.file.text();
     if (signal.aborted) return;
-    this.cleanupBlobUrl();
+    this.clear();
     this.markdownText.set(text);
-    this.svgContent.set(null);
-    this.htmlBlobUrl.set(null);
     this.stats.set(statsFromResult(result.stats));
   }
 
-  private cleanupBlobUrl(): void {
+  /** Takes the last preview away, and frees what it holds. */
+  private clear(): void {
+    this.book()?.close();
+    this.book.set(null);
+    this.htmlBlobUrl.set(null);
+    this.markdownText.set(null);
     if (this.currentBlobUrl) {
       URL.revokeObjectURL(this.currentBlobUrl);
       this.currentBlobUrl = null;
     }
   }
-}
-
-/**
- * Pages in typst.ts SVG output. The document is one root `<svg
- * class="typst-doc">` holding a `<g class="typst-page">` per page, so
- * counting root `<svg>` elements always said 1. Output without page groups
- * (one `<svg>` per page) falls back to counting those.
- */
-export function countSvgPages(svg: string): number {
-  const pages = svg.match(/class="(?:[^"]*\s)?typst-page(?:\s[^"]*)?"/g);
-  if (pages) return pages.length;
-  const roots = svg.match(/<svg[\s>]/g);
-  return roots ? roots.length : 0;
 }
 
 function statsFromResult(stats: PublishStats | undefined): PreviewStats {
