@@ -21,6 +21,7 @@ import {
   LONG_LIST_TIMEOUT_MS,
   ModelListError,
 } from '../services/ai-model-list';
+import { testConnection } from '../services/ai-connection-test';
 import { webUiAuthorization, webUiUrl } from '../services/image-providers/sd-webui';
 import { logger } from '../services/logger.service';
 import { isOpenAiEndpoint } from '../services/openai-lint.service';
@@ -32,6 +33,7 @@ import {
   ImageModelsResponseSchema,
   type OpenRouterModelSchema,
   OpenRouterModelsResponseSchema,
+  ProviderConnectionTestSchema,
   type ProviderStatusSchema,
   ProvidersStatusResponseSchema,
   SetImageEnabledRequestSchema,
@@ -378,6 +380,72 @@ aiProvidersRoutes.openapi(setAccountIdRoute, async (c) => {
   await saveSetting(db, provider.accountIdConfigKey, accountId);
 
   return c.json({ success: true }, 200);
+});
+
+// Test the connection to a provider (admin only)
+const testConnectionRoute = createRoute({
+  method: 'post',
+  path: '/:providerId/test',
+  tags: ['AI Providers'],
+  summary: 'Test the connection to a provider',
+  description:
+    'Ask a provider for something small with the settings in use, to find out whether its address and key work. Nothing is generated.',
+  operationId: 'testAiProviderConnection',
+  request: {
+    params: z.object({
+      providerId: z.string().openapi({ description: 'Provider ID' }),
+    }),
+  },
+  responses: {
+    200: {
+      description: 'How the test went. A provider that does not work is no error of this request',
+      content: { 'application/json': { schema: ProviderConnectionTestSchema } },
+    },
+    400: {
+      description: 'Invalid provider, or it is not set up yet',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    401: {
+      description: 'Unauthorized',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    403: {
+      description: 'Admin access required',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+  },
+});
+
+aiProvidersRoutes.use('/:providerId/test', requireAdmin);
+aiProvidersRoutes.openapi(testConnectionRoute, async (c) => {
+  const { providerId } = c.req.valid('param');
+
+  const provider = PROVIDER_DEFINITIONS.find((p) => p.id === providerId);
+  if (!provider) {
+    return c.json({ error: `Unknown provider: ${providerId}` }, 400);
+  }
+
+  const keys = {
+    apiKey: provider.apiKeyConfigKey,
+    endpoint: provider.endpointConfigKey,
+    accountId: provider.accountIdConfigKey,
+  };
+  const saved = await configService.getMany(
+    c.get('db'),
+    Object.values(keys).filter((key) => key !== undefined)
+  );
+  const read = (key: ConfigKey | undefined) =>
+    (key && present(saved[key])?.value.trim()) || undefined;
+  const settings = {
+    apiKey: read(keys.apiKey),
+    endpoint: read(keys.endpoint),
+    accountId: read(keys.accountId),
+  };
+  if (provider.needs.some((need) => !settings[need])) {
+    return c.json({ error: `${provider.name} is not set up yet` }, 400);
+  }
+
+  return c.json(await testConnection(provider, settings), 200);
 });
 
 // Set provider image enabled state (admin only)
