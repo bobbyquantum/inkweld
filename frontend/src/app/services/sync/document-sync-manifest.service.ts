@@ -3,7 +3,13 @@ import { inject, Injectable } from '@angular/core';
 import { LoggerService } from '@services/core/logger.service';
 import { SetupService } from '@services/core/setup.service';
 import { encodePathSegment } from '@utils/url-path';
-import { firstValueFrom } from 'rxjs';
+import { firstValueFrom, timeout } from 'rxjs';
+
+/**
+ * How long to wait for the list. A server that is out of reach often gives no
+ * answer at all, and the request then hangs for minutes.
+ */
+const MANIFEST_WAIT_MS = 15_000;
 
 /**
  * Response shape for the bulk-sync manifest.
@@ -51,7 +57,7 @@ export class DocumentSyncManifestService {
 
   /**
    * Fetch the revision manifest. Returns `null` when it cannot be retrieved
-   * (offline, older server, transient error) so callers fall back to syncing
+   * (offline, no answer, older server, transient error) so callers fall back to syncing
    * every document rather than skipping any.
    */
   async getManifest(
@@ -60,10 +66,12 @@ export class DocumentSyncManifestService {
   ): Promise<DocumentSyncManifest | null> {
     try {
       return await firstValueFrom(
-        this.http.get<DocumentSyncManifest>(
-          `${this.baseUrl}/${encodePathSegment(username)}/${encodePathSegment(slug)}/docs/sync-manifest`,
-          { withCredentials: true }
-        )
+        this.http
+          .get<DocumentSyncManifest>(
+            `${this.baseUrl}/${encodePathSegment(username)}/${encodePathSegment(slug)}/docs/sync-manifest`,
+            { withCredentials: true }
+          )
+          .pipe(timeout(MANIFEST_WAIT_MS))
       );
     } catch (error) {
       this.logger.warn(

@@ -239,7 +239,7 @@ A template is installed under its own id, as in the app, so timelines can refer 
 | ------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
 | `apply_image` | Unified image tool: generate (AI), upload (base64), or reference existing media — and optionally assign to project cover or element image |
 
-`apply_image` needs `write:worldbuilding`, whichever target it assigns the image to. Call `list_image_profiles` first and pass `profileId` when using `source: "generate"`. Images generated this way are recorded under **Admin → Image Audits**.
+`apply_image` needs `write:worldbuilding`, whichever target it assigns the image to. An upload has to be all of a PNG, JPEG, WebP or GIF file; the server goes by its bytes, not by what the call says it is. Each new image is a file of its own, named after its contents, so the image an element had before stays in the project's media. With `source: "media"` the element refers to that file. Call `list_image_profiles` first and pass `profileId` when using `source: "generate"`; it names the profiles whose provider is switched on and set up. Images generated this way are recorded under **Admin → Image Audits**.
 
 #### Discovering Projects
 

@@ -814,6 +814,21 @@ describe('User Routes', () => {
       expect(data.users.map((u) => u.username)).toContain('searchuser1');
     });
 
+    it.each([
+      ['SearchUser1', 1],
+      ['search_ser1', 0],
+      ['%', 0],
+      [`searchuser1${'x'.repeat(80)}`, 0],
+    ])('takes %p as it is written, in capitals or not', async (term, count) => {
+      const { response, json } = await adminClient.request(
+        `/api/v1/users/search?term=${encodeURIComponent(term)}`
+      );
+
+      expect(response.status).toBe(200);
+      const data = (await json()) as { users: unknown[] };
+      expect(data.users).toHaveLength(count);
+    });
+
     it('does not let regular users match on email', async () => {
       // Otherwise the endpoint is an existence oracle for any email address.
       const { response, json } = await client.request('/api/v1/users/search?term=search1@');

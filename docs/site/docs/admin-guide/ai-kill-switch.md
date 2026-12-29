@@ -22,7 +22,7 @@ When the kill switch is **on** (the default):
 When the kill switch is **off**, features still only appear when they are configured:
 
 - Image generation needs **Enable Image Generation** and at least one working provider
-- AI linting and Auto-Review need **Enable Text Generation** (Admin → AI Text) and an API key for the **default text provider**
+- AI linting and Auto-Review need **Enable Text Generation** (Admin → AI Text), an API key for the **default text provider**, and its switch **Use for text** (Admin → AI Providers), which is on until you turn it off
 - MCP additionally needs the **MCP Access** setting, which is on by default
 
 ## What the server enforces
@@ -149,9 +149,9 @@ On top of the kill switch, every user makes their own **No AI / Allow AI** choic
 
 The user's choice can only turn AI off; it never overrides the kill switch. It hides image generation, the AI linting plugin and Auto-Review, and the project MCP settings. It also turns off WebMCP.
 
-The choice is saved on the user's account, so it follows them to every device they sign in on. The first device a user signs in on after upgrading uploads that browser's earlier choice, if it had one. A choice made before signing in (on the setup page, or while offline) is sent to the account once it can be; otherwise the account's choice replaces the browser's on sign-in. Browser and Cloud Sync profiles have no account, so there the choice stays in the browser.
+The choice is saved on the user's account, so it follows them to every device they sign in on. A choice made before signing in (on the setup page, or while offline) is sent to the account once it can be; otherwise the account's choice replaces the browser's on sign-in. People who share a browser each keep their own: someone who has never chosen starts on **No AI**, whatever the person before them chose. Browser and Cloud Sync profiles have no account, so there the choice stays in the browser.
 
-The server only stores the choice; it does not enforce it. AI endpoints are still refused only by the kill switch above, so a tool that already has access to an account (an MCP client, for example) is not stopped by a user's **No AI**.
+The server only stores the choice; it does not enforce it. AI endpoints are still refused only by the kill switch above, so a tool that already has access to an account (an MCP client, for example) is not stopped by a user's **No AI**. While such apps are connected, the user's settings say so below the choice and lead to **Authorized Apps**, where they can be disconnected.
 
 ## Browser and Cloud Sync profiles
 

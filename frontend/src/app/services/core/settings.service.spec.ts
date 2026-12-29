@@ -238,14 +238,6 @@ describe('SettingsService', () => {
       expect(localStorageMock['inkweld-ai']).toBe('none');
     });
 
-    it('treats a stored No AI as a choice, and nothing stored as none', () => {
-      expect(service.hasLocalAiChoice()).toBe(false);
-      localStorageMock['inkweld-ai'] = 'none';
-      const fresh = createService();
-      expect(fresh.aiAllowed()).toBe(false);
-      expect(fresh.hasLocalAiChoice()).toBe(true);
-    });
-
     it('marks the choice as not yet on the account', () => {
       expect(service.aiChoiceUnsynced()).toBe(false);
       service.setAiAllowed(true);
@@ -273,21 +265,163 @@ describe('SettingsService', () => {
       expect(blocked.aiAllowed()).toBe(false);
       blocked.setAiAllowed(true);
       expect(blocked.aiAllowed()).toBe(true);
-      expect(blocked.hasLocalAiChoice()).toBe(false);
+      expect(blocked.hasUnsentAiChoice('ann')).toBe(true);
+    });
+
+    it('counts the choices made in this tab, the same one again too', () => {
+      service.setAiAllowed(true);
+      service.setAiAllowed(true);
+      expect(service.aiChoicesMade()).toBe(2);
+    });
+  });
+
+  describe('whose choice it is', () => {
+    it('is for the next account, as long as nobody has it', () => {
+      expect(service.hasUnsentAiChoice('ann')).toBe(false);
+      service.setAiAllowed(true);
+      expect(service.hasUnsentAiChoice('ann')).toBe(true);
+      expect(service.hasUnsentAiChoice('ben')).toBe(true);
+    });
+
+    it('stays with the account it was assigned to, also after a reload', () => {
+      service.setAiAllowed(true);
+      service.assignAiChoice('ann');
+      expect(localStorageMock['inkweld-ai-account']).toBe('ann');
+
+      const reloaded = createService();
+      expect(reloaded.aiAllowed()).toBe(true);
+      expect(reloaded.hasUnsentAiChoice('ann')).toBe(true);
+      expect(reloaded.hasUnsentAiChoice('ben')).toBe(false);
+    });
+
+    it('is of the account that is signed in, from the start', () => {
+      service.applyAccountAiChoice('ann', true);
+      service.setAiAllowed(false);
+      expect(localStorageMock['inkweld-ai-account']).toBe('ann');
+      expect(service.hasUnsentAiChoice('ann')).toBe(true);
+      expect(service.hasUnsentAiChoice('ben')).toBe(false);
+    });
+
+    it("is nobody's when it is made after they signed out", () => {
+      service.applyAccountAiChoice('ann', true);
+      service.leaveAiAccount();
+      service.setAiAllowed(false);
+      expect(localStorageMock['inkweld-ai-account']).toBeUndefined();
+      expect(service.hasUnsentAiChoice('ben')).toBe(true);
     });
   });
 
   describe('applyAccountAiChoice', () => {
     it("takes the account's choice without marking it unsynced", () => {
-      service.applyAccountAiChoice(true);
+      service.applyAccountAiChoice('ann', true);
       expect(service.aiAllowed()).toBe(true);
       expect(localStorageMock['inkweld-ai']).toBe('allow');
+      expect(localStorageMock['inkweld-ai-account']).toBe('ann');
       expect(service.aiChoiceUnsynced()).toBe(false);
     });
 
     it('stores an account No AI so the browser has a choice', () => {
-      service.applyAccountAiChoice(false);
+      service.applyAccountAiChoice('ann', false);
       expect(localStorageMock['inkweld-ai']).toBe('none');
+    });
+
+    it('forgets the choice of the person before', () => {
+      service.setAiAllowed(true);
+      service.assignAiChoice('ann');
+
+      service.applyAccountAiChoice('ben', null);
+
+      expect(service.aiAllowed()).toBe(false);
+      expect(service.aiChoiceUnsynced()).toBe(false);
+      expect(localStorageMock).toEqual({ 'inkweld-ai-account': 'ben' });
+    });
+  });
+
+  describe('a change in another tab', () => {
+    /** Another tab stores `values`, and this one is told about each. */
+    const otherTabStores = (values: Record<string, string | null>): void => {
+      for (const [key, value] of Object.entries(values)) {
+        if (value === null) delete localStorageMock[key];
+        else localStorageMock[key] = value;
+      }
+      for (const key of Object.keys(values)) {
+        globalThis.dispatchEvent(new StorageEvent('storage', { key }));
+      }
+    };
+
+    it('of the AI choice counts here too, but is not made here', () => {
+      service.applyAccountAiChoice('ann', true);
+
+      otherTabStores({ 'inkweld-ai': 'none', 'inkweld-ai-unsynced': '1' });
+
+      expect(service.aiAllowed()).toBe(false);
+      expect(service.hasUnsentAiChoice('ann')).toBe(true);
+      expect(service.aiChoicesMade()).toBe(0);
+    });
+
+    it('of the AI choice is ignored when it is of another account', () => {
+      service.applyAccountAiChoice('ann', false);
+
+      otherTabStores({ 'inkweld-ai': 'allow', 'inkweld-ai-account': 'ben' });
+
+      expect(service.aiAllowed()).toBe(false);
+    });
+
+    it('of the AI choice counts here too when it is made without an account', () => {
+      service.applyAccountAiChoice('ann', true);
+
+      otherTabStores({
+        'inkweld-ai': 'none',
+        'inkweld-ai-unsynced': '1',
+        'inkweld-ai-account': null,
+      });
+
+      expect(service.aiAllowed()).toBe(false);
+      expect(service.hasUnsentAiChoice('ann')).toBe(true);
+    });
+
+    it('of the AI choice counts in a tab without an account, whoever made it', () => {
+      otherTabStores({ 'inkweld-ai': 'allow', 'inkweld-ai-account': 'ann' });
+      expect(service.aiAllowed()).toBe(true);
+
+      otherTabStores({ 'inkweld-ai': 'none', 'inkweld-ai-account': null });
+      expect(service.aiAllowed()).toBe(false);
+    });
+
+    it('of the settings shows here', () => {
+      otherTabStores({
+        userSettings: JSON.stringify({
+          showBreadcrumbs: false,
+          denseLayout: false,
+          folderClickOpens: true,
+          markdownShortcuts: true,
+          zenFocusMode: true,
+        }),
+      });
+
+      expect(service.showBreadcrumbs()).toBe(false);
+      expect(service.denseLayout()).toBe(false);
+      expect(service.folderClickOpens()).toBe(true);
+      expect(service.markdownShortcuts()).toBe(true);
+      expect(service.zenFocusMode()).toBe(true);
+    });
+
+    it('puts everything back when the storage is emptied', () => {
+      service.setAiAllowed(true);
+      service.setShowBreadcrumbs(false);
+
+      localStorageMock = {};
+      globalThis.dispatchEvent(new StorageEvent('storage', { key: null }));
+
+      expect(service.aiAllowed()).toBe(false);
+      expect(service.showBreadcrumbs()).toBe(true);
+    });
+
+    it('no longer reaches a service that is gone', () => {
+      const old = service;
+      createService();
+      otherTabStores({ 'inkweld-ai': 'allow' });
+      expect(old.aiAllowed()).toBe(false);
     });
   });
 

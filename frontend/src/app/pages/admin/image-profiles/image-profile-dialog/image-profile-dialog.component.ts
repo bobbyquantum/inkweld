@@ -3,6 +3,7 @@ import {
   Component,
   computed,
   inject,
+  type OnInit,
   signal,
 } from '@angular/core';
 import {
@@ -37,6 +38,7 @@ import {
   placeholderMapping,
   withModel,
 } from '@utils/comfy-workflow';
+import { serverReason } from '@utils/server-reason';
 import {
   type AdminImageModelProfile,
   AdminImageModelProfileProvider,
@@ -44,12 +46,10 @@ import {
   AIImageGenerationService,
   AIProvidersService,
   FalaiModelMetadataSizeMode,
-  type ImageModelInfo,
-  type ImageProviderType,
   type UpdateImageModelProfileRequest,
   type UpdateImageModelProfileRequestProvider,
 } from 'api-client';
-import { firstValueFrom } from 'rxjs';
+import { firstValueFrom, map, type Observable } from 'rxjs';
 
 import { ComfyWorkflowEditorComponent } from '../comfy-workflow-editor/comfy-workflow-editor.component';
 
@@ -57,16 +57,58 @@ export interface ImageProfileDialogData {
   mode: 'create' | 'edit';
   profile?: AdminImageModelProfile;
   providers: AdminListImageProviders200ResponseInner[];
+  /** The addresses of the servers of one's own, by provider */
+  ownServers?: Partial<Record<string, string>>;
 }
 
 /** Fal.ai category types - must match backend enum */
 type FalaiCategory =
   'text-to-image' | 'image-to-image' | 'image-to-video' | 'text-to-video';
 
-/** Extended model info with optional supportsImageInput for internal use */
-interface ExtendedImageModelInfo extends ImageModelInfo {
+/** A model that the form offers. */
+interface OfferedModel {
+  id: string;
+  name: string;
+  description?: string;
+  /** Left out when it isn't known: the switch then stays as it is */
   supportsImageInput?: boolean;
 }
+
+/** What the form offers, and what went wrong when a provider gave no list. */
+interface ModelList {
+  models: OfferedModel[];
+  error?: unknown;
+}
+
+/** The models that a provider lists, or none and the reason. */
+async function readList<T>(
+  request: Observable<{ models: T[] }>
+): Promise<{ models: T[]; error?: unknown }> {
+  try {
+    const { models } = await firstValueFrom(request);
+    return { models };
+  } catch (error) {
+    console.error('Failed to load models:', error);
+    return { models: [], error };
+  }
+}
+
+const OPENAI_SIZES = ['1024x1024', '1024x1536', '1536x1024', 'auto'];
+
+/** Workers AI FLUX.2 models support various aspect ratios */
+const WORKERS_AI_SIZES = [
+  '512x512',
+  '1024x1024',
+  '1024x768',
+  '768x1024',
+  '1280x768',
+  '768x1280',
+  '1536x1024',
+  '1024x1536',
+];
+
+/** `defaultSizeRow` of a profile without a default size */
+const NO_DEFAULT_SIZE = -1;
 
 interface ImageProfileFormValue {
   name: string;
@@ -78,9 +120,44 @@ interface ImageProfileFormValue {
   supportsCustomResolutions: boolean;
   usesAspectRatioOnly: boolean;
   supportedSizes: string[];
-  defaultSize: string;
+  /** The default among `supportedSizes`, by its place: the text can be edited */
+  defaultSizeRow: number;
+  /** The default of a profile without a list, which the form doesn't show */
+  unlistedDefaultSize: string | null;
   sortOrder: number;
   modelConfigJson: string;
+}
+
+/** The form's fields for a list of sizes and the default among them. */
+function sizeFields(
+  sizes: string[],
+  defaultSize: string | null = null
+): Pick<
+  ImageProfileFormValue,
+  'supportedSizes' | 'defaultSizeRow' | 'unlistedDefaultSize'
+> {
+  return {
+    supportedSizes: [...sizes],
+    defaultSizeRow: defaultSize === null ? -1 : sizes.indexOf(defaultSize),
+    unlistedDefaultSize: sizes.length > 0 ? null : defaultSize,
+  };
+}
+
+/** A size as the server knows it: "1024 × 1536" is meant to be "1024x1536". */
+function cleanSize(size: string): string {
+  return size.replace(/\s/g, '').replace(/(\d)[xX×](?=\d)/, '$1x');
+}
+
+/**
+ * Whether the server and the writer's dialog can read a size. Same rule as
+ * `isImageSize` in the backend's `ai-image.routes.ts`.
+ */
+function isImageSize(size: string): boolean {
+  return (
+    size === 'auto' ||
+    /^\d{1,5}x\d{1,5}$/.test(size) ||
+    /^\d+(?:\.\d+)?:\d+(?:\.\d+)?(?:@[A-Za-z0-9]{1,16})?$/.test(size)
+  );
 }
 
 /** The options as an object, undefined when blank, null when not valid. */
@@ -104,20 +181,18 @@ const WORKFLOW_MODEL_ID = 'custom-workflow';
 /** The size of a ComfyUI workflow that sets its own. */
 const OWN_SIZE = 'auto';
 
-/** The sizes to edit. For ComfyUI "auto" is none; OpenAI has it as a size. */
-function savedSizes(profile: AdminImageModelProfile | undefined): {
-  supportedSizes: string[];
-  defaultSize: string;
-} {
+/** The sizes to edit. For ComfyUI "auto" is none; others have it as a size. */
+function savedSizes(
+  profile: AdminImageModelProfile | undefined
+): ReturnType<typeof sizeFields> {
   const sizes = profile?.supportedSizes ?? [];
-  const size = profile?.defaultSize ?? '';
-  if (profile?.provider !== AdminImageModelProfileProvider.Comfyui) {
-    return { supportedSizes: [...sizes], defaultSize: size };
-  }
-  return {
-    supportedSizes: sizes.filter(item => item !== OWN_SIZE),
-    defaultSize: size === OWN_SIZE ? '' : size,
-  };
+  const size = profile?.defaultSize;
+  return profile?.provider === AdminImageModelProfileProvider.Comfyui
+    ? sizeFields(
+        sizes.filter(item => item !== OWN_SIZE),
+        size === OWN_SIZE ? null : size
+      )
+    : sizeFields(sizes, size);
 }
 
 /** The workflow of a saved ComfyUI profile and how it is connected. */
@@ -172,7 +247,7 @@ function optionsJson(profile: AdminImageModelProfile | undefined): string {
   changeDetection: ChangeDetectionStrategy.Eager,
   styleUrl: './image-profile-dialog.component.scss',
 })
-export class ImageProfileDialogComponent {
+export class ImageProfileDialogComponent implements OnInit {
   private readonly dialogRef = inject(
     MatDialogRef<ImageProfileDialogComponent>
   );
@@ -227,6 +302,14 @@ export class ImageProfileDialogComponent {
         when: () => this.listsSizes(),
         message: () => this.message('admin.imageProfile.sizeRequired'),
       });
+      validate(item, ({ value }) =>
+        this.listsSizes() && value() && !isImageSize(cleanSize(value()))
+          ? {
+              kind: 'size',
+              message: this.message('admin.imageProfile.sizeInvalid'),
+            }
+          : undefined
+      );
     });
     validate(schemaPath.modelConfigJson, ({ value }) =>
       parseModelConfig(value()) === null
@@ -243,51 +326,28 @@ export class ImageProfileDialogComponent {
   /** Reading the selected Fal.ai model's schema for its sizes */
   readonly isLoadingModelMetadata = signal(false);
   private metadataRequest = 0;
-  readonly availableModels = signal<ExtendedImageModelInfo[]>([]);
+  readonly availableModels = signal<OfferedModel[]>([]);
+  /** Why the provider's list is missing, null when it isn't */
+  readonly listProblem = signal<string | null>(null);
+  private modelsRequest = 0;
   readonly modelSearchTerm = signal('');
-  readonly selectedFalaiCategory = signal<FalaiCategory>('text-to-image');
+  readonly selectedFalaiCategory = signal<FalaiCategory>(
+    this.data.profile?.supportsImageInput ? 'image-to-image' : 'text-to-image'
+  );
+  /** The model whose sizes the form shows */
+  private sizesModelId = this.data.profile?.modelId;
+  readonly noDefaultSize = NO_DEFAULT_SIZE;
 
-  // Providers that support model browsing (require API fetch)
-  readonly browsableProviders = ['openrouter', 'falai', 'workersai'];
-
-  // OpenAI's own models, offered as suggestions. A compatible server (Open
-  // WebUI, LocalAI) has others, so any model ID can be typed.
-  readonly openaiModels: ExtendedImageModelInfo[] = [
-    {
-      id: 'gpt-image-1',
-      name: 'GPT Image 1',
-      description:
-        'High-quality image generation with excellent prompt understanding',
-      provider: 'openai' as ImageProviderType,
-      supportedSizes: ['1024x1024', '1024x1536', '1536x1024', 'auto'],
-      supportsQuality: true,
-      supportsStyle: false,
-      maxImages: 10,
-      supportsImageInput: true,
-    },
-    {
-      id: 'gpt-image-1-mini',
-      name: 'GPT Image 1 Mini',
-      description: 'Fast and cost-effective image generation',
-      provider: 'openai' as ImageProviderType,
-      supportedSizes: ['1024x1024', '1024x1536', '1536x1024', 'auto'],
-      supportsQuality: true,
-      supportsStyle: false,
-      maxImages: 10,
-      supportsImageInput: true,
-    },
-    {
-      id: 'gpt-image-1.5',
-      name: 'GPT Image 1.5',
-      description: 'Latest GPT image model with enhanced capabilities',
-      provider: 'openai' as ImageProviderType,
-      supportedSizes: ['1024x1024', '1024x1536', '1536x1024', 'auto'],
-      supportsQuality: true,
-      supportsStyle: false,
-      maxImages: 10,
-      supportsImageInput: true,
-    },
-  ];
+  /** Where the list of models comes from, for providers that have one. */
+  private readonly modelLists: Partial<
+    Record<string, () => Promise<ModelList>>
+  > = {
+    openai: () => this.openAiModels(),
+    openrouter: () => this.openRouterModels(),
+    falai: () => this.falaiModels(this.selectedFalaiCategory()),
+    workersai: () => this.workersAiModels(),
+    'stable-diffusion': () => this.webUiModels(),
+  };
 
   // Fal.ai category options
   readonly falaiCategories: {
@@ -297,12 +357,12 @@ export class ImageProfileDialogComponent {
   }[] = [
     {
       value: 'text-to-image',
-      label: 'Text to Image',
+      label: 'admin.imageProfile.textToImage',
       supportsImageInput: false,
     },
     {
       value: 'image-to-image',
-      label: 'Image to Image',
+      label: 'admin.imageProfile.imageToImage',
       supportsImageInput: true,
     },
   ];
@@ -340,10 +400,13 @@ export class ImageProfileDialogComponent {
     );
   });
 
-  /** Check if current provider is OpenAI or a server compatible with it */
-  isOpenAiProvider(): boolean {
-    return this.model().provider === 'openai';
-  }
+  /** What the list says when it has nothing to choose from. */
+  protected readonly emptyListText = computed(() => {
+    if (this.listProblem()) return 'admin.imageProfile.modelListMissing';
+    return this.availableModels().length > 0
+      ? 'admin.imageProfile.modelNotInList'
+      : 'admin.imageProfile.noModelsFound';
+  });
 
   /** Check if current provider is OpenRouter (uses aspect ratio only) */
   isOpenRouterProvider(): boolean {
@@ -362,13 +425,7 @@ export class ImageProfileDialogComponent {
 
   /** Check if current provider supports model browsing via API */
   canBrowseModels(): boolean {
-    const provider = this.model().provider;
-    return !!provider && this.browsableProviders.includes(provider);
-  }
-
-  /** Check if provider requires manual model ID entry */
-  isManualModelEntry(): boolean {
-    return this.model().provider === 'stable-diffusion';
+    return this.model().provider in this.modelLists;
   }
 
   /** Check if current provider is ComfyUI, which draws with a workflow */
@@ -390,15 +447,20 @@ export class ImageProfileDialogComponent {
     );
   }
 
-  constructor() {
+  ngOnInit(): void {
     if (this.model().modelConfigJson) {
       this.showModelConfig.set(true);
     }
+    // Says straight away why an older profile can't be saved as it is
+    if (this.isEditMode) this.form().markAsTouched();
+    if (this.isFalaiProvider() && this.model().supportsImageInput) {
+      void this.readFalaiCategory(this.model().modelId);
+    }
   }
 
-  /** The current language's text for a validation message. */
-  private message(key: string): string {
-    return this.transloco.translate(key);
+  /** The current language's text for a message. */
+  private message(key: string, params?: Record<string, string>): string {
+    return this.transloco.translate(key, params);
   }
 
   get isEditMode(): boolean {
@@ -418,14 +480,13 @@ export class ImageProfileDialogComponent {
 
   removeSize(index: number): void {
     this.model.update(m => {
-      const removed = m.supportedSizes[index];
-      const nextSizes = m.supportedSizes.filter((_, i) => i !== index);
-      // If the removed size was the current default, clear or reset it.
-      const defaultSize =
-        removed && m.defaultSize === removed
-          ? (nextSizes[0] ?? '')
-          : m.defaultSize;
-      return { ...m, supportedSizes: nextSizes, defaultSize };
+      const supportedSizes = m.supportedSizes.filter((_, i) => i !== index);
+      let { defaultSizeRow } = m;
+      if (index < defaultSizeRow) defaultSizeRow--;
+      // The first of the others takes the place of the default
+      else if (index === defaultSizeRow)
+        defaultSizeRow = supportedSizes.length > 0 ? 0 : NO_DEFAULT_SIZE;
+      return { ...m, supportedSizes, defaultSizeRow };
     });
   }
 
@@ -438,186 +499,217 @@ export class ImageProfileDialogComponent {
     this.showModelConfig.update(v => !v);
   }
 
-  /** Load the model list the first time the model field is focused. */
+  /**
+   * Load the model list the first time the model field is focused, and again
+   * as long as there is a problem with it, which may have been solved meanwhile.
+   */
   ensureModelsLoaded(): void {
-    if (this.availableModels().length === 0 && !this.isLoadingModels()) {
-      void this.loadModelsForProvider();
-    }
+    const isMissing =
+      this.availableModels().length === 0 || this.listProblem() !== null;
+    if (isMissing && !this.isLoadingModels()) void this.loadModelsForProvider();
   }
 
-  /** Load available models for the selected provider from dynamic API */
+  /** Load the models of the selected provider. */
   async loadModelsForProvider(): Promise<void> {
-    const provider = this.model().provider;
-    if (this.isOpenAiProvider()) {
-      this.availableModels.set(this.openaiModels);
-      return;
-    }
-    if (!provider || !this.browsableProviders.includes(provider)) {
-      this.availableModels.set([]);
-      return;
-    }
+    this.forgetModels();
+    const { provider } = this.model();
+    const load = this.modelLists[provider];
+    if (!load) return;
 
+    const request = this.modelsRequest;
     this.isLoadingModels.set(true);
-    try {
-      let models: ImageModelInfo[] = [];
+    const { models, error } = await load();
+    // Another provider or model type may have been chosen meanwhile
+    if (request !== this.modelsRequest) return;
+    this.availableModels.set(models);
+    if (error) this.listProblem.set(this.explain(provider, error));
+    this.isLoadingModels.set(false);
+  }
 
-      if (provider === 'openrouter') {
-        // Fetch from OpenRouter image models API
-        const response = await firstValueFrom(
-          this.aiProvidersService.getOpenRouterImageModels()
-        );
-        models =
-          response?.models?.map(m => ({
-            id: m.id,
-            name: m.name,
-            description: m.description,
-            provider: 'openrouter' as ImageProviderType,
-            supportedSizes: [],
-            supportsQuality: false,
-            supportsStyle: false,
-            supportsImageInput: m.supportsImageInput ?? false, // From API
-            maxImages: 1,
-          })) ?? [];
-      } else if (provider === 'falai') {
-        // Fetch from Fal.ai models API with selected category
-        const category = this.selectedFalaiCategory();
-        const response = await firstValueFrom(
-          this.aiProvidersService.getFalaiModels(category)
-        );
-        // Determine supportsImageInput based on category
-        const supportsImageInput = category === 'image-to-image';
-        models =
-          response?.models?.map(m => ({
-            id: m.id,
-            name: m.name,
-            description: m.description,
-            provider: 'falai' as ImageProviderType,
-            supportedSizes: [],
-            supportsQuality: false,
-            supportsStyle: false,
-            supportsImageInput,
-            maxImages: 4,
-          })) ?? [];
-      } else if (provider === 'workersai') {
-        // Fetch from Workers AI image models API
-        const response = await firstValueFrom(
-          this.aiProvidersService.getWorkersAiImageModels()
-        );
-        models =
-          response?.models?.map(m => ({
-            id: m.id,
-            name: m.name,
-            description: m.description,
-            provider: 'workersai' as ImageProviderType,
-            // Workers AI FLUX.2 models support various aspect ratios
-            supportedSizes: [
-              '512x512',
-              '1024x1024',
-              '1024x768',
-              '768x1024',
-              '1280x768',
-              '768x1280',
-              '1536x1024',
-              '1024x1536',
-            ],
-            supportsQuality: false,
-            supportsStyle: false,
-            supportsImageInput: m.id?.includes('flux-2') ?? false,
-            maxImages: 1,
-          })) ?? [];
-      } else {
-        // Other providers list their models through the generic endpoint
-        const response = await firstValueFrom(
-          this.aiImageService.getProviderModels(provider as ImageProviderType)
-        );
-        models = response?.models ?? [];
-      }
+  /** Empty the list, and drop one that is still on its way. */
+  private forgetModels(): void {
+    this.modelsRequest++;
+    this.isLoadingModels.set(false);
+    this.availableModels.set([]);
+    this.listProblem.set(null);
+  }
 
-      this.availableModels.set(models);
-    } catch (error) {
-      console.error('Failed to load models:', error);
-      this.availableModels.set([]);
-    } finally {
-      this.isLoadingModels.set(false);
+  /** What went wrong with a provider's list, and what to look at. */
+  private explain(provider: string, error: unknown): string {
+    const reason =
+      serverReason(error) ??
+      this.message('admin.imageProfile.listUnknownProblem');
+    const address = this.data.ownServers?.[provider];
+    if (!address) {
+      return this.message('admin.imageProfile.listProblem', { reason });
     }
+    return this.message(
+      provider === 'stable-diffusion'
+        ? 'admin.imageProfile.webUiProblem'
+        : 'admin.imageProfile.ownServerProblem',
+      { address, reason }
+    );
+  }
+
+  /**
+   * The picture models that the configured server lists now, with those that
+   * Inkweld knows by name first. Only these when OpenAI can't be asked.
+   */
+  private async openAiModels(): Promise<ModelList> {
+    const [{ models: known }, { models: listed, error }] = await Promise.all([
+      this.namedModels(),
+      readList(this.aiProvidersService.getOpenaiImageModels()),
+    ]);
+    if (listed.length === 0) {
+      // Another server than OpenAI's has none of its models
+      return { models: this.data.ownServers?.['openai'] ? [] : known, error };
+    }
+    return {
+      models: [
+        ...known.filter(model => listed.some(({ id }) => id === model.id)),
+        ...listed
+          .filter(({ id }) => !known.some(model => model.id === id))
+          .map(({ id, name, description, supportsImageInput = true }) => ({
+            id,
+            name,
+            description,
+            supportsImageInput,
+          })),
+      ],
+    };
+  }
+
+  /** The models of OpenAI that Inkweld knows by name. */
+  private namedModels(): Promise<ModelList> {
+    return readList(
+      this.aiImageService.getDefaultTextToImageModels().pipe(
+        map(({ providers }) => ({
+          models: providers.openai.models.map(({ id, name, description }) => ({
+            id,
+            name,
+            description,
+            supportsImageInput: true,
+          })),
+        }))
+      )
+    );
+  }
+
+  private async openRouterModels(): Promise<ModelList> {
+    const { models, error } = await readList(
+      this.aiProvidersService.getOpenRouterImageModels()
+    );
+    return {
+      models: models.map(({ id, name, supportsImageInput }) => ({
+        id,
+        name,
+        supportsImageInput: supportsImageInput ?? false,
+      })),
+      error,
+    };
+  }
+
+  private async falaiModels(category: FalaiCategory): Promise<ModelList> {
+    const { models, error } = await readList(
+      this.aiProvidersService.getFalaiModels(category)
+    );
+    const supportsImageInput = category === 'image-to-image';
+    return {
+      models: models.map(({ id, name }) => ({ id, name, supportsImageInput })),
+      error,
+    };
+  }
+
+  private async workersAiModels(): Promise<ModelList> {
+    const { models, error } = await readList(
+      this.aiProvidersService.getWorkersAiImageModels()
+    );
+    return {
+      models: models.map(({ id, name }) => ({
+        id,
+        name,
+        supportsImageInput: id.includes('flux-2'),
+      })),
+      error,
+    };
+  }
+
+  /**
+   * The models of the Stable Diffusion WebUI, after the one that is set there.
+   * Each can start from an image, but that makes another kind of image, so
+   * whether people may send one along stays a decision of its own.
+   */
+  private async webUiModels(): Promise<ModelList> {
+    const { models, error } = await readList(
+      this.aiProvidersService.getStableDiffusionModels()
+    );
+    return {
+      models: [
+        {
+          id: 'sd-default',
+          name: 'Stable Diffusion',
+          description: this.message('admin.imageProfile.webUiDefault'),
+        },
+        ...models.map(({ id, name }) => ({ id, name })),
+      ],
+      error,
+    };
   }
 
   /** Handle provider change */
   onProviderChange(): void {
-    // Reset models and category when provider changes
-    this.availableModels.set([]);
+    this.forgetModels();
     this.modelSearchTerm.set('');
     this.cancelModelMetadata();
     this.selectedFalaiCategory.set('text-to-image');
 
-    // Atomically clear all provider-specific state before applying the new
-    // provider's configuration, so stale sizes/flags don't leak across
-    // provider switches.
+    // In one step, so that nothing of the old provider stays with the new one
     this.model.update(m => ({
       ...m,
       modelId: '',
-      supportedSizes: [],
-      defaultSize: '',
+      ...sizeFields([]),
       supportsImageInput: false,
       supportsCustomResolutions: false,
       usesAspectRatioOnly: false,
+      ...this.providerSettings(m.provider),
     }));
     this.workflow.set(null);
     this.nodes.set({});
     // Hidden for ComfyUI, where a mistake in it would block saving unseen
     if (this.isComfyUiProvider()) this.form.modelConfigJson().value.set('');
 
-    // For OpenAI, set available models immediately (hardcoded)
-    // All OpenAI image models support image input
-    if (this.isOpenAiProvider()) {
-      this.availableModels.set(this.openaiModels);
-      this.model.update(m => ({
-        ...m,
-        usesAspectRatioOnly: false,
-        supportsImageInput: true,
-      }));
-    } else if (this.isOpenRouterProvider()) {
-      // OpenRouter uses aspect ratio only - auto-configure
-      this.model.update(m => ({
-        ...m,
-        usesAspectRatioOnly: true,
-        supportsCustomResolutions: false,
-        supportedSizes: [...this.openrouterAspectRatios],
-        defaultSize: '1:1',
-      }));
+    // Fal.ai's list is long and depends on the type, which may change next
+    if (!this.isFalaiProvider()) void this.loadModelsForProvider();
+  }
 
-      void this.loadModelsForProvider();
-    } else if (this.isWorkersAiProvider()) {
-      // Workers AI uses pixel dimensions, not aspect ratios
-      this.model.update(m => ({
-        ...m,
-        usesAspectRatioOnly: false,
-        supportsCustomResolutions: true,
-        supportedSizes: [
-          '512x512',
-          '1024x1024',
-          '1024x768',
-          '768x1024',
-          '1280x768',
-          '768x1280',
-          '1536x1024',
-          '1024x1536',
-        ],
-        defaultSize: '1024x1024',
-      }));
-
-      void this.loadModelsForProvider();
-    } else if (this.canBrowseModels() && !this.isFalaiProvider()) {
-      void this.loadModelsForProvider();
+  /** What holds for every model of a provider. */
+  private providerSettings(provider: string): Partial<ImageProfileFormValue> {
+    switch (provider) {
+      case 'openai':
+        return {
+          ...sizeFields(OPENAI_SIZES, '1024x1024'),
+          supportsImageInput: true,
+        };
+      case 'openrouter':
+        return {
+          ...sizeFields(this.openrouterAspectRatios, '1:1'),
+          usesAspectRatioOnly: true,
+        };
+      case 'workersai':
+        // Pixel dimensions, not aspect ratios
+        return {
+          ...sizeFields(WORKERS_AI_SIZES, '1024x1024'),
+          supportsCustomResolutions: true,
+        };
+      default:
+        return {};
     }
-    // For Fal.ai, wait for category selection before loading
   }
 
   /** Handle Fal.ai category change */
   onFalaiCategoryChange(category: FalaiCategory): void {
     this.selectedFalaiCategory.set(category);
     this.model.update(m => ({ ...m, modelId: '' }));
-    this.availableModels.set([]);
     this.modelSearchTerm.set('');
     this.cancelModelMetadata();
 
@@ -634,35 +726,39 @@ export class ImageProfileDialogComponent {
     void this.loadModelsForProvider();
   }
 
-  /** Handle model selection from autocomplete or dropdown */
-  selectModel(model: ExtendedImageModelInfo): void {
+  /** Handle the choice of a model from the list */
+  selectModel(id: string): void {
+    const model = this.availableModels().find(m => m.id === id);
+    if (!model) return;
+    this.modelSearchTerm.set('');
     this.model.update(m => ({
       ...m,
       modelId: model.id,
       // Name the profile after the model unless the admin already named it.
       name: m.name.trim() ? m.name : model.name,
-      supportsImageInput: model.supportsImageInput ?? false,
+      supportsImageInput: model.supportsImageInput ?? m.supportsImageInput,
     }));
-
-    // Auto-fill supported sizes if available
-    if (model.supportedSizes?.length) {
-      this.model.update(m => ({
-        ...m,
-        supportedSizes: [...model.supportedSizes],
-        defaultSize: model.supportedSizes[0],
-      }));
-    }
 
     // The Fal.ai list carries no size info; read it from the model's schema.
     if (this.isFalaiProvider()) {
-      void this.applyFalaiModelMetadata(model.id);
+      // Another model's sizes would stay if this one's can't be read
+      if (this.sizesModelId && this.sizesModelId !== id) {
+        this.model.update(m => ({
+          ...m,
+          ...sizeFields([]),
+          supportsCustomResolutions: false,
+          usesAspectRatioOnly: false,
+        }));
+      }
+      this.sizesModelId = id;
+      void this.applyFalaiModelMetadata(id);
     }
   }
 
   /**
-   * Fill sizes and size flags from a Fal.ai model's input schema, so the
-   * profile sends the input the model actually reads (aspect ratio +
-   * resolution, or pixel dimensions).
+   * Fill sizes and flags from a Fal.ai model's input schema, so the profile
+   * sends the input the model actually reads (aspect ratio + resolution, or
+   * pixel dimensions, and reference images).
    */
   private async applyFalaiModelMetadata(modelId: string): Promise<void> {
     const request = ++this.metadataRequest;
@@ -672,21 +768,21 @@ export class ImageProfileDialogComponent {
         this.aiProvidersService.getFalaiModelMetadata(modelId)
       );
       // Ignore a late answer once another model has been picked.
-      if (request !== this.metadataRequest) return;
-      if (
-        !info ||
-        info.sizeMode === FalaiModelMetadataSizeMode.Unknown ||
-        !info.supportedSizes.length
-      ) {
-        return;
-      }
+      if (request !== this.metadataRequest || !info) return;
+      const hasSizes =
+        info.sizeMode !== FalaiModelMetadataSizeMode.Unknown &&
+        info.supportedSizes.length > 0;
       this.model.update(m => ({
         ...m,
-        supportedSizes: [...info.supportedSizes],
-        defaultSize: info.defaultSize ?? info.supportedSizes[0],
-        usesAspectRatioOnly: info.usesAspectRatioOnly,
-        supportsCustomResolutions: info.supportsCustomResolutions,
         supportsImageInput: m.supportsImageInput || info.supportsImageInput,
+        ...(hasSizes && {
+          ...sizeFields(
+            info.supportedSizes,
+            info.defaultSize ?? info.supportedSizes[0]
+          ),
+          usesAspectRatioOnly: info.usesAspectRatioOnly,
+          supportsCustomResolutions: info.supportsCustomResolutions,
+        }),
       }));
     } catch (error) {
       // Sizes stay editable by hand if the schema can't be read.
@@ -695,6 +791,25 @@ export class ImageProfileDialogComponent {
       if (request === this.metadataRequest) {
         this.isLoadingModelMetadata.set(false);
       }
+    }
+  }
+
+  /**
+   * Find out which list the model of a stored profile is from: models of
+   * either type can take images.
+   */
+  private async readFalaiCategory(modelId: string): Promise<void> {
+    const request = ++this.metadataRequest;
+    try {
+      const info = await firstValueFrom(
+        this.aiProvidersService.getFalaiModelMetadata(modelId)
+      );
+      if (request !== this.metadataRequest) return;
+      if (info.category === 'text-to-image') {
+        this.selectedFalaiCategory.set(info.category);
+      }
+    } catch (error) {
+      console.error('Failed to load model metadata:', error);
     }
   }
 
@@ -710,14 +825,6 @@ export class ImageProfileDialogComponent {
     this.modelSearchTerm.set(input.value);
   }
 
-  /** Display function for autocomplete */
-  displayModel(model: ImageModelInfo | string): string {
-    if (typeof model === 'string') {
-      return model;
-    }
-    return model?.name ?? '';
-  }
-
   onSubmit(): void {
     if (!this.canSubmit()) {
       // Mark all fields touched so validation errors are visible when the
@@ -728,6 +835,11 @@ export class ImageProfileDialogComponent {
 
     const values = this.model();
     const options = parseModelConfig(values.modelConfigJson);
+    const sizes = values.supportedSizes.map(cleanSize);
+    const defaultSize =
+      sizes.length > 0
+        ? sizes[values.defaultSizeRow]
+        : values.unlistedDefaultSize;
     // Leaving a field out of an update keeps its old value; null clears it
     const blank = this.isEditMode ? null : undefined;
 
@@ -740,9 +852,8 @@ export class ImageProfileDialogComponent {
       supportsImageInput: values.supportsImageInput,
       supportsCustomResolutions: values.supportsCustomResolutions,
       usesAspectRatioOnly: values.usesAspectRatioOnly,
-      supportedSizes:
-        values.supportedSizes.length > 0 ? values.supportedSizes : blank,
-      defaultSize: values.defaultSize || blank,
+      supportedSizes: sizes.length > 0 ? sizes : blank,
+      defaultSize: defaultSize || blank,
       sortOrder: values.sortOrder,
       modelConfig: options ?? blank,
       ...this.workflowSettings(options),

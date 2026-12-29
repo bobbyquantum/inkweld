@@ -352,8 +352,6 @@ export enum ProjectArchiveErrorType {
   StorageError = 'STORAGE_ERROR',
   /** Network error (e.g., failed to upload media) */
   NetworkError = 'NETWORK_ERROR',
-  /** Documents not synced (export in server mode) */
-  SyncRequired = 'SYNC_REQUIRED',
   /** Media download failed */
   MediaDownloadFailed = 'MEDIA_DOWNLOAD_FAILED',
   /** Media upload failed */

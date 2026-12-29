@@ -10,7 +10,7 @@
 
 export interface SetProviderEndpointRequest {
   /**
-   * Custom endpoint URL (or empty to clear)
+   * Custom endpoint URL (or empty to remove the saved one)
    */
   endpoint: string;
 }

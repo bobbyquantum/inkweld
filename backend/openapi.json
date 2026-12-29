@@ -2721,7 +2721,7 @@
           },
           "textContent": {
             "type": "string",
-            "description": "Raw text content if the model returned text instead of an image"
+            "description": "Why this image is missing: what the model wrote instead, or how the provider refused it"
           }
         },
         "required": [
@@ -2746,7 +2746,7 @@
           "projectKey": {
             "type": "string",
             "example": "alice/my-novel",
-            "description": "Project key (username/slug) for loading reference images from worldbuilding elements. Required if worldbuildingContext includes elements with role \"reference\"."
+            "description": "Project key (username/slug) for loading reference images from worldbuilding elements. Required if worldbuildingContext includes elements with role \"reference\" and the profile supports image input."
           },
           "n": {
             "type": "integer",
@@ -2788,7 +2788,7 @@
             "items": {
               "$ref": "#/components/schemas/WorldbuildingContext"
             },
-            "description": "Worldbuilding elements to include in the prompt. Elements with role \"reference\" will have their images loaded server-side."
+            "description": "Worldbuilding elements to include in the prompt. The image of an element with role \"reference\" goes along if the profile supports image input. If one of them cannot be sent, nothing is generated and the answer is 400."
           }
         },
         "required": [
@@ -3284,9 +3284,20 @@
             "type": "boolean",
             "description": "Whether an API key is configured"
           },
-          "apiKeyOptional": {
-            "type": "boolean",
-            "description": "Whether the provider works with an endpoint and no API key"
+          "apiKeySource": {
+            "$ref": "#/components/schemas/ProviderSettingSource"
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "apiKey",
+                "endpoint",
+                "accountId"
+              ]
+            },
+            "description": "What still has to be set up before the provider works"
           },
           "description": {
             "type": "string",
@@ -3308,6 +3319,13 @@
             "type": "boolean",
             "description": "Whether a custom endpoint is configured"
           },
+          "endpoint": {
+            "type": "string",
+            "description": "The custom endpoint in use. Only administrators get it"
+          },
+          "endpointSource": {
+            "$ref": "#/components/schemas/ProviderSettingSource"
+          },
           "requiresAccountId": {
             "type": "boolean",
             "description": "Whether provider requires an account ID (e.g., Workers AI)"
@@ -3316,6 +3334,13 @@
             "type": "boolean",
             "description": "Whether an account ID is configured"
           },
+          "accountId": {
+            "type": "string",
+            "description": "The account ID in use. Only administrators get it"
+          },
+          "accountIdSource": {
+            "$ref": "#/components/schemas/ProviderSettingSource"
+          },
           "imageEnabled": {
             "type": "boolean",
             "description": "Whether image generation is enabled for this provider"
@@ -3323,6 +3348,10 @@
           "imageEnabledExplicit": {
             "type": "boolean",
             "description": "Whether the enabled state was explicitly set (vs auto-detected from API key)"
+          },
+          "textEnabled": {
+            "type": "boolean",
+            "description": "Whether texts may be sent to this provider, for reviews"
           }
         },
         "required": [
@@ -3333,6 +3362,14 @@
           "supportsImages",
           "supportsText"
         ]
+      },
+      "ProviderSettingSource": {
+        "type": "string",
+        "enum": [
+          "database",
+          "environment"
+        ],
+        "description": "Where a setting comes from: saved by an administrator, or the server's environment. Only a saved one can be removed here."
       },
       "ProviderError": {
         "type": "object",
@@ -3364,7 +3401,7 @@
           "apiKey": {
             "type": "string",
             "minLength": 1,
-            "description": "API key to set (or empty to clear)"
+            "description": "API key to set"
           }
         },
         "required": [
@@ -3376,7 +3413,7 @@
         "properties": {
           "endpoint": {
             "type": "string",
-            "description": "Custom endpoint URL (or empty to clear)"
+            "description": "Custom endpoint URL (or empty to remove the saved one)"
           }
         },
         "required": [
@@ -3388,7 +3425,7 @@
         "properties": {
           "accountId": {
             "type": "string",
-            "description": "Account ID (or empty to clear)"
+            "description": "Account ID (or empty to remove the saved one)"
           }
         },
         "required": [
@@ -3401,6 +3438,18 @@
           "enabled": {
             "type": "boolean",
             "description": "Whether image generation is enabled"
+          }
+        },
+        "required": [
+          "enabled"
+        ]
+      },
+      "SetTextEnabledRequest": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "Whether texts may be sent to the provider"
           }
         },
         "required": [
@@ -3588,7 +3637,8 @@
             ]
           },
           "supportsImageInput": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "The model, or its variant for editing, takes images"
           },
           "supportsCustomResolutions": {
             "type": "boolean"
@@ -12227,7 +12277,7 @@
           "AI Providers"
         ],
         "summary": "Delete provider API key",
-        "description": "Remove the API key for a provider",
+        "description": "Remove the saved API key of a provider. One in the server's environment counts again after that",
         "operationId": "deleteAiProviderKey",
         "parameters": [
           {
@@ -12291,7 +12341,7 @@
           "AI Providers"
         ],
         "summary": "Set provider endpoint",
-        "description": "Set or update the custom endpoint for a provider (e.g., Stable Diffusion)",
+        "description": "Set, update or, with an empty one, remove the custom endpoint of a provider (e.g., Stable Diffusion)",
         "operationId": "setAiProviderEndpoint",
         "parameters": [
           {
@@ -12364,7 +12414,7 @@
           "AI Providers"
         ],
         "summary": "Set provider account ID",
-        "description": "Set or update the account ID for a provider (e.g., Cloudflare Workers AI)",
+        "description": "Set, update or, with an empty one, remove the account ID of a provider (e.g., Cloudflare Workers AI)",
         "operationId": "setAiProviderAccountId",
         "parameters": [
           {
@@ -12504,6 +12554,79 @@
         }
       }
     },
+    "/api/v1/ai/providers/{providerId}/text-enabled": {
+      "put": {
+        "tags": [
+          "AI Providers"
+        ],
+        "summary": "Set whether texts may go to a provider",
+        "description": "Allow or stop sending texts to a provider. While it is stopped, Auto-Review is not available with it.",
+        "operationId": "setAiProviderTextEnabled",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "description": "Provider ID"
+            },
+            "required": true,
+            "description": "Provider ID",
+            "name": "providerId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetTextEnabledRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Text enabled state updated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderSuccessResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid provider or provider does not support text",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Admin access required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/ai/providers/openrouter/models": {
       "get": {
         "tags": [
@@ -12562,7 +12685,7 @@
           "AI Providers"
         ],
         "summary": "Get OpenAI-compatible models",
-        "description": "Fetch available models from the configured OpenAI-compatible endpoint (OpenAI API, Ollama, LM Studio, etc.). Results are cached for 1 hour.",
+        "description": "Fetch available models from the configured OpenAI-compatible endpoint (OpenAI API, Ollama, LM Studio, etc.). The list of OpenAI is cached for 1 hour, another server is asked each time.",
         "operationId": "getOpenaiCompatibleModels",
         "responses": {
           "200": {
@@ -12587,6 +12710,68 @@
           },
           "401": {
             "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderError"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Failed to fetch from endpoint",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ai/providers/openai/image-models": {
+      "get": {
+        "tags": [
+          "AI Providers"
+        ],
+        "summary": "Get OpenAI-compatible image models",
+        "description": "Fetch the models for images from the configured OpenAI-compatible endpoint (OpenAI API, Open WebUI, LocalAI, etc.). Every model is listed when the server does not say which of them make images. The list of OpenAI is cached for 1 hour, another server is asked each time.",
+        "operationId": "getOpenaiImageModels",
+        "responses": {
+          "200": {
+            "description": "List of available image models",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImageModelsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "OpenAI-compatible API key not configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Admin access required",
             "content": {
               "application/json": {
                 "schema": {
@@ -12649,6 +12834,68 @@
           },
           "502": {
             "description": "Failed to fetch from OpenRouter",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ai/providers/stable-diffusion/models": {
+      "get": {
+        "tags": [
+          "AI Providers"
+        ],
+        "summary": "Get the models of the Stable Diffusion WebUI",
+        "description": "Fetch the models that are installed in the configured Stable Diffusion WebUI. It is asked each time.",
+        "operationId": "getStableDiffusionModels",
+        "responses": {
+          "200": {
+            "description": "List of available image models",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImageModelsResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Stable Diffusion endpoint not configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Admin access required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderError"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Failed to fetch from the WebUI",
             "content": {
               "application/json": {
                 "schema": {

@@ -79,8 +79,8 @@
               <div class="toggle-cell">
                 <mat-slide-toggle
                   ngGridCellWidget
-                  [checked]="element.includeReference()"
-                  [disabled]="!element.hasImage"
+                  [checked]="canUseReferences() && element.includeReference()"
+                  [disabled]="!canUseReferences() || !element.hasImage"
                   (change)="
                     element.includeReference.set($event.checked);
                     onToggleChange()
@@ -90,12 +90,14 @@
                       | transloco: { name: element.name }
                   ">
                 </mat-slide-toggle>
-                @if (!element.hasImage) {
+                @if (!canUseReferences() || !element.hasImage) {
                   <span
                     class="material-symbols-outlined no-image-icon"
                     [matTooltip]="
-                      'worldbuilding.elementSelector.noImageAvailable'
-                        | transloco
+                      (canUseReferences()
+                        ? 'worldbuilding.elementSelector.noImageAvailable'
+                        : 'worldbuilding.elementSelector.noModelForReferences'
+                      ) | transloco
                     "
                     >image_not_supported</span
                   >

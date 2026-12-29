@@ -1,221 +1,150 @@
 /**
- * Reference Image Loader
+ * Reads the images of worldbuilding elements that go along with a prompt.
  *
- * Loads reference images from worldbuilding elements server-side.
- * This avoids the need to send large base64 images from the client.
+ * It happens on the server, so that a client needn't send large images. One
+ * that can't go along stops the request, before it costs anything: made
+ * without it, the picture would show somebody else.
  */
 
-import { isProjectMediaName } from './storage-segment';
-import type { ReferenceImage, WorldbuildingContext } from '../types/image-generation';
+import { mapSequential } from '@inkweld/async';
+import { BadRequestError } from '../errors';
+import { uprightCopy } from '../services/canvas-render/raster-image';
+import { readImageSize, readJpegOrientation, sniffImageType } from '../services/image.service';
 import type { StorageService } from '../services/storage.service';
-import { yjsService } from '../services/yjs.service';
-import { logger } from '../services/logger.service';
-import { getMimeTypeFromFilename } from './prompt-utils';
+import { type DocumentRuntime, openEditableDocument } from '../services/yjs-document-access';
+import {
+  type ReferenceImage,
+  type ReferenceImageRules,
+  type WorldbuildingContext,
+  referenceLimitMessage,
+} from '../types/image-generation';
+import { isProjectMediaName } from './storage-segment';
 
-const refImgLog = logger.child('ReferenceImageLoader');
-
-/**
- * Get the worldbuilding Yjs document ID for an element.
- * Note: The trailing '/' is required because y-websocket appends it.
- */
-function getWorldbuildingDocId(username: string, slug: string, elementId: string): string {
-  return `${username}:${slug}:${elementId}/`;
+/** The project whose elements are asked for, and where its data lives. */
+export interface ReferenceProject {
+  storage: StorageService;
+  runtime: DocumentRuntime;
+  username: string;
+  slug: string;
 }
 
-/**
- * Load a single element's image from storage.
- * Returns null if the element has no image or loading fails.
- */
-async function loadElementImage(
-  storage: StorageService,
-  username: string,
-  slug: string,
-  elementId: string
-): Promise<ReferenceImage | null> {
-  try {
-    // Get the element's worldbuilding document to read identity
-    const wbDocId = getWorldbuildingDocId(username, slug, elementId);
-    const sharedDoc = await yjsService.getDocument(wbDocId);
-    const identityMap = sharedDoc.doc.getMap('identity');
+/** What every service reads. */
+const SENDABLE_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp']);
 
-    // Get the image URL from identity
-    const imageUrl = identityMap.get('image') as string | undefined;
-    if (!imageUrl) {
-      refImgLog.debug(`Element ${elementId} has no image`);
-      return null;
-    }
+/** The longest side of an image that is sent, in pixels. More only costs time. */
+const SENT_EDGE = 2048;
 
-    // Handle data: URLs (base64 encoded images pasted directly)
-    if (imageUrl.startsWith('data:')) {
-      const match = /^data:([^;]+);base64,(.+)$/.exec(imageUrl);
-      if (!match) {
-        refImgLog.warn(`Element ${elementId} has malformed data URL`);
-        return null;
-      }
+/** The largest file that is sent as it is, when no smaller copy can be made of it. */
+const MAX_UNSCALED_BYTES = 10 * 1024 * 1024;
 
-      const mimeType = match[1];
-      const base64Data = match[2];
+const MEDIA_SCHEME = 'media://';
 
-      // Truncate for logging
-      const truncated = base64Data.length > 100 ? base64Data.substring(0, 100) + '...' : base64Data;
-      refImgLog.debug(
-        `Loaded inline reference image for ${elementId}: ${mimeType} (${Math.round((base64Data.length * 0.75) / 1024)}KB, data: ${truncated})`
-      );
+interface ImageFile {
+  data: Uint8Array;
+  contentType: string;
+}
 
-      return {
-        data: base64Data,
-        mimeType,
-        role: 'reference',
-        weight: 1,
-      };
-    }
+/** Make of an image what a service takes, or null when that isn't possible here. */
+async function fitForService(file: Buffer, maxEdge?: number): Promise<ImageFile | null> {
+  const contentType = sniffImageType(file);
+  if (!contentType) return null;
+  const asItIs = { data: file, contentType };
+  const sendable = SENDABLE_TYPES.has(contentType);
+  const upright = contentType !== 'image/jpeg' || readJpegOrientation(file) === 1;
+  const size = readImageSize(file, contentType);
+  const edge = maxEdge ?? SENT_EDGE;
+  if (sendable && upright && size && Math.max(size.width, size.height) <= edge) return asItIs;
 
-    // Parse media:// URL to get filename
-    if (!imageUrl.startsWith('media://')) {
-      refImgLog.debug(
-        `Element ${elementId} has unsupported image URL scheme: ${imageUrl.substring(0, 50)}...`
-      );
-      return null;
-    }
+  const copy = await uprightCopy(file, edge);
+  if (copy) return copy;
+  const goesUnscaled = sendable && !maxEdge && file.byteLength <= MAX_UNSCALED_BYTES;
+  return goesUnscaled ? asItIs : null;
+}
 
-    const filename = imageUrl.substring('media://'.length);
-    if (!isProjectMediaName(filename)) {
-      refImgLog.warn(`Element ${elementId} image is not a media file name`);
-      return null;
-    }
+/** The file that a media reference names, whatever its ending. */
+async function readMediaFile(
+  { storage, username, slug }: ReferenceProject,
+  name: string
+): Promise<Buffer | null> {
+  if (!isProjectMediaName(name)) return null;
+  let filename: string | undefined = name;
+  if (!(await storage.projectFileExists(username, slug, name))) {
+    // The demo project's elements name an image without its ending
+    const [file] = await storage.listProjectFiles(username, slug, `${name}.`);
+    filename = file?.filename;
+  }
+  const data = filename ? await storage.readProjectFile(username, slug, filename) : null;
+  if (!data) return null;
+  return Buffer.isBuffer(data) ? data : Buffer.from(data);
+}
 
-    // Check if file exists
-    const exists = await storage.projectFileExists(username, slug, filename);
-    if (!exists) {
-      refImgLog.warn(`Element ${elementId} image file not found: ${filename}`);
-      return null;
-    }
+/** An image that is written into its element, as an older version did. */
+function readInlineImage(address: string): Buffer | null {
+  const header = /^data:[^,]*;base64,/.exec(address);
+  return header && Buffer.from(address.substring(header[0].length), 'base64');
+}
 
-    // Read the file
-    const data = await storage.readProjectFile(username, slug, filename);
-    if (!data) {
-      refImgLog.warn(`Element ${elementId} image file empty: ${filename}`);
-      return null;
-    }
-
-    // Convert to base64 - handle Buffer, ArrayBuffer, and ArrayBufferView
-    let buffer: Buffer;
-    if (Buffer.isBuffer(data)) {
-      buffer = data;
-    } else if (data instanceof ArrayBuffer) {
-      buffer = Buffer.from(new Uint8Array(data));
-    } else if (ArrayBuffer.isView(data)) {
-      const view: ArrayBufferView = data;
-      buffer = Buffer.from(view.buffer, view.byteOffset, view.byteLength);
-    } else {
-      throw new TypeError(`Unexpected data type from readProjectFile: ${typeof data}`);
-    }
-    const base64 = buffer.toString('base64');
-    const mimeType = getMimeTypeFromFilename(filename);
-
-    refImgLog.debug(
-      `Loaded reference image for ${elementId}: ${filename} (${Math.round(buffer.length / 1024)}KB)`
+/** The image that an element keeps at `address`. */
+async function readImage(project: ReferenceProject, name: string, address: string) {
+  let file: Buffer | null = null;
+  if (address.startsWith('data:')) {
+    file = readInlineImage(address);
+  } else if (address.startsWith(MEDIA_SCHEME)) {
+    file = await readMediaFile(project, address.substring(MEDIA_SCHEME.length));
+  } else if (address) {
+    // The server fetches nothing on an element's say-so: that would let anyone
+    // who can edit it make the server request any address it can reach.
+    throw new BadRequestError(
+      `The image of "${name}" is on another website, so it can't go along. Add it to the project's media, or switch its reference image off.`
     );
-
-    return {
-      data: base64,
-      mimeType,
-      role: 'reference',
-      weight: 1,
-    };
-  } catch (err) {
-    refImgLog.error(`Failed to load image for element ${elementId}:`, err);
-    return null;
   }
+  if (file) return file;
+  throw new BadRequestError(
+    `The image of "${name}" isn't on the server. If it was added just now, try again in a moment. Otherwise switch its reference image off.`
+  );
+}
+
+async function loadReferenceImage(
+  project: ReferenceProject,
+  { elementId, name, type }: WorldbuildingContext,
+  { maxEdge }: ReferenceImageRules
+): Promise<ReferenceImage> {
+  // The document's name ends with a slash, because y-websocket adds one.
+  const { doc } = await openEditableDocument(
+    `${project.username}:${project.slug}:${elementId}/`,
+    project.runtime
+  );
+  const image = doc.getMap('identity').get('image');
+  const address = typeof image === 'string' ? image : '';
+
+  const fitted = await fitForService(await readImage(project, name, address), maxEdge);
+  if (!fitted) {
+    throw new BadRequestError(
+      `The image of "${name}" can't be sent to this model, because of its size or its format. Use a smaller PNG or JPEG image, or switch its reference image off.`
+    );
+  }
+  const { data, contentType } = fitted;
+  return {
+    name,
+    type,
+    data: Buffer.from(data).toString('base64'),
+    mimeType: contentType,
+    source: address.startsWith('data:') ? `data:${contentType};base64,[inline-image]` : address,
+  };
 }
 
 /**
- * Load reference images from worldbuilding context.
- * Looks for elements with role 'reference' and loads their images from storage.
- *
- * @param storage - The storage service to use
- * @param username - Project owner username
- * @param slug - Project slug
- * @param worldbuildingContext - Array of worldbuilding context elements
- * @returns Array of loaded reference images
+ * Load the images of these elements, in the same order, as a model accepts
+ * them. One that it can't have throws a {@link BadRequestError} that says why.
  */
-export async function loadReferenceImagesFromContext(
-  storage: StorageService,
-  username: string,
-  slug: string,
-  worldbuildingContext: WorldbuildingContext[]
+export async function loadReferenceImages(
+  project: ReferenceProject,
+  elements: readonly WorldbuildingContext[],
+  rules: ReferenceImageRules
 ): Promise<ReferenceImage[]> {
-  // Filter for elements with role 'reference'
-  const referenceElements = worldbuildingContext.filter((ctx) => ctx.role === 'reference');
-
-  if (referenceElements.length === 0) {
-    refImgLog.debug('No reference elements in worldbuilding context');
-    return [];
+  if (elements.length > rules.count) {
+    throw new BadRequestError(referenceLimitMessage(rules.count));
   }
-
-  refImgLog.info(`Loading ${referenceElements.length} reference image(s) for ${username}/${slug}`);
-
-  // Load images in parallel
-  const imagePromises = referenceElements.map((ctx) =>
-    loadElementImage(storage, username, slug, ctx.elementId)
-  );
-
-  const results = await Promise.all(imagePromises);
-
-  // Filter out nulls (elements without images or load failures)
-  const images = results.filter((img): img is ReferenceImage => img !== null);
-
-  refImgLog.info(
-    `Successfully loaded ${images.length}/${referenceElements.length} reference images`
-  );
-
-  return images;
-}
-
-/**
- * Get image URLs from worldbuilding context elements (without loading full image data).
- * Used for audit logging.
- *
- * @param username - Project owner username
- * @param slug - Project slug
- * @param worldbuildingContext - Array of worldbuilding context elements
- * @returns Array of image URLs (media:// or data: URLs)
- */
-export async function getElementImageUrls(
-  username: string,
-  slug: string,
-  worldbuildingContext: WorldbuildingContext[]
-): Promise<string[]> {
-  // Filter for elements with role 'reference'
-  const referenceElements = worldbuildingContext.filter((ctx) => ctx.role === 'reference');
-
-  if (referenceElements.length === 0) {
-    return [];
-  }
-
-  // Each element's document is loaded independently; results stay in input order.
-  const found = await Promise.all(
-    referenceElements.map(async (ctx): Promise<string | undefined> => {
-      try {
-        const wbDocId = getWorldbuildingDocId(username, slug, ctx.elementId);
-        const sharedDoc = await yjsService.getDocument(wbDocId);
-        const identityMap = sharedDoc.doc.getMap('identity');
-        const imageUrl = identityMap.get('image') as string | undefined;
-
-        if (!imageUrl) return undefined;
-        // For data URLs, just store the MIME type and truncated marker for brevity
-        if (imageUrl.startsWith('data:')) {
-          const mimeMatch = /^data:([^;]+);/.exec(imageUrl);
-          const mimeType = mimeMatch ? mimeMatch[1] : 'image/*';
-          return `data:${mimeType};base64,[inline-image]`;
-        }
-        return imageUrl;
-      } catch {
-        refImgLog.debug(`Could not get image URL for element ${ctx.elementId}`);
-        return undefined;
-      }
-    })
-  );
-
-  return found.filter((url): url is string => url !== undefined);
+  // One at a time: a photo takes a lot of memory while it is made smaller.
+  return mapSequential(elements, (element) => loadReferenceImage(project, element, rules));
 }

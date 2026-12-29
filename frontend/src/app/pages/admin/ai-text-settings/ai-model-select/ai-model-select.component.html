@@ -1,0 +1,67 @@
+<mat-form-field appearance="outline">
+  <mat-select
+    [aria-label]="label()"
+    [value]="chosen()"
+    (selectionChange)="selectionChange.emit($event)"
+    (openedChange)="search.set('')"
+    [disabled]="disabled()">
+    <div class="search">
+      <mat-icon>search</mat-icon>
+      <input
+        type="text"
+        name="model-search"
+        data-testid="model-search-input"
+        [placeholder]="'admin.aiText.searchModels' | transloco"
+        [value]="search()"
+        (input)="search.set($any($event.target).value)"
+        (keydown)="$event.stopPropagation()"
+        [attr.aria-label]="searchLabel()" />
+      @if (search()) {
+        <button
+          [attr.aria-label]="'clearSearch' | transloco"
+          type="button"
+          (click)="search.set('')">
+          <mat-icon>close</mat-icon>
+        </button>
+      }
+    </div>
+    <mat-divider></mat-divider>
+    <mat-option value="">
+      @if (defaultModel(); as model) {
+        {{ 'admin.aiText.useDefaultModel' | transloco: { model: model.name } }}
+        @if (isMissing(model.id)) {
+          <span class="badge">{{ 'admin.aiText.notInList' | transloco }}</span>
+        }
+      } @else {
+        {{ 'admin.aiText.useDefault' | transloco }}
+      }
+    </mat-option>
+    @if (unlisted(); as model) {
+      <mat-option [value]="model">
+        {{ model }}
+        @if (isMissing(model)) {
+          <span class="badge">{{ 'admin.aiText.notInList' | transloco }}</span>
+        }
+      </mat-option>
+    }
+    @for (model of found(); track model.id) {
+      <mat-option [value]="model.id">
+        {{ model.name }}
+        <span class="badge">{{ model.provider }}</span>
+      </mat-option>
+    } @empty {
+      <mat-option disabled class="empty">
+        @if (search()) {
+          {{ 'admin.aiText.noModelsMatch' | transloco: { query: search() } }}
+        } @else {
+          {{ emptyText() }}
+        }
+      </mat-option>
+    }
+    @if (typed(); as model) {
+      <mat-option [value]="model">
+        {{ 'admin.aiText.useTypedModel' | transloco: { model } }}
+      </mat-option>
+    }
+  </mat-select>
+</mat-form-field>

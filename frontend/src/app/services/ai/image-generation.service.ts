@@ -1,5 +1,8 @@
-import { inject, Injectable, signal } from '@angular/core';
-import { firstResultSequential, forEachSequential } from '@inkweld/async';
+import { computed, inject, Injectable, signal } from '@angular/core';
+import { MatSnackBar } from '@angular/material/snack-bar';
+import { Router } from '@angular/router';
+import { firstResultSequential, mapSequential } from '@inkweld/async';
+import { TranslocoService } from '@jsverse/transloco';
 import { firstValueFrom, timeout, TimeoutError } from 'rxjs';
 
 import { AIImageGenerationService } from '../../../api-client/api/ai-image-generation.service';
@@ -15,7 +18,8 @@ import {
   LocalStorageService,
 } from '../local/local-storage.service';
 import { MediaTagService } from '../media-tag/media-tag.service';
-import { ProjectService } from '../project/project.service';
+import { ProjectStateService } from '../project/project-state.service';
+import { MediaAutoSyncService } from '../sync/media-auto-sync.service';
 
 /**
  * SSE stream event shapes (matching backend ImageStreamEvent types)
@@ -46,6 +50,58 @@ export type GenerationJobStatus =
   'pending' | 'generating' | 'saving' | 'completed' | 'failed';
 
 /**
+ * How long to wait for images that don't arrive in a stream. The server gives
+ * up on a slow provider after five minutes; whoever stops before that pays for
+ * images that nobody gets.
+ */
+const RESPONSE_TIMEOUT_MS = 330_000;
+
+/** How long a message about a job that no dialog shows stays */
+const NOTICE_DURATION_MS = 10_000;
+
+/** How the server begins the reason when a content filter stopped an image */
+const MODERATION_BLOCKED = 'MODERATION_BLOCKED:';
+
+/** A reason from the server without the mark, for people */
+function plainReason(reason: string): string {
+  return reason.replaceAll(MODERATION_BLOCKED, '').trim();
+}
+
+/** Whether images are still being made or stored */
+export function isRunning(job: GenerationJob): boolean {
+  return (
+    job.status === 'pending' ||
+    job.status === 'generating' ||
+    job.status === 'saving'
+  );
+}
+
+/** Whether a finished job has images that the media library doesn't have */
+export function hasUnsavedImages(job: GenerationJob): boolean {
+  return job.status === 'completed' && job.savedMediaIds.includes(null);
+}
+
+/** What came of a job that brought fewer images than were asked for */
+export interface MissingImages {
+  made: number;
+  asked: number;
+  /** Why the others are missing, empty when nobody said it */
+  reason: string;
+}
+
+/** Undefined when a job has all its images, or isn't finished */
+export function missingImages(job: GenerationJob): MissingImages | undefined {
+  const asked = job.request.n ?? 1;
+  const made = job.images.length;
+  if (job.status !== 'completed' || made >= asked) return undefined;
+
+  const missing = job.response?.data.find(
+    image => !image.b64Json && !image.url && image.textContent
+  );
+  return { made, asked, reason: plainReason(missing?.textContent ?? '') };
+}
+
+/**
  * Represents an active or completed image generation job
  */
 export interface GenerationJob {
@@ -67,8 +123,8 @@ export interface GenerationJob {
   error?: string;
   /** Timestamp when job was created */
   createdAt: Date;
-  /** Media IDs of saved images (after saving to IndexedDB) */
-  savedMediaIds: string[];
+  /** The media ID of each image, null for one that couldn't be stored */
+  savedMediaIds: (string | null)[];
   /** Whether this is a cover generation - will auto-set as project cover */
   forCover?: boolean;
   /**
@@ -78,6 +134,10 @@ export interface GenerationJob {
   partialImageUrl?: string;
   /** Whether this job is using streaming generation */
   isStreaming?: boolean;
+  /** Provider that the images were asked from */
+  providerType?: string;
+  /** Whether it goes on without a dialog, so that a message tells how it ends */
+  isInBackground?: boolean;
 }
 
 /**
@@ -101,16 +161,23 @@ export interface StartGenerationOptions {
 export class ImageGenerationService {
   private readonly aiImageService = inject(AIImageGenerationService);
   private readonly localStorage = inject(LocalStorageService);
-  private readonly projectService = inject(ProjectService);
   private readonly authTokenService = inject(AuthTokenService);
   private readonly mediaTagService = inject(MediaTagService);
   private readonly storageContext = inject(StorageContextService);
+  private readonly projectState = inject(ProjectStateService);
+  private readonly mediaAutoSync = inject(MediaAutoSyncService);
+  private readonly snackBar = inject(MatSnackBar);
+  private readonly router = inject(Router);
+  private readonly transloco = inject(TranslocoService);
 
   /** All active and recent generation jobs */
   readonly jobs = signal<GenerationJob[]>([]);
 
   /** Jobs that are currently in progress */
-  readonly activeJobs = signal<GenerationJob[]>([]);
+  readonly activeJobs = computed(() => this.jobs().filter(isRunning));
+
+  /** Goes up when images were stored, for views that list the library */
+  readonly savedCount = signal(0);
 
   /**
    * Providers whose jobs run over a stream: OpenAI for its partial images,
@@ -155,11 +222,11 @@ export class ImageGenerationService {
       savedMediaIds: [],
       forCover: options?.forCover,
       isStreaming: useStreaming,
+      providerType,
     };
 
     // Add to jobs list
     this.jobs.update(jobs => [job, ...jobs]);
-    this.updateActiveJobs();
 
     // Start generation in background (don't await)
     if (useStreaming) {
@@ -186,31 +253,41 @@ export class ImageGenerationService {
   }
 
   /**
-   * Clear completed/failed jobs from the list
-   */
-  clearCompletedJobs(): void {
-    this.jobs.update(jobs =>
-      jobs.filter(
-        j =>
-          j.status === 'pending' ||
-          j.status === 'generating' ||
-          j.status === 'saving'
-      )
-    );
-    this.updateActiveJobs();
-  }
-
-  /**
    * Remove a specific job from the list (only if not in progress)
    */
   removeJob(jobId: string): boolean {
     const job = this.getJob(jobId);
-    if (!job) return false;
-    if (job.status === 'generating' || job.status === 'saving') return false;
+    if (!job || isRunning(job)) return false;
 
     this.jobs.update(jobs => jobs.filter(j => j.id !== jobId));
-    this.updateActiveJobs();
     return true;
+  }
+
+  /**
+   * The dialog that showed a job is gone. A job that is still running goes on
+   * in the background. One whose images are all in the library isn't needed
+   * any more, and it would keep them in memory until the page is reloaded. The
+   * others stay in the list: the library shows them, with a way to try again.
+   */
+  release(jobId: string): void {
+    const job = this.getJob(jobId);
+    if (!job) return;
+
+    if (isRunning(job)) {
+      this.updateJob(jobId, { isInBackground: true });
+    } else if (job.status === 'completed' && !hasUnsavedImages(job)) {
+      this.removeJob(jobId);
+    }
+  }
+
+  /**
+   * Try again to store the images that the media library doesn't have.
+   */
+  async saveAgain(jobId: string): Promise<void> {
+    const job = this.getJob(jobId);
+    if (!job || !hasUnsavedImages(job)) return;
+    await this.saveImages(jobId);
+    this.release(jobId);
   }
 
   /**
@@ -227,61 +304,30 @@ export class ImageGenerationService {
       if (!job) return;
 
       const response = await this.requestImageGeneration(job.request);
-      if (this.handleTextOnlyResponse(jobId, response)) {
-        return;
-      }
-
-      await this.completeJob(jobId, job, response);
+      await this.completeJob(jobId, response);
     } catch (err) {
       console.error('Generation failed:', err);
-      const failure = this.extractGenerationFailure(err);
-
-      this.updateJob(jobId, {
-        status: 'failed',
-        message: failure.statusMessage,
-        error: failure.errorMessage,
-      });
+      this.failJob(jobId, this.readFailure(err));
     }
-
-    this.updateActiveJobs();
   }
 
   private requestImageGeneration(
     request: ImageGenerateRequest
   ): Promise<ImageGenerateResponse> {
     return firstValueFrom(
-      this.aiImageService.generateImage(request).pipe(timeout(180_000))
+      this.aiImageService
+        .generateImage(request)
+        .pipe(timeout(RESPONSE_TIMEOUT_MS))
     );
   }
 
-  private handleTextOnlyResponse(
-    jobId: string,
-    response: ImageGenerateResponse
-  ): boolean {
-    if (this.hasRenderableImage(response)) {
-      return false;
-    }
-
+  private getTextOnlyResponseError(response: ImageGenerateResponse): string {
     const textContent =
       response.textContent ??
       response.data.find(image => image.textContent)?.textContent ??
       'The model returned no image data.';
+    if (textContent.startsWith(MODERATION_BLOCKED)) return textContent;
 
-    this.updateJob(jobId, {
-      status: 'failed',
-      message: 'Generation failed',
-      error: this.getTextOnlyResponseError(textContent),
-      response,
-    });
-    this.updateActiveJobs();
-    return true;
-  }
-
-  private hasRenderableImage(response: ImageGenerateResponse): boolean {
-    return response.data.some(image => !!image.b64Json || !!image.url);
-  }
-
-  private getTextOnlyResponseError(textContent: string): string {
     const prefix = this.isGenerationRefusal(textContent)
       ? 'Image generation was refused'
       : 'The model returned text instead of an image';
@@ -301,34 +347,83 @@ export class ImageGenerationService {
     ].some(keyword => lowerContent.includes(keyword));
   }
 
+  /**
+   * Store what the server sent, or say why there is nothing to store.
+   */
   private async completeJob(
     jobId: string,
-    job: GenerationJob,
     response: ImageGenerateResponse
   ): Promise<void> {
-    this.markJobSaving(jobId, response);
-    const savedMediaIds = await this.saveGeneratedImages(job, response);
-    this.autoTagWithWorldbuildingElements(savedMediaIds, job.request);
-
+    // Some models send a text beside the images, or in place of them
+    const images = response.data.filter(image => image.b64Json || image.url);
     this.updateJob(jobId, {
-      status: 'completed',
-      message: this.getCompletionMessage(job.forCover, response.data.length),
-      savedMediaIds,
+      images,
+      response,
+      partialImageUrl: undefined,
+      savedMediaIds: images.map(() => null),
     });
+    if (images.length === 0) {
+      this.failJob(jobId, this.getTextOnlyResponseError(response));
+      return;
+    }
+
+    await this.saveImages(jobId);
+    this.announceEnd(jobId);
   }
 
-  private markJobSaving(
-    jobId: string,
-    response: ImageGenerateResponse,
-    options?: { clearPartialImageUrl?: boolean }
-  ): void {
+  private failJob(jobId: string, reason: string): void {
     this.updateJob(jobId, {
-      status: 'saving',
-      message: 'Saving to media library...',
-      images: response.data,
-      response,
-      ...(options?.clearPartialImageUrl ? { partialImageUrl: undefined } : {}),
+      status: 'failed',
+      message: reason.includes(MODERATION_BLOCKED)
+        ? 'Content blocked'
+        : 'Generation failed',
+      error: plainReason(reason),
+      partialImageUrl: undefined,
     });
+    this.announceEnd(jobId);
+  }
+
+  /**
+   * Say how a job ended that no dialog shows, and let go of it when its images
+   * are in the library.
+   */
+  private announceEnd(jobId: string): void {
+    const job = this.getJob(jobId);
+    if (!job?.isInBackground) return;
+
+    this.snackBar
+      .open(
+        this.describeEnd(job),
+        this.transloco.translate('media.background.show'),
+        { duration: NOTICE_DURATION_MS }
+      )
+      .onAction()
+      .subscribe(() => {
+        void this.router.navigateByUrl(`/${job.projectKey}/media`);
+      });
+    this.release(jobId);
+  }
+
+  private describeEnd(job: GenerationJob): string {
+    if (job.status === 'failed') {
+      return this.transloco.translate('media.background.failed', {
+        reason: job.error,
+      });
+    }
+    if (hasUnsavedImages(job)) {
+      return this.transloco.translate('media.background.notSaved');
+    }
+    const missing = missingImages(job);
+    if (missing) {
+      return this.transloco.translate('media.background.someReady', {
+        ...missing,
+      });
+    }
+    return this.transloco.translate(
+      job.images.length === 1
+        ? 'media.background.imageReady'
+        : 'media.background.imagesReady'
+    );
   }
 
   private getCompletionMessage(
@@ -342,10 +437,7 @@ export class ImageGenerationService {
     return `Generated ${imageCount} ${imageCount === 1 ? 'image' : 'images'}`;
   }
 
-  private extractGenerationFailure(err: unknown): {
-    statusMessage: string;
-    errorMessage: string;
-  } {
+  private readFailure(err: unknown): string {
     let errorMessage = 'Generation failed';
 
     if (err instanceof TimeoutError) {
@@ -370,15 +462,7 @@ export class ImageGenerationService {
       }
     }
 
-    const isModerationBlock = errorMessage.includes('MODERATION_BLOCKED:');
-    return {
-      statusMessage: isModerationBlock
-        ? 'Content blocked'
-        : 'Generation failed',
-      errorMessage: isModerationBlock
-        ? errorMessage.replaceAll('MODERATION_BLOCKED:', '').trim()
-        : errorMessage,
-    };
+    return errorMessage;
   }
 
   /**
@@ -398,10 +482,7 @@ export class ImageGenerationService {
       const response = await this.openStreamingResponse(job.request);
 
       if (!response.ok) {
-        this.failStreamingJob(
-          jobId,
-          await this.getStreamingErrorMessage(response)
-        );
+        this.failJob(jobId, await this.getStreamingErrorMessage(response));
         return;
       }
 
@@ -412,11 +493,11 @@ export class ImageGenerationService {
 
       const streamCompleted = await this.processStream(jobId, reader);
       if (!streamCompleted) {
-        this.failStreamingJob(jobId, 'Stream ended unexpectedly');
+        this.failJob(jobId, 'Stream ended unexpectedly');
       }
     } catch (err) {
       console.error('Streaming generation failed:', err);
-      this.failStreamingJob(
+      this.failJob(
         jobId,
         err instanceof Error ? err.message : 'Streaming generation failed'
       );
@@ -576,12 +657,12 @@ export class ImageGenerationService {
     }
 
     if (event.type === 'completed' && eventType === 'completed') {
-      await this.completeStreamingJob(jobId, event.result);
+      await this.completeJob(jobId, event.result);
       return true;
     }
 
     if (event.type === 'error' && eventType === 'error') {
-      this.failStreamingJob(jobId, event.error || 'Unknown streaming error');
+      this.failJob(jobId, event.error || 'Unknown streaming error');
       return true;
     }
 
@@ -598,137 +679,108 @@ export class ImageGenerationService {
     });
   }
 
-  private async completeStreamingJob(
-    jobId: string,
-    response: ImageGenerateResponse
-  ): Promise<void> {
-    // Guard: text-only response with no renderable images
-    if (!this.hasRenderableImage(response)) {
-      const textContent =
-        response.textContent ??
-        response.data.find(image => image.textContent)?.textContent ??
-        'The model returned no image data.';
-      this.updateJob(jobId, {
-        status: 'failed',
-        message: 'Generation failed',
-        error: this.getTextOnlyResponseError(textContent),
-        response,
-        partialImageUrl: undefined,
-      });
-      this.updateActiveJobs();
-      return;
-    }
+  /**
+   * Store the images of a job that the media library doesn't have yet.
+   */
+  private async saveImages(jobId: string): Promise<void> {
+    this.updateJob(jobId, {
+      status: 'saving',
+      message: 'Saving to media library...',
+    });
+    const job = this.getJob(jobId);
+    if (!job) return;
 
-    this.markJobSaving(jobId, response, { clearPartialImageUrl: true });
-
-    const currentJob = this.getJob(jobId);
-    if (!currentJob) {
-      this.updateActiveJobs();
-      return;
-    }
-
-    const savedMediaIds = await this.saveGeneratedImages(currentJob, response);
-    this.autoTagWithWorldbuildingElements(savedMediaIds, currentJob.request);
+    // Sequential: each image is large, and they are listed in this order.
+    const savedMediaIds = await mapSequential(
+      job.images,
+      async (image, index) =>
+        job.savedMediaIds[index] ?? (await this.saveImage(job, image, index))
+    );
     this.updateJob(jobId, {
       status: 'completed',
-      message: this.getCompletionMessage(
-        currentJob.forCover,
-        response.data.length
-      ),
+      message: this.getCompletionMessage(job.forCover, job.images.length),
       savedMediaIds,
     });
-    this.updateActiveJobs();
-  }
 
-  private failStreamingJob(jobId: string, error: string): void {
-    this.updateJob(jobId, {
-      status: 'failed',
-      message: 'Generation failed',
-      error,
-      partialImageUrl: undefined,
-    });
-    this.updateActiveJobs();
+    const added = savedMediaIds
+      .filter(id => id !== null)
+      .filter(id => !job.savedMediaIds.includes(id));
+    if (added.length === 0) return;
+    this.savedCount.update(count => count + added.length);
+    this.tagWithWorldbuildingElements(added, job);
+    void this.mediaAutoSync.triggerSyncAfterUpload();
   }
 
   /**
-   * Auto-tag saved media with the worldbuilding elements used during generation.
+   * Tag saved media with the worldbuilding elements used during generation.
    */
-  private autoTagWithWorldbuildingElements(
-    savedMediaIds: string[],
-    request: ImageGenerateRequest
+  private tagWithWorldbuildingElements(
+    mediaIds: string[],
+    { projectKey, request }: GenerationJob
   ): void {
-    const elementIds = request.worldbuildingContext?.map(ctx => ctx.elementId);
-    if (!elementIds?.length || !savedMediaIds.length) return;
+    // Another project may be open by now, and the tags would land in that one
+    const open = this.projectState.project();
+    if (`${open?.username}/${open?.slug}` !== projectKey) return;
 
-    for (const mediaId of savedMediaIds) {
-      for (const elementId of elementIds) {
+    for (const mediaId of mediaIds) {
+      for (const { elementId } of request.worldbuildingContext ?? []) {
         this.mediaTagService.addTag(mediaId, elementId);
       }
     }
   }
 
   /**
-   * Save generated images to IndexedDB with metadata
+   * Save a generated image to IndexedDB with metadata
+   *
+   * @returns Its media ID, null when it couldn't be stored
    */
-  private async saveGeneratedImages(
-    job: GenerationJob,
-    response: ImageGenerateResponse
-  ): Promise<string[]> {
-    const savedMediaIds: string[] = [];
-    const generatedAt = new Date().toISOString();
+  private async saveImage(
+    { projectKey, request, response }: GenerationJob,
+    image: GeneratedImage,
+    index: number
+  ): Promise<string | null> {
+    try {
+      const blob = await this.loadImage(image);
+      const timestamp = Date.now();
+      const mediaId = `generated-${timestamp}-${index}`;
+      const generation: GenerationMetadata = {
+        prompt: request.prompt,
+        model: response?.model ?? '',
+        provider: response?.provider ?? '',
+        size: request.size || '1024x1024',
+        generatedAt: new Date(timestamp).toISOString(),
+      };
 
-    // Sequential: each image gets an index-based id and is saved in order.
-    await forEachSequential(response.data, async (image, i) => {
-      try {
-        // Convert image to blob
-        let blob: Blob;
-        let mimeType = image.mimeType || 'image/png';
-        if (image.b64Json) {
-          const binaryString = atob(image.b64Json);
-          const bytes = new Uint8Array(binaryString.length);
-          for (let j = 0; j < binaryString.length; j++) {
-            bytes[j] = binaryString.codePointAt(j)!;
-          }
-          blob = new Blob([bytes], { type: mimeType });
-        } else if (image.url) {
-          const fetchResponse = await fetch(image.url);
-          blob = await fetchResponse.blob();
-          mimeType = blob.type || mimeType;
-        } else {
-          console.warn(`Image ${i} has no data, skipping`);
-          return;
-        }
+      await this.localStorage.saveMedia(
+        projectKey,
+        mediaId,
+        blob,
+        `ai-generated-${timestamp}-${index}.${this.getExtensionForMimeType(blob.type)}`,
+        generation
+      );
+      return mediaId;
+    } catch (err) {
+      console.error(`Failed to save image ${index}:`, err);
+      return null;
+    }
+  }
 
-        // Generate unique ID
-        const timestamp = Date.now();
-        const mediaId = `generated-${timestamp}-${i}`;
-        const ext = this.getExtensionForMimeType(mimeType);
-
-        // Build generation metadata
-        const generation: GenerationMetadata = {
-          prompt: job.request.prompt,
-          model: response.model,
-          provider: response.provider,
-          size: job.request.size || '1024x1024',
-          generatedAt,
-        };
-
-        // Save to IndexedDB
-        await this.localStorage.saveMedia(
-          job.projectKey,
-          mediaId,
-          blob,
-          `ai-generated-${timestamp}-${i}.${ext}`,
-          generation
-        );
-
-        savedMediaIds.push(mediaId);
-      } catch (err) {
-        console.error(`Failed to save image ${i}:`, err);
+  private async loadImage(image: GeneratedImage): Promise<Blob> {
+    const mimeType = image.mimeType || 'image/png';
+    if (image.b64Json) {
+      const binaryString = atob(image.b64Json);
+      const bytes = new Uint8Array(binaryString.length);
+      for (let i = 0; i < binaryString.length; i++) {
+        bytes[i] = binaryString.codePointAt(i)!;
       }
-    });
+      return new Blob([bytes], { type: mimeType });
+    }
+    if (!image.url) throw new Error('The image has no data');
 
-    return savedMediaIds;
+    const response = await fetch(image.url);
+    if (!response.ok) throw new Error(`The image answers ${response.status}`);
+    const blob = await response.blob();
+    return blob.type ? blob : new Blob([blob], { type: mimeType });
   }
 
   private getExtensionForMimeType(mimeType: string): string {
@@ -748,20 +800,6 @@ export class ImageGenerationService {
   private updateJob(jobId: string, updates: Partial<GenerationJob>): void {
     this.jobs.update(jobs =>
       jobs.map(j => (j.id === jobId ? { ...j, ...updates } : j))
-    );
-  }
-
-  /**
-   * Update the active jobs signal
-   */
-  private updateActiveJobs(): void {
-    this.activeJobs.set(
-      this.jobs().filter(
-        j =>
-          j.status === 'pending' ||
-          j.status === 'generating' ||
-          j.status === 'saving'
-      )
     );
   }
 }

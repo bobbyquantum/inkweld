@@ -47,6 +47,8 @@ While you work in a project, Inkweld shows the connection state in a slim bar at
 
 :::note[No "Reconnecting" State]
 When the connection is interrupted, Inkweld shows **Offline** rather than a separate reconnecting state. The retry button spins while it tries again, and the app keeps working normally with local data.
+
+If your server can't be reached when you start Inkweld, for example because it runs at home and you are away, your projects open after a few seconds with what is stored on this device.
 :::
 
 Each open document also has a small sync dot in the editor's status bar, so you can check a single document.

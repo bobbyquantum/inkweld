@@ -26,8 +26,8 @@
       @for (provider of providers(); track provider.id) {
         <mat-card
           class="provider-card"
-          [class.configured]="isConfigured(provider)"
-          [class.enabled]="provider.imageEnabled"
+          [class.configured]="!provider.missing?.length"
+          [class.enabled]="isInUse(provider)"
           [attr.data-testid]="'ai-provider-card-' + provider.id">
           <mat-card-header>
             @if (isSvgIcon(provider.id)) {
@@ -48,83 +48,63 @@
           <mat-card-content>
             <p class="provider-description">{{ provider.description }}</p>
 
-            <!-- Enable/Disable toggle -->
-            <div class="toggle-row">
-              <span class="toggle-label">{{
-                'admin.aiProviders.enabled' | transloco
-              }}</span>
-              <mat-slide-toggle
-                [checked]="provider.imageEnabled ?? false"
-                [aria-label]="
-                  provider.name +
-                  ': ' +
-                  ('admin.aiProviders.enabled' | transloco)
-                "
-                (change)="
-                  settleToggle(
-                    $event.source,
-                    toggleProviderEnabled(provider),
-                    () => providerEnabled(provider.id)
-                  )
-                "
-                [disabled]="provider.isSaving || !isConfigured(provider)"
-                [matTooltip]="
-                  !isConfigured(provider)
-                    ? ((provider.apiKeyOptional
-                        ? 'admin.aiProviders.configureEndpointFirst'
-                        : 'admin.aiProviders.configureFirst'
-                      ) | transloco)
-                    : provider.imageEnabled
-                      ? ('admin.aiProviders.disableProvider' | transloco)
-                      : ('admin.aiProviders.enableProvider' | transloco)
-                "
-                [attr.data-testid]="'ai-provider-toggle-' + provider.id">
-              </mat-slide-toggle>
-            </div>
-
-            <div class="status-row">
-              <span class="status-label">{{
-                'admin.aiProviders.apiKeyStatus' | transloco
-              }}</span>
-              @if (provider.hasApiKey) {
-                <span
-                  class="status-value configured"
-                  data-testid="ai-provider-key-configured">
-                  <mat-icon>check_circle</mat-icon>
-                  {{ 'admin.aiProviders.configured' | transloco }}
-                </span>
-              } @else if (provider.apiKeyOptional) {
-                <span
-                  class="status-value"
-                  data-testid="ai-provider-key-optional">
-                  {{ 'admin.aiProviders.optional' | transloco }}
-                </span>
-              } @else {
-                <span
-                  class="status-value not-configured"
-                  data-testid="ai-provider-key-not-configured">
-                  <mat-icon>cancel</mat-icon>
-                  {{ 'admin.aiProviders.notConfigured' | transloco }}
-                </span>
+            <div class="toggles">
+              @for (use of provider.uses; track use.name) {
+                @let text = useTexts[use.name];
+                <div class="toggle-row">
+                  <span class="toggle-label">{{ text.label | transloco }}</span>
+                  <mat-slide-toggle
+                    [checked]="use.isOn"
+                    [aria-label]="
+                      provider.name + ': ' + (text.label | transloco)
+                    "
+                    (change)="
+                      settleToggle(
+                        $event.source,
+                        toggleUse(provider, use),
+                        () => isOn(provider.id, use.name)
+                      )
+                    "
+                    [disabled]="
+                      provider.isSaving ||
+                      (!!provider.missing?.length && !use.isOn)
+                    "
+                    [matTooltip]="switchHint(provider, use) | transloco"
+                    [attr.data-testid]="
+                      'ai-provider-' + text.testId + '-' + provider.id
+                    ">
+                  </mat-slide-toggle>
+                </div>
               }
             </div>
 
-            @if (provider.requiresEndpoint) {
+            @for (setting of provider.settings; track setting.name) {
+              @let text = texts[setting.name];
               <div class="status-row">
-                <span class="status-label">{{
-                  'admin.aiProviders.endpointStatus' | transloco
-                }}</span>
-                @if (provider.hasEndpoint) {
+                <span class="status-label">{{ text.status | transloco }}</span>
+                @if (setting.isSet) {
                   <span
                     class="status-value configured"
-                    data-testid="ai-provider-endpoint-configured">
+                    [attr.data-testid]="
+                      'ai-provider-' + text.testId + '-configured'
+                    ">
                     <mat-icon>check_circle</mat-icon>
-                    {{ 'admin.aiProviders.configured' | transloco }}
+                    <span class="status-text">{{ statusText(setting) }}</span>
+                  </span>
+                } @else if (setting.isOptional) {
+                  <span
+                    class="status-value"
+                    [attr.data-testid]="
+                      'ai-provider-' + text.testId + '-optional'
+                    ">
+                    {{ 'admin.aiProviders.optional' | transloco }}
                   </span>
                 } @else {
                   <span
                     class="status-value not-configured"
-                    data-testid="ai-provider-endpoint-not-configured">
+                    [attr.data-testid]="
+                      'ai-provider-' + text.testId + '-not-configured'
+                    ">
                     <mat-icon>cancel</mat-icon>
                     {{ 'admin.aiProviders.notConfigured' | transloco }}
                   </span>
@@ -132,263 +112,117 @@
               </div>
             }
 
-            @if (provider.requiresAccountId) {
-              <div class="status-row">
-                <span class="status-label">{{
-                  'admin.aiProviders.accountIdStatus' | transloco
-                }}</span>
-                @if (provider.hasAccountId) {
-                  <span
-                    class="status-value configured"
-                    data-testid="ai-provider-account-id-configured">
-                    <mat-icon>check_circle</mat-icon>
-                    {{ 'admin.aiProviders.configured' | transloco }}
-                  </span>
-                } @else {
-                  <span
-                    class="status-value not-configured"
-                    data-testid="ai-provider-account-id-not-configured">
-                    <mat-icon>cancel</mat-icon>
-                    {{ 'admin.aiProviders.notConfigured' | transloco }}
-                  </span>
-                }
-              </div>
-            }
-
-            <!-- API Key editing -->
-            @if (provider.isEditingKey) {
-              <div class="edit-section" data-testid="ai-provider-key-edit">
-                <mat-form-field appearance="outline" class="full-width">
-                  <mat-label>{{
-                    'admin.aiProviders.apiKeyLabel' | transloco
-                  }}</mat-label>
-                  <input
-                    matInput
-                    id="ai-provider-key-input"
-                    type="password"
-                    [value]="provider.apiKey"
-                    (input)="
-                      updateProviderApiKey(provider, $any($event.target).value)
-                    "
-                    [placeholder]="
-                      'admin.aiProviders.apiKeyPlaceholder' | transloco
-                    "
-                    data-testid="ai-provider-key-input"
-                    [attr.aria-label]="
-                      'admin.aiProviders.apiKeyAria' | transloco
-                    " />
-                </mat-form-field>
-                <div class="edit-actions">
-                  <button
-                    mat-button
-                    (click)="cancelEditingKey(provider)"
-                    [disabled]="provider.isSaving"
-                    data-testid="ai-provider-key-cancel">
-                    {{ 'cancel' | transloco }}
-                  </button>
-                  <button
-                    mat-flat-button
-                    color="primary"
-                    (click)="saveApiKey(provider)"
-                    [disabled]="provider.isSaving || !provider.apiKey.trim()"
-                    data-testid="ai-provider-key-save">
-                    @if (provider.isSaving) {
-                      <mat-spinner
-                        diameter="20"
-                        [attr.aria-label]="'loading' | transloco"></mat-spinner>
-                    } @else {
-                      {{ 'save' | transloco }}
+            @for (setting of provider.settings; track setting.name) {
+              @if (setting.typed !== undefined) {
+                @let text = texts[setting.name];
+                @let hint = fieldHint(provider, setting);
+                <div
+                  class="edit-section"
+                  [attr.data-testid]="'ai-provider-' + text.testId + '-edit'">
+                  <mat-form-field
+                    appearance="outline"
+                    class="full-width"
+                    subscriptSizing="dynamic">
+                    <mat-label>{{ text.label | transloco }}</mat-label>
+                    <input
+                      matInput
+                      [id]="
+                        'ai-provider-' + text.testId + '-input-' + provider.id
+                      "
+                      [type]="text.inputType"
+                      [value]="setting.typed"
+                      (input)="
+                        setTyped(
+                          provider,
+                          setting.name,
+                          $any($event.target).value
+                        )
+                      "
+                      [placeholder]="
+                        placeholder(provider, setting.name) | transloco
+                      "
+                      [attr.data-testid]="
+                        'ai-provider-' + text.testId + '-input'
+                      "
+                      [attr.aria-label]="text.aria | transloco" />
+                    @if (hint) {
+                      <mat-hint>{{ hint | transloco }}</mat-hint>
                     }
-                  </button>
+                  </mat-form-field>
+                  <div class="edit-actions">
+                    <button
+                      mat-button
+                      (click)="cancelEditing(provider, setting)"
+                      [disabled]="provider.isSaving"
+                      [attr.data-testid]="
+                        'ai-provider-' + text.testId + '-cancel'
+                      ">
+                      {{ 'cancel' | transloco }}
+                    </button>
+                    <button
+                      mat-flat-button
+                      color="primary"
+                      (click)="saveSetting(provider, setting)"
+                      [disabled]="provider.isSaving || !canSave(setting)"
+                      [attr.data-testid]="
+                        'ai-provider-' + text.testId + '-save'
+                      ">
+                      @if (provider.isSaving) {
+                        <mat-spinner
+                          diameter="20"
+                          [attr.aria-label]="
+                            'loading' | transloco
+                          "></mat-spinner>
+                      } @else {
+                        {{ 'save' | transloco }}
+                      }
+                    </button>
+                  </div>
                 </div>
-              </div>
-            }
-
-            <!-- Endpoint editing (OpenAI-compatible, Stable Diffusion, ComfyUI) -->
-            @if (provider.isEditingEndpoint) {
-              <div class="edit-section" data-testid="ai-provider-endpoint-edit">
-                <mat-form-field appearance="outline" class="full-width">
-                  <mat-label>{{
-                    'admin.aiProviders.endpointLabel' | transloco
-                  }}</mat-label>
-                  <input
-                    matInput
-                    id="ai-provider-endpoint-input"
-                    type="url"
-                    [value]="provider.endpoint"
-                    (input)="
-                      updateProviderEndpoint(
-                        provider,
-                        $any($event.target).value
-                      )
-                    "
-                    [placeholder]="
-                      (provider.id === 'openai'
-                        ? 'admin.aiProviders.openaiEndpointPlaceholder'
-                        : 'admin.aiProviders.endpointPlaceholder'
-                      ) | transloco
-                    "
-                    data-testid="ai-provider-endpoint-input"
-                    [attr.aria-label]="
-                      'admin.aiProviders.endpointAria' | transloco
-                    " />
-                </mat-form-field>
-                <div class="edit-actions">
-                  <button
-                    mat-button
-                    (click)="cancelEditingEndpoint(provider)"
-                    [disabled]="provider.isSaving"
-                    data-testid="ai-provider-endpoint-cancel">
-                    {{ 'cancel' | transloco }}
-                  </button>
-                  <button
-                    mat-flat-button
-                    color="primary"
-                    (click)="saveEndpoint(provider)"
-                    [disabled]="provider.isSaving || !provider.endpoint.trim()"
-                    data-testid="ai-provider-endpoint-save">
-                    @if (provider.isSaving) {
-                      <mat-spinner
-                        diameter="20"
-                        [attr.aria-label]="'loading' | transloco"></mat-spinner>
-                    } @else {
-                      {{ 'save' | transloco }}
-                    }
-                  </button>
-                </div>
-              </div>
-            }
-
-            <!-- Account ID editing (for Workers AI) -->
-            @if (provider.isEditingAccountId) {
-              <div
-                class="edit-section"
-                data-testid="ai-provider-account-id-edit">
-                <mat-form-field appearance="outline" class="full-width">
-                  <mat-label>{{
-                    'admin.aiProviders.accountIdLabel' | transloco
-                  }}</mat-label>
-                  <input
-                    matInput
-                    id="ai-provider-account-id-input"
-                    type="text"
-                    [value]="provider.accountId"
-                    (input)="
-                      updateProviderAccountId(
-                        provider,
-                        $any($event.target).value
-                      )
-                    "
-                    [placeholder]="
-                      'admin.aiProviders.accountIdPlaceholder' | transloco
-                    "
-                    data-testid="ai-provider-account-id-input"
-                    [attr.aria-label]="
-                      'admin.aiProviders.accountIdAria' | transloco
-                    " />
-                </mat-form-field>
-                <div class="edit-actions">
-                  <button
-                    mat-button
-                    (click)="cancelEditingAccountId(provider)"
-                    [disabled]="provider.isSaving"
-                    data-testid="ai-provider-account-id-cancel">
-                    {{ 'cancel' | transloco }}
-                  </button>
-                  <button
-                    mat-flat-button
-                    color="primary"
-                    (click)="saveAccountId(provider)"
-                    [disabled]="provider.isSaving || !provider.accountId.trim()"
-                    data-testid="ai-provider-account-id-save">
-                    @if (provider.isSaving) {
-                      <mat-spinner
-                        diameter="20"
-                        [attr.aria-label]="'loading' | transloco"></mat-spinner>
-                    } @else {
-                      {{ 'save' | transloco }}
-                    }
-                  </button>
-                </div>
-              </div>
+              }
             }
           </mat-card-content>
 
           <mat-divider></mat-divider>
 
           <mat-card-actions>
-            @if (!provider.isEditingKey) {
-              <button
-                mat-button
-                color="primary"
-                (click)="startEditingKey(provider)"
-                [disabled]="provider.isSaving"
-                [attr.data-testid]="
-                  provider.hasApiKey
-                    ? 'ai-provider-update-key-' + provider.id
-                    : 'ai-provider-add-key-' + provider.id
-                ">
-                <mat-icon>{{ provider.hasApiKey ? 'edit' : 'add' }}</mat-icon>
-                {{
-                  provider.hasApiKey
-                    ? ('admin.aiProviders.updateKey' | transloco)
-                    : ('admin.aiProviders.addKey' | transloco)
-                }}
-              </button>
-
-              @if (provider.hasApiKey) {
+            @for (setting of provider.settings; track setting.name) {
+              @if (setting.typed === undefined) {
+                @let text = texts[setting.name];
                 <button
                   mat-button
-                  color="warn"
-                  (click)="deleteApiKey(provider)"
+                  color="primary"
+                  (click)="startEditing(provider, setting)"
                   [disabled]="provider.isSaving"
-                  [attr.data-testid]="'ai-provider-delete-key-' + provider.id">
-                  <mat-icon>delete</mat-icon>
-                  {{ 'admin.aiProviders.deleteKey' | transloco }}
+                  [attr.data-testid]="
+                    'ai-provider-' +
+                    (setting.isSet ? 'update-' : 'add-') +
+                    text.testId +
+                    '-' +
+                    provider.id
+                  ">
+                  <mat-icon>{{ setting.isSet ? 'edit' : 'add' }}</mat-icon>
+                  {{ (setting.isSet ? text.update : text.add) | transloco }}
                 </button>
+
+                @if (
+                  setting.name === 'apiKey' &&
+                  setting.isSet &&
+                  !setting.fromEnvironment
+                ) {
+                  <button
+                    mat-button
+                    color="warn"
+                    (click)="deleteApiKey(provider)"
+                    [disabled]="provider.isSaving"
+                    [attr.data-testid]="
+                      'ai-provider-delete-key-' + provider.id
+                    ">
+                    <mat-icon>delete</mat-icon>
+                    {{ 'admin.aiProviders.deleteKey' | transloco }}
+                  </button>
+                }
               }
-            }
-
-            @if (provider.requiresEndpoint && !provider.isEditingEndpoint) {
-              <button
-                mat-button
-                color="primary"
-                (click)="startEditingEndpoint(provider)"
-                [disabled]="provider.isSaving"
-                [attr.data-testid]="
-                  provider.hasEndpoint
-                    ? 'ai-provider-update-endpoint-' + provider.id
-                    : 'ai-provider-add-endpoint-' + provider.id
-                ">
-                <mat-icon>{{ provider.hasEndpoint ? 'edit' : 'add' }}</mat-icon>
-                {{
-                  provider.hasEndpoint
-                    ? ('admin.aiProviders.updateEndpoint' | transloco)
-                    : ('admin.aiProviders.addEndpoint' | transloco)
-                }}
-              </button>
-            }
-
-            @if (provider.requiresAccountId && !provider.isEditingAccountId) {
-              <button
-                mat-button
-                color="primary"
-                (click)="startEditingAccountId(provider)"
-                [disabled]="provider.isSaving"
-                [attr.data-testid]="
-                  provider.hasAccountId
-                    ? 'ai-provider-update-account-id-' + provider.id
-                    : 'ai-provider-add-account-id-' + provider.id
-                ">
-                <mat-icon>{{
-                  provider.hasAccountId ? 'edit' : 'add'
-                }}</mat-icon>
-                {{
-                  provider.hasAccountId
-                    ? ('admin.aiProviders.updateAccountId' | transloco)
-                    : ('admin.aiProviders.addAccountId' | transloco)
-                }}
-              </button>
             }
           </mat-card-actions>
         </mat-card>

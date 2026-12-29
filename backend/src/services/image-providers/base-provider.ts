@@ -9,7 +9,24 @@ import type {
   ImageModelInfo,
   ImageProviderStatus,
   ImageProviderType,
+  ReferenceImage,
 } from '../../types/image-generation';
+
+/**
+ * Lay a profile's model config (the admin's "Model Config JSON") over what a
+ * service is asked, so that parameters of its own, such as GPT Image's
+ * `background` or the `steps` of a turbo model, can be set per profile. The
+ * prompt is never overridden.
+ */
+export function applyProfileOptions(
+  input: object,
+  options: Record<string, unknown> | undefined
+): void {
+  const given = Object.entries(options ?? {}).filter(
+    ([name, value]) => name !== 'prompt' && value !== undefined
+  );
+  Object.assign(input, Object.fromEntries(given));
+}
 
 export abstract class BaseImageProvider implements IImageProvider {
   abstract readonly type: ImageProviderType;
@@ -105,28 +122,33 @@ export abstract class BaseImageProvider implements IImageProvider {
    * Build the final prompt including worldbuilding context
    */
   protected buildPromptWithContext(request: ResolvedImageRequest): string {
-    let prompt = request.prompt;
+    const parts = [request.prompt];
 
-    // Add worldbuilding context if provided
-    if (request.worldbuildingContext && request.worldbuildingContext.length > 0) {
-      const contextParts: string[] = [];
-
-      for (const ctx of request.worldbuildingContext) {
-        // Create a context entry with the element's role
-        const rolePrefix = this.getRolePrefix(ctx.role);
-        const contextData = JSON.stringify(ctx.data, null, 2);
-        contextParts.push(
-          `${rolePrefix} "${ctx.name}" (${ctx.type}):\n${ctx.roleDescription || ''}\nData: ${contextData}`
-        );
-      }
-
-      // Append context to prompt
-      if (contextParts.length > 0) {
-        prompt = `${prompt}\n\n--- Worldbuilding Context ---\n${contextParts.join('\n\n')}`;
-      }
+    // Say which image is whose first: some models only read the start of a prompt
+    if (request.referenceImages?.length) {
+      const shown = request.referenceImages.map(
+        ({ name, type }, index) => `image ${index + 1} shows "${name}" (${type})`
+      );
+      parts.unshift(`Reference images: ${shown.join(', ')}. Keep what they look like.`);
     }
 
-    return prompt;
+    const context = (request.worldbuildingContext ?? []).filter(
+      ({ roleDescription, data }) => roleDescription || Object.keys(data).length > 0
+    );
+    if (context.length > 0) {
+      const described = context.map(
+        ({ role, name, type, roleDescription, data }) =>
+          `${this.getRolePrefix(role)} "${name}" (${type}):\n${roleDescription || ''}\nData: ${JSON.stringify(data, null, 2)}`
+      );
+      parts.push(`--- Worldbuilding Context ---\n${described.join('\n\n')}`);
+    }
+
+    return parts.join('\n\n');
+  }
+
+  /** A reference image as text, for services that take it in place of an address. */
+  protected asDataUrl({ mimeType, data }: ReferenceImage): string {
+    return `data:${mimeType};base64,${data}`;
   }
 
   /**
@@ -134,14 +156,14 @@ export abstract class BaseImageProvider implements IImageProvider {
    */
   private getRolePrefix(role: string): string {
     switch (role) {
+      // The image of a 'reference' goes along, which makes it no less of a subject
       case 'subject':
+      case 'reference':
         return '[Main Subject]';
       case 'setting':
         return '[Setting/Location]';
       case 'style':
         return '[Style Reference]';
-      case 'reference':
-        return '[Additional Reference]';
       default:
         return '[Context]';
     }

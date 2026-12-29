@@ -63,6 +63,7 @@ describe('UnifiedUserService', () => {
       initialized: initializedSignal,
       error: errorSignal,
       loadCurrentUser: vi.fn().mockResolvedValue(undefined),
+      isRecheckingSession: vi.fn().mockReturnValue(false),
       login: vi.fn().mockResolvedValue(undefined),
       logout: vi.fn().mockResolvedValue(undefined),
       setCurrentUser: vi.fn().mockResolvedValue(undefined),
@@ -119,6 +120,12 @@ describe('UnifiedUserService', () => {
     it('should initialize from server', async () => {
       await service.initialize();
       expect(userService.loadCurrentUser).toHaveBeenCalled();
+    });
+
+    it('should not wait for the server again while it is asked in the background', async () => {
+      userService.isRecheckingSession.mockReturnValue(true);
+      await service.initialize();
+      expect(userService.loadCurrentUser).not.toHaveBeenCalled();
     });
 
     it('should handle initialization error gracefully', async () => {

@@ -75,6 +75,9 @@ export class UnifiedUserService {
     if (isLocalOrCloudMode(mode)) {
       this.localUserService.initializeFromSetup();
     } else if (mode === 'server') {
+      // The server was out of reach a moment ago and is asked again in the
+      // background. A page opened meanwhile doesn't wait for another attempt.
+      if (this.userService.isRecheckingSession()) return;
       try {
         await this.userService.loadCurrentUser();
       } catch (error) {

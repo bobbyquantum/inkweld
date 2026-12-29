@@ -14,6 +14,7 @@
 
 import { mirrorCanvasToElement } from '@inkweld/canvas';
 import * as Y from 'yjs';
+import type { Element } from '../schemas/element.schemas';
 import type { DurableObjectNamespace } from '../types/cloudflare';
 import { YjsWorkerService } from './yjs-worker.service';
 
@@ -61,6 +62,23 @@ export async function openEditableDocument(
       return Promise.resolve();
     },
   };
+}
+
+/** Read the elements of a project on whichever runtime `runtime` describes. */
+export async function readElements(
+  username: string,
+  slug: string,
+  runtime?: DocumentRuntime
+): Promise<Element[]> {
+  const namespace = runtime?.env?.YJS_PROJECTS;
+  if (namespace) {
+    const authToken = runtime?.authToken ?? '';
+    const worker = new YjsWorkerService({ env: { YJS_PROJECTS: namespace }, authToken });
+    return worker.getElements(username, slug);
+  }
+
+  const { yjsService } = await import('./yjs.service');
+  return yjsService.getElements(username, slug);
 }
 
 async function openWorkerDocument(

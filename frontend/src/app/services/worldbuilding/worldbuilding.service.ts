@@ -9,6 +9,7 @@ import {
   type ElementAppearance,
 } from '@models/element-appearance';
 import { schemaContentHash, stableStringify } from '@utils/schema-hash';
+import { waitAtMost } from '@utils/wait-at-most';
 import { isWorldbuildingType } from '@utils/worldbuilding.utils';
 import { nanoid } from 'nanoid';
 import { Subject, type Subscription } from 'rxjs';
@@ -59,6 +60,12 @@ import { mergeElementSchema } from './schema-merge';
 const INDEXEDDB_SYNC_TIMEOUT = 5000;
 const FIRST_SYNC_TIMEOUT = 10000;
 
+/**
+ * How long an element whose content is on this device waits for what the server
+ * has. One that answers needs a fraction of it.
+ */
+const NEWER_CONTENT_TIMEOUT = 3000;
+
 /** An export can leave every element of a project waiting for its socket. */
 const RECONNECT_CONCURRENCY = 4;
 
@@ -86,6 +93,8 @@ interface WorldbuildingConnection {
   isInUse?: boolean;
   /** Its project was closed: a socket that opens now has nobody to serve. */
   isClosed?: boolean;
+  /** The token that its last attempt to connect was made with. */
+  triedToken?: string | null;
   /** Told of the socket when it is there only after the document was opened. */
   providerListeners: Set<(provider: WebsocketProvider) => void>;
 }
@@ -212,6 +221,9 @@ export class WorldbuildingService {
 
   // Per-element worldbuilding data connections (each element has its own Yjs doc)
   private readonly connections = new Map<string, WorldbuildingConnection>();
+
+  /** When the attempts to connect that are under way began. */
+  private readonly attempts = new Map<WorldbuildingConnection, number>();
 
   /** Elements that were opened while the server could not be reached. */
   private readonly unconnected = new Map<string, WorldbuildingConnection>();
@@ -349,6 +361,7 @@ export class WorldbuildingService {
     // Check for existing connection first (fast path)
     const existingConnection = this.connections.get(connectionKey);
     if (existingConnection) {
+      this.connectAfterSignIn(connectionKey, existingConnection);
       return existingConnection.dataMap;
     }
 
@@ -426,10 +439,7 @@ export class WorldbuildingService {
       // keep it from being stored, or it is unknown after a restart.
       void this.connectElement(connectionKey, connection);
     } else {
-      // Wait for WebSocket sync to complete before returning, so callers
-      // don't read an empty dataMap and take the element for a new one.
-      await this.connectElement(connectionKey, connection);
-      await this.waitForFirstSync(connection.provider);
+      await this.waitForServer(connectionKey, connection);
       // Neither is it new while its stored copy is still being read. With the
       // server's content here that copy may join later.
       if (!connection.provider?.synced || !hasContent(ydoc)) await storedCopy;
@@ -553,8 +563,14 @@ export class WorldbuildingService {
     connectionKey: string,
     connection: WorldbuildingConnection
   ): Promise<ReconnectAttemptResult> {
-    connection.connecting ??= this.attemptToConnect(connection).then(result => {
+    if (connection.connecting) return connection.connecting;
+    this.attempts.set(connection, Date.now());
+    connection.connecting = this.attemptToConnect(
+      connectionKey,
+      connection
+    ).then(result => {
       connection.connecting = undefined;
+      this.attempts.delete(connection);
       if (connection.isClosed) {
         connection.provider?.destroy();
         return 'stop';
@@ -562,12 +578,91 @@ export class WorldbuildingService {
       // Goes to the end, so the others get their turn first.
       this.unconnected.delete(connectionKey);
       if (result !== 'connected' && result !== 'stop') {
-        this.unconnected.set(connectionKey, connection);
-        if (!this.destroyRef.destroyed) this.reconnects.start();
+        this.connectLater(connectionKey, connection);
       }
       return result;
     });
     return connection.connecting;
+  }
+
+  /** Leaves an element to {@link reconnects}. */
+  private connectLater(
+    connectionKey: string,
+    connection: WorldbuildingConnection
+  ): void {
+    this.unconnected.set(connectionKey, connection);
+    if (!this.destroyRef.destroyed) this.reconnects.start();
+  }
+
+  /**
+   * Whether the server leaves an attempt to connect waiting. That lasts for
+   * half a minute when its address is out of reach but nothing says so: away
+   * from a home server, or on a network that asks for a sign-in first.
+   */
+  private isServerSilent(): boolean {
+    const limit = Date.now() - NEWER_CONTENT_TIMEOUT;
+    return [...this.attempts.values()].some(since => since <= limit);
+  }
+
+  /**
+   * Connects an element and waits for what the server has, so that callers
+   * don't read an empty dataMap and take the element for a new one. A server
+   * that doesn't answer is waited for once and not again for every element:
+   * what is on this device can be used, and the socket may come later.
+   */
+  private async waitForServer(
+    connectionKey: string,
+    connection: WorldbuildingConnection
+  ): Promise<void> {
+    if (!connection.provider && this.isServerSilent()) {
+      if (!connection.connecting) this.connectLater(connectionKey, connection);
+      return;
+    }
+    const connecting = connection.provider
+      ? Promise.resolve()
+      : this.connectElement(connectionKey, connection);
+    await waitAtMost(
+      connecting.then(() => this.waitForFirstSync(connection.provider)),
+      hasContent(connection.ydoc) ? NEWER_CONTENT_TIMEOUT : FIRST_SYNC_TIMEOUT
+    );
+  }
+
+  /**
+   * Gives an element a new socket after the server refused the one it had:
+   * y-websocket never opens a refused one again. A passing refusal, such as a
+   * line that stalled, is tried again like a server that was away.
+   */
+  private replaceRefused(
+    connectionKey: string,
+    refused: WebsocketProvider
+  ): void {
+    const connection = this.connections.get(connectionKey);
+    if (connection?.provider !== refused) return;
+    connection.provider = undefined;
+    refused.destroy();
+    if (this.publicContext.active()) return;
+    this.connectLater(connectionKey, connection);
+  }
+
+  /**
+   * Connects an element that the server refused for good once there is another
+   * token: the session had run out, and the user has signed in again.
+   */
+  private connectAfterSignIn(
+    connectionKey: string,
+    connection: WorldbuildingConnection
+  ): void {
+    const { provider, connecting, triedToken } = connection;
+    if (provider || connecting || this.publicContext.active()) return;
+    if (this.unconnected.has(connectionKey)) return;
+    if (triedToken === this.currentToken()) return;
+    void this.connectElement(connectionKey, connection);
+  }
+
+  /** The token of the active profile, or null without a server. */
+  private currentToken(): string | null {
+    const wsUrl = this.setupService.getWebSocketUrl();
+    return wsUrl ? this.authTokenService.getTokenForUrl(wsUrl) : null;
   }
 
   /** From now on the element is connected even if many others are waiting. */
@@ -582,12 +677,15 @@ export class WorldbuildingService {
   }
 
   private async attemptToConnect(
+    connectionKey: string,
     connection: WorldbuildingConnection
   ): Promise<ReconnectAttemptResult> {
+    connection.triedToken = this.currentToken();
     try {
       const provider = await connection.openSocket();
       if (!provider) return 'stop';
       connection.provider = provider;
+      provider.on('closed', () => this.replaceRefused(connectionKey, provider));
       provider.on('sync', (isSynced: boolean) => {
         if (isSynced && !hasContent(connection.ydoc))
           this.noteEmpty(connection);
@@ -729,6 +827,13 @@ export class WorldbuildingService {
           'WorldbuildingService',
           `WebSocket re-authentication failed for ${elementId}: ${error}`
         );
+        // The caller still disconnects this socket right after this.
+        queueMicrotask(() =>
+          this.replaceRefused(
+            this.buildConnectionKey(elementId, username, slug),
+            provider
+          )
+        );
       }
     );
 
@@ -751,13 +856,12 @@ export class WorldbuildingService {
     const connection = await this.requireConnection(elementId, username, slug);
     if (!connection) return true;
     this.keepConnected(connectionKey, connection);
-    const attempt =
-      wasOpen && !connection.provider
-        ? this.connectElement(connectionKey, connection)
-        : undefined;
+    // Opening it has waited already.
+    const waiting = wasOpen
+      ? this.waitForServer(connectionKey, connection)
+      : undefined;
     if (hasContent(connection.ydoc)) return true;
-    await attempt;
-    await this.waitForFirstSync(connection.provider);
+    await waiting;
     if (connection.provider?.synced || hasContent(connection.ydoc)) return true;
     const { indexeddbProvider } = connection;
     if (connection.mayOpenEmpty) return true;

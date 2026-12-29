@@ -24,6 +24,7 @@ import {
   shareReplay,
   tap,
   throwError,
+  timeout,
 } from 'rxjs';
 
 import { AuthTokenService } from '../auth/auth-token.service';
@@ -56,6 +57,17 @@ const USER_CACHE_DB_BASE_NAME = 'userCache';
 
 const CACHE_KEY = 'currentUser';
 const MAX_RETRIES = 3;
+/**
+ * How long a page waits for the server to confirm the person remembered on
+ * this device. What is stored here opens without an answer, and a server out
+ * of reach (a home server while away, VPN off) often gives none at all: the
+ * request just hangs.
+ */
+const REMEMBERED_USER_WAIT_MS = 4_000;
+/** The same with nobody remembered, when only the sign-in can be shown. */
+const UNKNOWN_USER_WAIT_MS = 15_000;
+/** A re-check without an answer gives up, so that the next one can start. */
+const RECHECK_WAIT_MS = 30_000;
 /** How long someone found to have no picture is not asked about again */
 const MISSING_AVATAR_MS = 5 * 60_000;
 /**
@@ -175,6 +187,14 @@ export class UserService {
     return username && username !== 'anonymous' ? username : null;
   }
 
+  /**
+   * Whether the remembered user is shown because the server was out of reach,
+   * and the server is being asked again in the background.
+   */
+  isRecheckingSession(): boolean {
+    return !!this.sessionRecheck?.isActive && this.isAuthenticated();
+  }
+
   async loadCurrentUser(): Promise<void> {
     if (!this.initialized()) {
       this.initialized.set(true);
@@ -211,16 +231,17 @@ export class UserService {
   }
 
   private async fetchAndRefreshUser(cachedUser?: User): Promise<void> {
+    const remembered = !!cachedUser && cachedUser.username !== 'anonymous';
     try {
       const user = await firstValueFrom(
         this.userAPI.getCurrentUser().pipe(
           retry(MAX_RETRIES),
+          timeout(remembered ? REMEMBERED_USER_WAIT_MS : UNKNOWN_USER_WAIT_MS),
           catchError((error: unknown) => {
             const userError = this.formatError(error);
             // If we have cached user and it's a network/server error, use cache
             if (
-              cachedUser &&
-              cachedUser.username !== 'anonymous' &&
+              remembered &&
               (userError.code === 'NETWORK_ERROR' ||
                 userError.code === 'SERVER_ERROR')
             ) {
@@ -246,7 +267,7 @@ export class UserService {
       const canRecover =
         refreshErr instanceof Error &&
         refreshErr.message === 'Refresh failed, using cache';
-      if (canRecover && cachedUser && cachedUser.username !== 'anonymous') {
+      if (canRecover && remembered) {
         this.logger.info(
           'UserService',
           'Using cached user due to network error'
@@ -281,7 +302,9 @@ export class UserService {
       return 'stop';
     }
     try {
-      const user = await firstValueFrom(this.userAPI.getCurrentUser());
+      const user = await firstValueFrom(
+        this.userAPI.getCurrentUser().pipe(timeout(RECHECK_WAIT_MS))
+      );
       await this.processUserResult(user);
       return 'connected';
     } catch (error) {

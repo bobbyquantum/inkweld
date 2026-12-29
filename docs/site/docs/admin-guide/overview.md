@@ -190,11 +190,12 @@ These sections are hidden while the AI kill switch is on.
   [AI Image Generation](./ai-image-generation.md).
 - **AI Text** — the models and prompts used for AI linting and for turning
   worldbuilding data into image prompts. Providers switch their models off after
-  a year or two, and reviews fail when the chosen one is gone. The list of lint
-  models marks a model that its provider no longer offers; choose another one,
-  or **Use Default**. A model that is too new for the list can be typed into its
-  search field
-
+  a year or two, and reviews fail when the chosen one is gone. Both lists mark a
+  model that its provider no longer offers; choose another one, or **Use
+  Default**. A model that is missing in a list can be typed into its search
+  field. With an AI server of your own, such as Ollama, the lists hold that
+  server's models. When there is no list, the page names the address that was
+  asked and the reason
 - **Image Audits** — a log of AI images generated in the app: who made it, the
   profile and prompt used, credits consumed, and whether it succeeded or was
   moderated. Search by prompt text or filter by status. See

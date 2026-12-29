@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { expect, type Locator, type Page } from '@playwright/test';
+import JSZip from 'jszip';
 
 /**
  * Asserts that the dialog containing the given test id fits the viewport:
@@ -903,6 +904,15 @@ export async function fillTagDialog(
 
   // Wait for Angular to enable the save button
   await expect(page.getByTestId('tag-dialog-save')).toBeEnabled();
+}
+
+/** Export the project whose settings are open, and read the archive. */
+export async function exportProjectArchive(page: Page): Promise<JSZip> {
+  await page.getByTestId('nav-actions').click();
+  const downloading = page.waitForEvent('download');
+  await page.getByTestId('export-project-button').click();
+  const path = await (await downloading).path();
+  return JSZip.loadAsync(await readFile(path));
 }
 
 /**

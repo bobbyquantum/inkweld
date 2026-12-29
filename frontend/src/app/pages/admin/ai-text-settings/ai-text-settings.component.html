@@ -99,17 +99,37 @@
         @if (textGenerationEnabled()) {
           <div class="setting-row">
             <div class="setting-info">
-              <span class="setting-label">{{
+              <span id="ai-text-default-provider-label" class="setting-label">{{
                 'admin.aiText.defaultProvider' | transloco
               }}</span>
               <span class="setting-description">{{
                 'admin.aiText.defaultProviderDesc' | transloco
               }}</span>
+              @if (providerProblem(); as problem) {
+                <span
+                  class="setting-problem"
+                  data-testid="ai-text-provider-problem">
+                  <mat-icon>warning</mat-icon>
+                  <span>
+                    {{ problem.text | transloco: problem.params }}
+                    <a routerLink="/admin/ai-providers">{{
+                      'admin.aiText.openProviders' | transloco
+                    }}</a>
+                  </span>
+                </span>
+              }
             </div>
             <mat-form-field appearance="outline" class="provider-select">
               <mat-select
+                aria-labelledby="ai-text-default-provider-label"
                 [value]="defaultProvider()"
-                (selectionChange)="saveDefaultProvider($event.value)"
+                (selectionChange)="
+                  settleSelect(
+                    $event.source,
+                    saveDefaultProvider($event.value),
+                    defaultProvider
+                  )
+                "
                 [disabled]="isSaving()">
                 <mat-option value="openai">OpenAI</mat-option>
                 <mat-option value="openrouter">OpenRouter</mat-option>
@@ -143,86 +163,24 @@
                 {{ 'admin.aiText.lintModelDesc' | transloco }}
               </span>
             </div>
-            <mat-form-field appearance="outline" class="model-select">
-              <mat-select
-                [value]="lintModel()"
-                (selectionChange)="saveLintModel($event.value)"
-                (openedChange)="lintModelSearch.set('')"
-                data-testid="lint-model-select"
-                [disabled]="isSaving()">
-                <div class="model-search-container">
-                  <mat-icon>search</mat-icon>
-                  <input
-                    type="text"
-                    id="lint-model-search-input"
-                    class="model-search-input"
-                    [placeholder]="'admin.aiText.searchModels' | transloco"
-                    [value]="lintModelSearch()"
-                    (input)="lintModelSearch.set($any($event.target).value)"
-                    (keydown)="$event.stopPropagation()"
-                    [attr.aria-label]="
-                      'admin.aiText.searchLintModels' | transloco
-                    " />
-                  @if (lintModelSearch()) {
-                    <button
-                      [attr.aria-label]="'clearSearch' | transloco"
-                      type="button"
-                      class="clear-search-btn"
-                      (click)="lintModelSearch.set('')">
-                      <mat-icon>close</mat-icon>
-                    </button>
-                  }
-                </div>
-                <mat-divider></mat-divider>
-                <mat-option value="">
-                  @if (defaultLintModel(); as model) {
-                    {{
-                      'admin.aiText.useDefaultModel'
-                        | transloco: { model: model.name }
-                    }}
-                    @if (isMissingLintModel(model.id)) {
-                      <span class="provider-badge">{{
-                        'admin.aiText.notInList' | transloco
-                      }}</span>
-                    }
-                  } @else {
-                    {{ 'admin.aiText.useDefault' | transloco }}
-                  }
-                </mat-option>
-                @if (unlistedLintModel(); as model) {
-                  <mat-option [value]="model">
-                    {{ model }}
-                    @if (isMissingLintModel(model)) {
-                      <span class="provider-badge">{{
-                        'admin.aiText.notInList' | transloco
-                      }}</span>
-                    }
-                  </mat-option>
-                }
-                @for (model of filteredLintModels(); track model.id) {
-                  <mat-option [value]="model.id">
-                    {{ model.name }}
-                    <span class="provider-badge">{{ model.provider }}</span>
-                  </mat-option>
-                } @empty {
-                  <mat-option disabled class="no-results-option">
-                    @if (lintModelSearch()) {
-                      {{
-                        'admin.aiText.noModelsMatch'
-                          | transloco: { query: lintModelSearch() }
-                      }}
-                    } @else {
-                      {{ 'admin.aiText.noModelsWithoutKey' | transloco }}
-                    }
-                  </mat-option>
-                }
-                @if (typedLintModel(); as model) {
-                  <mat-option [value]="model" data-testid="lint-model-typed">
-                    {{ 'admin.aiText.useTypedModel' | transloco: { model } }}
-                  </mat-option>
-                }
-              </mat-select>
-            </mat-form-field>
+            <app-ai-model-select
+              class="model-select"
+              data-testid="lint-model-select"
+              [label]="'admin.aiText.lintModel' | transloco"
+              [searchLabel]="'admin.aiText.searchLintModels' | transloco"
+              [models]="lintModels()"
+              [chosen]="lintModel()"
+              [defaultModel]="defaultLintModel()"
+              [complete]="hasWholeLists([lintProvider()])"
+              [emptyText]="emptyListText([lintProvider()]) | transloco"
+              [disabled]="isSaving()"
+              (selectionChange)="
+                settleSelect(
+                  $event.source,
+                  saveLintModel($event.value),
+                  lintModel
+                )
+              " />
           </div>
 
           <div class="setting-row vertical">
@@ -285,57 +243,35 @@
               <span class="setting-description">
                 {{ 'admin.aiText.optimizationModelDesc' | transloco }}
               </span>
+              @if (otherListProblem(); as problem) {
+                <span class="setting-problem">
+                  <mat-icon>warning</mat-icon>
+                  <span>
+                    {{ problem.text | transloco: problem.params }}
+                    <a routerLink="/admin/ai-providers">{{
+                      'admin.aiText.openProviders' | transloco
+                    }}</a>
+                  </span>
+                </span>
+              }
             </div>
-            <mat-form-field appearance="outline" class="model-select">
-              <mat-select
-                [value]="imagePromptModel()"
-                (selectionChange)="saveImagePromptModel($event.value)"
-                (opened)="imagePromptModelSearch.set('')"
-                [disabled]="isSaving()">
-                <div class="model-search-container">
-                  <mat-icon>search</mat-icon>
-                  <input
-                    type="text"
-                    id="image-prompt-model-search-input"
-                    class="model-search-input"
-                    [placeholder]="'admin.aiText.searchModels' | transloco"
-                    [value]="imagePromptModelSearch()"
-                    (input)="
-                      imagePromptModelSearch.set($any($event.target).value)
-                    "
-                    (keydown)="$event.stopPropagation()"
-                    [attr.aria-label]="
-                      'admin.aiText.searchImageModels' | transloco
-                    " />
-                  @if (imagePromptModelSearch()) {
-                    <button
-                      [attr.aria-label]="'clearSearch' | transloco"
-                      type="button"
-                      class="clear-search-btn"
-                      (click)="imagePromptModelSearch.set('')">
-                      <mat-icon>close</mat-icon>
-                    </button>
-                  }
-                </div>
-                <mat-divider></mat-divider>
-                <mat-option value="">{{
-                  'admin.aiText.useDefault' | transloco
-                }}</mat-option>
-                @for (model of filteredImagePromptModels(); track model.id) {
-                  <mat-option [value]="model.id">
-                    {{ model.name }}
-                    <span class="provider-badge">{{ model.provider }}</span>
-                  </mat-option>
-                } @empty {
-                  <mat-option disabled class="no-results-option">
-                    {{
-                      'admin.aiText.noModelsMatch'
-                        | transloco: { query: imagePromptModelSearch() }
-                    }}
-                  </mat-option>
-                }
-              </mat-select>
-            </mat-form-field>
+            <app-ai-model-select
+              class="model-select"
+              data-testid="image-prompt-model-select"
+              [label]="'admin.aiText.optimizationModel' | transloco"
+              [searchLabel]="'admin.aiText.searchImageModels' | transloco"
+              [models]="availableModels()"
+              [chosen]="imagePromptModel()"
+              [complete]="hasWholeLists(providersWithKey())"
+              [emptyText]="emptyListText(providersWithKey()) | transloco"
+              [disabled]="isSaving()"
+              (selectionChange)="
+                settleSelect(
+                  $event.source,
+                  saveImagePromptModel($event.value),
+                  imagePromptModel
+                )
+              " />
           </div>
 
           <div class="setting-row vertical">
@@ -379,7 +315,7 @@
       </mat-card>
 
       <!-- No providers configured hint -->
-      @if (availableModels().length === 0) {
+      @if (providersWithKey().length === 0) {
         <mat-card class="settings-card empty-state-card">
           <mat-card-header>
             <mat-icon mat-card-avatar>api</mat-icon>

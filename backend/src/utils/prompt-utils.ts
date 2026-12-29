@@ -3,7 +3,7 @@
  * Includes token estimation and prompt optimization for model limits.
  */
 
-import type { ModelLimits, ReferenceImage } from '../types/image-generation';
+import type { ModelLimits } from '../types/image-generation';
 import { findModelLimits } from '../types/image-generation';
 
 /**
@@ -79,80 +79,4 @@ export function optimizePromptForModel(
     originalChars,
     optimizedChars: truncated.trim().length,
   };
-}
-
-/**
- * Validate reference images against model limits.
- * Returns filtered images that fit within the model's constraints.
- */
-export function validateReferenceImages(
-  images: ReferenceImage[],
-  provider: string,
-  modelId: string,
-  userMaxImages?: number
-): { images: ReferenceImage[]; wasLimited: boolean; originalCount: number } {
-  const limits = getModelLimits(provider, modelId);
-  const maxImages = userMaxImages ?? limits?.maxInputImages ?? 0;
-
-  if (!limits?.supportsImageInput || maxImages === 0) {
-    return {
-      images: [],
-      wasLimited: images.length > 0,
-      originalCount: images.length,
-    };
-  }
-
-  if (images.length <= maxImages) {
-    return {
-      images,
-      wasLimited: false,
-      originalCount: images.length,
-    };
-  }
-
-  return {
-    images: images.slice(0, maxImages),
-    wasLimited: true,
-    originalCount: images.length,
-  };
-}
-
-/**
- * Convert a base64 image (with or without data URL prefix) to proper data URL format.
- */
-export function normalizeImageDataUrl(data: string, mimeType?: string): string {
-  if (data.startsWith('data:')) {
-    return data;
-  }
-  const mime = mimeType || 'image/png';
-  return `data:${mime};base64,${data}`;
-}
-
-/**
- * Format reference images for OpenRouter's input format.
- * Returns content array items for the message.
- */
-export function formatReferenceImagesForOpenRouter(
-  images: ReferenceImage[]
-): Array<{ type: 'input_image'; image_url: string; detail?: string }> {
-  return images.map((img) => ({
-    type: 'input_image' as const,
-    image_url: normalizeImageDataUrl(img.data, img.mimeType),
-    detail: 'auto' as const,
-  }));
-}
-
-/**
- * Extract MIME type from filename extension
- */
-export function getMimeTypeFromFilename(filename: string): string {
-  const ext = filename.split('.').pop()?.toLowerCase() || '';
-  const mimeTypes: Record<string, string> = {
-    png: 'image/png',
-    jpg: 'image/jpeg',
-    jpeg: 'image/jpeg',
-    gif: 'image/gif',
-    webp: 'image/webp',
-  };
-  return mimeTypes[ext] || 'image/png';
 }

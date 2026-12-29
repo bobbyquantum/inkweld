@@ -39,6 +39,7 @@ import { AuthTokenService } from '../auth/auth-token.service';
 import { LoggerService } from '../core/logger.service';
 import { StorageContextService } from '../core/storage-context.service';
 import { VersionCompatibilityService } from '../core/version-compatibility.service';
+import { type SyncConnectionResult } from './element-sync-provider.interface';
 import { YjsElementSyncProvider } from './yjs-element-sync.provider';
 
 const websocketModuleMocks = vi.hoisted(() => ({
@@ -715,6 +716,24 @@ describe('YjsElementSyncProvider', () => {
     expect(connect).toHaveBeenCalledTimes(1);
   });
 
+  it('counts as synced again after a break that the socket outlived', () => {
+    const priv = provider as unknown as {
+      wsProvider: { connect: () => void; wsconnected: boolean };
+      handleWebSocketStatus: (status: string) => void;
+      setupNetworkHandlers: () => void;
+    };
+    priv.wsProvider = { connect: vi.fn(), wsconnected: true };
+    priv.setupNetworkHandlers();
+    priv.handleWebSocketStatus('connected');
+
+    globalThis.dispatchEvent(new Event('offline'));
+    expect(provider.getSyncState()).toBe(DocumentSyncState.Local);
+
+    globalThis.dispatchEvent(new Event('online'));
+    expect(provider.getSyncState()).toBe(DocumentSyncState.Synced);
+    expect(priv.wsProvider.connect).not.toHaveBeenCalled();
+  });
+
   it('disconnects and resets local state', () => {
     const doc = attachDoc();
     const destroy = vi.fn();
@@ -744,6 +763,29 @@ describe('YjsElementSyncProvider', () => {
     expect(removeEventListenerSpy).toHaveBeenCalled();
     expect(provider.getElements()).toEqual([]);
     expect(provider.getSyncState()).toBe(DocumentSyncState.Unavailable);
+  });
+
+  it("keeps none of a project's lists when it is closed", () => {
+    attachDoc();
+    provider.updateElements(sampleElements);
+    provider.updatePublishPlans(samplePlans);
+    provider.updateRelationships(sampleRelationships);
+    provider.updateSchemas(sampleSchemas);
+    provider.updateElementTags(sampleElementTags);
+    provider.updateCustomTags(sampleCustomTags);
+    const lists = () => [
+      provider.getElements(),
+      provider.getPublishPlans(),
+      provider.getRelationships(),
+      provider.getSchemas(),
+      provider.getElementTags(),
+      provider.getCustomTags(),
+    ];
+    expect(lists().map(list => list.length)).toEqual([1, 1, 1, 1, 1, 1]);
+
+    provider.disconnect();
+
+    expect(lists()).toEqual([[], [], [], [], [], []]);
   });
 
   it('creates a default readme element for new projects', () => {
@@ -2303,6 +2345,65 @@ describe('YjsElementSyncProvider', () => {
 
       expect(provider.getSyncState()).toBe(DocumentSyncState.Unavailable);
       expect(recheck).toHaveBeenCalledTimes(1);
+    });
+
+    describe('when the server gives no answer at all', () => {
+      let refuse: (error: Error) => void;
+      let opened: SyncConnectionResult | undefined;
+
+      beforeEach(() => {
+        createWs.mockReturnValueOnce(
+          new Promise((_, reject) => {
+            refuse = reject;
+          })
+        );
+        opened = undefined;
+      });
+
+      /** Open the project, with or without its tree on this device. */
+      async function open(tree: Element[]): Promise<void> {
+        void provider.connect(config).then(result => (opened = result));
+        // The document is there at once; its content comes from the browser.
+        const doc = (provider as unknown as { doc: Y.Doc }).doc;
+        doc.getArray<Element>('elements').insert(0, tree);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(createWs).toHaveBeenCalledTimes(1);
+      }
+
+      it('opens a project that is on this device after a few seconds', async () => {
+        await open(sampleElements);
+        expect(opened).toBeUndefined();
+
+        await vi.advanceTimersByTimeAsync(3_000);
+
+        expect(opened).toEqual({ success: true });
+        expect(provider.getElements()).toEqual(sampleElements);
+        expect(provider.getSyncState()).toBe(DocumentSyncState.Syncing);
+      });
+
+      it('goes on trying after the project has opened', async () => {
+        createWs.mockResolvedValue(websocketProvider);
+        await open(sampleElements);
+        await vi.advanceTimersByTimeAsync(3_000);
+
+        refuse(new Error('WebSocket gave no answer'));
+        await vi.advanceTimersByTimeAsync(0);
+        expect(provider.getSyncState()).toBe(DocumentSyncState.Local);
+
+        await vi.advanceTimersByTimeAsync(2_000);
+        expect(createWs).toHaveBeenCalledTimes(2);
+        expect(provider.getSyncState()).toBe(DocumentSyncState.Synced);
+      });
+
+      it('waits for the end of the attempt when nothing is on this device', async () => {
+        await open([]);
+        await vi.advanceTimersByTimeAsync(20_000);
+        expect(opened).toBeUndefined();
+
+        refuse(new Error('WebSocket gave no answer'));
+        await vi.advanceTimersByTimeAsync(0);
+        expect(opened).toEqual({ success: true });
+      });
     });
 
     it('stays local when the token is not for the server it connects to', async () => {
