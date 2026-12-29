@@ -178,7 +178,7 @@ describe('withReferences', () => {
     );
 
     fetchSpy.mockResolvedValue(new Response('', { status: 503 }) as never);
-    await expect(withReferences({ model, input }, ['a'])).rejects.toThrow('Fal.ai API error: 503');
+    await expect(withReferences({ model, input }, ['a'])).rejects.toThrow('Fal.ai answered 503');
 
     // Nothing of this is remembered
     fetchSpy.mockImplementation((() =>

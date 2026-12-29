@@ -1237,6 +1237,39 @@ describe('AdminAiSettingsComponent', () => {
     });
 
     describe('openCreateProfileDialog', () => {
+      it.each([
+        [
+          'http://192.168.1.20:11434/v1',
+          { openai: 'http://192.168.1.20:11434/v1' },
+        ],
+        ['https://api.openai.com/v1', { openai: '' }],
+        [undefined, { openai: '' }],
+      ])(
+        "should name a server of one's own to the form: %s",
+        (endpoint, ownServers) => {
+          component.providerStatus.set([
+            {
+              id: 'openai',
+              name: 'OpenAI',
+              description: '',
+              hasApiKey: true,
+              supportsImages: true,
+              supportsText: true,
+              endpoint,
+            },
+          ]);
+
+          component.openCreateProfileDialog();
+
+          expect(mockDialog.open).toHaveBeenCalledWith(
+            expect.anything(),
+            expect.objectContaining({
+              data: expect.objectContaining({ ownServers }),
+            })
+          );
+        }
+      );
+
       it('should open dialog with create mode', () => {
         component.imageProfileProviders.set([{ id: 'openai', name: 'OpenAI' }]);
 
@@ -1286,6 +1319,7 @@ describe('AdminAiSettingsComponent', () => {
             data: expect.objectContaining({
               mode: 'edit',
               profile,
+              ownServers: { openai: '', openrouter: '', falai: '' },
             }),
           })
         );

@@ -9,6 +9,7 @@ import type {
   ImageProviderType,
 } from '../../types/image-generation';
 import { applyProfileOptions, BaseImageProvider } from './base-provider';
+import { webUiAuthorization, webUiUrl } from './sd-webui';
 import { logger } from '../logger.service';
 
 const sdLog = logger.child('StableDiffusion');
@@ -82,19 +83,9 @@ function readReason(body: string): string {
   return detail.map(({ loc, msg }) => `${loc?.at(-1) ?? 'request'}: ${msg}`).join('; ');
 }
 
-interface SDModelResponse {
-  title: string;
-  model_name: string;
-  hash?: string;
-}
-
 export class StableDiffusionProvider extends BaseImageProvider {
   readonly type: ImageProviderType = 'stable-diffusion';
   readonly name = 'Stable Diffusion';
-
-  private cachedModels: ImageModelInfo[] = [];
-  private lastModelFetch: number = 0;
-  private readonly modelCacheDuration = 60000; // 1 minute
 
   constructor(config?: { apiKey?: string; endpoint?: string; enabled?: boolean }) {
     super(config);
@@ -114,68 +105,12 @@ export class StableDiffusionProvider extends BaseImageProvider {
   }
 
   getModels(): ImageModelInfo[] {
-    // Return cached models or default
-    return this.cachedModels.length > 0 ? this.cachedModels : DEFAULT_SD_MODELS;
-  }
-
-  /**
-   * Fetch available models from the SD server
-   */
-  async fetchModels(): Promise<ImageModelInfo[]> {
-    if (!this.isAvailable()) {
-      return DEFAULT_SD_MODELS;
-    }
-
-    // Use cache if fresh
-    if (
-      this.cachedModels.length > 0 &&
-      Date.now() - this.lastModelFetch < this.modelCacheDuration
-    ) {
-      return this.cachedModels;
-    }
-
-    try {
-      const headers: Record<string, string> = {
-        'Content-Type': 'application/json',
-      };
-
-      if (this.apiKey) {
-        headers['Authorization'] = `Bearer ${this.apiKey}`;
-      }
-
-      const response = await fetch(`${this.endpoint}/sdapi/v1/sd-models`, {
-        method: 'GET',
-        headers,
-      });
-
-      if (!response.ok) {
-        sdLog.warn(`Failed to fetch models: ${response.status}`);
-        return DEFAULT_SD_MODELS;
-      }
-
-      const models = (await response.json()) as SDModelResponse[];
-
-      this.cachedModels = models.map((model) => ({
-        id: model.model_name,
-        name: model.title,
-        provider: 'stable-diffusion' as const,
-        supportedSizes: ['512x512', '1024x1024', '1024x1792', '1792x1024'],
-        supportsQuality: false,
-        supportsStyle: false,
-        maxImages: 4,
-        description: model.hash ? `Hash: ${model.hash}` : undefined,
-      }));
-
-      this.lastModelFetch = Date.now();
-      return this.cachedModels;
-    } catch (error) {
-      sdLog.warn(`Error fetching models`, { error });
-      return DEFAULT_SD_MODELS;
-    }
+    return DEFAULT_SD_MODELS;
   }
 
   async generate(request: ResolvedImageRequest): Promise<ImageGenerateResponse> {
-    if (!this.isAvailable()) {
+    const { endpoint } = this;
+    if (!this.isAvailable() || !endpoint) {
       throw new Error('Stable Diffusion is not available. Please configure endpoint.');
     }
 
@@ -216,20 +151,12 @@ export class StableDiffusionProvider extends BaseImageProvider {
     const action = reference ? 'img2img' : 'txt2img';
 
     try {
-      const headers: Record<string, string> = {
-        'Content-Type': 'application/json',
-      };
-
-      if (this.apiKey) {
-        headers['Authorization'] = `Bearer ${this.apiKey}`;
-      }
-
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), 300000); // 5 minutes for SD
 
-      const response = await fetch(`${this.endpoint}/sdapi/v1/${action}`, {
+      const response = await fetch(webUiUrl(endpoint, action), {
         method: 'POST',
-        headers,
+        headers: { 'Content-Type': 'application/json', ...webUiAuthorization(this.apiKey) },
         body: JSON.stringify(sdRequest),
         signal: controller.signal,
       });

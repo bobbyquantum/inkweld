@@ -13,6 +13,7 @@ import {
 import { type Meta, type StoryObj } from '@storybook/angular-vite';
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test';
 
+import { apiError } from '../../../../../testing/stories/story-api';
 import { storyApp } from '../../../../../testing/stories/story-app';
 import { dialogStory } from '../../../../../testing/stories/story-dialog';
 import {
@@ -114,6 +115,19 @@ const OPENAI_LISTED: OpenaiCompatibleModelsResponse = {
   ].map(id => ({ id, name: id })),
 };
 
+/** What is installed in a Stable Diffusion WebUI. */
+const WEBUI_MODELS: ImageModelsResponse = {
+  cached: false,
+  models: ['dreamshaper_8', 'juggernautXL_v9', 'sd_xl_base_1.0'].map(id => ({
+    id,
+    name: id,
+    provider: 'stable-diffusion',
+  })),
+};
+
+/** What the WebUI answers in the open story. */
+let webUi: unknown;
+
 const opened = (
   data: Omit<ImageProfileDialogData, 'providers'>
 ): MatDialogConfig<ImageProfileDialogData> => ({
@@ -129,6 +143,9 @@ async function chooseProvider(name: string): Promise<void> {
 
 const meta: Meta = {
   title: 'Admin/Image Profile Dialog',
+  beforeEach: () => {
+    webUi = WEBUI_MODELS;
+  },
   decorators: [
     storyApp({
       mode: 'server',
@@ -137,6 +154,11 @@ const meta: Meta = {
         'GET /api/v1/ai/providers/falai/models': FAL_MODELS,
         'GET /api/v1/ai/providers/falai/models/*/metadata': FAL_METADATA,
         'GET /api/v1/ai/providers/openai/models': OPENAI_LISTED,
+        'GET /api/v1/ai/providers/openrouter/image-models': apiError(
+          400,
+          'OpenRouter API key not configured'
+        ),
+        'GET /api/v1/ai/providers/stable-diffusion/models': () => webUi,
         'GET /api/v1/ai/image/default-models': {
           providers: { openai: OPENAI_NAMED },
         },
@@ -242,6 +264,59 @@ export const FalAiChosen: Story = {
       ).toBeChecked()
     );
     await expect(screen.getAllByTestId('profile-size-input')).toHaveLength(3);
+  },
+};
+
+/** The models of a Stable Diffusion WebUI, after the one that is set there. */
+export const StableDiffusion: Story = {
+  ...create,
+  play: async () => {
+    await chooseProvider('Stable Diffusion');
+    await userEvent.click(screen.getByTestId('profile-model-input'));
+    const option = await screen.findByRole('option', { name: /dreamshaper/ });
+    await waitFor(() => expect(option).toBeVisible());
+    const list = within(option.closest<HTMLElement>('[role="listbox"]')!);
+    const [first, ...others] = list.getAllByRole('option');
+    await expect(first).toHaveTextContent(
+      'The model that is set in your WebUI'
+    );
+    await expect(others).toHaveLength(3);
+  },
+};
+
+/** A provider that isn't set up: the form says why there is no list. */
+export const MissingList: Story = {
+  ...create,
+  play: async () => {
+    await chooseProvider('OpenRouter');
+    await expect(
+      await screen.findByTestId('profile-list-problem')
+    ).toHaveTextContent('OpenRouter API key not configured');
+    await userEvent.click(screen.getByTestId('profile-model-input'));
+    const hint = await screen.findByRole('option', {
+      name: /You can type the ID of a model/,
+    });
+    await waitFor(() => expect(hint).toBeVisible());
+  },
+};
+
+/** A WebUI that was started without its API. Its own model can be chosen. */
+export const WebUiWithoutApi: Story = {
+  beforeEach: () => {
+    webUi = apiError(502, 'Stable Diffusion answered 404 Not Found.');
+  },
+  ...dialogStory(
+    ImageProfileDialogComponent,
+    opened({
+      mode: 'create',
+      ownServers: { 'stable-diffusion': 'http://192.168.1.20:7860' },
+    })
+  ),
+  play: async () => {
+    await chooseProvider('Stable Diffusion');
+    const problem = await screen.findByTestId('profile-list-problem');
+    await expect(problem).toHaveTextContent('http://192.168.1.20:7860');
+    await expect(problem).toHaveTextContent('was started with --api');
   },
 };
 

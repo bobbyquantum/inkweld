@@ -248,6 +248,21 @@ describe('AdminAiProvidersComponent', () => {
       expect(refreshSystemFeatures).toHaveBeenCalled();
     });
 
+    it('should say which form the one of a WebUI has', async () => {
+      await click('openai', 'update-key-openai');
+      await click('stable-diffusion', 'add-key-stable-diffusion');
+
+      const fields = [
+        ...(fixture.nativeElement as HTMLElement).querySelectorAll(
+          'mat-form-field'
+        ),
+      ].map(field => field.querySelector('mat-hint')?.textContent);
+      expect(fields).toEqual([
+        undefined,
+        expect.stringContaining('--api-auth, enter user:password'),
+      ]);
+    });
+
     it('should not save an empty one', async () => {
       await click('openai', 'update-key-openai');
       await typeInto('openai', 'key', '   ');

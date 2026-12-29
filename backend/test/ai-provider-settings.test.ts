@@ -455,4 +455,160 @@ describe('AI provider settings', () => {
       ]);
     });
   });
+
+  describe('the models that make images', () => {
+    type Answer = (init?: RequestInit) => Response | Promise<Response>;
+    let service: Answer;
+    let fetchSpy: ReturnType<typeof spyOn>;
+    let timeoutSpy: ReturnType<typeof spyOn>;
+
+    beforeEach(async () => {
+      const realFetch = globalThis.fetch;
+      fetchSpy = spyOn(globalThis, 'fetch').mockImplementation((async (
+        input: string | URL | Request,
+        init?: RequestInit
+      ) => {
+        const { hostname } = new URL(input instanceof Request ? input.url : input);
+        return /^(?:localhost|127\.0\.0\.1)$/.test(hostname)
+          ? realFetch(input, init)
+          : service(init);
+      }) as typeof fetch);
+      const timeout = AbortSignal.timeout.bind(AbortSignal);
+      timeoutSpy = spyOn(AbortSignal, 'timeout').mockImplementation((ms) => timeout(ms / 50));
+      await configService.set(db, 'AI_WORKERSAI_API_TOKEN', TEST_API_KEYS.GENERIC);
+      await configService.set(db, 'AI_WORKERSAI_ACCOUNT_ID', 'account');
+    });
+
+    afterEach(() => {
+      fetchSpy.mockRestore();
+      timeoutSpy.mockRestore();
+    });
+
+    const ask = async (path: string) => {
+      const { response, json } = await admin.request(`/api/v1/ai/providers/${path}`);
+      return [response.status, await json()];
+    };
+
+    const refuse: Answer = () => new Response('no', { status: 401, statusText: 'Unauthorized' });
+    const keepSilent: Answer = (init) =>
+      new Promise((_, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(init.signal?.reason));
+      });
+
+    it.each([
+      ['openrouter/image-models', refuse, 'OpenRouter answered 401 Unauthorized.'],
+      ['openrouter/image-models', keepSilent, 'OpenRouter gave no answer within 15 seconds.'],
+      ['falai/models?q=flux', refuse, 'Fal.ai answered 401 Unauthorized.'],
+      ['falai/models?q=flux', keepSilent, 'Fal.ai gave no answer within 15 seconds.'],
+      ['workersai/image-models', refuse, 'Workers AI API error: HTTP 401'],
+      ['workersai/image-models', keepSilent, expect.stringContaining('timed out')],
+    ])('have a reason when %s fails (%p)', async (path, answer, error) => {
+      service = answer;
+      expect(await ask(path)).toEqual([502, { error }]);
+    });
+
+    it('are those of OpenRouter that put out images', async () => {
+      const models = [
+        ['writer', ['text'], ['text']],
+        ['painter', ['text'], ['image']],
+        ['editor', ['text', 'image'], ['text', 'image']],
+      ].map(([slug, input_modalities, output_modalities]) => ({
+        slug,
+        name: slug,
+        input_modalities,
+        output_modalities,
+      }));
+      service = () => Response.json({ data: models });
+
+      expect(await ask('openrouter/image-models')).toEqual([
+        200,
+        {
+          models: [
+            { id: 'editor', name: 'editor', provider: 'openrouter', supportsImageInput: true },
+            { id: 'painter', name: 'painter', provider: 'openrouter', supportsImageInput: false },
+          ],
+          cached: false,
+          lastUpdated: expect.any(String),
+        },
+      ]);
+    });
+  });
+
+  describe('the models of the WebUI', () => {
+    let asked: { path: string; authorization: string | null }[];
+    let webUi: ReturnType<typeof Bun.serve>;
+
+    beforeEach(() => {
+      asked = [];
+      webUi = Bun.serve({
+        port: 0,
+        fetch: ({ url, headers }) => {
+          const path = new URL(url).pathname;
+          asked.push({ path, authorization: headers.get('Authorization') });
+          return path === '/sdapi/v1/sd-models'
+            ? Response.json([
+                {
+                  title: 'sd_xl_base_1.0.safetensors [31e35c80fc]',
+                  model_name: 'sd_xl_base_1.0',
+                  hash: '31e35c80fc',
+                  filename: '/models/sd_xl_base_1.0.safetensors',
+                },
+                { title: 'dreamshaper_8.safetensors', model_name: 'dreamshaper_8' },
+              ])
+            : Response.json({ detail: 'Not Found' }, { status: 404 });
+        },
+      });
+    });
+
+    afterEach(() => webUi.stop(true));
+
+    const list = async (client = admin) => {
+      const { response, json } = await client.request(
+        '/api/v1/ai/providers/stable-diffusion/models'
+      );
+      return [response.status, await json()];
+    };
+
+    it('are listed by the names that a profile takes, read anew each time', async () => {
+      await configService.set(db, 'AI_SD_ENDPOINT', webUi.url.origin);
+      const models = ['dreamshaper_8', 'sd_xl_base_1.0'].map((id) => ({
+        id,
+        name: id,
+        provider: 'stable-diffusion',
+      }));
+
+      expect(await list()).toEqual([200, { models, cached: false }]);
+      expect(await list()).toEqual([200, { models, cached: false }]);
+      expect(asked).toEqual([
+        { path: '/sdapi/v1/sd-models', authorization: null },
+        { path: '/sdapi/v1/sd-models', authorization: null },
+      ]);
+    });
+
+    it.each([
+      [TEST_API_KEYS.GENERIC, `Bearer ${TEST_API_KEYS.GENERIC}`],
+      // As in --api-auth of the WebUI
+      ['ann:pass word', `Basic ${btoa('ann:pass word')}`],
+    ])('are asked for with the key %p', async (key, authorization) => {
+      await configService.set(db, 'AI_SD_ENDPOINT', webUi.url.origin);
+      await configService.set(db, 'AI_SD_API_KEY', key);
+
+      expect((await list())[0]).toBe(200);
+      expect(asked).toEqual([{ path: '/sdapi/v1/sd-models', authorization }]);
+    });
+
+    it('are for administrators: other people could learn about the network from it', async () => {
+      await configService.set(db, 'AI_SD_ENDPOINT', webUi.url.origin);
+
+      expect((await list(writer))[0]).toBe(403);
+      expect(asked).toEqual([]);
+    });
+
+    it('have a reason when they are missing', async () => {
+      expect(await list()).toEqual([400, { error: 'Stable Diffusion endpoint not configured' }]);
+
+      await configService.set(db, 'AI_SD_ENDPOINT', `${webUi.url.origin}/elsewhere`);
+      expect(await list()).toEqual([502, { error: 'Stable Diffusion answered 404 Not Found.' }]);
+    });
+  });
 });

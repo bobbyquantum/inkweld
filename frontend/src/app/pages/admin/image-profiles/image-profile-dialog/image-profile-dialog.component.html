@@ -67,7 +67,9 @@
             [value]="selectedFalaiCategory()"
             (selectionChange)="onFalaiCategoryChange($event.value)">
             @for (cat of falaiCategories; track cat.value) {
-              <mat-option [value]="cat.value">{{ cat.label }}</mat-option>
+              <mat-option [value]="cat.value">{{
+                cat.label | transloco
+              }}</mat-option>
             }
           </mat-select>
           <mat-hint>{{
@@ -126,11 +128,7 @@
                 </mat-option>
               } @empty {
                 <mat-option disabled>
-                  @if (availableModels().length > 0) {
-                    {{ 'admin.imageProfile.modelNotInList' | transloco }}
-                  } @else {
-                    {{ 'admin.imageProfile.noModelsFound' | transloco }}
-                  }
+                  {{ emptyListText() | transloco }}
                 </mat-option>
               }
             }
@@ -151,14 +149,10 @@
             'admin.imageProfile.modelSearchHint' | transloco
           }}</mat-hint>
         </mat-form-field>
-      } @else if (isManualModelEntry()) {
-        <!-- Manual entry for Stable Diffusion and ComfyUI -->
+      } @else if (isComfyUiProvider()) {
         <mat-form-field appearance="outline" class="full-width">
           <mat-label>{{
-            (isComfyUiProvider()
-              ? 'admin.imageProfile.checkpointLabel'
-              : 'admin.imageProfile.modelIdLabel'
-            ) | transloco
+            'admin.imageProfile.checkpointLabel' | transloco
           }}</mat-label>
           <input
             matInput
@@ -166,17 +160,10 @@
             id="image-profile-model-id-input"
             data-testid="profile-model-id-input"
             [placeholder]="
-              (isComfyUiProvider()
-                ? 'admin.imageProfile.checkpointPlaceholder'
-                : 'admin.imageProfile.modelIdPlaceholder'
-              ) | transloco
-            "
-            [attr.aria-label]="'admin.imageProfile.modelIdAria' | transloco" />
+              'admin.imageProfile.checkpointPlaceholder' | transloco
+            " />
           <mat-hint>{{
-            (isComfyUiProvider()
-              ? 'admin.imageProfile.checkpointHint'
-              : 'admin.imageProfile.modelIdHint'
-            ) | transloco
+            'admin.imageProfile.checkpointHint' | transloco
           }}</mat-hint>
           @if (form.modelId().touched() && form.modelId().invalid()) {
             <mat-error>{{ form.modelId().errors()[0]?.message }}</mat-error>
@@ -208,6 +195,13 @@
       <p class="workflow-hint">
         {{ 'admin.imageProfile.workflowHint' | transloco }}
       </p>
+    }
+
+    @if (listProblem(); as problem) {
+      <div class="notice problem" data-testid="profile-list-problem">
+        <mat-icon>warning</mat-icon>
+        <span>{{ problem }}</span>
+      </div>
     }
 
     <div class="toggles-row">
@@ -326,7 +320,7 @@
       </div>
     } @else {
       <!-- OpenRouter info notice -->
-      <div class="openrouter-info">
+      <div class="notice">
         <mat-icon>info</mat-icon>
         <span>{{ 'admin.imageProfile.openrouterNotice' | transloco }}</span>
       </div>

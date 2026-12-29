@@ -15,7 +15,8 @@ import {
   type ParsedFalModelInfo,
 } from '../services/fal-model-metadata.service';
 import { hasEditVariant } from '../services/image-providers/falai-references';
-import { fetchModelList, ModelListError } from '../services/ai-model-list';
+import { fetchModelList, LONG_LIST_TIMEOUT_MS, ModelListError } from '../services/ai-model-list';
+import { webUiAuthorization, webUiUrl } from '../services/image-providers/sd-webui';
 import { logger } from '../services/logger.service';
 import { isOpenAiEndpoint } from '../services/openai-lint.service';
 import { stripTrailingSlashes } from '../utils/string-utils';
@@ -586,11 +587,16 @@ aiProvidersRoutes.openapi(getOpenRouterModelsRoute, async (c) => {
         input_modalities?: string[];
         output_modalities?: string[];
       };
-    }>('OpenRouter', 'https://openrouter.ai/api/v1/models', {
-      Authorization: `Bearer ${apiKeyConfig.value}`,
-      'HTTP-Referer': getAppUrl(c),
-      'X-Title': getAppName(c),
-    });
+    }>(
+      'OpenRouter',
+      'https://openrouter.ai/api/v1/models',
+      {
+        Authorization: `Bearer ${apiKeyConfig.value}`,
+        'HTTP-Referer': getAppUrl(c),
+        'X-Title': getAppName(c),
+      },
+      LONG_LIST_TIMEOUT_MS
+    );
 
     // Transform and filter models (only include text models)
     // Use output_modalities to properly detect text vs image-only models
@@ -804,38 +810,25 @@ aiProvidersRoutes.openapi(getOpenRouterImageModelsRoute, async (c) => {
     // Fetch models from OpenRouter's frontend API which includes all available models
     // The /api/v1/models endpoint only returns a subset, but /api/frontend/models has the full list
     // including FLUX, Gemini, GPT-5 Image, and other image generation models
-    const response = await fetch('https://openrouter.ai/api/frontend/models', {
-      headers: {
-        'HTTP-Referer': getAppUrl(c),
-        'X-Title': getAppName(c),
-      },
-    });
-
-    if (!response.ok) {
-      const errorText = await response.text();
-      providerLog.error('Failed to fetch image models', {
-        status: response.status,
-        error: errorText,
-      });
-      return c.json({ error: `OpenRouter API error: ${response.status}` }, 502);
-    }
-
-    const data = (await response.json()) as {
-      data: Array<{
-        slug: string;
-        name: string;
-        short_name?: string;
-        description?: string;
-        input_modalities?: string[];
-        output_modalities?: string[];
-      }>;
-    };
+    const listed = await fetchModelList<{
+      slug: string;
+      name: string;
+      short_name?: string;
+      description?: string;
+      input_modalities?: string[];
+      output_modalities?: string[];
+    }>(
+      'OpenRouter',
+      'https://openrouter.ai/api/frontend/models',
+      { 'HTTP-Referer': getAppUrl(c), 'X-Title': getAppName(c) },
+      LONG_LIST_TIMEOUT_MS
+    );
 
     // Filter for models that can OUTPUT images
     // The frontend API has modalities at the top level (not nested under architecture)
-    providerLog.info(`OpenRouter API returned ${data.data.length} total models`);
+    providerLog.info(`OpenRouter API returned ${listed.length} total models`);
 
-    const models = data.data
+    const models = listed
       .filter((m) => {
         // Check if model has image in output_modalities
         const outputModalities = m.output_modalities || [];
@@ -873,8 +866,69 @@ aiProvidersRoutes.openapi(getOpenRouterImageModelsRoute, async (c) => {
       200
     );
   } catch (err) {
-    providerLog.error(' Error fetching image models:', err);
-    return c.json({ error: 'Failed to fetch image models from OpenRouter' }, 502);
+    return c.json(missingModels(err), 502);
+  }
+});
+
+// ============================================================================
+// Stable Diffusion Models Fetching
+// ============================================================================
+
+// Get the models of the Stable Diffusion WebUI (admin only: it is a server of one's own)
+const getStableDiffusionModelsRoute = createRoute({
+  method: 'get',
+  path: '/stable-diffusion/models',
+  tags: ['AI Providers'],
+  summary: 'Get the models of the Stable Diffusion WebUI',
+  description:
+    'Fetch the models that are installed in the configured Stable Diffusion WebUI. It is asked each time.',
+  operationId: 'getStableDiffusionModels',
+  responses: {
+    200: {
+      description: 'List of available image models',
+      content: { 'application/json': { schema: ImageModelsResponseSchema } },
+    },
+    400: {
+      description: 'Stable Diffusion endpoint not configured',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    401: {
+      description: 'Unauthorized',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    403: {
+      description: 'Admin access required',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    502: {
+      description: 'Failed to fetch from the WebUI',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+  },
+});
+
+aiProvidersRoutes.use('/stable-diffusion/models', requireAdmin);
+aiProvidersRoutes.openapi(getStableDiffusionModelsRoute, async (c) => {
+  const { AI_SD_ENDPOINT: endpoint, AI_SD_API_KEY: key } = await configService.getMany(
+    c.get('db'),
+    ['AI_SD_ENDPOINT', 'AI_SD_API_KEY']
+  );
+  if (!endpoint.value.trim()) {
+    return c.json({ error: 'Stable Diffusion endpoint not configured' }, 400);
+  }
+
+  try {
+    const listed = await fetchModelList<{ model_name: string }>(
+      'Stable Diffusion',
+      webUiUrl(endpoint.value, 'sd-models'),
+      webUiAuthorization(key.value)
+    );
+    const models = listed
+      .map(({ model_name: id }) => ({ id, name: id, provider: 'stable-diffusion' as const }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+    return c.json({ models, cached: false }, 200);
+  } catch (err) {
+    return c.json(missingModels(err), 502);
   }
 });
 
@@ -962,8 +1016,8 @@ aiProvidersRoutes.openapi(getFalaiModelsRoute, async (c) => {
       apiKey: apiKeyConfig.value || undefined,
     });
   } catch (err) {
-    providerLog.error(' Error fetching models:', err);
-    return c.json({ error: 'Failed to fetch models from Fal.ai' }, 502);
+    providerLog.error('Error fetching models:', err);
+    return c.json(missingModels(err), 502);
   }
   if (!listing.complete) {
     providerLog.warn('Fal.ai model list is incomplete; a later page failed');
@@ -1222,6 +1276,7 @@ aiProvidersRoutes.openapi(getWorkersAiModelsRoute, async (c) => {
         Authorization: `Bearer ${apiTokenConfig.value}`,
         'Content-Type': 'application/json',
       },
+      signal: AbortSignal.timeout(LONG_LIST_TIMEOUT_MS),
     });
 
     if (!response.ok) {
@@ -1350,6 +1405,7 @@ aiProvidersRoutes.openapi(getWorkersAiImageModelsRoute, async (c) => {
         Authorization: `Bearer ${apiTokenConfig.value}`,
         'Content-Type': 'application/json',
       },
+      signal: AbortSignal.timeout(LONG_LIST_TIMEOUT_MS),
     });
 
     if (!response.ok) {

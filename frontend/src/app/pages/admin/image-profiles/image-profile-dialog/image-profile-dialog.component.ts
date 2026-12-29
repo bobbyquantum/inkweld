@@ -29,6 +29,7 @@ import { MatSlideToggleModule } from '@angular/material/slide-toggle';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { TooltipAriaLabelDirective } from '@directives/tooltip-aria-label.directive';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
+import { serverReason } from '@utils/server-reason';
 import {
   type AdminImageModelProfile,
   type AdminListImageProviders200ResponseInner,
@@ -38,12 +39,14 @@ import {
   type UpdateImageModelProfileRequest,
   type UpdateImageModelProfileRequestProvider,
 } from 'api-client';
-import { firstValueFrom } from 'rxjs';
+import { firstValueFrom, map, type Observable } from 'rxjs';
 
 export interface ImageProfileDialogData {
   mode: 'create' | 'edit';
   profile?: AdminImageModelProfile;
   providers: AdminListImageProviders200ResponseInner[];
+  /** The addresses of the servers of one's own, by provider */
+  ownServers?: Partial<Record<string, string>>;
 }
 
 /** Fal.ai category types - must match backend enum */
@@ -55,7 +58,27 @@ interface OfferedModel {
   id: string;
   name: string;
   description?: string;
-  supportsImageInput: boolean;
+  /** Left out when it isn't known: the switch then stays as it is */
+  supportsImageInput?: boolean;
+}
+
+/** What the form offers, and what went wrong when a provider gave no list. */
+interface ModelList {
+  models: OfferedModel[];
+  error?: unknown;
+}
+
+/** The models that a provider lists, or none and the reason. */
+async function readList<T>(
+  request: Observable<{ models: T[] }>
+): Promise<{ models: T[]; error?: unknown }> {
+  try {
+    const { models } = await firstValueFrom(request);
+    return { models };
+  } catch (error) {
+    console.error('Failed to load models:', error);
+    return { models: [], error };
+  }
 }
 
 const OPENAI_SIZES = ['1024x1024', '1024x1536', '1536x1024', 'auto'];
@@ -291,6 +314,8 @@ export class ImageProfileDialogComponent {
   readonly isLoadingModelMetadata = signal(false);
   private metadataRequest = 0;
   readonly availableModels = signal<OfferedModel[]>([]);
+  /** Why the provider's list is missing, null when it isn't */
+  readonly listProblem = signal<string | null>(null);
   private modelsRequest = 0;
   readonly modelSearchTerm = signal('');
   readonly selectedFalaiCategory = signal<FalaiCategory>(
@@ -302,12 +327,13 @@ export class ImageProfileDialogComponent {
 
   /** Where the list of models comes from, for providers that have one. */
   private readonly modelLists: Partial<
-    Record<string, () => Promise<OfferedModel[]>>
+    Record<string, () => Promise<ModelList>>
   > = {
     openai: () => this.openAiModels(),
     openrouter: () => this.openRouterModels(),
     falai: () => this.falaiModels(this.selectedFalaiCategory()),
     workersai: () => this.workersAiModels(),
+    'stable-diffusion': () => this.webUiModels(),
   };
 
   // Fal.ai category options
@@ -318,12 +344,12 @@ export class ImageProfileDialogComponent {
   }[] = [
     {
       value: 'text-to-image',
-      label: 'Text to Image',
+      label: 'admin.imageProfile.textToImage',
       supportsImageInput: false,
     },
     {
       value: 'image-to-image',
-      label: 'Image to Image',
+      label: 'admin.imageProfile.imageToImage',
       supportsImageInput: true,
     },
   ];
@@ -361,6 +387,14 @@ export class ImageProfileDialogComponent {
     );
   });
 
+  /** What the list says when it has nothing to choose from. */
+  protected readonly emptyListText = computed(() => {
+    if (this.listProblem()) return 'admin.imageProfile.modelListMissing';
+    return this.availableModels().length > 0
+      ? 'admin.imageProfile.modelNotInList'
+      : 'admin.imageProfile.noModelsFound';
+  });
+
   /** Check if current provider is OpenRouter (uses aspect ratio only) */
   isOpenRouterProvider(): boolean {
     return this.model().provider === 'openrouter';
@@ -381,12 +415,6 @@ export class ImageProfileDialogComponent {
     return this.model().provider in this.modelLists;
   }
 
-  /** Check if provider requires manual model ID entry */
-  isManualModelEntry(): boolean {
-    const provider = this.model().provider;
-    return provider === 'stable-diffusion' || this.isComfyUiProvider();
-  }
-
   /** Check if current provider is ComfyUI (checkpoint or own workflow) */
   isComfyUiProvider(): boolean {
     return this.model().provider === 'comfyui';
@@ -403,9 +431,9 @@ export class ImageProfileDialogComponent {
     }
   }
 
-  /** The current language's text for a validation message. */
-  private message(key: string): string {
-    return this.transloco.translate(key);
+  /** The current language's text for a message. */
+  private message(key: string, params?: Record<string, string>): string {
+    return this.transloco.translate(key, params);
   }
 
   get isEditMode(): boolean {
@@ -444,30 +472,30 @@ export class ImageProfileDialogComponent {
     this.showModelConfig.update(v => !v);
   }
 
-  /** Load the model list the first time the model field is focused. */
+  /**
+   * Load the model list the first time the model field is focused, and again
+   * as long as there is a problem with it, which may have been solved meanwhile.
+   */
   ensureModelsLoaded(): void {
-    if (this.availableModels().length === 0 && !this.isLoadingModels()) {
-      void this.loadModelsForProvider();
-    }
+    const isMissing =
+      this.availableModels().length === 0 || this.listProblem() !== null;
+    if (isMissing && !this.isLoadingModels()) void this.loadModelsForProvider();
   }
 
   /** Load the models of the selected provider. */
   async loadModelsForProvider(): Promise<void> {
     this.forgetModels();
-    const load = this.modelLists[this.model().provider];
+    const { provider } = this.model();
+    const load = this.modelLists[provider];
     if (!load) return;
 
     const request = this.modelsRequest;
-    let models: OfferedModel[] = [];
     this.isLoadingModels.set(true);
-    try {
-      models = await load();
-    } catch (error) {
-      console.error('Failed to load models:', error);
-    }
+    const { models, error } = await load();
     // Another provider or model type may have been chosen meanwhile
     if (request !== this.modelsRequest) return;
     this.availableModels.set(models);
+    if (error) this.listProblem.set(this.explain(provider, error));
     this.isLoadingModels.set(false);
   }
 
@@ -476,69 +504,128 @@ export class ImageProfileDialogComponent {
     this.modelsRequest++;
     this.isLoadingModels.set(false);
     this.availableModels.set([]);
+    this.listProblem.set(null);
+  }
+
+  /** What went wrong with a provider's list, and what to look at. */
+  private explain(provider: string, error: unknown): string {
+    const reason =
+      serverReason(error) ??
+      this.message('admin.imageProfile.listUnknownProblem');
+    const address = this.data.ownServers?.[provider];
+    if (!address) {
+      return this.message('admin.imageProfile.listProblem', { reason });
+    }
+    return this.message(
+      provider === 'stable-diffusion'
+        ? 'admin.imageProfile.webUiProblem'
+        : 'admin.imageProfile.ownServerProblem',
+      { address, reason }
+    );
   }
 
   /**
    * The picture models that the configured server lists now, with those that
-   * Inkweld knows by name first. Only these when it can't be asked.
+   * Inkweld knows by name first. Only these when OpenAI can't be asked.
    */
-  private async openAiModels(): Promise<OfferedModel[]> {
-    const [{ providers }, { models: listed }] = await Promise.all([
-      firstValueFrom(this.aiImageService.getDefaultTextToImageModels()),
-      firstValueFrom(this.aiProvidersService.getOpenaiCompatibleModels()).catch(
-        (error: unknown) => {
-          console.error('Failed to list the models of the provider:', error);
-          return { models: [] };
-        }
-      ),
+  private async openAiModels(): Promise<ModelList> {
+    const [{ models: known }, { models: listed, error }] = await Promise.all([
+      this.namedModels(),
+      readList(this.aiProvidersService.getOpenaiCompatibleModels()),
     ]);
-    const known = providers.openai.models.map(({ id, name, description }) => ({
-      id,
-      name,
-      description,
-      supportsImageInput: true,
-    }));
-    if (listed.length === 0) return known;
+    if (listed.length === 0) {
+      // Another server than OpenAI's has none of its models
+      return { models: this.data.ownServers?.['openai'] ? [] : known, error };
+    }
 
     // OpenAI lists its text models as well. Other servers use names of their own.
     const pictures = listed.filter(({ id }) => /image|dall-e/i.test(id));
     const offered = pictures.length > 0 ? pictures : listed;
-    return [
-      ...known.filter(model => offered.some(({ id }) => id === model.id)),
-      ...offered
-        .filter(({ id }) => !known.some(model => model.id === id))
-        .map(({ id, name }) => ({ id, name, supportsImageInput: true })),
-    ];
+    return {
+      models: [
+        ...known.filter(model => offered.some(({ id }) => id === model.id)),
+        ...offered
+          .filter(({ id }) => !known.some(model => model.id === id))
+          .map(({ id, name }) => ({ id, name, supportsImageInput: true })),
+      ],
+    };
   }
 
-  private async openRouterModels(): Promise<OfferedModel[]> {
-    const { models } = await firstValueFrom(
+  /** The models of OpenAI that Inkweld knows by name. */
+  private namedModels(): Promise<ModelList> {
+    return readList(
+      this.aiImageService.getDefaultTextToImageModels().pipe(
+        map(({ providers }) => ({
+          models: providers.openai.models.map(({ id, name, description }) => ({
+            id,
+            name,
+            description,
+            supportsImageInput: true,
+          })),
+        }))
+      )
+    );
+  }
+
+  private async openRouterModels(): Promise<ModelList> {
+    const { models, error } = await readList(
       this.aiProvidersService.getOpenRouterImageModels()
     );
-    return models.map(({ id, name, supportsImageInput }) => ({
-      id,
-      name,
-      supportsImageInput: supportsImageInput ?? false,
-    }));
+    return {
+      models: models.map(({ id, name, supportsImageInput }) => ({
+        id,
+        name,
+        supportsImageInput: supportsImageInput ?? false,
+      })),
+      error,
+    };
   }
 
-  private async falaiModels(category: FalaiCategory): Promise<OfferedModel[]> {
-    const { models } = await firstValueFrom(
+  private async falaiModels(category: FalaiCategory): Promise<ModelList> {
+    const { models, error } = await readList(
       this.aiProvidersService.getFalaiModels(category)
     );
     const supportsImageInput = category === 'image-to-image';
-    return models.map(({ id, name }) => ({ id, name, supportsImageInput }));
+    return {
+      models: models.map(({ id, name }) => ({ id, name, supportsImageInput })),
+      error,
+    };
   }
 
-  private async workersAiModels(): Promise<OfferedModel[]> {
-    const { models } = await firstValueFrom(
+  private async workersAiModels(): Promise<ModelList> {
+    const { models, error } = await readList(
       this.aiProvidersService.getWorkersAiImageModels()
     );
-    return models.map(({ id, name }) => ({
-      id,
-      name,
-      supportsImageInput: id.includes('flux-2'),
-    }));
+    return {
+      models: models.map(({ id, name }) => ({
+        id,
+        name,
+        supportsImageInput: id.includes('flux-2'),
+      })),
+      error,
+    };
+  }
+
+  /**
+   * The models of the Stable Diffusion WebUI, after the one that is set there.
+   * Each can start from an image, but that makes another kind of image, so
+   * whether people may send one along stays a decision of its own.
+   */
+  private async webUiModels(): Promise<ModelList> {
+    const { models, error } = await readList(
+      this.aiProvidersService.getStableDiffusionModels()
+    );
+    return {
+      models: [
+        {
+          id: 'sd-default',
+          name: 'Stable Diffusion',
+          description: this.message('admin.imageProfile.webUiDefault'),
+        },
+        ...models.map(({ id, name }) => ({ id, name })),
+      ],
+      error,
+    };
   }
 
   /** Handle provider change */
@@ -618,7 +705,7 @@ export class ImageProfileDialogComponent {
       modelId: model.id,
       // Name the profile after the model unless the admin already named it.
       name: m.name.trim() ? m.name : model.name,
-      supportsImageInput: model.supportsImageInput,
+      supportsImageInput: model.supportsImageInput ?? m.supportsImageInput,
     }));
 
     // The Fal.ai list carries no size info; read it from the model's schema.

@@ -9,6 +9,7 @@
  */
 
 import { forEachPage } from '@inkweld/async';
+import { LONG_LIST_TIMEOUT_MS, missingList, refusedList } from './ai-model-list';
 
 const FAL_MODELS_API = 'https://api.fal.ai/v1/models';
 
@@ -182,7 +183,7 @@ export async function fetchFalModels(options: {
     return { models: [], has_more: false, next_cursor: null };
   }
   if (!response.ok) {
-    throw new Error(`Fal.ai API error: ${response.status} ${response.statusText}`);
+    throw refusedList('Fal.ai', response);
   }
 
   return (await response.json()) as FalModelsResponse;
@@ -471,6 +472,7 @@ export async function listFalModelCatalog(options: {
           status: 'active',
           limit: CATALOG_PAGE_SIZE,
           cursor,
+          signal: AbortSignal.timeout(LONG_LIST_TIMEOUT_MS),
         });
         pages++;
         const more = response.has_more && response.next_cursor && pages < CATALOG_MAX_PAGES;
@@ -484,7 +486,7 @@ export async function listFalModelCatalog(options: {
       }
     );
   } catch (error) {
-    if (models.length === 0) throw error;
+    if (models.length === 0) throw missingList('Fal.ai', error, LONG_LIST_TIMEOUT_MS);
     return { models, complete: false };
   }
   return { models, complete: true };

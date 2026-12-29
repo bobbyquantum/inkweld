@@ -102,7 +102,7 @@
   }
 }
 
-.openrouter-info {
+.notice {
   display: flex;
   align-items: center;
   gap: 12px;
@@ -115,6 +115,15 @@
   mat-icon {
     color: var(--sys-primary);
     flex-shrink: 0;
+  }
+
+  &.problem {
+    // It holds an address
+    overflow-wrap: anywhere;
+
+    mat-icon {
+      color: var(--sys-error);
+    }
   }
 }
 

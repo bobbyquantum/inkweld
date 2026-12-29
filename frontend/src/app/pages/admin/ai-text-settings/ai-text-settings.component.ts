@@ -26,6 +26,7 @@ import {
   type ConfigValue,
 } from '@services/admin/admin-config.service';
 import { SystemConfigService } from '@services/core/system-config.service';
+import { ownServerAddress } from '@utils/own-server';
 import { serverReason } from '@utils/server-reason';
 import { settleSelect, settleToggle } from '@utils/settle-toggle';
 import {
@@ -58,12 +59,6 @@ interface LiveList {
   models: { id: string; name: string }[] | null;
   /** Why it doesn't come. */
   problem?: string;
-}
-
-/** An address, unless it is one of OpenAI's. */
-function unlessOpenAi(address = ''): string {
-  const host = URL.canParse(address) ? new URL(address).hostname : '';
-  return host === 'openai.com' || host.endsWith('.openai.com') ? '' : address;
 }
 
 interface ProviderConfig {
@@ -470,7 +465,7 @@ export class AdminAiTextSettingsComponent implements OnInit {
         hasApiKey: openaiHasKey,
         models: openaiModelsJson,
       });
-      this.ownServer.set(unlessOpenAi(config['AI_OPENAI_ENDPOINT']?.value));
+      this.ownServer.set(ownServerAddress(config['AI_OPENAI_ENDPOINT']?.value));
 
       // OpenRouter text config (uses shared API key from image gen)
       const openrouterHasKey =

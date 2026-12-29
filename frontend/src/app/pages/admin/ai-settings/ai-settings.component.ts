@@ -78,6 +78,7 @@ interface UnifiedModel {
   isDefault: boolean;
 }
 
+import { ownServerAddress } from '@utils/own-server';
 import { settleToggle } from '@utils/settle-toggle';
 
 const usesOpenai = ({ provider }: AdminImageModelProfile): boolean =>
@@ -189,6 +190,15 @@ export class AdminAiSettingsComponent implements OnInit {
 
   // Provider status from AI Providers API
   readonly providerStatus = signal<ProviderStatus[]>([]);
+  /** The servers of one's own that make images, for the form of a profile */
+  private readonly ownServers = computed(() =>
+    Object.fromEntries(
+      this.providerStatus().map(({ id, endpoint }) => [
+        id,
+        ownServerAddress(endpoint),
+      ])
+    )
+  );
 
   // Unified model list (enabled models from configured providers)
   readonly unifiedModels = signal<UnifiedModel[]>([]);
@@ -1318,6 +1328,7 @@ export class AdminAiSettingsComponent implements OnInit {
       data: {
         mode: 'create',
         providers: this.imageProfileProviders(),
+        ownServers: this.ownServers(),
       },
     });
 
@@ -1340,6 +1351,7 @@ export class AdminAiSettingsComponent implements OnInit {
         mode: 'edit',
         profile,
         providers: this.imageProfileProviders(),
+        ownServers: this.ownServers(),
       },
     });
 

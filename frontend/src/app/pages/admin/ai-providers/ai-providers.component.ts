@@ -393,7 +393,11 @@ export class AdminAiProvidersComponent implements OnInit {
     setting: SettingState
   ): string | null {
     if (setting.fromEnvironment) return 'admin.aiProviders.environmentHint';
-    if (setting.name === 'apiKey') return null;
+    if (setting.name === 'apiKey') {
+      return provider.id === 'stable-diffusion'
+        ? 'admin.aiProviders.apiKeyHintStableDiffusion'
+        : null;
+    }
     // Without an address OpenAI itself is asked.
     if (setting.name === 'endpoint' && provider.id === 'openai') {
       return 'admin.aiProviders.endpointHintOpenai';

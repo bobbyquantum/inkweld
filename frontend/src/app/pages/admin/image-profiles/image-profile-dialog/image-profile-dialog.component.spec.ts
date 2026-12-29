@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { provideZonelessChangeDetection } from '@angular/core';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import {
@@ -39,6 +40,7 @@ describe('ImageProfileDialogComponent', () => {
     getOpenRouterImageModels: ReturnType<typeof vi.fn>;
     getFalaiModels: ReturnType<typeof vi.fn>;
     getWorkersAiImageModels: ReturnType<typeof vi.fn>;
+    getStableDiffusionModels: ReturnType<typeof vi.fn>;
     getFalaiModelMetadata: ReturnType<typeof vi.fn>;
   };
 
@@ -133,6 +135,9 @@ describe('ImageProfileDialogComponent', () => {
       getWorkersAiImageModels: vi
         .fn()
         .mockReturnValue(of({ models: mockImageModels, cached: false })),
+      getStableDiffusionModels: vi
+        .fn()
+        .mockReturnValue(listedModels('dreamshaper_8', 'sd_xl_base_1.0')),
       getFalaiModelMetadata: vi.fn().mockReturnValue(modelMetadata),
     };
 
@@ -383,25 +388,17 @@ describe('ImageProfileDialogComponent', () => {
       });
     });
 
-    it('should not allow browsing for non-browsable providers', () => {
-      component.form.provider().value.set('stable-diffusion');
+    it('should not allow browsing before a provider is chosen', () => {
       expect(component.canBrowseModels()).toBe(false);
     });
 
-    it('should allow browsing for OpenAI', () => {
-      component.form.provider().value.set('openai');
-      expect(component.canBrowseModels()).toBe(true);
-    });
-
-    it('should allow browsing for OpenRouter', () => {
-      component.form.provider().value.set('openrouter');
-      expect(component.canBrowseModels()).toBe(true);
-    });
-
-    it('should allow browsing for Fal.ai', () => {
-      component.form.provider().value.set('falai');
-      expect(component.canBrowseModels()).toBe(true);
-    });
+    it.each(['openai', 'openrouter', 'falai', 'workersai', 'stable-diffusion'])(
+      'should allow browsing for %s',
+      provider => {
+        component.form.provider().value.set(provider);
+        expect(component.canBrowseModels()).toBe(true);
+      }
+    );
 
     it('should load models when provider is browsable', async () => {
       component.form.provider().value.set('openrouter');
@@ -413,8 +410,7 @@ describe('ImageProfileDialogComponent', () => {
       expect(component.availableModels()).toHaveLength(3);
     });
 
-    it('should not load models when provider is not browsable', async () => {
-      component.form.provider().value.set('stable-diffusion');
+    it('should not load models before a provider is chosen', async () => {
       await component.loadModelsForProvider();
 
       expect(
@@ -554,7 +550,7 @@ describe('ImageProfileDialogComponent', () => {
       component.form.provider().value.set('openrouter');
       const loading = component.loadModelsForProvider();
 
-      component.form.provider().value.set('stable-diffusion');
+      component.form.provider().value.set('falai');
       component.onProviderChange();
       expect(component.isLoadingModels()).toBe(false);
       slow.next({ models: mockModels, cached: false });
@@ -563,6 +559,177 @@ describe('ImageProfileDialogComponent', () => {
 
       expect(component.availableModels()).toEqual([]);
     });
+  });
+
+  describe('a list that is missing', () => {
+    const OLLAMA = 'http://192.168.1.20:11434/v1';
+    const WEBUI = 'http://192.168.1.20:7860';
+    const answered = (error: string) =>
+      throwError(
+        () => new HttpErrorResponse({ status: 502, error: { error } })
+      );
+
+    const choose = async (provider: string) => {
+      component.form.provider().value.set(provider);
+      component.onProviderChange();
+      if (provider === 'falai')
+        component.onFalaiCategoryChange('image-to-image');
+      await loaded();
+    };
+    const loaded = () =>
+      vi.waitFor(
+        () => {
+          expect(component.isLoadingModels()).toBe(false);
+          fixture.detectChanges();
+        },
+        { interval: 1 }
+      );
+    const offered = () => component.availableModels().map(({ id }) => id);
+    const problem = () =>
+      (fixture.nativeElement as HTMLElement).querySelector(
+        '[data-testid="profile-list-problem"] span'
+      )?.textContent;
+
+    beforeEach(async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      await createComponent({
+        mode: 'create',
+        providers: mockProviders,
+        ownServers: { openai: '', 'stable-diffusion': WEBUI },
+      });
+    });
+
+    it.each([
+      ['openrouter', 'getOpenRouterImageModels', []],
+      ['falai', 'getFalaiModels', []],
+      ['workersai', 'getWorkersAiImageModels', []],
+      // Its models are known by name
+      [
+        'openai',
+        'getOpenaiCompatibleModels',
+        OPENAI_MODELS.map(({ id }) => id),
+      ],
+    ] as const)('should say why for %s', async (provider, list, ids) => {
+      mockAiProvidersService[list].mockReturnValue(
+        answered('It answered 401 Unauthorized.')
+      );
+      await choose(provider);
+
+      expect(problem()).toBe(
+        "The list of models couldn't be loaded, but you can type the ID of one. It answered 401 Unauthorized."
+      );
+      expect(offered()).toEqual(ids);
+    });
+
+    it('should do without a reason when nothing came back', async () => {
+      mockAiProvidersService.getOpenRouterImageModels.mockReturnValue(
+        throwError(() => new HttpErrorResponse({ status: 0 }))
+      );
+      await choose('openrouter');
+      expect(problem()).toContain('The request failed.');
+    });
+
+    it("should name the WebUI's address, and leave the choice to the WebUI", async () => {
+      mockAiProvidersService.getStableDiffusionModels.mockReturnValue(
+        answered('Stable Diffusion answered 404 Not Found.')
+      );
+      await choose('stable-diffusion');
+
+      expect(problem()).toContain(
+        `There is no list of models from ${WEBUI}. Stable Diffusion answered 404 Not Found.`
+      );
+      expect(problem()).toContain('was started with --api');
+      expect(offered()).toEqual(['sd-default']);
+    });
+
+    it('should ask again when somebody comes back to the field', async () => {
+      mockAiProvidersService.getStableDiffusionModels.mockReturnValueOnce(
+        answered("Stable Diffusion can't be reached.")
+      );
+      await choose('stable-diffusion');
+
+      component.ensureModelsLoaded();
+      await loaded();
+      component.ensureModelsLoaded();
+
+      expect(problem()).toBeUndefined();
+      expect(offered()).toHaveLength(3);
+      expect(
+        mockAiProvidersService.getStableDiffusionModels
+      ).toHaveBeenCalledTimes(2);
+    });
+
+    it('should be forgotten with the provider', async () => {
+      mockAiProvidersService.getOpenRouterImageModels.mockReturnValue(
+        answered('OpenRouter answered 401 Unauthorized.')
+      );
+      await choose('openrouter');
+      await choose('stable-diffusion');
+      expect(problem()).toBeUndefined();
+    });
+
+    describe("of a server of one's own", () => {
+      beforeEach(() => {
+        component.data.ownServers = { openai: OLLAMA };
+      });
+
+      it("should not offer OpenAI's models in its place", async () => {
+        mockAiProvidersService.getOpenaiCompatibleModels.mockReturnValue(
+          answered('The server answered 404 Not Found.')
+        );
+        await choose('openai');
+
+        expect(problem()).toContain(
+          `There is no list of models from ${OLLAMA}. The server answered 404 Not Found.`
+        );
+        expect(problem()).toContain('The address usually ends with /v1.');
+        expect(offered()).toEqual([]);
+      });
+
+      it('should be no problem when it only has none', async () => {
+        mockAiProvidersService.getOpenaiCompatibleModels.mockReturnValue(
+          listedModels()
+        );
+        await choose('openai');
+
+        expect(problem()).toBeUndefined();
+        expect(offered()).toEqual([]);
+      });
+    });
+  });
+
+  describe('models of the Stable Diffusion WebUI', () => {
+    beforeEach(async () => {
+      await createComponent({ mode: 'create', providers: mockProviders });
+      component.form.provider().value.set('stable-diffusion');
+      await component.loadModelsForProvider();
+    });
+
+    it('should come after the one that is set there', () => {
+      expect(component.availableModels()).toEqual([
+        {
+          id: 'sd-default',
+          name: 'Stable Diffusion',
+          description: 'The model that is set in your WebUI',
+        },
+        { id: 'dreamshaper_8', name: 'dreamshaper_8' },
+        { id: 'sd_xl_base_1.0', name: 'sd_xl_base_1.0' },
+      ]);
+    });
+
+    it.each([true, false])(
+      'should leave it to the administrator whether they take images: %s',
+      supportsImageInput => {
+        component.form.supportsImageInput().value.set(supportsImageInput);
+        component.selectModel('dreamshaper_8');
+
+        expect(component.model()).toMatchObject({
+          name: 'dreamshaper_8',
+          modelId: 'dreamshaper_8',
+          supportsImageInput,
+        });
+      }
+    );
   });
 
   describe('models of OpenAI', () => {

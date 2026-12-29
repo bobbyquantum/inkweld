@@ -73,7 +73,7 @@ describe('StableDiffusionProvider', () => {
       model: 'sd-default',
       size: '1024x1792',
     };
-    let asked: { url: string; body: Record<string, unknown> }[];
+    let asked: { url: string; key: string | null; body: Record<string, unknown> }[];
     let fetchSpy: ReturnType<typeof spyOn>;
 
     beforeEach(() => {
@@ -83,7 +83,8 @@ describe('StableDiffusionProvider', () => {
         url: string,
         init: RequestInit
       ) => {
-        asked.push({ url, body: JSON.parse(init.body as string) });
+        const key = new Headers(init.headers).get('Authorization');
+        asked.push({ url, key, body: JSON.parse(init.body as string) });
         return Promise.resolve(Response.json({ images: ['QUJD'], parameters: {}, info: '' }));
       }) as never);
     });
@@ -101,6 +102,18 @@ describe('StableDiffusionProvider', () => {
       expect(asked[0].body).not.toHaveProperty('init_images');
       // Which model it is, the WebUI decides
       expect(asked[0].body).not.toHaveProperty('override_settings');
+    });
+
+    it.each([
+      ['', null],
+      ['a-key', 'Bearer a-key'],
+      // As in --api-auth of the WebUI
+      ['ann:pass', `Basic ${btoa('ann:pass')}`],
+    ])('sends the key %p in the form that is asked for', async (apiKey, key) => {
+      provider.configure({ endpoint: 'http://sd.test:7860/', apiKey });
+      await provider.generate(request);
+
+      expect(asked[0]).toMatchObject({ url: 'http://sd.test:7860/sdapi/v1/txt2img', key });
     });
 
     it('draws with the model of the profile', async () => {
@@ -178,14 +191,6 @@ describe('StableDiffusionProvider', () => {
         denoising_strength: 0.75,
         resize_mode: 1,
       });
-    });
-  });
-
-  describe('fetchModels', () => {
-    it('should return defaults when not available', async () => {
-      const models = await provider.fetchModels();
-      expect(models.length).toBeGreaterThan(0);
-      expect(models[0].id).toBe('sd-default');
     });
   });
 
