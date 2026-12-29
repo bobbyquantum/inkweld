@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { brotliCompressSync } from 'node:zlib';
 
 import {
+  assetResponse,
   CUSTOM_BODY_MARKER,
   CUSTOM_HEAD_MARKER,
   injectCustomHtml,
@@ -108,7 +109,7 @@ describe('patchNgswIndexHash', () => {
   });
 });
 
-describe('wasmContentEncoding', () => {
+describe('compressed WebAssembly', () => {
   // Magic number + version 1: the smallest valid WebAssembly module.
   const plainWasm = new Uint8Array([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]);
   let dir: string;
@@ -140,5 +141,34 @@ describe('wasmContentEncoding', () => {
   it('treats a file too short to be WebAssembly as compressed', async () => {
     const short = new Uint8Array([0x00, 0x61]);
     expect(await wasmContentEncoding(await fileWith('short.wasm', short))).toBe('br');
+  });
+
+  it.each([
+    ['as it is to a browser that accepts Brotli', 'gzip, deflate, br, zstd', 'br'],
+    ['decompressed to one that does not', 'gzip, deflate', null],
+    ['decompressed to a program that names nothing', undefined, null],
+  ])('is sent %s', async (_name, accepts, encoding) => {
+    const compressed = new Uint8Array(brotliCompressSync(plainWasm));
+    const file = await fileWith('compressed.wasm', compressed);
+
+    const response = await assetResponse('assets/typst.wasm', 'application/wasm', file, accepts);
+
+    expect(response.headers.get('Content-Encoding')).toBe(encoding);
+    expect(response.headers.get('Content-Type')).toBe('application/wasm');
+    // So a proxy doesn't hand one browser what another one asked for.
+    expect(response.headers.get('Vary')).toBe('Accept-Encoding');
+    expect(new Uint8Array(await response.arrayBuffer())).toEqual(encoding ? compressed : plainWasm);
+  });
+
+  it.each([
+    ['WebAssembly that no build has compressed', 'assets/typst.wasm'],
+    ['any other file', 'assets/icon.png'],
+  ])('leaves %s as it is', async (_name, path) => {
+    const file = await fileWith('plain.bin', plainWasm);
+
+    const response = await assetResponse(path, 'application/octet-stream', file, 'gzip');
+
+    expect(response.headers.get('Content-Encoding')).toBeNull();
+    expect(new Uint8Array(await response.arrayBuffer())).toEqual(plainWasm);
   });
 });

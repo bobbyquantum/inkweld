@@ -4,6 +4,10 @@
  */
 
 import { createHash } from 'node:crypto';
+import { promisify } from 'node:util';
+import { brotliDecompress } from 'node:zlib';
+
+const decompress = promisify(brotliDecompress);
 
 /**
  * Placeholder markers placed in the built index.html. The SPA-serving layer
@@ -263,6 +267,7 @@ export function buildAssetHeaders(
 ): Headers {
   const headers = new Headers();
   headers.set('Content-Type', contentType);
+  headers.set('Vary', 'Accept-Encoding');
   if (encoding) {
     headers.set('Content-Encoding', encoding);
   }
@@ -271,4 +276,30 @@ export function buildAssetHeaders(
     mustRevalidate(relativePath) ? 'no-cache' : 'public, max-age=31536000, immutable'
   );
   return headers;
+}
+
+/** Browsers accept Brotli over https and from the same machine, but not over plain http. */
+export function acceptsBrotli(acceptEncoding: string | undefined): boolean {
+  return acceptEncoding?.includes('br') ?? false;
+}
+
+/**
+ * The response with an asset. A WASM file that the build replaced with its
+ * compressed bytes is decompressed for a browser that doesn't accept Brotli.
+ * Chromium refuses it otherwise, and then nobody can make a PDF on a server that
+ * is reached over plain http, such as one in a home network.
+ */
+export async function assetResponse(
+  relativePath: string,
+  contentType: string,
+  file: Blob,
+  acceptEncoding: string | undefined
+): Promise<Response> {
+  const encoding = relativePath.endsWith('.wasm') ? await wasmContentEncoding(file) : undefined;
+  if (encoding && !acceptsBrotli(acceptEncoding)) {
+    return new Response(await decompress(await file.arrayBuffer()), {
+      headers: buildAssetHeaders(contentType, relativePath),
+    });
+  }
+  return new Response(file, { headers: buildAssetHeaders(contentType, relativePath, encoding) });
 }
