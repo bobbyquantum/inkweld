@@ -89,7 +89,8 @@ export interface RemoteStore {
   /**
    * Upload a file, creating parent folders as needed. When `ifVersion` is
    * given the write fails with a conflict if the remote version differs,
-   * enabling optimistic concurrency on the manifest and on documents.
+   * enabling optimistic concurrency on the manifest and on documents. An empty
+   * `ifVersion` means that the file must not exist yet.
    */
   put(
     path: string,

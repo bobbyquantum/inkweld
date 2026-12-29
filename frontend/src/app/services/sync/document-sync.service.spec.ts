@@ -357,6 +357,13 @@ describe('DocumentSyncService', () => {
       expect(service.syncError()).toBe(
         'Document still unavailable after sync. Try again.'
       );
+
+      // These are from an earlier sync, and this one didn't happen
+      cloudSync.status.set('disconnected');
+      await service.triggerSync('elem-1');
+      expect(service.syncError()).not.toBe(
+        'Document still unavailable after sync. Try again.'
+      );
     });
 
     it('passes docType to isDocumentUnavailable on re-check', async () => {

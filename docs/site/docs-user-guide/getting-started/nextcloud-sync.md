@@ -54,7 +54,9 @@ reverse proxy in front of Nextcloud for the `/remote.php/dav/` path:
 `Access-Control-Allow-Methods: GET, PUT, DELETE, PROPFIND, MKCOL, OPTIONS`,
 `Access-Control-Allow-Headers: Authorization, Content-Type, Depth, If-Match, X-Requested-With`,
 `Access-Control-Expose-Headers: ETag, OC-ETag, Last-Modified`, and an immediate
-`204` reply to `OPTIONS` preflight requests. The app is less error-prone.
+`204` reply to `OPTIONS` preflight requests. Add them to error answers too (in
+nginx with `always`), or Inkweld can't tell why a file was refused. The app is
+less error-prone.
 :::
 
 :::note[Installed app and desktop]

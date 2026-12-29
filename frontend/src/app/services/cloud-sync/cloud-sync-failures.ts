@@ -40,6 +40,9 @@ export type SyncFailures = ReadonlyMap<string, readonly SyncFailure[]>;
 /** How many projects a message names */
 const MAX_PROJECTS = 3;
 
+/** How many reasons a message names */
+const MAX_REASONS = 3;
+
 const PROBLEM_TEXTS = 'settings.connectionTab.cloudProblems';
 
 /** Whether something that this device holds may be missing in the storage */
@@ -86,14 +89,36 @@ export function explainSyncError(
   return error instanceof Error ? error.message : String(error);
 }
 
-/** What a sync went on without, and why. Null if it was nothing. */
+/** What a sync went on without, by reason. Null if it was nothing. */
 export function describeFailures(
   transloco: TranslocoService,
   failures: SyncFailures,
   titleOf: (projectKey: string) => string
 ): string | null {
-  const [first] = [...failures.values()].flat();
-  if (!first) return null;
+  const byReason = new Map<string, Map<string, SyncFailure[]>>();
+  for (const [key, ofProject] of failures) {
+    for (const failure of ofProject) {
+      const reason = explainSyncError(transloco, failure.error);
+      const alike = byReason.get(reason) ?? new Map<string, SyncFailure[]>();
+      alike.set(key, [...(alike.get(key) ?? []), failure]);
+      byReason.set(reason, alike);
+    }
+  }
+  if (byReason.size === 0) return null;
+  return [...byReason]
+    .slice(0, MAX_REASONS)
+    .map(([reason, alike]) => describeAlike(transloco, reason, alike, titleOf))
+    .concat(byReason.size > MAX_REASONS ? ['…'] : [])
+    .join(' ');
+}
+
+/** What failed for the same reason, and the reason */
+function describeAlike(
+  transloco: TranslocoService,
+  reason: string,
+  failures: SyncFailures,
+  titleOf: (projectKey: string) => string
+): string {
   const projects = [...failures.keys()].filter(key => key !== PROJECT_LIST_KEY);
   return [
     ...projects.slice(0, MAX_PROJECTS).map(key => {
@@ -101,6 +126,6 @@ export function describeFailures(
       return `${describeMissing(transloco, titleOf(key), names)}.`;
     }),
     ...(projects.length > MAX_PROJECTS ? ['…'] : []),
-    explainSyncError(transloco, first.error),
+    reason,
   ].join(' ');
 }

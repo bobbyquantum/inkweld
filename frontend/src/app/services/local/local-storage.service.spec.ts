@@ -88,6 +88,21 @@ describe('LocalStorageService', () => {
       expect(await service.listMedia(TEST_PROJECT_KEY)).toHaveLength(2);
     });
 
+    it('keeps the date of a file that is stored again', async () => {
+      const added = '2026-01-01T00:00:00.000Z';
+      await service.saveMedia(
+        TEST_PROJECT_KEY,
+        'img-1',
+        createTestBlob(),
+        'map.png',
+        undefined,
+        added
+      );
+
+      const [stored] = await service.listMedia(TEST_PROJECT_KEY);
+      expect(stored.createdAt).toBe(added);
+    });
+
     it('should overwrite existing media', async () => {
       const blob1 = createTestBlob('first');
       const blob2 = createTestBlob('second version');

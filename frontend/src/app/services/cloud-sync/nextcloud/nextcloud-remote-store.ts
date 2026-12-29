@@ -205,6 +205,11 @@ export class NextcloudRemoteStore implements RemoteStore {
     const upload = (): Promise<{ etag: string }> =>
       davPut(creds, url, bytes, { ifMatch: options.ifVersion }, this.fetchFn);
     try {
+      // `If-None-Match` would do this in one request, but the CORS rules that
+      // the guide gave for a reverse proxy don't allow that header
+      if (options.ifVersion === '' && (await this.stat(path))) {
+        throw new RemoteConflictError(path);
+      }
       let result: { etag: string };
       // A folder we have not seen yet: create it up front rather than paying
       // for a PUT that is bound to fail first

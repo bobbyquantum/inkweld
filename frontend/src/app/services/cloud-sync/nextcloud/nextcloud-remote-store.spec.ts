@@ -274,6 +274,24 @@ describe('NextcloudRemoteStore', () => {
       );
     });
 
+    it('replaces no file that must not exist yet', async () => {
+      const { store, fetchFn } = createStore([
+        (url, init) =>
+          init.method === 'PROPFIND'
+            ? multistatus([{ href: decodePath(url), etag: 'theirs' }])
+            : undefined,
+      ]);
+
+      await expect(
+        store.put('/a.yjs', 'mine', { ifVersion: '' })
+      ).rejects.toBeInstanceOf(RemoteConflictError);
+
+      const methods = (fetchFn.mock.calls as [string, RequestInit][]).map(
+        ([, init]) => init.method
+      );
+      expect(methods).not.toContain('PUT');
+    });
+
     it('creates unknown parent folders up front, then remembers them', async () => {
       let putCount = 0;
       const mkcols: string[] = [];

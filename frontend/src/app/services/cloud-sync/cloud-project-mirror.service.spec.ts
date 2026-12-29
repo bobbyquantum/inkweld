@@ -927,6 +927,92 @@ describe('CloudProjectMirrorService', () => {
       expect(next.pushed + next.pulled).toBe(0);
     });
 
+    it('is merged when it is the first upload of a text', async () => {
+      const chapter = documentPath(username, slug, 'e1');
+      docs
+        .doc(elementsId)
+        .getArray('elements')
+        .push([
+          {
+            id: 'e1',
+            name: 'Chapter 1',
+            type: ElementType.Item,
+            level: 0,
+            order: 0,
+            expandable: false,
+            version: 0,
+            metadata: {},
+          },
+        ]);
+      const mine = docs.doc(documentDocId(username, slug, 'e1'));
+      mine.getText('t').insert(0, 'mine ');
+      const put = store.put.bind(store);
+      vi.spyOn(store, 'put').mockImplementation(async (target, content, o) => {
+        if (target === chapter && !store.files.has(chapter)) {
+          const other = new Y.Doc();
+          other.getText('t').insert(0, 'theirs ');
+          store.seed(chapter, Y.encodeStateAsUpdate(other));
+        }
+        return put(target, content, o);
+      });
+
+      const { failures } = await service.syncProject(store, username, slug);
+
+      expect(failures).toEqual([]);
+      const inCloud = new Y.Doc();
+      Y.applyUpdate(inCloud, store.files.get(chapter)!.content);
+      expect(inCloud.getText('t').toJSON()).toContain('mine ');
+      expect(inCloud.getText('t').toJSON()).toContain('theirs ');
+    });
+
+    it('is merged when the storage hides the version of a download', async () => {
+      const get = store.get.bind(store);
+      vi.spyOn(store, 'get').mockImplementation(async target => ({
+        ...(await get(target)),
+        version: '',
+      }));
+      const early = new Y.Doc();
+      Y.applyUpdate(early, store.files.get(path)!.content);
+      early.getText('note').insert(0, 'early ');
+      store.seed(path, Y.encodeStateAsUpdate(early));
+      uploadBetween(1, ['late ']);
+
+      await service.syncProject(store, username, slug);
+
+      expect(remoteText()).toContain('early ');
+      expect(remoteText()).toContain('late ');
+      expect(remoteText()).toContain('mine ');
+    });
+
+    it('is a newer title, which stays', async () => {
+      const json = projectJsonPath(username, slug);
+      const put = store.put.bind(store);
+      const theirs = {
+        ...(JSON.parse(store.text(json)!) as object),
+        title: 'Theirs',
+        updatedDate: '2026-02-02T00:00:00.000Z',
+      };
+      let isFirst = true;
+      vi.spyOn(store, 'put').mockImplementation(async (target, content, o) => {
+        if (target === json && isFirst) {
+          isFirst = false;
+          store.seed(json, JSON.stringify(theirs));
+        }
+        return put(target, content, o);
+      });
+      projects = [
+        makeProject({
+          title: 'Mine',
+          updatedDate: '2026-02-01T00:00:00.000Z',
+        }),
+      ];
+
+      await service.syncProject(store, username, slug);
+
+      expect(JSON.parse(store.text(json)!)).toMatchObject({ title: 'Theirs' });
+      expect(projects[0].title).toBe('Theirs');
+    });
+
     it('is left out when it keeps changing', async () => {
       uploadBetween(3, ['a ', 'b ', 'c ']);
 

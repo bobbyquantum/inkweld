@@ -1408,15 +1408,173 @@ describe('CloudSyncEngineService', () => {
       expect(projectSync.removeTombstone).toHaveBeenCalledWith('bobby/gone');
     });
 
-    it('ends the sync when a new project has the address', async () => {
-      projects.set([project('gone')]);
+    it('holds only a new project with the address back', async () => {
+      projects.update(list => [
+        ...list,
+        project('gone', { updatedDate: '2026-03-02T00:00:00.000Z' }),
+      ]);
       activated.add('bobby/gone');
 
       await engine.syncNow();
 
-      expect(mirror.syncProject).not.toHaveBeenCalled();
-      expect(engine.lastError()).toBe('Your cloud storage doesn’t allow it.');
+      expect(mirror.syncProject.mock.calls.map(c => c[2])).toEqual(['novel']);
+      expect(engine.problemsOf('bobby/gone')).toBe(
+        'Title gone: the whole project. Your cloud storage doesn’t allow it.'
+      );
+      const entry = remoteManifest()!.projects.find(
+        p => p.key === 'bobby/gone'
+      );
+      expect(entry?.deletedAt).toBeDefined();
+      expect(await engine.syncProject('bobby/gone')).toMatchObject({
+        isDone: false,
+        failures: [{ kind: 'wholeProject' }],
+      });
+
+      mirror.deleteRemoteProject.mockResolvedValue(undefined);
+      await engine.syncNow();
+      expect(mirror.syncProject.mock.calls.map(c => c[2])).toContain('gone');
+      expect(engine.status()).toBe('synced');
     });
+  });
+
+  describe('a project list that the storage does not take', () => {
+    const write = `put ${CLOUD_MANIFEST_PATH}`;
+
+    beforeEach(async () => {
+      engine.initialize({ runStartupPass: false });
+      await engine.syncNow();
+      mirror.syncProject.mockClear();
+      tombstones = [
+        {
+          projectKey: 'bobby/gone',
+          deletedAt: '2026-03-01T00:00:00.000Z',
+        },
+      ];
+    });
+
+    it('is written once a deletion has made room for it', async () => {
+      store.errors.set(
+        write,
+        new RemoteFileError(CLOUD_MANIFEST_PATH, 'storageFull')
+      );
+      mirror.deleteRemoteProject.mockImplementation(() => {
+        store.errors.clear();
+        return Promise.resolve();
+      });
+
+      await engine.syncNow();
+
+      expect(mirror.syncProject).toHaveBeenCalled();
+      const entry = remoteManifest()!.projects.find(
+        p => p.key === 'bobby/gone'
+      );
+      expect(entry?.deletedAt).toBeDefined();
+      expect(projectSync.removeTombstone).not.toHaveBeenCalled();
+      expect(engine.status()).toBe('synced');
+
+      await engine.syncNow();
+      expect(projectSync.removeTombstone).toHaveBeenCalledWith('bobby/gone');
+    });
+
+    it('leaves the files of a deleted project there for any other reason', async () => {
+      const manifest = remoteManifest()!;
+      manifest.projects.push({
+        ...manifest.projects[0],
+        key: 'bobby/gone',
+        slug: 'gone',
+      });
+      store.seed(CLOUD_MANIFEST_PATH, JSON.stringify(manifest));
+      store.seed('/projects/bobby/gone/project.json', '{}');
+      store.errors.set(
+        write,
+        new RemoteFileError(CLOUD_MANIFEST_PATH, 'forbidden')
+      );
+
+      await engine.syncNow();
+
+      expect(mirror.deleteRemoteProject).not.toHaveBeenCalled();
+      expect(projectSync.removeTombstone).not.toHaveBeenCalled();
+      expect(mirror.syncProject).toHaveBeenCalled();
+      // The list in the cloud still has it, but it isn't taken over from there
+      expect(projects().map(p => p.slug)).toEqual(['novel']);
+      expect(engine.status()).toBe('error');
+    });
+
+    it('holds only projects back that are not listed yet', async () => {
+      tombstones = [];
+      projects.update(list => [...list, project('second')]);
+      activated.add('bobby/second');
+      store.errors.set(
+        write,
+        new RemoteFileError(CLOUD_MANIFEST_PATH, 'storageFull')
+      );
+
+      await engine.syncNow();
+
+      expect(mirror.syncProject.mock.calls.map(c => c[2])).toEqual(['novel']);
+      expect(engine.lastError()).toBe(
+        'Title second: the whole project. Your cloud storage is full.'
+      );
+    });
+  });
+
+  it('spares a new project that was created while the old files were deleted', async () => {
+    tombstones = [
+      { projectKey: 'bobby/again', deletedAt: '2026-03-01T00:00:00.000Z' },
+    ];
+    mirror.deleteRemoteProject.mockImplementation(() => {
+      projects.update(list => [
+        ...list,
+        project('again', { updatedDate: '2026-03-02T00:00:00.000Z' }),
+      ]);
+      return Promise.resolve();
+    });
+    engine.initialize({ runStartupPass: false });
+
+    await engine.syncNow();
+
+    expect(mirror.deleteRemoteProject).toHaveBeenCalledOnce();
+    expect(localProjectData.removeDeleted).not.toHaveBeenCalled();
+    expect(projectSync.removeTombstone).toHaveBeenCalledWith('bobby/again');
+  });
+
+  it('goes on when one project from the cloud cannot be stored here', async () => {
+    engine.initialize({ runStartupPass: false });
+    await engine.syncNow();
+    const manifest = remoteManifest()!;
+    manifest.projects.push({
+      ...manifest.projects[0],
+      key: 'bobby/other',
+      slug: 'other',
+    });
+    store.seed(CLOUD_MANIFEST_PATH, JSON.stringify(manifest));
+    store.seed('/projects/bobby/other/project.json', '{}');
+    localProjects.importProjects.mockImplementation(() => {
+      throw new Error('No room');
+    });
+    mirror.syncProject.mockClear();
+
+    await engine.syncNow();
+
+    expect(mirror.syncProject.mock.calls.map(c => c[2])).toEqual(['novel']);
+    expect(engine.failures().get('bobby/other')).toMatchObject([
+      { kind: 'wholeProject', isDownload: true },
+    ]);
+  });
+
+  it('sends an edit when the page hides, after its sync has failed', async () => {
+    engine.initialize({ runStartupPass: false });
+    await engine.syncNow();
+    mirror.syncProject.mockRejectedValueOnce(new RemoteRateLimitError(60_000));
+    engine.markDirty('bobby/novel');
+    await engine.flushDirty();
+    expect([...engine.pendingProjects()]).toEqual(['bobby/novel']);
+
+    mirror.syncProject.mockClear();
+    await engine.flushDirty();
+
+    expect(mirror.syncProject).toHaveBeenCalledOnce();
+    expect(engine.pendingProjects().size).toBe(0);
   });
 
   it('does not push an unchanged manifest twice', async () => {

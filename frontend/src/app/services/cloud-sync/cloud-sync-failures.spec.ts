@@ -52,7 +52,7 @@ describe('the names of what a sync went on without', () => {
     expect(nameFailures(transloco, [syncFailure(kind)])).toEqual([name]);
   });
 
-  it('are joined with their projects and the first reason', () => {
+  it('are joined with their projects, by reason', () => {
     const text = describeFailures(
       transloco,
       new Map([
@@ -69,7 +69,7 @@ describe('the names of what a sync went on without', () => {
     );
 
     expect(text).toBe(
-      'Salt Roads: Chapter 1, map.png. Harbour: cover. Your cloud storage is full.'
+      'Salt Roads: Chapter 1. Harbour: cover. Your cloud storage is full. Salt Roads: map.png. Other'
     );
   });
 
@@ -89,6 +89,16 @@ describe('the names of what a sync went on without', () => {
         '… Your cloud storage is full.',
       ].join(' ')
     );
+  });
+
+  it('are given for three reasons at most', () => {
+    const failures = ['A', 'B', 'C', 'D'].map(reason =>
+      syncFailure('cover', { error: new Error(reason) })
+    );
+
+    expect(
+      describeFailures(transloco, new Map([['a', failures]]), key => key)
+    ).toBe('a: cover. A a: cover. B a: cover. C …');
   });
 
   it('are left out when only the list of projects failed', () => {

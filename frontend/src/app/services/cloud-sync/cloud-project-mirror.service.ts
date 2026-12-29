@@ -255,6 +255,19 @@ function updateDigest(update: Uint8Array): string | null {
   }
 }
 
+/**
+ * The condition for replacing a file, so that an upload never takes the place
+ * of one that this device hasn't seen.
+ */
+function basedOn(
+  remote: RemoteFileInfo | undefined,
+  version: string
+): { ifVersion: string } | undefined {
+  if (!remote) return { ifVersion: '' };
+  // A server behind some proxies doesn't tell the version
+  return version ? { ifVersion: version } : undefined;
+}
+
 function isEmptyDoc(doc: Y.Doc): boolean {
   return doc.store.clients.size === 0;
 }
@@ -506,11 +519,24 @@ export class CloudProjectMirrorService {
     path: string,
     acquired: AcquiredDoc
   ): Promise<void> {
-    // Another device can upload the same document after the files were listed.
+    await this.retryOnConflict(ctx, path, () =>
+      this.exchangeYDoc(ctx, path, acquired)
+    );
+  }
+
+  /**
+   * Run a step that reads a file and uploads it. Another device can upload the
+   * same file after the files were listed: then the step reads it again.
+   */
+  private async retryOnConflict(
+    ctx: ProjectSyncContext,
+    path: string,
+    step: () => Promise<void>
+  ): Promise<void> {
     // Sequential: each retry merges what that device uploaded.
     const done = await firstResultSequential([1, 2, 3], async () => {
       try {
-        await this.exchangeYDoc(ctx, path, acquired);
+        await step();
         return true;
       } catch (error) {
         if (!(error instanceof RemoteConflictError)) throw error;
@@ -540,7 +566,8 @@ export class CloudProjectMirrorService {
     if (remote && (remote.version !== record?.remoteVersion || stale)) {
       const file = await store.get(path);
       remoteDigest = await this.mergeRemote(file, acquired, summary);
-      remoteVersion = file.version;
+      // Some proxies hide the version of a download, but not that of a listing
+      remoteVersion = file.version || remote.version;
     }
 
     // A state vector misses deletions, so compare snapshots. A record from an
@@ -554,7 +581,7 @@ export class CloudProjectMirrorService {
         store,
         path,
         Y.encodeStateAsUpdate(doc),
-        remote && remoteVersion ? { ifVersion: remoteVersion } : undefined
+        basedOn(remote, remoteVersion)
       );
       remoteVersion = info.version;
       files.set(path, info);
@@ -676,7 +703,8 @@ export class CloudProjectMirrorService {
         item.mediaId,
         new Blob([blob], { type: mimeType }),
         filename,
-        item.generation
+        item.generation,
+        item.createdAt
       );
       changed = true;
       return { ...item, mimeType, filename };
@@ -927,9 +955,18 @@ export class CloudProjectMirrorService {
     ]);
   }
 
-  private async syncProjectJson(ctx: ProjectSyncContext): Promise<void> {
+  private syncProjectJson(ctx: ProjectSyncContext): Promise<void> {
+    const path = projectJsonPath(ctx.username, ctx.slug);
+    return this.retryOnConflict(ctx, path, () =>
+      this.exchangeProjectJson(ctx, path)
+    );
+  }
+
+  private async exchangeProjectJson(
+    ctx: ProjectSyncContext,
+    path: string
+  ): Promise<void> {
     const { store, username, slug, files, summary } = ctx;
-    const path = projectJsonPath(username, slug);
     const local = this.localProjects.getProject(username, slug);
     const remoteInfo = files.get(path);
     const record = await this.state.get(path);
@@ -994,7 +1031,8 @@ export class CloudProjectMirrorService {
       const info = await this.attempts.upload(
         store,
         path,
-        JSON.stringify(own, null, 2)
+        JSON.stringify(own, null, 2),
+        basedOn(remoteInfo, remoteInfo?.version ?? '')
       );
       files.set(path, info);
       summary.pushed++;

@@ -241,7 +241,8 @@ under new paths.
 `manifest.json` is read before any project and written last in every full pass.
 Projects it doesn't list yet are also written to it before their upload, which
 can take minutes: a device that connects meanwhile then sees that the address is
-taken. Such an entry gets no card on other devices until the project's
+taken. If that fails, the pass leaves the new projects out and syncs the others.
+Such an entry gets no card on other devices until the project's
 `project.json` is there, which is uploaded last.
 It carries the provider account that owns the folder (`owner`), the author
 profiles that sync through this account (`profiles`), the project list with
@@ -257,7 +258,11 @@ A project that was deleted must not come back by accident:
 
 - The tombstone gets into the manifest first, then the project's folder is
   deleted, and only then does the device drop its own record of the deletion. A
-  sync that is cut short in between carries out the rest the next time.
+  sync that is cut short in between carries out the rest the next time. On a
+  full storage the manifest can't be written before something is deleted, so
+  the folder goes first there.
+- When the storage refuses to delete the folder, a new project at the same
+  address isn't synced, or it would get the old files. Everything else is.
 - The sync of a single project reads the manifest before it uploads anything,
   and leaves out a project that was deleted on another device.
 - A project that is deleted while it is being synced is not uploaded any
@@ -284,7 +289,9 @@ vector, and a Yjs snapshot, which also covers deletions.
    full state. The state vector alone would miss an edit that only deletes.
    The upload names the version it is based on (`ifVersion`). When another
    device has uploaded the same document since the files were listed, its state
-   is merged first, and the upload tried again up to twice.
+   is merged first, and the upload tried again up to twice. An empty `ifVersion`
+   says that the file wasn't listed and must still not exist. `project.json` is
+   uploaded in the same way.
 3. Media is content-addressed by id, so it is a set difference each way. The
    files are uploaded before `media.json`, so a device can download one that
    isn't described there yet. It then tells the type by the bytes, and takes
@@ -325,8 +332,8 @@ failed:
 - `CloudSyncEngineService.failures` holds what each project went on without, and
   `lastError` puts that into words. The status is `error` then as well, and an
   empty `failures` means that the whole sync failed. The user menu names the
-  files and the reason; the strip in the project shows only what that project is
-  missing.
+  files by reason; the strip in the project shows only what that project is
+  missing (`problemsOf`).
 - `CloudSyncAttemptsService.upload` sends a file that failed again after one
   minute, then after 2, 4 and so on up to 30 minutes, or as soon as its size
   changes. "Sync now" tries everything at once.
@@ -342,13 +349,13 @@ failed:
 `NextcloudRemoteStore` (`services/cloud-sync/nextcloud/`) maps the store
 contract onto plain WebDAV against `remote.php/dav/files/<loginName>/Inkweld/`:
 
-| Operation | WebDAV                                                                                                                                       |
-| --------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `list`    | `PROPFIND` `Depth: 1`, walked folder by folder when recursive                                                                                |
-| `stat`    | `PROPFIND` `Depth: 0`                                                                                                                        |
-| `get`     | `GET`; version is the `ETag`                                                                                                                 |
-| `put`     | `PUT`, with `If-Match` when `ifVersion` is given (412 = conflict); on 404 or 409 the parent folders are `MKCOL`ed and the write retried once |
-| `delete`  | `DELETE`; 404 is success                                                                                                                     |
+| Operation | WebDAV                                                                                                                                                                               |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `list`    | `PROPFIND` `Depth: 1`, walked folder by folder when recursive                                                                                                                        |
+| `stat`    | `PROPFIND` `Depth: 0`                                                                                                                                                                |
+| `get`     | `GET`; version is the `ETag`                                                                                                                                                         |
+| `put`     | `PUT`, with `If-Match` when `ifVersion` is given (412 = conflict), or after a `PROPFIND` when it is empty; on 404 or 409 the parent folders are `MKCOL`ed and the write retried once |
+| `delete`  | `DELETE`; 404 is success                                                                                                                                                             |
 
 A 401 means that the app password doesn't work any more, and disconnects the
 profile. A 403 (a folder shared read-only, or a rule for file names) is about

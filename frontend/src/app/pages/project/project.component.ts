@@ -270,7 +270,10 @@ export class ProjectComponent implements OnInit, OnDestroy, AfterViewInit {
     if (this.cloudSync.folderOutdated()) {
       return this.transloco.translate('app.cloudSyncOutdatedDetail');
     }
-    return this.cloudSync.lastError();
+    const project = this.projectState.project();
+    return project && this.stripIncomplete()
+      ? this.cloudSync.problemsOf(projectKeyOf(project.username, project.slug))
+      : this.cloudSync.lastError();
   });
 
   /**

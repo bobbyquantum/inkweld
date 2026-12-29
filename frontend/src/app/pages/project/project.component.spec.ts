@@ -318,6 +318,7 @@ describe('ProjectComponent', () => {
             status: cloudStatus,
             lastError: cloudLastError,
             failures: cloudFailures,
+            problemsOf: (key: string) => `Problems of ${key}`,
             folderOutdated: cloudFolderOutdated,
             initialize: () => undefined,
             syncNow: () => Promise.resolve(),
@@ -503,6 +504,7 @@ describe('ProjectComponent', () => {
       const strip = component as unknown as {
         stripSyncState: () => string;
         stripIncomplete: () => boolean;
+        stripLastError: () => string | null;
       };
       const { username, slug } = mockProject;
       const failures: SyncFailures = new Map([
@@ -511,8 +513,10 @@ describe('ProjectComponent', () => {
       cloudMode.set(true);
       cloudStatus.set('error');
       cloudFailures.set(failures);
+      cloudLastError.set('What is wrong with all projects');
       expect(strip.stripSyncState()).toBe(DocumentSyncState.Local);
       expect(strip.stripIncomplete()).toBe(true);
+      expect(strip.stripLastError()).toBe(`Problems of ${username}/${slug}`);
 
       // It would go away and come back with each sync otherwise
       cloudStatus.set('syncing');

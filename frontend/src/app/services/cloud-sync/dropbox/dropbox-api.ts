@@ -264,9 +264,15 @@ export async function dropboxDownload(
   return { metadata, content };
 }
 
+function writeMode(updateRev: string | undefined): string | object {
+  if (updateRev === undefined) return 'overwrite';
+  return updateRev ? { '.tag': 'update', update: updateRev } : 'add';
+}
+
 /**
  * Upload a file (≤150 MB single-shot). `updateRev` switches to Dropbox's
- * "update" write mode which fails on a rev mismatch instead of renaming.
+ * "update" write mode which fails on a rev mismatch instead of renaming. An
+ * empty one switches to "add", which fails if there is another file.
  */
 export async function dropboxUpload(
   accessToken: string,
@@ -275,9 +281,7 @@ export async function dropboxUpload(
   options: { updateRev?: string } = {},
   fetchFn: typeof fetch = fetch
 ): Promise<DropboxFileMetadata> {
-  const mode = options.updateRev
-    ? { '.tag': 'update', update: options.updateRev }
-    : 'overwrite';
+  const mode = writeMode(options.updateRev);
   const response = await fetchFn(`${CONTENT_BASE}/files/upload`, {
     method: 'POST',
     headers: {

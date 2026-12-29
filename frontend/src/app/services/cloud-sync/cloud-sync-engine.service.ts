@@ -51,6 +51,7 @@ import {
   PROJECT_LIST_KEY,
   type SyncFailure,
   type SyncFailures,
+  type SyncPart,
 } from './cloud-sync-failures';
 import {
   CLOUD_PROJECTS_ROOT,
@@ -68,6 +69,7 @@ import { GoogleDriveAuthService } from './google-drive/google-drive-auth.service
 import {
   RemoteAuthError,
   RemoteConflictError,
+  RemoteFileError,
   type RemoteFileInfo,
   RemoteFileNotFoundError,
   RemoteRateLimitError,
@@ -125,6 +127,10 @@ function checkedStore(store: RemoteStore, check: () => void): RemoteStore {
   };
 }
 
+function isStorageFull(error: unknown): boolean {
+  return error instanceof RemoteFileError && error.problem === 'storageFull';
+}
+
 function noteFailures(
   all: Map<string, readonly SyncFailure[]>,
   key: string,
@@ -160,6 +166,25 @@ function isListable({ failures }: ProjectSyncSummary): boolean {
   return !failures.some(
     ({ kind, isUpload }) => !isUpload && (kind === 'tree' || kind === 'details')
   );
+}
+
+/** An entry that was changed after its deletion here stays as it is */
+function withDeletions(
+  manifest: CloudManifest,
+  deletions: readonly CloudManifestProject[]
+): CloudManifest {
+  return deletions.reduce(
+    (next, entry) => upsertManifestProject(next, entry),
+    manifest
+  );
+}
+
+/** Whether a pass has to leave a project out, and has noted why */
+function isLeftOut(
+  failures: ReadonlyMap<string, readonly SyncFailure[]>,
+  key: string
+): boolean {
+  return !!failures.get(key)?.some(({ kind }) => kind === 'wholeProject');
 }
 
 /** Starts the id of a project that came from the project list in the cloud */
@@ -307,9 +332,21 @@ export class CloudSyncEngineService {
           await this.checkProtocol(this.store);
         }
         // The folder may still be that of a deleted project with this address
-        await this.applyLocalTombstones(this.store, projectKey);
-        const manifest = await this.readRemoteManifest(this.store);
         const failures = new Map(this.failures());
+        failures.delete(projectKey);
+        const deletions = await this.applyLocalTombstones(
+          this.store,
+          failures,
+          projectKey
+        );
+        if (isLeftOut(failures, projectKey)) {
+          this.markSynced(failures);
+          return { ...notDone, failures: failures.get(projectKey) ?? [] };
+        }
+        const manifest = withDeletions(
+          await this.readRemoteManifest(this.store),
+          deletions
+        );
         const summary = await this.syncOne(
           this.store,
           parts,
@@ -359,7 +396,14 @@ export class CloudSyncEngineService {
     if (pending.length === 0) return;
     this.pendingProjects.set(new Set());
     // Sequential: one remote project sync at a time.
-    await forEachSequential(pending, key => this.syncProject(key));
+    await forEachSequential(pending, async key => {
+      const { isDone } = await this.syncProject(key);
+      const { username, slug } = splitProjectKey(key)!;
+      // It still has to be sent when the page hides, if not by then
+      if (!isDone && this.localProjects.getProject(username, slug)) {
+        this.pendingProjects.update(edited => new Set([...edited, key]));
+      }
+    });
   }
 
   // ───────────────────────────────────────────────────────────────────────────
@@ -525,21 +569,26 @@ export class CloudSyncEngineService {
     const known = new Set(
       this.localProjects.projects().map(p => projectKeyOf(p.username, p.slug))
     );
-    await this.applyLocalTombstones(store);
+    const deletions = await this.applyLocalTombstones(store, failures);
     const listing = await store.list(CLOUD_PROJECTS_ROOT, { recursive: true });
     const files = this.mirror.indexFiles(listing);
 
-    let manifest = await this.readRemoteManifest(store);
+    // After the files, so that it tells which of them were deleted since. It
+    // lacks a deletion that couldn't be written yet.
+    const manifest = withDeletions(
+      await this.readRemoteManifest(store),
+      deletions
+    );
     await this.adoptRemoteEntries(store, manifest, files, known, failures);
-    manifest = await this.reserveAddresses(store, manifest);
+    const reserved = await this.reserveAddresses(store, manifest, failures);
     const summaries = await this.mirrorActivatedProjects(
       store,
-      manifest,
+      reserved,
       files,
       failures
     );
 
-    await this.updateManifest(store, manifest, summaries, failures);
+    await this.updateManifest(store, reserved, summaries, failures);
     const pushed = summaries.reduce((n, s) => n + s.pushed, 0);
     const pulled = summaries.reduce((n, s) => n + s.pulled, 0);
     this.logger.info(
@@ -556,59 +605,77 @@ export class CloudSyncEngineService {
    * sync is cut short, the project then either still counts as deleted here,
    * and the next sync repeats all of it, or it is gone for every device.
    *
+   * On a full storage the manifest can't be written before something is
+   * deleted. Then the files go first, and the end of the pass writes it.
+   *
+   * @param failures - Gets the new projects whose folder still has the files of
+   *   a deleted one, which would get into the new one
    * @param onlyKey - Leave the deletions of other projects to a full pass
+   * @returns the entries of these deletions in the manifest
    */
   private async applyLocalTombstones(
     store: RemoteStore,
+    failures: Map<string, readonly SyncFailure[]>,
     onlyKey?: string
-  ): Promise<void> {
+  ): Promise<CloudManifestProject[]> {
     const tombstones = await this.projectSync.getAllTombstones();
     const deletions = tombstones.flatMap(({ projectKey, deletedAt }) => {
       const parts = splitProjectKey(projectKey);
       return parts && projectKey === (onlyKey ?? projectKey)
-        ? [{ ...parts, key: projectKey, deletedAt }]
+        ? [
+            {
+              key: projectKey,
+              slug: parts.slug,
+              title: '',
+              createdAt: deletedAt,
+              updatedAt: deletedAt,
+              deletedAt,
+            },
+          ]
         : [];
     });
-    if (deletions.length === 0) return;
+    if (deletions.length === 0) return deletions;
 
-    const manifest = await this.writeManifest(
-      store,
-      deletions.reduce(
-        (next, { key, slug, deletedAt }) =>
-          upsertManifestProject(next, {
-            key,
-            slug,
-            title: '',
-            createdAt: deletedAt,
-            updatedAt: deletedAt,
-            deletedAt,
-          }),
-        await this.readRemoteManifest(store)
-      )
+    let manifest = withDeletions(
+      await this.readRemoteManifest(store),
+      deletions
     );
+    const refusal = await this.attempts.attempt(
+      store,
+      { path: CLOUD_MANIFEST_PATH, kind: 'projectList' },
+      async () => {
+        manifest = await this.writeManifest(store, manifest);
+      }
+    );
+    const mayDelete = !refusal || isStorageFull(refusal.error);
     // Sequential: remote requests are rate limited.
-    await forEachSequential(deletions, async ({ key, username, slug }) => {
-      const project = this.localProjects.getProject(username, slug);
+    await forEachSequential(deletions, async ({ key }) => {
+      const { username, slug } = splitProjectKey(key)!;
       // Not when it was changed on another device after it was deleted here
-      const isDeleted = manifest.projects.find(p => p.key === key)?.deletedAt;
-      const failure =
-        isDeleted &&
-        (await this.attempts.attempt(
-          store,
-          { path: key, kind: 'wholeProject' },
-          () => this.mirror.deleteRemoteProject(store, username, slug)
-        ));
+      const isDeleted = !!manifest.projects.find(p => p.key === key)?.deletedAt;
+      const part: SyncPart = { path: key, kind: 'wholeProject' };
+      let failure: SyncFailure | undefined;
+      if (isDeleted && mayDelete) {
+        failure = await this.attempts.attempt(store, part, () =>
+          this.mirror.deleteRemoteProject(store, username, slug)
+        );
+      } else if (isDeleted && refusal) {
+        failure = { ...refusal, ...part };
+      }
       this.stopIfProfileLeft();
-      // Its files would get into the new project at this address
-      if (failure && project) throw failure.error;
-      // A sync that ran while it was deleted may have stored some of it again
-      if (!project) {
+      // Only now: a new one can have been created while the files were deleted
+      if (!this.localProjects.getProject(username, slug)) {
+        // A sync that ran while it was deleted may have stored some of it again
         await this.localProjectData.removeDeleted(username, slug);
         this.stopIfProfileLeft();
+      } else if (failure) {
+        // The old files would get into the new project at this address
+        failures.set(key, [failure]);
       }
-      // The next sync tries again to delete what is still in the cloud
-      if (!failure) await this.projectSync.removeTombstone(key);
+      // The next sync tries again to do what is left
+      if (!failure && !refusal) await this.projectSync.removeTombstone(key);
     });
+    return deletions;
   }
 
   /**
@@ -616,10 +683,14 @@ export class CloudSyncEngineService {
    * uploaded, which can take minutes. A device that connects meanwhile then
    * sees that the addresses are taken, instead of mixing its own project with
    * the same address into this one.
+   *
+   * @param failures - Gets these projects if they can't be listed. The pass
+   *   leaves them out, and goes on with those that are listed already.
    */
   private async reserveAddresses(
     store: RemoteStore,
-    manifest: CloudManifest
+    manifest: CloudManifest,
+    failures: Map<string, readonly SyncFailure[]>
   ): Promise<CloudManifest> {
     const listed = new Set(
       manifest.projects.filter(p => !p.deletedAt).map(p => p.key)
@@ -632,7 +703,9 @@ export class CloudSyncEngineService {
       }))
       .filter(
         ({ projectKey }) =>
-          !listed.has(projectKey) && this.activation.isActivated(projectKey)
+          !listed.has(projectKey) &&
+          !isLeftOut(failures, projectKey) &&
+          this.activation.isActivated(projectKey)
       )
       .map(({ project, projectKey }) => ({
         projectKey,
@@ -648,8 +721,18 @@ export class CloudSyncEngineService {
       }));
     if (reserved.length === 0) return manifest;
     const next = this.applySummaries(manifest, reserved);
-    await this.writeManifest(store, next);
-    return next;
+    const refusal = await this.attempts.attempt(
+      store,
+      { path: CLOUD_MANIFEST_PATH, kind: 'projectList' },
+      () => this.writeManifest(store, next)
+    );
+    if (!refusal) return next;
+    for (const { projectKey } of reserved) {
+      failures.set(projectKey, [
+        { ...refusal, path: projectKey, kind: 'wholeProject' },
+      ]);
+    }
+    return manifest;
   }
 
   /**
@@ -657,7 +740,8 @@ export class CloudSyncEngineService {
    *
    * @param known - The projects that this device had when the pass began. One
    *   that is missing now was deleted since, and the next pass says so.
-   * @param failures - Gets the covers that couldn't be fetched
+   * @param failures - Gets the covers that couldn't be fetched, and the projects
+   *   that couldn't be stored here
    */
   private async adoptRemoteEntries(
     store: RemoteStore,
@@ -684,8 +768,15 @@ export class CloudSyncEngineService {
       // reserved, and the device that has the project is still uploading.
       const jsonPath = projectJsonPath(parts.username, parts.slug);
       if (!local && !files.has(jsonPath)) return;
-      const failure = await this.adoptRemoteEntry(store, entry, parts, local);
-      if (failure) failures.set(entry.key, [failure]);
+      const covers: (SyncFailure | undefined)[] = [];
+      const failure = await this.attempts.attempt(
+        store,
+        { path: entry.key, kind: 'wholeProject', isDownload: true },
+        async () =>
+          covers.push(await this.adoptRemoteEntry(store, entry, parts, local))
+      );
+      const noted = failure ?? covers.at(0);
+      if (noted) failures.set(entry.key, [noted]);
     });
   }
 
@@ -774,7 +865,7 @@ export class CloudSyncEngineService {
     // Sequential: projects share the remote file listing and rate limit.
     await forEachSequential(this.localProjects.projects(), async project => {
       const key = projectKeyOf(project.username, project.slug);
-      if (!this.activation.isActivated(key)) return;
+      if (!this.activation.isActivated(key) || isLeftOut(failures, key)) return;
       const summary = await this.syncOne(
         store,
         project,
@@ -1028,6 +1119,16 @@ export class CloudSyncEngineService {
     }
     this.lastError.set(
       describeFailures(this.transloco, failures, key => this.titleOf(key))
+    );
+  }
+
+  /** What the last sync of one project went on without, in words */
+  problemsOf(projectKey: string): string | null {
+    const failures = this.failures().get(projectKey) ?? [];
+    return describeFailures(
+      this.transloco,
+      new Map([[projectKey, failures]]),
+      key => this.titleOf(key)
     );
   }
 
