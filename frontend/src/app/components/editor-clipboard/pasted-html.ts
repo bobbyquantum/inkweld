@@ -2,6 +2,7 @@ import { distantTarget, mayHoldAddress, piecesOf } from '@utils/web-addresses';
 
 import { cleanOfficeHtml } from './office-html';
 import { paragraphsOf } from './pasted-text';
+import { fitSpans } from './table-spans';
 
 /** What this editor puts on everything that is copied from it. */
 const OWN_COPY = '[data-pm-slice]';
@@ -51,6 +52,7 @@ export function cleanPastedHtml(html: string): string {
   readTextFile(body);
   readStyles(body);
   readMarks(body);
+  body.querySelectorAll('table').forEach(fitSpans);
   keepEmptyLines(body);
   linkAddresses(body);
   const after = body.innerHTML;

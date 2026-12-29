@@ -29,6 +29,24 @@ import {
 } from 'prosemirror-model';
 import { tableNodes } from 'prosemirror-tables';
 
+/** The most columns or rows that a cell takes, as in browsers. */
+const MAX_SPAN = 1000;
+
+/**
+ * A cell's span. The library reads `colspan="100%"` as no number at all, and
+ * then adds columns to the table each time the chapter is opened.
+ */
+function cellSpan(name: 'colspan' | 'rowspan') {
+  return {
+    default: 1,
+    validate: 'number',
+    getFromDOM(dom: HTMLElement) {
+      const span = Number(dom.getAttribute(name));
+      return Number.isInteger(span) && span > 0 ? Math.min(span, MAX_SPAN) : 1;
+    },
+  };
+}
+
 /**
  * Table node specs from `prosemirror-tables`.
  *
@@ -52,6 +70,8 @@ const inkweldTableNodes = tableNodes({
   tableGroup: 'block',
   cellContent: 'paragraph+',
   cellAttributes: {
+    colspan: cellSpan('colspan'),
+    rowspan: cellSpan('rowspan'),
     align: {
       default: null,
       getFromDOM(dom: HTMLElement) {

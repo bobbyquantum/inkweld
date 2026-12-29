@@ -37,6 +37,21 @@ describe('typedNodeAttrs', () => {
     expect(typedNodeAttrs('ordered_list', { order: [3] })).toEqual({});
   });
 
+  it.each([null, Number.NaN, '100%', '', 0, -1, 2.5])(
+    'leaves out a span that takes no number of columns: %s',
+    (span) => {
+      const attrs = { colspan: span, rowspan: span };
+      expect(typedNodeAttrs('table_cell', attrs)).toEqual({});
+      expect(typedNodeAttrs('table_header', attrs)).toEqual({});
+    },
+  );
+
+  it('lets a cell take no more columns than a browser does', () => {
+    expect(typedNodeAttrs('table_cell', { colspan: 1e9 })).toEqual({
+      colspan: 1000,
+    });
+  });
+
   it('leaves out column widths that are not a list of numbers', () => {
     expect(typedNodeAttrs('table_cell', { colwidth: [120, 80] })).toEqual({
       colwidth: [120, 80],
@@ -84,7 +99,6 @@ describe('typedMarkAttrs', () => {
       resolved: false,
     });
   });
-
 });
 
 describe('text that reads like a list', () => {
