@@ -20,7 +20,7 @@ If you have allowed AI and still do not see the button, ask your administrator. 
 
 - The **AI Kill Switch** must be off
 - **AI Text Generation** must be enabled
-- A text provider must be configured with an API key on the AI Providers page
+- A text provider must be configured with an API key on the AI Providers page, where its switch **Use for text** must be on
 
 Auto-Review is not available without a server, so it does not appear with a Browser or Cloud Sync profile.
 

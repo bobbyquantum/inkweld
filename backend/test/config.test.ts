@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll, afterEach, beforeEach } from 'bun:test';
+import { describe, it, expect, beforeAll, afterAll, afterEach, beforeEach, spyOn } from 'bun:test';
 import { drizzle, type BunSQLiteDatabase } from 'drizzle-orm/bun-sqlite';
 import { migrate } from 'drizzle-orm/bun-sqlite/migrator';
 import { Database as BunDatabase } from 'bun:sqlite';
@@ -283,6 +283,50 @@ describe('ConfigService', () => {
         expect(result.source).toBe('environment');
       } finally {
         delete process.env['OPENAI_API_KEY'];
+      }
+    });
+  });
+
+  /**
+   * Deriving the key for one stored value takes some 40 ms of the server's only
+   * thread, and every start of the app reads the AI keys.
+   */
+  describe('reading encrypted settings again and again', () => {
+    const OWN_KEY = 'a-deployment-key-of-its-own-with-32-plus-chars';
+    const internals = configService as unknown as { decryptWith(): string };
+
+    afterEach(() => {
+      configService.setDatabaseKey(envConfig.databaseKey);
+    });
+
+    it('decrypts a stored value once', async () => {
+      await configService.set(db, 'AI_OPENAI_API_KEY', 'sk-first');
+      const attempts = spyOn(internals, 'decryptWith');
+      try {
+        await configService.get(db, 'AI_OPENAI_API_KEY');
+        await configService.getMany(db, ['AI_OPENAI_API_KEY']);
+        expect(attempts).toHaveBeenCalledTimes(1);
+
+        await configService.set(db, 'AI_OPENAI_API_KEY', 'sk-second');
+        expect((await configService.get(db, 'AI_OPENAI_API_KEY')).value).toBe('sk-second');
+        expect(attempts).toHaveBeenCalledTimes(2);
+      } finally {
+        attempts.mockRestore();
+      }
+    });
+
+    it('does not try again to decrypt what no key decrypts', async () => {
+      await configService.set(db, 'AI_OPENAI_API_KEY', 'sk-first');
+      configService.setDatabaseKey(OWN_KEY);
+      await db.update(config).set({ value: 'AAAA:AAAA:AAAA:AAAA' });
+      const attempts = spyOn(internals, 'decryptWith');
+      try {
+        await configService.get(db, 'AI_OPENAI_API_KEY');
+        const first = attempts.mock.calls.length;
+        expect((await configService.get(db, 'AI_OPENAI_API_KEY')).source).toBe('default');
+        expect(attempts).toHaveBeenCalledTimes(first);
+      } finally {
+        attempts.mockRestore();
       }
     });
   });

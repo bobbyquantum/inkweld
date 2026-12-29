@@ -271,6 +271,19 @@ describe('ImageAuditService – list', () => {
     expect(result.total).toBe(2);
   });
 
+  it('takes a long search, and each character of it for itself', async () => {
+    const found = async (search: string) => {
+      const { audits, total } = await imageAuditService.list(db, { userId: LIST_USER_ID, search });
+      expect(audits).toHaveLength(total);
+      return audits.map((audit) => audit.prompt);
+    };
+
+    expect(await found('Dragon Colour')).toEqual(['dragon colour']);
+    expect(await found(`dragon colour ${'and more '.repeat(20)}`)).toEqual([]);
+    expect(await found('d_agon')).toEqual([]);
+    expect(await found('%')).toEqual([]);
+  });
+
   it('filters by date range', async () => {
     // Window +5s..+25s includes the +10s and +20s rows (excludes +0s).
     const start = new Date(baseTime.getTime() + 5_000);

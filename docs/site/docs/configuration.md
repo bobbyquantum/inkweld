@@ -959,9 +959,12 @@ AI_TEXT_ENABLED=true   # AI review and image prompt optimisation
 ```
 
 `OPENAI_API_BASE` points the OpenAI provider at an OpenAI-compatible endpoint
-(default `https://api.openai.com/v1`). For AI review, choose one of that
-endpoint's models as well (`AI_TEXT_LINT_MODEL`, or **Admin → AI Text**): the
-default is a model of OpenAI.
+(default `https://api.openai.com/v1`). Give the whole address: for an Ollama on
+the same machine that is `http://localhost:11434/v1`. Ollama asks for no key, but
+Inkweld needs one, so write any text for `OPENAI_API_KEY`. For AI review, choose one
+of that endpoint's models as well (`AI_TEXT_LINT_MODEL`, or **Admin → AI
+Text**): the default is a model of OpenAI. **Admin → AI Text** also says when
+the endpoint can't be reached, or sends no list of models.
 
 Other providers (OpenRouter, Anthropic, Fal.ai, Stable Diffusion, ComfyUI, Cloudflare
 Workers AI) and the model lists are easiest to set up in **Admin → AI
@@ -1109,7 +1112,7 @@ wrangler secret put SESSION_SECRET --env production
 | `ANTHROPIC_API_KEY`                                                 | -                                   | Anthropic API key (AI review)                                                                                                                               |
 | `FALAI_API_KEY`                                                     | -                                   | Fal.ai API key                                                                                                                                              |
 | `SD_API_ENDPOINT`                                                   | -                                   | Stable Diffusion WebUI endpoint URL                                                                                                                         |
-| `SD_API_KEY`                                                        | -                                   | Stable Diffusion API key, if required                                                                                                                       |
+| `SD_API_KEY`                                                        | -                                   | Stable Diffusion API key, if required, or `user:password` for a WebUI started with `--api-auth`                                                             |
 | `WORKERSAI_ACCOUNT_ID`                                              | -                                   | Cloudflare account ID for Workers AI                                                                                                                        |
 | `WORKERSAI_API_TOKEN`                                               | -                                   | Cloudflare Workers AI API token                                                                                                                             |
 | `COMFYUI_API_ENDPOINT`                                              | -                                   | ComfyUI address, such as `http://localhost:8188`                                                                                                            |
@@ -1130,7 +1133,7 @@ wrangler secret put SESSION_SECRET --env production
 | `AI_TEXT_LINT_PROMPT`                                               | -                                   | Custom system prompt for AI review                                                                                                                          |
 | `AI_TEXT_IMAGE_PROMPT_MODEL`                                        | -                                   | Model used to optimise image prompts (empty = a small model of the default provider, or the Auto-Review model of your own server)                           |
 | `AI_TEXT_IMAGE_PROMPT_TEMPLATE`                                     | -                                   | Custom system prompt for image prompt optimisation                                                                                                          |
-| `AI_TEXT_OPENAI_ENABLED / _OPENROUTER_ENABLED / _ANTHROPIC_ENABLED` | `false`                             | Enable each text provider                                                                                                                                   |
+| `AI_TEXT_OPENAI_ENABLED / _OPENROUTER_ENABLED / _ANTHROPIC_ENABLED` | `true` if its key is set            | Whether text may be sent to each provider                                                                                                                   |
 | `AI_TEXT_*_MODELS`                                                  | -                                   | JSON array of text models offered per provider                                                                                                              |
 
 ---

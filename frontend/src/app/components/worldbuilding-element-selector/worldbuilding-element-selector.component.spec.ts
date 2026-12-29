@@ -1,5 +1,7 @@
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { MatDialog } from '@angular/material/dialog';
+import { MatTooltip } from '@angular/material/tooltip';
+import { By } from '@angular/platform-browser';
 import { of } from 'rxjs';
 import { vi } from 'vitest';
 
@@ -19,6 +21,7 @@ describe('WorldbuildingElementSelectorComponent', () => {
   let mockWorldbuildingService: {
     getIdentityData: ReturnType<typeof vi.fn>;
     getWorldbuildingData: ReturnType<typeof vi.fn>;
+    getSchemaForElement: ReturnType<typeof vi.fn>;
     getSchemaById: ReturnType<typeof vi.fn>;
     getSchemaIcon: ReturnType<typeof vi.fn>;
   };
@@ -84,8 +87,20 @@ describe('WorldbuildingElementSelectorComponent', () => {
         description: 'A brave hero',
       }),
       getWorldbuildingData: vi.fn().mockResolvedValue({
+        id: 'char-1',
+        schemaId: 'character-v1',
         occupation: 'Knight',
-        age: 25,
+        appearance: { hair: 'Black' },
+      }),
+      getSchemaForElement: vi.fn().mockResolvedValue({
+        tabs: [
+          {
+            fields: [
+              { key: 'occupation', label: 'Trade' },
+              { key: 'appearance.hair', label: 'Hair' },
+            ],
+          },
+        ],
       }),
       getSchemaById: vi.fn().mockImplementation((schemaId: string) => {
         const icons: Record<string, string> = {
@@ -185,9 +200,17 @@ describe('WorldbuildingElementSelectorComponent', () => {
       'test-project'
     );
 
+    expect(mockWorldbuildingService.getSchemaForElement).toHaveBeenCalledWith(
+      'char-1',
+      'testuser',
+      'test-project'
+    );
+
     const selected = component.selectedElements()[0];
     expect(selected.hasImage).toBe(true);
     expect(selected.description).toBe('A brave hero');
+    // Named as in the form, without the ids that the record holds
+    expect(selected.data).toEqual({ Trade: 'Knight', Hair: 'Black' });
   });
 
   it('should auto-enable toggles based on available data', async () => {
@@ -316,6 +339,54 @@ describe('WorldbuildingElementSelectorComponent', () => {
     expect(selection[0].id).toBe('char-1');
     expect(selection[0].includeReference).toBe(true);
     expect(typeof selection[0].includeReference).toBe('boolean'); // Not a signal
+  });
+
+  describe('the switch for the reference image', () => {
+    const element = () => fixture.nativeElement as HTMLElement;
+    const referenceSwitch = () =>
+      element().querySelector<HTMLButtonElement>(
+        '[aria-label="Include reference image for Hero"], mat-slide-toggle button'
+      );
+
+    it('should be on for an element with an image', async () => {
+      await component.addElement(mockElements[0]);
+      fixture.detectChanges();
+
+      expect(referenceSwitch()?.getAttribute('aria-checked')).toBe('true');
+      expect(referenceSwitch()?.disabled).toBe(false);
+      expect(element().querySelector('.no-image-icon')).toBeNull();
+    });
+
+    it('should be off, and say why, when no model can use one', async () => {
+      const emitted = vi.spyOn(component.selectionChange, 'emit');
+      fixture.componentRef.setInput('canUseReferences', false);
+
+      await component.addElement(mockElements[0]);
+      fixture.detectChanges();
+
+      expect(referenceSwitch()?.getAttribute('aria-checked')).toBe('false');
+      expect(referenceSwitch()?.disabled).toBe(true);
+      const reason = fixture.debugElement
+        .query(By.css('.no-image-icon'))
+        .injector.get(MatTooltip);
+      expect(reason.message).toBe(
+        'None of the image models here can use reference images'
+      );
+      expect(emitted.mock.lastCall?.[0].elements).toEqual([
+        expect.objectContaining({ id: 'char-1', includeReference: false }),
+      ]);
+    });
+
+    it('should start off where the image was left out before', async () => {
+      fixture.componentRef.setInput('withoutReferenceIds', ['char-1']);
+
+      await component.addElement(mockElements[0]);
+      await component.addElement(mockElements[1]);
+
+      expect(
+        component.getSelection().map(({ includeReference }) => includeReference)
+      ).toEqual([false, true]);
+    });
   });
 
   it('should handle errors when loading identity data', async () => {

@@ -72,3 +72,33 @@ export function normalizeServerUrl(url: string): string {
   }
   return `https://${trimmed}`;
 }
+
+/**
+ * Shorten texts until they have at most `room` characters together. The
+ * longest give way first, so that short ones stay whole.
+ */
+export function shortenLongest(
+  texts: readonly string[],
+  room: number
+): string[] {
+  const lengths = texts.map(text => text.length).sort((a, b) => a - b);
+  let left = room;
+  let longest = Infinity;
+  for (const [index, length] of lengths.entries()) {
+    const share = Math.floor(left / (lengths.length - index));
+    if (length > share) {
+      longest = share;
+      break;
+    }
+    left -= length;
+  }
+  return texts.map(text =>
+    text.length > longest ? cutAt(text, longest) : text
+  );
+}
+
+/** The beginning of a text with "…" at its end, not in the middle of a sign. */
+function cutAt(text: string, length: number): string {
+  if (length < 1) return '';
+  return `${text.slice(0, length - 1).replace(/[\uD800-\uDBFF]$/, '')}…`;
+}

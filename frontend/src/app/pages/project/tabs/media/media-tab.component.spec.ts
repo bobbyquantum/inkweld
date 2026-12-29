@@ -2,13 +2,17 @@ import { provideZonelessChangeDetection, signal } from '@angular/core';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
-import { MatDialog } from '@angular/material/dialog';
+import { MatDialog, type MatDialogRef } from '@angular/material/dialog';
 import { MatIconModule } from '@angular/material/icon';
 import { MatMenuModule } from '@angular/material/menu';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { AddMediaDialogComponent } from '@dialogs/add-media-dialog/add-media-dialog.component';
 import { FileUploadComponent } from '@dialogs/file-upload/file-upload.component';
+import {
+  type GenerationJob,
+  ImageGenerationService,
+} from '@services/ai/image-generation.service';
 import { DialogGatewayService } from '@services/core/dialog-gateway.service';
 import { SetupService } from '@services/core/setup.service';
 import { SystemConfigService } from '@services/core/system-config.service';
@@ -26,6 +30,7 @@ import { of } from 'rxjs';
 import { type Mock, vi } from 'vitest';
 import * as Y from 'yjs';
 
+import { closedDialog } from '../../../../../testing/closed-dialog';
 import { photoBytes, photoFile } from '../../../../../testing/photo';
 import { translocoTestProvider } from '../../../../../testing/transloco-test-provider';
 import { DocumentSyncState } from '../../../../models/document-sync-state';
@@ -46,6 +51,10 @@ describe('MediaTabComponent', () => {
   let mediaProjectTagService: Partial<MediaProjectTagService>;
   let tagService: Partial<TagService>;
   let documentService: Partial<DocumentService>;
+  let imageGeneration: Pick<
+    ImageGenerationService,
+    'jobs' | 'savedCount' | 'getProjectJobs' | 'removeJob' | 'saveAgain'
+  >;
   let worldbuildingService: {
     getIdentityData: Mock<WorldbuildingService['getIdentityData']>;
     openElementDocument: Mock<WorldbuildingService['openElementDocument']>;
@@ -60,6 +69,8 @@ describe('MediaTabComponent', () => {
     updatedDate: new Date().toISOString(),
     description: 'Test description',
   };
+
+  let project: ReturnType<typeof signal<typeof mockProject>>;
 
   // Created at local noon, so each item falls on the same day in any time
   // zone: the date filter compares local days, as the date picker gives them.
@@ -91,9 +102,10 @@ describe('MediaTabComponent', () => {
     // The page remembers its filter
     globalThis.localStorage.clear();
 
+    project = signal(mockProject);
     projectStateService = {
       canWrite: signal(true),
-      project: signal(mockProject),
+      project,
       getSyncState: signal(DocumentSyncState.Synced),
       elements: signal([]),
       coverMediaId: signal(undefined),
@@ -153,6 +165,15 @@ describe('MediaTabComponent', () => {
       getDocumentContent: vi.fn().mockResolvedValue([]),
     };
 
+    const jobs = signal<GenerationJob[]>([]);
+    imageGeneration = {
+      jobs,
+      savedCount: signal(0),
+      getProjectJobs: key => jobs().filter(job => job.projectKey === key),
+      removeJob: vi.fn(),
+      saveAgain: vi.fn().mockResolvedValue(undefined),
+    };
+
     worldbuildingService = {
       getIdentityData: vi
         .fn<WorldbuildingService['getIdentityData']>()
@@ -185,6 +206,7 @@ describe('MediaTabComponent', () => {
         { provide: MediaProjectTagService, useValue: mediaProjectTagService },
         { provide: TagService, useValue: tagService },
         { provide: DocumentService, useValue: documentService },
+        { provide: ImageGenerationService, useValue: imageGeneration },
         { provide: WorldbuildingService, useValue: worldbuildingService },
       ],
     }).compileComponents();
@@ -457,34 +479,165 @@ describe('MediaTabComponent', () => {
     );
   });
 
-  it('should save generated image from openImageGenerator', async () => {
-    const mockBlob = new Blob(['image-data'], { type: 'image/png' });
-    const mockResponse = { blob: () => Promise.resolve(mockBlob) } as Response;
-    const fetchSpy = vi
-      .spyOn(globalThis, 'fetch')
-      .mockResolvedValue(mockResponse);
+  describe('loading again', () => {
+    const grid = () =>
+      (fixture.nativeElement as HTMLElement).querySelector(
+        '[data-testid="media-grid"]'
+      );
 
-    (
-      dialogGateway.openImageGenerationDialog as ReturnType<typeof vi.fn>
-    ).mockResolvedValue({
-      saved: true,
-      imageData: 'data:image/png;base64,abc123',
+    beforeEach(async () => {
+      fixture.detectChanges();
+      await vi.waitFor(() => expect(component.isLoading()).toBe(false));
+      fixture.detectChanges();
     });
 
-    // openImageGenerator is now private — call via bracket notation
-    await (component as unknown as Record<string, () => Promise<void>>)[
-      'openImageGenerator'
-    ]();
+    it('should keep the grid, so that the page stays where it is', async () => {
+      const before = grid();
+      expect(before).not.toBeNull();
 
-    expect(fetchSpy).toHaveBeenCalledWith('data:image/png;base64,abc123');
-    expect(localStorage.saveMedia).toHaveBeenCalledWith(
-      'testuser/test-project',
-      expect.stringMatching(/^generated-\d+$/),
-      mockBlob,
-      expect.stringMatching(/^ai-generated-\d+\.png$/)
-    );
+      const loading = component.loadMedia();
+      fixture.detectChanges();
+      expect(grid()).toBe(before);
 
-    fetchSpy.mockRestore();
+      await loading;
+      fixture.detectChanges();
+      expect(grid()).toBe(before);
+    });
+
+    it('should not show the files of the project before', async () => {
+      let answer: (files: MediaInfo[]) => void = () => {};
+      vi.mocked(TestBed.inject(LocalStorageService).listMedia)
+        .mockReturnValueOnce(new Promise(resolve => (answer = resolve)))
+        .mockResolvedValue(mockMediaList.slice(0, 1));
+      const before = component.loadMedia();
+
+      project.set({ ...mockProject, slug: 'other' });
+      fixture.detectChanges();
+      expect(component.mediaItems()).toEqual([]);
+      expect(component.isLoading()).toBe(true);
+      await vi.waitFor(() => expect(component.mediaItems()).toHaveLength(1));
+
+      answer(mockMediaList);
+      await before;
+      expect(component.mediaItems()).toHaveLength(1);
+    });
+
+    it('should list the images that were generated meanwhile', async () => {
+      vi.mocked(
+        TestBed.inject(LocalStorageService).listMedia
+      ).mockResolvedValue(mockMediaList.slice(0, 1));
+
+      imageGeneration.savedCount.set(1);
+      fixture.detectChanges();
+
+      await vi.waitFor(() => expect(component.mediaItems()).toHaveLength(1));
+    });
+  });
+
+  describe('images being made', () => {
+    const job = (
+      status: GenerationJob['status'],
+      changes: Partial<GenerationJob> = {}
+    ): GenerationJob => ({
+      id: `job-${status}`,
+      projectKey: 'testuser/test-project',
+      request: {
+        prompt: 'A harbour in fog',
+        profileId: 'profile-1',
+        worldbuildingContext: [
+          { elementId: 'ada' },
+        ] as GenerationJob['request']['worldbuildingContext'],
+      },
+      status,
+      message: '',
+      images: [],
+      createdAt: new Date(),
+      savedMediaIds: [],
+      providerType: 'falai',
+      ...changes,
+    });
+
+    const show = (...jobs: GenerationJob[]) => {
+      imageGeneration.jobs.set(jobs);
+      fixture.detectChanges();
+    };
+
+    const cards = () =>
+      Array.from(
+        (fixture.nativeElement as HTMLElement).querySelectorAll(
+          '[data-testid="generation-job"]'
+        ),
+        card =>
+          card.querySelector('.job-info')?.textContent?.replace(/\s+/g, ' ')
+      );
+
+    const press = (testId: string) =>
+      (fixture.nativeElement as HTMLElement)
+        .querySelector<HTMLButtonElement>(`[data-testid="${testId}"]`)
+        ?.click();
+
+    it('should show those that are running and those that need attention', () => {
+      const image = { b64Json: 'YQ==', index: 0 };
+      show(
+        job('generating'),
+        job('failed', { error: 'No credit left' }),
+        job('completed', { images: [image], savedMediaIds: [null] }),
+        job('completed', {
+          id: 'stored',
+          images: [image],
+          savedMediaIds: ['generated-1-0'],
+        }),
+        job('generating', { id: 'other', projectKey: 'testuser/other' })
+      );
+
+      expect(cards()).toEqual([
+        expect.stringContaining('A harbour in fog Fal.ai · Generating...'),
+        expect.stringContaining('Fal.ai · Failed: No credit left'),
+        expect.stringContaining("Fal.ai · Couldn't be saved."),
+      ]);
+    });
+
+    it('should open the generator with what failed', () => {
+      const failed = job('failed', { forCover: true });
+      show(failed);
+
+      press('generation-job-again');
+
+      expect(
+        dialogGateway.openImageGenerationDialog
+      ).toHaveBeenCalledExactlyOnceWith({
+        retryOf: failed,
+        forCover: true,
+        selectedElementIds: ['ada'],
+      });
+      expect(cards()).toHaveLength(1);
+    });
+
+    it('should store the images again that had no room', () => {
+      show(
+        job('completed', {
+          images: [{ b64Json: 'YQ==', index: 0 }],
+          savedMediaIds: [null],
+        })
+      );
+
+      press('generation-job-again');
+
+      expect(imageGeneration.saveAgain).toHaveBeenCalledExactlyOnceWith(
+        'job-completed'
+      );
+      expect(dialogGateway.openImageGenerationDialog).not.toHaveBeenCalled();
+    });
+
+    it('should take a card away', () => {
+      show(job('failed'));
+
+      press('generation-job-dismiss');
+
+      expect(imageGeneration.removeJob).toHaveBeenCalledExactlyOnceWith(
+        'job-failed'
+      );
+    });
   });
 
   describe('search and filters', () => {
@@ -789,6 +942,25 @@ describe('MediaTabComponent', () => {
       expect(open.mock.calls[0][1]).toMatchObject({
         data: { canGenerate: true },
       });
+    });
+
+    it('should not store the images of the generator a second time', async () => {
+      mockAiStatus('enabled');
+      vi.spyOn(TestBed.inject(MatDialog), 'open').mockReturnValue(
+        closedDialog('generate') as MatDialogRef<unknown>
+      );
+      vi.mocked(
+        TestBed.inject(DialogGatewayService).openImageGenerationDialog
+      ).mockResolvedValue({
+        saved: true,
+        imageData: 'data:image/png;base64,abc123',
+        mediaId: 'generated-1-0',
+      });
+
+      await component.openAddMedia();
+
+      expect(dialogGateway.openImageGenerationDialog).toHaveBeenCalledOnce();
+      expect(localStorage.saveMedia).not.toHaveBeenCalled();
     });
   });
 

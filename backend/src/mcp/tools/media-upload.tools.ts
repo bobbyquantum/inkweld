@@ -15,8 +15,8 @@ import { MCP_PERMISSIONS } from '../mcp-permissions';
 import { parseProjectParam } from './search.tools';
 import { WRITE_TOOL } from '../tool-annotations';
 
-/** File extension for each format the upload route accepts. */
-const FORMAT_EXTENSIONS: Record<string, string> = {
+/** File extension for each format that a picture in a project's media can have. */
+export const FORMAT_EXTENSIONS: Readonly<Record<string, string>> = {
   png: 'png',
   jpeg: 'jpg',
   webp: 'webp',

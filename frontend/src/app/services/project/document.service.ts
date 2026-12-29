@@ -422,6 +422,10 @@ export class DocumentService {
    * Whether a document has persisted content available locally (open
    * connection or Yjs updates in IndexedDB). Delegates to
    * LiveDocumentRegistryService; see there.
+   *
+   * To be asked before a document's database is opened to read it. Opening one
+   * that isn't there creates it, with a record of an empty document, and from
+   * then on a chapter that never reached this device would count as here.
    */
   hasLocalContent(documentId: string): Promise<boolean> {
     return this.liveDocs.hasLocalContent(documentId);
@@ -561,6 +565,7 @@ export class DocumentService {
       'DocumentService',
       `Loading Yjs doc from IndexedDB for snapshot: ${documentId}`
     );
+    if (!(await this.hasLocalContent(documentId))) return null;
 
     const ydoc = new Y.Doc();
     const provider = new IndexeddbPersistence(
@@ -793,6 +798,8 @@ export class DocumentService {
         ] ?? []
       );
     }
+    if (!(await this.hasLocalContent(documentId))) return null;
+
     const ydoc = new Y.Doc();
     const provider = new IndexeddbPersistence(
       this.localDbName(documentId),
@@ -3007,13 +3014,22 @@ export class DocumentService {
       return null;
     }
 
+    const isStored = await this.liveDocs.databaseHasContent(
+      localDocId,
+      'reject'
+    );
+
     // Create a new Yjs doc for this sync operation
     const ydoc = new Y.Doc();
     const type = ydoc.getXmlFragment('prosemirror');
 
-    // Initialize IndexedDB provider with the LOCAL document ID (may differ from server ID during migration)
-    const indexeddbProvider = new IndexeddbPersistence(localDocId, ydoc);
-    await indexeddbProvider.whenSynced;
+    // The LOCAL document ID (may differ from server ID during migration). A
+    // document that isn't on this device yet gets its database only once the
+    // server has answered (see hasLocalContent).
+    const indexeddbProvider = isStored
+      ? new IndexeddbPersistence(localDocId, ydoc)
+      : undefined;
+    await indexeddbProvider?.whenSynced;
 
     this.logger.debug(
       'DocumentService',
@@ -3030,6 +3046,7 @@ export class DocumentService {
       wsUrl,
       ydoc,
       authToken,
+      localDocId,
       indexeddbProvider,
       timeoutMs,
       confirm,
@@ -3235,6 +3252,7 @@ export class DocumentService {
       wsUrl,
       ydoc,
       authToken,
+      localDocId,
       indexeddbProvider,
       timeoutMs,
       confirm: true,
@@ -3402,6 +3420,7 @@ export class DocumentService {
       wsUrl,
       ydoc,
       authToken,
+      localDocId,
       indexeddbProvider,
       timeoutMs,
       description: `syncElementsToServer: elements ${serverDocId}`,
@@ -3483,12 +3502,15 @@ export class DocumentService {
     wsUrl: string;
     ydoc: Y.Doc;
     authToken: string;
-    indexeddbProvider: IndexeddbPersistence;
+    localDocId: string;
+    /** The open local database; without it, one is made for the answer. */
+    indexeddbProvider?: IndexeddbPersistence;
     timeoutMs: number;
     confirm?: boolean;
     description: string;
     onSynced?: () => Promise<void>;
   }): Promise<string> {
+    let { indexeddbProvider } = params;
     try {
       await this.withServerConnection(params, async provider => {
         await new Promise<void>((resolve, reject) => {
@@ -3544,7 +3566,12 @@ export class DocumentService {
       // Digest AFTER the merge, so it reflects exactly the state this device
       // now shares with the server. Callers persist it as the sync checkpoint.
       const digest = yjsStateDigest(params.ydoc);
-      await storeState(params.indexeddbProvider);
+      indexeddbProvider ??= new IndexeddbPersistence(
+        params.localDocId,
+        params.ydoc
+      );
+      await indexeddbProvider.whenSynced;
+      await storeState(indexeddbProvider);
       await params.onSynced?.();
 
       this.logger.info(
@@ -3553,7 +3580,7 @@ export class DocumentService {
       );
       return digest;
     } finally {
-      await params.indexeddbProvider.destroy();
+      await indexeddbProvider?.destroy();
       params.ydoc.destroy();
     }
   }

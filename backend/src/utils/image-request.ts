@@ -5,14 +5,17 @@
  */
 import { userRateLimiter } from '../middleware/rate-limit';
 import type { ImageModelProfile } from '../db/schema/image-model-profiles';
+import { configService } from '../services/config.service';
 import { imageAuditService } from '../services/image-audit.service';
 import { imageProfileService } from '../services/image-profile.service';
 import { logger } from '../services/logger.service';
 import type { DatabaseInstance } from '../types/context';
-import type {
-  ImageGenerateResponse,
-  ImageProviderType,
-  ImageSize,
+import {
+  type CustomImageSize,
+  type ImageGenerateResponse,
+  type ImageProviderType,
+  type ImageSize,
+  MODERATION_BLOCKED,
 } from '../types/image-generation';
 
 const imageRequestLog = logger.child('ImageRequest');
@@ -37,18 +40,37 @@ export function isUnlistedSizeAllowed(size: string): boolean {
   return width * height <= MAX_UNLISTED_PIXELS;
 }
 
+/** The sizes an administrator added for profiles without a list of their own. */
+export async function customImageSizes(db: DatabaseInstance): Promise<CustomImageSize[]> {
+  const { value } = await configService.get(db, 'AI_IMAGE_CUSTOM_SIZES');
+  if (!value) return [];
+  try {
+    return JSON.parse(value) as CustomImageSize[];
+  } catch (error) {
+    imageRequestLog.error('AI_IMAGE_CUSTOM_SIZES is not valid JSON', error);
+    return [];
+  }
+}
+
+async function isCustomSize(db: DatabaseInstance, size: string): Promise<boolean> {
+  const sizes = await customImageSizes(db);
+  return sizes.some(({ width, height }) => `${width}x${height}` === size);
+}
+
 /** The size providers fall back to when a request names none. */
 const PROVIDER_DEFAULT_SIZE = '1024x1024';
 
 /**
- * The size for a request that names none. A profile with a size list but no
- * default must not reach a provider's own default when the list leaves it out.
+ * The size for a request that names none. A profile with a size list must not
+ * reach a size that the list leaves out: neither a provider's own default, nor
+ * a default that was taken out of the list later.
  */
 function unspecifiedSize(profile: ImageModelProfile): ImageSize | undefined {
-  if (profile.defaultSize) return profile.defaultSize as ImageSize;
   const listed = profile.supportedSizes;
-  if (!listed?.length || listed.includes(PROVIDER_DEFAULT_SIZE)) return undefined;
-  return listed[0] as ImageSize;
+  const chosen = (profile.defaultSize || undefined) as ImageSize | undefined;
+  if (!listed?.length) return chosen;
+  if (chosen && listed.includes(chosen)) return chosen;
+  return listed.includes(PROVIDER_DEFAULT_SIZE) ? undefined : (listed[0] as ImageSize);
 }
 
 /** What a caller may choose about a generation. */
@@ -95,7 +117,8 @@ export async function resolveProfileSettings(
     size &&
     !profile.supportedSizes &&
     size !== profile.defaultSize &&
-    !isUnlistedSizeAllowed(size)
+    !isUnlistedSizeAllowed(size) &&
+    !(await isCustomSize(db, size))
   ) {
     return {
       error: `Size '${size}' is not allowed by this profile. Ask an administrator to list it in the profile's sizes.`,
@@ -135,6 +158,7 @@ export async function recordGenerationAudit(
     result.textContent ||
     (result.data.length > 0 && result.data.every((d) => d.textContent && !d.b64Json && !d.url))
   );
+  const reason = result.textContent || result.data[0]?.textContent;
   const outputImageUrls = result.data
     .filter((d) => d.url || d.b64Json)
     .map((d) => d.url || `data:${d.mimeType || 'image/png'};base64,[generated-image]`);
@@ -150,7 +174,7 @@ export async function recordGenerationAudit(
       // Providers honour `n`, so a request can produce several billed images.
       creditCost: profile.creditCost * Math.max(1, outputImageUrls.length),
       status: isModerated ? 'moderated' : 'success',
-      message: isModerated ? result.textContent || result.data[0]?.textContent : undefined,
+      message: isModerated ? reason?.replace(MODERATION_BLOCKED, '') : undefined,
     });
   } catch (auditError) {
     imageRequestLog.error('Failed to record image generation audit:', auditError);

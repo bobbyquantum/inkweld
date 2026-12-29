@@ -1,3 +1,4 @@
+import { inject } from '@angular/core';
 import {
   type ImageGenerateResponse,
   type ImageGenerationStatus,
@@ -6,7 +7,7 @@ import {
   PublicImageModelProfileProvider,
 } from '@inkweld/index';
 import { type Meta, type StoryObj } from '@storybook/angular-vite';
-import { expect, screen, userEvent, waitFor } from 'storybook/test';
+import { expect, screen, spyOn, userEvent, waitFor } from 'storybook/test';
 
 import {
   API_PENDING,
@@ -15,6 +16,7 @@ import {
 } from '../../../testing/stories/story-api';
 import { type StoryAppOptions } from '../../../testing/stories/story-app';
 import { dialogStory } from '../../../testing/stories/story-dialog';
+import { LocalStorageService } from '../../services/local/local-storage.service';
 import {
   ImageGenerationDialogComponent,
   type ImageGenerationDialogData,
@@ -154,12 +156,69 @@ export const CoverPrompt: Story = {
   },
 };
 
+/** Or from what is filled in about the chosen elements. */
+export const PromptFromElement: Story = {
+  ...generation({}, { selectedElementIds: ['char-elara'] }),
+  play: async () => {
+    await openPrompt();
+    await waitFor(() =>
+      expect(
+        screen.getByTestId<HTMLTextAreaElement>('image-gen-prompt-input').value
+      ).toMatch(
+        /^Elara Nightwhisper\n(.*\n)+Eye Color: Violet with silver flecks\n/
+      )
+    );
+  },
+};
+
+/** A text that somebody changed stays when they choose something else. */
+export const ChangedPrompt: Story = {
+  ...PromptFromElement,
+  play: async context => {
+    await PromptFromElement.play?.(context);
+    const prompt = await screen.findByTestId('image-gen-prompt-input');
+    await userEvent.clear(prompt);
+    await userEvent.type(prompt, 'Elara reads by candlelight');
+
+    await userEvent.click(await screen.findByTestId('image-gen-back-button'));
+    await userEvent.click(await screen.findByRole('switch', { name: /data/i }));
+    await openPrompt();
+
+    await expect(
+      await screen.findByTestId('image-gen-prompt-input')
+    ).toHaveValue('Elara reads by candlelight');
+    await expect(
+      await screen.findByText(
+        'This was written before you chose these elements.'
+      )
+    ).toBeVisible();
+  },
+};
+
+/** Not every model can use the picture of a character. */
+export const ReferenceLeftOut: Story = {
+  ...generation({}, { selectedElementIds: ['char-elara'] }),
+  play: async () => {
+    await openPrompt();
+    await userEvent.click(
+      await screen.findByTestId('image-gen-profile-select')
+    );
+    await userEvent.click(
+      await screen.findByRole('option', { name: /Photographic/ })
+    );
+    const hint = await screen.findByText(
+      "This model can't use reference images, so it only gets the text."
+    );
+    await waitFor(() => expect(hint).toBeVisible());
+  },
+};
+
 /** Some providers add settings of their own. */
-export const QualityAndStyle: Story = {
+export const Quality: Story = {
   ...generation({ 'GET /api/v1/ai/image-profiles': [PHOTOGRAPHIC] }),
   play: async () => {
     await openPrompt();
-    await expect(await screen.findByText('Vivid')).toBeInTheDocument();
+    await expect(await screen.findByText('Standard')).toBeInTheDocument();
   },
 };
 
@@ -179,9 +238,62 @@ export const Results: Story = {
   ...generation({ 'POST /api/v1/ai/image/generate': GENERATED }),
   play: async () => {
     await startGenerating();
+    await waitFor(() =>
+      expect(screen.getByTestId('image-gen-use-image-button')).toBeEnabled()
+    );
+  },
+};
+
+/** Four were asked for, and the provider made two. */
+export const FewerImages: Story = {
+  ...generation({
+    'POST /api/v1/ai/image/generate': {
+      ...GENERATED,
+      data: [
+        ...GENERATED.data.slice(0, 2),
+        {
+          index: 2,
+          textContent:
+            "MODERATION_BLOCKED: Your request was blocked by Fal.ai's content filter. Try rephrasing the prompt or using a different model.",
+        },
+        { index: 3, textContent: 'Too many requests' },
+      ],
+    },
+  }),
+  play: async () => {
+    await openPrompt();
+    await userEvent.click(
+      await screen.findByRole('combobox', { name: 'Count' })
+    );
+    await userEvent.click(
+      await screen.findByRole('option', { name: '4 images' })
+    );
+    await userEvent.click(screen.getByTestId('image-gen-generate-button'));
+    await waitFor(() =>
+      expect(screen.getByTestId('image-gen-fewer')).toHaveTextContent(
+        /2 of 4 images were made\. Your request was blocked/
+      )
+    );
+  },
+};
+
+/** The pictures are there, but this device has no room for them. */
+export const NotSaved: Story = {
+  ...generation({ 'POST /api/v1/ai/image/generate': GENERATED }, undefined, {
+    setup: () => {
+      spyOn(inject(LocalStorageService), 'saveMedia').mockRejectedValue(
+        new DOMException('Full', 'QuotaExceededError')
+      );
+    },
+  }),
+  play: async () => {
+    await startGenerating();
+    await waitFor(() =>
+      expect(screen.getByTestId('image-gen-not-saved')).toBeVisible()
+    );
     await expect(
-      await screen.findByTestId('image-gen-use-image-button')
-    ).toBeInTheDocument();
+      screen.getByTestId('image-gen-use-image-button')
+    ).toBeEnabled();
   },
 };
 
@@ -237,9 +349,15 @@ export const StatusFailed: Story = {
   }),
   play: async () => {
     await expect(
-      await screen.findByTestId('image-gen-status-failed')
+      await screen.findByTestId('retry-notice-button')
     ).toBeInTheDocument();
   },
+};
+
+/** The models to choose from could not be read. */
+export const ProfilesFailed: Story = {
+  ...StatusFailed,
+  ...generation({ 'GET /api/v1/ai/image-profiles': apiError(503) }),
 };
 
 /** No model has been added to choose: the prompt can still be written. */

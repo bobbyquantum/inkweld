@@ -191,6 +191,25 @@ describe('parseModelSchema edge cases', () => {
     expect(info.supportedSizes).toEqual(['512x1024', '1024x1024']);
   });
 
+  it('offers the sizes that a model takes by their names', () => {
+    const names = ['1024x1024', '1536x1024', '1024x1536', 'auto'];
+    const info = parseModelSchema(
+      model({
+        components: {
+          schemas: {
+            Input: { properties: { image_size: { anyOf: [{ enum: names }, { type: 'null' }] } } },
+          },
+        },
+      })
+    );
+    expect(info).toMatchObject({
+      sizeMode: 'dimensions',
+      supportsCustomResolutions: false,
+      supportedSizes: ['1024x1024', '1536x1024', '1024x1536'],
+      defaultSize: '1024x1024',
+    });
+  });
+
   it('uses default ratios for a free-form aspect_ratio string', () => {
     const info = parseModelSchema(
       model({

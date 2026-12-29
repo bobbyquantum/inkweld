@@ -399,7 +399,7 @@ describe('AI Providers Routes', () => {
         providers: Array<{
           id: string;
           hasApiKey: boolean;
-          apiKeyOptional?: boolean;
+          missing?: string[];
           hasEndpoint?: boolean;
           imageEnabled?: boolean;
         }>;
@@ -408,7 +408,7 @@ describe('AI Providers Routes', () => {
         const { json } = await adminClient.request('/api/v1/ai/providers/status');
         return ((await json()) as Status).providers.find((p) => p.id === 'comfyui');
       };
-      expect(await comfyui()).toMatchObject({ hasEndpoint: false, imageEnabled: false });
+      expect(await comfyui()).toMatchObject({ missing: ['endpoint'], imageEnabled: false });
 
       const { response } = await adminClient.request('/api/v1/ai/providers/comfyui/endpoint', {
         method: 'PUT',
@@ -419,7 +419,7 @@ describe('AI Providers Routes', () => {
       expect(response.status).toBe(200);
       expect(await comfyui()).toMatchObject({
         hasApiKey: false,
-        apiKeyOptional: true,
+        missing: [],
         hasEndpoint: true,
         imageEnabled: true,
       });

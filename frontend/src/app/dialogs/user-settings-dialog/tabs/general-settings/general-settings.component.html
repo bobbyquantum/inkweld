@@ -67,4 +67,21 @@
   <p class="settings-section-hint settings-section-hint--flush">
     {{ 'settings.generalTab.aiHint' | transloco }}
   </p>
+  @if (appsLeft().length > 0) {
+    <p class="connected-apps" data-testid="ai-connected-apps">
+      {{
+        (appsLeft().length === 1
+          ? 'settings.generalTab.aiAppLeft'
+          : 'settings.generalTab.aiAppsLeft'
+        ) | transloco: { name: appsLeft()[0], count: appsLeft().length }
+      }}
+      <button
+        mat-button
+        type="button"
+        (click)="showApps.emit()"
+        data-testid="ai-show-connected-apps">
+        {{ 'settings.generalTab.aiShowApps' | transloco }}
+      </button>
+    </p>
+  }
 </section>

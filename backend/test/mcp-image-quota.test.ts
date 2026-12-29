@@ -12,6 +12,10 @@ import { quotaService } from '../src/services/quota.service';
 import { FileStorageService } from '../src/services/file-storage.service';
 import { QuotaExceededError } from '../src/errors';
 
+/** One pixel */
+const PNG =
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+
 const grants = [
   {
     projectId: 'id-novel',
@@ -34,7 +38,7 @@ async function applyImage() {
         project: 'alice/novel',
         source: 'upload',
         target: 'none',
-        base64Data: Buffer.from('not-really-a-png').toString('base64'),
+        base64Data: PNG,
       },
       _meta: {
         [META_KEYS.protocolVersion]: MCP_PROTOCOL_VERSION,

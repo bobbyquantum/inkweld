@@ -579,6 +579,14 @@ export class DocumentElementEditorComponent
       }
     });
 
+    // "No AI" takes an open panel away, whose button would still send the text
+    effect(() => {
+      if (this.systemConfig.isAiAutoReviewEnabled()) return;
+      untracked(() => {
+        if (this.autoReviewPanelOpen()) this.toggleAutoReviewPanel();
+      });
+    });
+
     // Watch for auto-review click events from the ProseMirror plugin
     effect(() => {
       const event: AutoReviewClickEvent | null =

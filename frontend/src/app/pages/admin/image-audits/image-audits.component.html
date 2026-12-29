@@ -186,12 +186,13 @@
             {{ 'admin.imageAudits.actionsHeader' | transloco }}
           </th>
           <td mat-cell *matCellDef="let audit">
-            @if (audit.outputImageUrls && audit.outputImageUrls.length > 0) {
+            @if (outputLink(audit); as link) {
               <button
                 mat-icon-button
                 appTooltipAriaLabel
-                (click)="viewOutputImages(audit)"
-                [matTooltip]="'admin.imageAudits.viewImage' | transloco">
+                (click)="viewOutputImage(audit, link)"
+                [matTooltip]="'admin.imageAudits.viewImage' | transloco"
+                data-testid="audit-view-image">
                 <mat-icon>image</mat-icon>
               </button>
             }

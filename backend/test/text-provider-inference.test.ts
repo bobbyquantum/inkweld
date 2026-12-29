@@ -25,9 +25,11 @@ const CONFIG_KEYS: ConfigKey[] = [
   'AI_TEXT_DEFAULT_PROVIDER',
   'AI_TEXT_LINT_MODEL',
   'AI_OPENAI_API_KEY',
+  'AI_OPENAI_ENDPOINT',
   'AI_OPENROUTER_API_KEY',
   'AI_ANTHROPIC_API_KEY',
-  'AI_OPENAI_ENDPOINT',
+  'AI_TEXT_ANTHROPIC_ENABLED',
+  'AI_TEXT_ANTHROPIC_MODELS',
 ];
 
 /**
@@ -219,6 +221,39 @@ describe('Text Provider Inference', () => {
         expect(providers.calls[0].rest).toEqual({ [limit]: 4000 });
       }
     );
+
+    it('sends nothing to a provider that is switched off for texts', async () => {
+      await configService.set(db, 'AI_TEXT_DEFAULT_PROVIDER', 'anthropic');
+      await configService.set(db, 'AI_TEXT_ANTHROPIC_ENABLED', 'false');
+      expect(await offered()).toBe(false);
+
+      const { response, json } = await optimize();
+
+      expect(response.status).toBe(503);
+      expect(await json()).toEqual({ error: 'anthropic is switched off for text generation' });
+      expect(providers.calls).toEqual([]);
+    });
+
+    it('says which providers may get texts, and the models of each', async () => {
+      const model = { id: 'own-model', name: 'Own model', provider: 'anthropic', maxTokens: 1 };
+      await configService.set(db, 'AI_TEXT_ANTHROPIC_ENABLED', 'false');
+      await configService.set(db, 'AI_TEXT_ANTHROPIC_MODELS', JSON.stringify([model]));
+      await configService.set(db, 'AI_OPENROUTER_API_KEY', '');
+
+      const { json } = await client.request('/api/v1/ai/text/status');
+      const status = (await json()) as {
+        available: boolean;
+        providers: { type: string; available: boolean; enabled: boolean; models: unknown[] }[];
+      };
+
+      expect(status.available).toBe(true);
+      expect(status.providers.map((p) => [p.type, p.available, p.enabled])).toEqual([
+        ['openai', true, true],
+        ['openrouter', false, false],
+        ['anthropic', true, false],
+      ]);
+      expect(status.providers[2].models).toEqual([model]);
+    });
   });
 
   describe('with an OpenAI-compatible server of its own', () => {

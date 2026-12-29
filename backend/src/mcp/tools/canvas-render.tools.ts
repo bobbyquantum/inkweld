@@ -19,9 +19,9 @@ import { MCP_PERMISSIONS } from '../mcp-permissions';
 import { QuotaExceededError } from '../../errors';
 import { createRateWindow, rateLimitsDisabled } from '../../middleware/rate-limit';
 import type { CanvasMediaSource } from '../../services/canvas-render/images';
+import { CanvasRenderUnavailableError } from '../../services/canvas-render/rasterise';
 import {
   type CanvasRenderResult,
-  CanvasRenderUnavailableError,
   loadCanvasFontSet,
   renderCanvasToPng,
 } from '../../services/canvas-render/renderer';

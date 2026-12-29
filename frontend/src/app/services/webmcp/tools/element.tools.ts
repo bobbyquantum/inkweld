@@ -606,16 +606,24 @@ export function elementTools(
       readOnly: true,
       run: async () => {
         ctx.project();
-        const { mediaIncomplete } = await injector
-          .get(ProjectExportService)
-          .exportProject();
-        return {
-          ok: true,
-          mediaIncomplete,
-          message: mediaIncomplete
-            ? 'The archive download has started, but some media files could not be downloaded from the server and may be missing from it.'
-            : 'The archive download has started.',
-        };
+        const result = await injector.get(ProjectExportService).exportProject();
+        const message = ['The archive download has started.'];
+        if (result.missing.length > 0) {
+          message.push(
+            `It has no text of ${result.missing.join(', ')}, because it could not be loaded.`
+          );
+        }
+        if (result.mayBeOutdated) {
+          message.push(
+            'The server could not send everything, so newer changes from other devices may be missing from it.'
+          );
+        }
+        if (result.mediaIncomplete) {
+          message.push(
+            'Some media files could not be downloaded from the server and may be missing from it.'
+          );
+        }
+        return { ok: true, ...result, message: message.join(' ') };
       },
     },
   ];

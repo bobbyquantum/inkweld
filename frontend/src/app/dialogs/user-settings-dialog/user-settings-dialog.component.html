@@ -111,7 +111,8 @@
             class="tab-panel"
             [animate.enter]="getEnterAnimationClass()"
             [animate.leave]="getLeaveAnimationClass()">
-            <app-general-settings />
+            <app-general-settings
+              (showApps)="selectCategory('authorized-apps')" />
           </div>
         }
         @case ('appearance') {

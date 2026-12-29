@@ -122,7 +122,9 @@ h2[mat-dialog-title] {
   }
 }
 
-.setup-hint {
+.setup-hint,
+.prompt-kept {
+  display: block;
   margin: 4px 0 0;
   font-size: 0.875rem;
   color: var(--sys-on-surface-variant);
@@ -155,6 +157,14 @@ h2[mat-dialog-title] {
   .profile-name {
     font-weight: 500;
     color: var(--sys-on-surface);
+  }
+
+  .profile-hint {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 0.875rem;
+    color: var(--sys-on-surface-variant);
   }
 
   .hint-icon {
@@ -690,7 +700,12 @@ mat-expansion-panel {
   color: var(--sys-primary);
   margin: 0 0 12px;
 
+  &.not-saved {
+    color: var(--sys-error);
+  }
+
   mat-icon {
+    flex: none;
     font-size: 18px;
     width: 18px;
     height: 18px;

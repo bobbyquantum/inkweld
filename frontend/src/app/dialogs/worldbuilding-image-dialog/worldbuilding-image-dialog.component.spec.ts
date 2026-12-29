@@ -99,38 +99,15 @@ describe('WorldbuildingImageDialogComponent', () => {
   });
 
   describe('AI generation', () => {
-    it('should open AI generation dialog with prompt from element name', async () => {
+    it('should open the generator with the element, which describes it', async () => {
       mockDialogGateway.openImageGenerationDialog.mockResolvedValue(undefined);
 
       await component.openGenerateDialog();
 
-      expect(mockDialogGateway.openImageGenerationDialog).toHaveBeenCalledWith({
+      expect(
+        mockDialogGateway.openImageGenerationDialog
+      ).toHaveBeenCalledExactlyOnceWith({
         forCover: false,
-        prompt: 'Test Character', // Built from elementName
-        selectedElementIds: ['element-123'],
-      });
-    });
-
-    it('should build prompt from name, description, and fields', async () => {
-      mockDialogGateway.openImageGenerationDialog.mockResolvedValue(undefined);
-
-      // Set up component with description and fields
-      component.description = 'A brave warrior';
-      component.worldbuildingFields = {
-        occupation: 'Knight',
-        age: 35,
-        skills: ['Swordsmanship', 'Leadership'],
-        emptyField: '',
-        nullField: null,
-        lastModified: '2023-01-01', // Should be skipped
-      };
-
-      await component.openGenerateDialog();
-
-      expect(mockDialogGateway.openImageGenerationDialog).toHaveBeenCalledWith({
-        forCover: false,
-        prompt:
-          'Test Character. A brave warrior. occupation: Knight, age: 35, skills: Swordsmanship, Leadership',
         selectedElementIds: ['element-123'],
       });
     });

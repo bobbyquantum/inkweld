@@ -29,6 +29,12 @@ export const Default: Story = {
   decorators: [dialog.decorators ?? [], storyApp()].flat(),
 };
 
+/** On a server, where AI apps can be connected to the account. */
+export const Server: Story = {
+  ...dialog,
+  decorators: [dialog.decorators ?? [], storyApp({ mode: 'server' })].flat(),
+};
+
 /** In a browser that offers WebMCP, which a story can only pretend. */
 export const WebMcpAvailable: Story = {
   ...dialog,

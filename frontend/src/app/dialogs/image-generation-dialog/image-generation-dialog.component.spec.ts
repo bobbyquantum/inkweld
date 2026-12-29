@@ -13,10 +13,12 @@ import { AITextGenerationService } from '../../../api-client/api/ai-text-generat
 import { ImageProfilesService } from '../../../api-client/api/image-profiles.service';
 import {
   type CustomSizesResponse,
+  ImageGenerateRequestQuality,
   type ImageGenerationStatus,
   ImageProviderType,
   type PublicImageModelProfile,
   PublicImageModelProfileProvider,
+  WorldbuildingContextRole,
 } from '../../../api-client/model/models';
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
 import { type WorldbuildingElementSelection } from '../../components/worldbuilding-element-selector/worldbuilding-element-selector.component';
@@ -146,6 +148,8 @@ describe('ImageGenerationDialogComponent', () => {
     generationService = {
       startGeneration: vi.fn().mockReturnValue('job-123'),
       getJob: vi.fn().mockReturnValue(null),
+      release: vi.fn(),
+      removeJob: vi.fn(),
       jobs: signal<GenerationJob[]>([]),
       activeJobs: signal<GenerationJob[]>([]),
     } as unknown as MockedObject<ImageGenerationService>;
@@ -164,12 +168,18 @@ describe('ImageGenerationDialogComponent', () => {
       open: vi.fn(),
     } as unknown as MockedObject<MatSnackBar>;
 
+    await createDialog(mockDialogData);
+  });
+
+  /** The dialog as a caller opens it with `data`. */
+  async function createDialog(data: ImageGenerationDialogData): Promise<void> {
+    TestBed.resetTestingModule();
     await TestBed.configureTestingModule({
       imports: [translocoTestProvider(), ImageGenerationDialogComponent],
       providers: [
         provideZonelessChangeDetection(),
         { provide: MatDialogRef, useValue: dialogRef },
-        { provide: MAT_DIALOG_DATA, useValue: mockDialogData },
+        { provide: MAT_DIALOG_DATA, useValue: data },
         { provide: AIImageGenerationService, useValue: aiImageService },
         { provide: ImageProfilesService, useValue: imageProfilesService },
         { provide: ImageGenerationService, useValue: generationService },
@@ -195,7 +205,7 @@ describe('ImageGenerationDialogComponent', () => {
 
     fixture = TestBed.createComponent(ImageGenerationDialogComponent);
     component = fixture.componentInstance;
-  });
+  }
 
   afterEach(() => {
     vi.restoreAllMocks();
@@ -234,6 +244,37 @@ describe('ImageGenerationDialogComponent', () => {
     expect(imageProfilesService.listImageProfiles).toHaveBeenCalled();
     expect(component.profiles()).toHaveLength(2);
   });
+
+  it.each([
+    [
+      'status',
+      () => aiImageService.getImageGenerationStatus as ReturnType<typeof vi.fn>,
+    ],
+    [
+      'profiles',
+      () => imageProfilesService.listImageProfiles as ReturnType<typeof vi.fn>,
+    ],
+  ])(
+    'should offer to try again when the %s could not be loaded',
+    async (_, request) => {
+      const window = fixture.nativeElement as HTMLElement;
+      request().mockReturnValueOnce(throwError(() => new Error('down')));
+      fixture.detectChanges();
+      await flushPromises();
+      fixture.detectChanges();
+      // And not "disabled" or "no profiles", which sends people to the admin
+      expect(window.querySelector('.disabled-notice')).toBeNull();
+
+      window
+        .querySelector<HTMLElement>('[data-testid="retry-notice-button"]')
+        ?.click();
+      await flushPromises();
+      fixture.detectChanges();
+
+      expect(window.querySelector('app-retry-notice')).toBeNull();
+      expect(component.profiles()).toHaveLength(2);
+    }
+  );
 
   it('should include image-to-image profiles (supportsImageInput=true) since they also support text-to-image', async () => {
     // Add an image-to-image profile to the mock data
@@ -281,7 +322,7 @@ describe('ImageGenerationDialogComponent', () => {
     });
 
     it('should not call generate when prompt is empty', () => {
-      component.prompt.set('');
+      component.setPrompt('');
       component.generate();
 
       // Should not call startGeneration when validation fails
@@ -294,6 +335,15 @@ describe('ImageGenerationDialogComponent', () => {
 
       // Should not call startGeneration when validation fails
       expect(generationService.startGeneration).not.toHaveBeenCalled();
+    });
+
+    it('should not ask OpenAI for a style, which its models do not have', () => {
+      component.onProfileChange(mockProfiles[1]);
+      component.generate();
+
+      const [, request] = generationService.startGeneration.mock.calls[0];
+      expect(request).toHaveProperty('quality');
+      expect(request).not.toHaveProperty('style');
     });
 
     it('should start generation and switch to generating stage', () => {
@@ -351,6 +401,30 @@ describe('ImageGenerationDialogComponent', () => {
       component.generate();
     });
 
+    it('should say when fewer images came than were asked for', () => {
+      const notice = () => {
+        fixture.detectChanges();
+        const page = fixture.nativeElement as HTMLElement;
+        return page.querySelector('[data-testid="image-gen-fewer"]');
+      };
+      expect(notice()).toBeNull();
+
+      const { images, request, response } = mockCompletedJob;
+      generationService.getJob.mockReturnValue({
+        ...mockCompletedJob,
+        request: { ...request, n: 4 },
+        response: {
+          ...response!,
+          data: [...images, { textContent: 'Too many requests', index: 2 }],
+        },
+      });
+      component.currentJobId.set('job-124');
+
+      expect(notice()?.textContent).toContain(
+        '2 of 4 images were made. Too many requests'
+      );
+    });
+
     it('should get selected image', () => {
       const image = component.getSelectedImage();
       expect(image?.b64Json).toBe('base64data1');
@@ -385,10 +459,10 @@ describe('ImageGenerationDialogComponent', () => {
       });
     });
 
-    it('omits mediaId when the saved media ids are not index-aligned', async () => {
+    it('names no media item for an image that could not be stored', async () => {
       generationService.getJob.mockReturnValue({
         ...mockCompletedJob,
-        savedMediaIds: [],
+        savedMediaIds: [null, 'media-2'],
       });
 
       await component.saveAndClose();
@@ -398,6 +472,55 @@ describe('ImageGenerationDialogComponent', () => {
         imageData: 'data:image/png;base64,base64data1',
         response: mockCompletedJob.response,
       });
+    });
+
+    it.each([
+      [['media-1', 'media-2'], 'Images automatically saved'],
+      [['media-1', null], "Couldn't save to the Media Library"],
+    ])('should say what the library has: %s', (savedMediaIds, notice) => {
+      generationService.getJob.mockReturnValue({
+        ...mockCompletedJob,
+        savedMediaIds,
+      });
+      component.currentJobId.set('job-124');
+      fixture.detectChanges();
+
+      expect(
+        (fixture.nativeElement as HTMLElement).querySelector(
+          '.auto-saved-notice'
+        )?.textContent
+      ).toContain(notice);
+    });
+
+    it('should let go of the images when the dialog is gone', () => {
+      fixture.destroy();
+
+      expect(generationService.release).toHaveBeenCalledExactlyOnceWith(
+        'job-123'
+      );
+    });
+
+    it('should let go of the images on the way back', () => {
+      component.goBack();
+
+      expect(generationService.release).toHaveBeenCalledExactlyOnceWith(
+        'job-123'
+      );
+      expect(generationService.removeJob).not.toHaveBeenCalled();
+    });
+
+    it('should forget a failed job on the way back', () => {
+      generationService.getJob.mockReturnValue({
+        ...mockCompletedJob,
+        status: 'failed',
+        images: [],
+      });
+
+      component.goBack();
+
+      expect(generationService.removeJob).toHaveBeenCalledExactlyOnceWith(
+        'job-123'
+      );
     });
 
     it('should close dialog without saving when cancel is called', () => {
@@ -437,16 +560,15 @@ describe('ImageGenerationDialogComponent', () => {
     });
 
     it('refuses to close claiming success when no image data can be resolved', async () => {
-      // Misaligned savedMediaIds (a save failed, compacting the array) must
-      // not be trusted by index; with the fetch fallback also failing there
-      // is no usable payload — the dialog must NOT close with saved: true.
+      // Neither the library nor the address has the image, so the dialog must
+      // NOT close with saved: true.
       const urlJob: GenerationJob = {
         ...mockCompletedJob,
         images: [
           { url: 'https://cdn.example.com/a.png', index: 0 },
           { url: 'https://cdn.example.com/b.png', index: 1 },
         ],
-        savedMediaIds: ['only-one-saved'],
+        savedMediaIds: [null, 'media-2'],
       };
       generationService.getJob.mockReturnValue(urlJob);
       const localStorageService = TestBed.inject(LocalStorageService);
@@ -498,7 +620,7 @@ describe('ImageGenerationDialogComponent', () => {
       imageProfilesService.listImageProfiles.mockReturnValue(
         of(profiles) as never
       );
-      component.prompt.set('');
+      component.setPrompt('');
       fixture.detectChanges();
       await flushPromises();
       fixture.detectChanges();
@@ -553,7 +675,7 @@ describe('ImageGenerationDialogComponent', () => {
       expect(component.prompt()).toContain('Mira');
       expect(component.prompt()).not.toContain('Elara');
 
-      component.prompt.set('Mira on a cliff');
+      component.setPrompt('Mira on a cliff');
       component.goToSelectStage();
       select('Elara');
       component.goToPromptStage();
@@ -565,7 +687,7 @@ describe('ImageGenerationDialogComponent', () => {
       optimizeImagePrompt.mockReturnValue(
         of({ optimizedPrompt: 'Portrait, silver hair, dusk' })
       );
-      component.prompt.set('Elara, silver hair');
+      component.setPrompt('Elara, silver hair');
       component.goToPromptStage();
       fixture.detectChanges();
 
@@ -578,9 +700,9 @@ describe('ImageGenerationDialogComponent', () => {
       });
       expect(component.prompt()).toBe('Portrait, silver hair, dusk');
 
-      byTestId<HTMLButtonElement>('image-gen-undo-improve-button')!.click();
+      byTestId<HTMLButtonElement>('image-gen-undo-button')!.click();
       expect(component.prompt()).toBe('Elara, silver hair');
-      expect(component.canUndoImprovement()).toBe(false);
+      expect(component.canUndo()).toBe(false);
     });
 
     it('is not offered for improvement without a text model', async () => {
@@ -645,6 +767,22 @@ describe('ImageGenerationDialogComponent', () => {
       expect(byTestId('image-gen-no-text-ai')).toBeNull();
     });
 
+    it('keeps the prompt when the server does not answer on the way back', async () => {
+      await open([]);
+      component.setPrompt('A tower by the sea');
+      component.goToPromptStage();
+      component.onSetupOpened();
+      imageProfilesService.listImageProfiles.mockReturnValueOnce(
+        throwError(() => new Error('down'))
+      );
+
+      window.dispatchEvent(new Event('focus'));
+      await flushPromises();
+      fixture.detectChanges();
+
+      expect(byTestId('image-gen-prompt-input')).toBeTruthy();
+    });
+
     it('does not reload when the settings were not opened', async () => {
       await open([]);
       window.dispatchEvent(new Event('focus'));
@@ -671,7 +809,7 @@ describe('ImageGenerationDialogComponent', () => {
 
     it("shows the server's reason when improving fails", async () => {
       await open();
-      component.prompt.set('Elara');
+      component.setPrompt('Elara');
       optimizeImagePrompt.mockReturnValueOnce(
         throwError(
           () =>
@@ -697,7 +835,7 @@ describe('ImageGenerationDialogComponent', () => {
 
     it('is not sent when it is longer than the server takes', async () => {
       await open();
-      component.prompt.set('a'.repeat(10_001));
+      component.setPrompt('a'.repeat(10_001));
       await component.improvePrompt();
       expect(optimizeImagePrompt).not.toHaveBeenCalled();
       expect(component.error()).toContain('too long');
@@ -707,9 +845,9 @@ describe('ImageGenerationDialogComponent', () => {
       await open();
       const answer = new Subject<{ optimizedPrompt: string }>();
       optimizeImagePrompt.mockReturnValue(answer);
-      component.prompt.set('Elara');
+      component.setPrompt('Elara');
       const improving = component.improvePrompt();
-      component.prompt.set('Mira');
+      component.setPrompt('Mira');
       answer.next({ optimizedPrompt: 'Elara at dusk' });
       answer.complete();
       await improving;
@@ -740,7 +878,7 @@ describe('ImageGenerationDialogComponent', () => {
       };
       await open();
       component.onProfileChange(profile);
-      component.prompt.set('Elara');
+      component.setPrompt('Elara');
       component.negativePrompt.set('blurry');
       component.generate();
       expect(generationService.startGeneration).toHaveBeenCalledWith(
@@ -753,44 +891,34 @@ describe('ImageGenerationDialogComponent', () => {
 
   describe('forCover mode', () => {
     beforeEach(async () => {
-      TestBed.resetTestingModule();
-      await TestBed.configureTestingModule({
-        imports: [translocoTestProvider(), ImageGenerationDialogComponent],
-        providers: [
-          provideZonelessChangeDetection(),
-          { provide: MatDialogRef, useValue: dialogRef },
-          { provide: MAT_DIALOG_DATA, useValue: { forCover: true } },
-          { provide: AIImageGenerationService, useValue: aiImageService },
-          { provide: ImageGenerationService, useValue: generationService },
-          { provide: ImageProfilesService, useValue: imageProfilesService },
-          { provide: ProjectStateService, useValue: projectState },
-          { provide: WorldbuildingService, useValue: worldbuildingService },
-          { provide: MatSnackBar, useValue: snackBar },
-          { provide: Clipboard, useValue: { copy } },
-          provideRouter([]),
-          { provide: UnifiedUserService, useValue: { currentUser } },
-          {
-            provide: AITextGenerationService,
-            useValue: { optimizeImagePrompt },
-          },
-          {
-            provide: SystemConfigService,
-            useValue: {
-              isAiImagePromptEnabled: canImprove,
-              refreshSystemFeatures,
-            },
-          },
-        ],
-      }).compileComponents();
-
-      fixture = TestBed.createComponent(ImageGenerationDialogComponent);
-      component = fixture.componentInstance;
+      await createDialog({ forCover: true });
       fixture.detectChanges();
     });
 
     it('should use portrait size for cover generation', () => {
       expect(component.selectedSize()).toBe('768x1344');
     });
+
+    it.each([
+      ['1024x1536', ['1024x1024', '1536x1024', '1024x1536', 'auto']],
+      ['2:3@1K', ['1:1@1K', '16:9@1K', '9:16@1K', '2:3@1K', '2:3@4K']],
+      ['1024x1024', ['1536x1024', '1024x1024']],
+      ['auto', ['auto']],
+    ])(
+      'should take %s where the profile has no such size',
+      async (upright, supportedSizes) => {
+        await flushPromises();
+
+        component.onProfileChange({
+          ...mockProfiles[1],
+          supportedSizes,
+          defaultSize: supportedSizes[0],
+        });
+        fixture.detectChanges();
+
+        expect(component.selectedSize()).toBe(upright);
+      }
+    );
 
     it('should auto-generate cover prompt from project info', () => {
       const prompt = component.prompt();
@@ -897,6 +1025,22 @@ describe('ImageGenerationDialogComponent', () => {
   });
 
   describe('custom sizes', () => {
+    const profileWithoutSizes: PublicImageModelProfile = {
+      id: 'covers',
+      name: 'Covers',
+      description: null,
+      provider: PublicImageModelProfileProvider.Openai,
+      modelId: 'gpt-image-2.6-flare',
+      supportsImageInput: true,
+      supportsCustomResolutions: false,
+      supportedSizes: null,
+      defaultSize: null,
+      enabled: true,
+      sortOrder: 0,
+      usesAspectRatioOnly: false,
+      creditCost: 1,
+    };
+
     beforeEach(async () => {
       fixture.detectChanges();
       await flushPromises();
@@ -914,7 +1058,37 @@ describe('ImageGenerationDialogComponent', () => {
       expect(options.every(o => !o.isCustom)).toBe(true);
     });
 
+    it('offers custom sizes only where the server accepts them', () => {
+      component.customSizes.set([
+        { id: 'banner', name: 'Banner', width: 1920, height: 640 },
+        { id: 'poster', name: 'Poster', width: 1600, height: 2400 },
+      ]);
+
+      component.selectedProfile.set({
+        ...profileWithoutSizes,
+        supportedSizes: ['1024x1536', '1600x2400'],
+      });
+      expect(component.sizeOptions()).toEqual([
+        { value: '1024x1536', label: '1024×1536', megapixels: '1.57' },
+        {
+          value: '1600x2400',
+          label: '1600×2400 (Poster)',
+          megapixels: '3.84',
+          isCustom: true,
+        },
+      ]);
+
+      component.selectedProfile.set(profileWithoutSizes);
+      expect(
+        component
+          .sizeOptions()
+          .filter(o => o.isCustom)
+          .map(o => o.label)
+      ).toEqual(['1920×640 (Banner)', '1600×2400 (Poster)']);
+    });
+
     it('should merge custom sizes with default sizes', () => {
+      component.selectedProfile.set(profileWithoutSizes);
       component.customSizes.set([
         { id: 'custom-1', name: 'My Custom Size', width: 1234, height: 5678 },
       ]);
@@ -926,6 +1100,7 @@ describe('ImageGenerationDialogComponent', () => {
     });
 
     it('should filter out duplicate custom sizes that match defaults', () => {
+      component.selectedProfile.set(profileWithoutSizes);
       // 1024x1024 is a default size
       component.customSizes.set([
         {
@@ -943,6 +1118,7 @@ describe('ImageGenerationDialogComponent', () => {
     });
 
     it('should get size label for custom size', () => {
+      component.selectedProfile.set(profileWithoutSizes);
       component.customSizes.set([
         {
           id: 'custom-test',
@@ -979,6 +1155,44 @@ describe('ImageGenerationDialogComponent', () => {
       expect(options).toHaveLength(2);
       expect(options.map(o => o.value)).toContain('1024x1024');
       expect(options.map(o => o.value)).toContain('1920x1080');
+    });
+
+    it('should let the model choose the size when the profile allows it', () => {
+      component.selectedProfile.set({
+        id: 'openai-profile',
+        name: 'Quick sketches',
+        description: null,
+        provider: PublicImageModelProfileProvider.Openai,
+        modelId: 'gpt-image-2.6-flare',
+        supportsImageInput: true,
+        supportsCustomResolutions: false,
+        // The last one can't be read, neither here nor by the server
+        supportedSizes: ['1024x1024', '1024x1536', 'auto', 'square'],
+        defaultSize: 'auto',
+        enabled: true,
+        sortOrder: 0,
+        usesAspectRatioOnly: false,
+        creditCost: 1,
+      });
+      fixture.detectChanges();
+
+      expect(component.sizeOptions()).toEqual([
+        {
+          value: '1024x1024',
+          label: '1024×1024 (1:1 Square)',
+          megapixels: '1.05',
+        },
+        { value: '1024x1536', label: '1024×1536', megapixels: '1.57' },
+        {
+          value: 'auto',
+          label: 'Automatic (the model chooses)',
+          megapixels: '-',
+        },
+      ]);
+      component.selectedSize.set('auto');
+      expect(component.getSelectedSizeLabel()).toBe(
+        'Automatic (the model chooses)'
+      );
     });
 
     it('should handle aspect ratio format sizes (e.g., 16:9@4K)', () => {
@@ -1138,12 +1352,12 @@ describe('ImageGenerationDialogComponent', () => {
           includeData: true,
           hasImage: true,
           description: 'A brave hero',
-          data: { occupation: 'Knight' },
+          data: { Occupation: 'Knight' },
         },
       ];
 
       component.onWorldbuildingSelectionChange({ elements: mockSelection });
-      component.prompt.set('Test prompt');
+      component.setPrompt('Test prompt');
 
       component.generate();
 
@@ -1154,7 +1368,8 @@ describe('ImageGenerationDialogComponent', () => {
             expect.objectContaining({
               elementId: 'el-1',
               name: 'Hero',
-              type: 'character',
+              type: 'Character',
+              data: { description: 'A brave hero', Occupation: 'Knight' },
             }),
           ],
         }),
@@ -1163,7 +1378,7 @@ describe('ImageGenerationDialogComponent', () => {
     });
 
     it('should not include worldbuilding context when no elements selected', () => {
-      component.prompt.set('Test prompt');
+      component.setPrompt('Test prompt');
       component.generate();
 
       expect(generationService.startGeneration).toHaveBeenCalledWith(
@@ -1484,51 +1699,374 @@ describe('ImageGenerationDialogComponent', () => {
     });
   });
 
-  describe('cleanup', () => {
-    it('should handle destroy gracefully', async () => {
+  it('should have nothing to let go of when no image was asked for', () => {
+    fixture.detectChanges();
+
+    fixture.destroy();
+
+    expect(generationService.release).not.toHaveBeenCalled();
+  });
+
+  describe('trying a failed job again', () => {
+    const failed: GenerationJob = {
+      id: 'job-1',
+      projectKey: 'testuser/test-project',
+      request: {
+        prompt: 'A harbour in fog',
+        profileId: 'profile-2',
+        size: '1024x1536',
+        n: 4,
+        quality: ImageGenerateRequestQuality.Hd,
+        negativePrompt: 'people',
+      },
+      status: 'failed',
+      message: 'Generation failed',
+      error: 'No credit left',
+      images: [],
+      createdAt: new Date(),
+      savedMediaIds: [],
+    };
+
+    beforeEach(async () => {
+      imageProfilesService.listImageProfiles.mockReturnValue(
+        of(
+          ['profile-1', 'profile-2'].map(id => ({
+            ...mockProfiles[0],
+            id,
+            supportedSizes: ['1024x1024', '1024x1536'],
+          }))
+        ) as never
+      );
+      await createDialog({ retryOf: failed });
       fixture.detectChanges();
       await flushPromises();
+      fixture.detectChanges();
+    });
 
-      // Set up provider and model for generation
-      component.selectedProvider.set(ImageProviderType.Openrouter);
-      component.selectedModel.set('model-1');
+    it('should start with what was asked for', () => {
+      expect(component.prompt()).toBe('A harbour in fog');
+      expect(component.selectedProfile()?.id).toBe('profile-2');
+      expect(component.selectedSize()).toBe('1024x1536');
+      expect(component.imageCount()).toBe(4);
+      expect(component.quality()).toBe('hd');
+      expect(component.negativePrompt()).toBe('people');
+    });
 
-      generationService.getJob.mockReturnValue({
-        id: 'job-123',
-        projectKey: 'test',
-        request: {
-          prompt: 'test',
-          profileId: 'profile-1',
-          size: '1024x1024',
-        },
-        status: 'generating',
-        message: 'Generating...',
-        images: [],
-        createdAt: new Date(),
-        savedMediaIds: [],
+    it('should not send an image that was switched off', async () => {
+      const element = (elementId: string, role: WorldbuildingContextRole) => ({
+        elementId,
+        name: elementId,
+        type: 'Character',
+        role,
+        data: {},
       });
+      await createDialog({
+        retryOf: {
+          ...failed,
+          request: {
+            ...failed.request,
+            worldbuildingContext: [
+              element('ada', WorldbuildingContextRole.Reference),
+              element('ben', WorldbuildingContextRole.Subject),
+            ],
+          },
+        },
+      });
+
+      expect(component.withoutReferenceIds).toEqual(['ben']);
+    });
+
+    it('should keep the failed one until images are asked for again', () => {
+      expect(generationService.removeJob).not.toHaveBeenCalled();
 
       component.generate();
 
-      // Verify generation started
-      expect(generationService.startGeneration).toHaveBeenCalled();
-      expect(component.stage()).toBe('generating');
-
-      expect(component['pollInterval']).not.toBeNull();
-      component.ngOnDestroy();
-      expect(component['pollInterval']).toBeNull();
+      expect(generationService.startGeneration).toHaveBeenCalledOnce();
+      expect(generationService.removeJob).toHaveBeenCalledExactlyOnceWith(
+        'job-1'
+      );
     });
   });
 
-  describe('autoPrompt', () => {
+  describe('the prompt for the chosen elements', () => {
+    function element(
+      name: string,
+      data: Record<string, string | true> = {}
+    ): WorldbuildingElementSelection {
+      return {
+        id: name,
+        name,
+        type: 'WORLDBUILDING',
+        schemaId: 'character-v1',
+        typeLabel: 'Character',
+        hasImage: false,
+        data,
+        includeReference: false,
+        includeDescription: true,
+        includeData: true,
+      };
+    }
+
+    const ada = element('Ada', { Hair: 'red' });
+    const ben = element('Ben', { Hair: 'black' });
+
+    const choose = (...elements: WorldbuildingElementSelection[]) =>
+      component.onWorldbuildingSelectionChange({ elements });
+
+    const find = (testId: string) =>
+      (fixture.nativeElement as HTMLElement).querySelector<HTMLElement>(
+        `[data-testid="${testId}"]`
+      );
+
+    beforeEach(async () => {
+      await createDialog({});
+      fixture.detectChanges();
+      await flushPromises();
+      fixture.detectChanges();
+    });
+
+    it('should have a line for each fact', () => {
+      choose({
+        ...element('Ada', { 'Full Name': 'Ada', Hair: 'red', Retired: true }),
+        description: 'A sailor from Port Vane.',
+      });
+
+      expect(component.prompt()).toBe(
+        'Ada\nA sailor from Port Vane.\nHair: red\nRetired'
+      );
+    });
+
+    it('should leave out what is switched off', () => {
+      choose({
+        ...ada,
+        description: 'A sailor from Port Vane.',
+        includeDescription: false,
+        includeData: false,
+      });
+
+      expect(component.prompt()).toBe('Ada');
+    });
+
+    it('should describe the one that is chosen now, not the one before', () => {
+      choose(ada);
+      component.goToPromptStage();
+      component.generate();
+      component.goBack();
+      component.goToSelectStage();
+
+      choose(ben);
+      component.onStepChange({ selectedIndex: 1 });
+
+      expect(component.stage()).toBe('edit-prompt');
+      expect(component.prompt()).toBe('Ben\nHair: black');
+      expect(component.canFillIn()).toBe(false);
+    });
+
+    it('should describe them all', () => {
+      choose(ada, ben);
+
+      expect(component.prompt()).toBe(
+        'Create a scene combining the following elements:\n\nAda\nHair: red\n\nBen\nHair: black'
+      );
+    });
+
+    it('should keep a text that a person changed, and offer to fill it in again', () => {
+      choose(ada);
+      component.setPrompt('Ada in the rain');
+      fixture.detectChanges();
+      expect(find('image-gen-prompt-kept')).toBeNull();
+
+      choose(ben);
+      fixture.detectChanges();
+      expect(component.prompt()).toBe('Ada in the rain');
+      expect(find('image-gen-prompt-kept')?.textContent).toBe(
+        'This was written before you chose these elements.'
+      );
+
+      find('image-gen-fill-in-button')?.click();
+      fixture.detectChanges();
+      expect(component.prompt()).toBe('Ben\nHair: black');
+      expect(find('image-gen-prompt-kept')).toBeNull();
+      expect(find('image-gen-fill-in-button')).toBeNull();
+
+      find('image-gen-undo-button')?.click();
+      fixture.detectChanges();
+      expect(component.prompt()).toBe('Ada in the rain');
+      expect(find('image-gen-undo-button')).toBeNull();
+    });
+
+    it('should bring back what a person wrote after yet another choice', () => {
+      choose(ada);
+      component.setPrompt('Ada in the rain');
+      component.fillInPrompt();
+      choose(ben);
+      expect(component.prompt()).toBe('Ben\nHair: black');
+
+      component.undo();
+      expect(component.prompt()).toBe('Ada in the rain');
+      expect(component.isAboutFormerChoice()).toBe(true);
+    });
+
+    it('should undo an improvement with a text for the present choice', async () => {
+      optimizeImagePrompt.mockReturnValue(
+        of({ optimizedPrompt: 'Portrait, red hair, dusk' })
+      );
+      choose(ada);
+      await component.improvePrompt();
+      fixture.detectChanges();
+      expect(component.prompt()).toBe('Portrait, red hair, dusk');
+      expect(find('image-gen-fill-in-button')).toBeNull();
+
+      choose(ben);
+      fixture.detectChanges();
+      expect(component.prompt()).toBe('Portrait, red hair, dusk');
+      expect(find('image-gen-prompt-kept')).not.toBeNull();
+      expect(find('image-gen-fill-in-button')).not.toBeNull();
+
+      find('image-gen-undo-button')?.click();
+      expect(component.prompt()).toBe('Ben\nHair: black');
+    });
+
+    it('should offer no undo once a person has changed the text', () => {
+      choose(ada);
+      component.setPrompt('Ada in the rain');
+      component.fillInPrompt();
+      component.setPrompt('Ada in the snow');
+
+      expect(component.canUndo()).toBe(false);
+      component.undo();
+      expect(component.prompt()).toBe('Ada in the snow');
+    });
+
+    it('should fill in a prompt that a person has emptied', () => {
+      choose(ada);
+      component.goToPromptStage();
+      component.setPrompt(' ');
+      component.goToSelectStage();
+      component.goToPromptStage();
+
+      expect(component.prompt()).toBe('Ada\nHair: red');
+
+      component.setPrompt('');
+      component.fillInPrompt();
+      expect(component.prompt()).toBe('Ada\nHair: red');
+      expect(component.canUndo()).toBe(false);
+    });
+
+    it('should follow a new choice after a failed job about another one', async () => {
+      await createDialog({
+        retryOf: { request: { prompt: 'Ada\nHair: red' } } as GenerationJob,
+      });
+      choose(ada);
+      expect(component.canFillIn()).toBe(false);
+
+      choose(ben);
+
+      expect(component.prompt()).toBe('Ben\nHair: black');
+    });
+
+    it('should not take the place of a text that the dialog was opened with', async () => {
+      await createDialog({ prompt: 'A harbour in fog' });
+      choose(ada);
+
+      expect(component.prompt()).toBe('A harbour in fog');
+      expect(component.canFillIn()).toBe(true);
+      expect(component.isAboutFormerChoice()).toBe(false);
+    });
+
+    describe('what the server tells the model beside it', () => {
+      const facts = () => {
+        component.generate();
+        return generationService.startGeneration.mock.lastCall?.[1].worldbuildingContext?.map(
+          ({ data }) => data
+        );
+      };
+
+      it('should be nothing that the prompt was filled in with', () => {
+        choose({ ...ada, description: 'A sailor from Port Vane.' }, ben);
+
+        expect(facts()).toEqual([{}, {}]);
+      });
+
+      it('should not be a line that a person took out', () => {
+        choose({ ...ada, description: 'A sailor from Port Vane.' });
+        component.setPrompt('Ada, at sea\nA sailor from Port Vane.');
+
+        expect(facts()).toEqual([{}]);
+      });
+
+      it('should be what a text of their own leaves out', () => {
+        choose(ada, ben);
+        component.setPrompt('Ada in the rain\n\nBen\nHair: grey');
+
+        expect(facts()).toEqual([{ Hair: 'red' }, {}]);
+      });
+    });
+
+    it('should add them to the text for a cover', async () => {
+      await createDialog({ forCover: true });
+      const cover = component.prompt();
+      expect(cover).toMatch(/"Test Project"\..+\nA test project$/);
+
+      choose(ada);
+      expect(component.prompt()).toBe(`${cover}\n\nAda\nHair: red`);
+
+      choose();
+      expect(component.prompt()).toBe(cover);
+    });
+
+    it('should cut long texts to what the server accepts, and keep the short ones', () => {
+      const notes = 'She went to sea. '.repeat(600);
+      choose(
+        element('Ada', { Hair: 'red', Notes: notes }),
+        element('Ben', { Notes: notes, Hair: 'black' })
+      );
+
+      const prompt = component.prompt();
+      expect(prompt.length).toBeLessThanOrEqual(16_000);
+      expect(prompt.length).toBeGreaterThan(15_900);
+      expect(prompt).toMatch(/Ada\nHair: red\nNotes: She went .+…\n\nBen\n/);
+      expect(prompt).toMatch(/Notes: She went .+…\nHair: black$/);
+      expect(find('image-gen-prompt-input')?.getAttribute('maxlength')).toBe(
+        '16000'
+      );
+    });
+  });
+
+  describe('double clicks', () => {
+    const click = (testId: string, detail: number) =>
+      (fixture.nativeElement as HTMLElement)
+        .querySelector(`[data-testid="${testId}"]`)
+        ?.dispatchEvent(new MouseEvent('click', { bubbles: true, detail }));
+
     beforeEach(async () => {
       fixture.detectChanges();
       await flushPromises();
+      fixture.detectChanges();
     });
 
-    it('should return initial prompt when no elements selected', () => {
-      const prompt = component.autoPrompt();
-      expect(prompt).toBe('A beautiful sunset over mountains');
+    it('should not generate with the second click on Next', () => {
+      click('image-gen-next-button', 1);
+      fixture.detectChanges();
+      click('image-gen-generate-button', 2);
+      expect(generationService.startGeneration).not.toHaveBeenCalled();
+
+      click('image-gen-generate-button', 1);
+      expect(generationService.startGeneration).toHaveBeenCalledTimes(1);
+    });
+
+    it('should not have the button that closes the dialog in the place of Generate', () => {
+      component.generate();
+      fixture.detectChanges();
+
+      const buttons = (
+        fixture.nativeElement as HTMLElement
+      ).querySelectorAll<HTMLButtonElement>(
+        '[data-testid="image-gen-dialog-actions"] button'
+      );
+      const last = [...buttons].at(-1);
+      expect(last?.dataset['testid']).toBe('image-gen-use-image-button');
+      expect(last?.disabled).toBe(true);
     });
   });
 
@@ -1547,22 +2085,23 @@ describe('ImageGenerationDialogComponent', () => {
     });
   });
 
+  const hero = {
+    id: 'hero',
+    name: 'Hero',
+    type: 'WORLDBUILDING',
+    schemaId: 'character-v1',
+    typeLabel: 'Character',
+    hasImage: true,
+    imageUrl: 'media://img-hero.png',
+    includeReference: true,
+    includeDescription: false,
+    includeData: false,
+  };
+
   it('should preview reference pictures from their resolved address', async () => {
     const resolve = vi
       .spyOn(TestBed.inject(AppearanceService), 'resolveImageReference')
       .mockResolvedValue('blob:hero');
-    const hero = {
-      id: 'hero',
-      name: 'Hero',
-      type: 'WORLDBUILDING',
-      schemaId: 'character-v1',
-      typeLabel: 'Character',
-      hasImage: true,
-      imageUrl: 'media://img-hero.png',
-      includeReference: true,
-      includeDescription: false,
-      includeData: false,
-    };
 
     component.onWorldbuildingSelectionChange({ elements: [hero] });
     await flushPromises();
@@ -1576,6 +2115,75 @@ describe('ImageGenerationDialogComponent', () => {
       'media://img-hero.png',
       'testuser',
       'test-project'
+    );
+  });
+
+  describe('models that take no reference images', () => {
+    const query = (selector: string) =>
+      (fixture.nativeElement as HTMLElement).querySelector(selector);
+    const hint = () =>
+      query('[data-testid="image-gen-profile-hint"]')?.textContent.trim();
+
+    async function open(...supportsImageInput: boolean[]): Promise<void> {
+      imageProfilesService.listImageProfiles.mockReturnValue(
+        of(
+          supportsImageInput.map((supports, index) => ({
+            ...mockProfiles[0],
+            id: `profile-${index}`,
+            supportsImageInput: supports,
+          }))
+        ) as never
+      );
+      await createDialog({});
+      vi.spyOn(
+        TestBed.inject(AppearanceService),
+        'resolveImageReference'
+      ).mockResolvedValue('blob:hero');
+      fixture.detectChanges();
+      await flushPromises();
+      component.onWorldbuildingSelectionChange({ elements: [hero] });
+      component.goToPromptStage();
+      await flushPromises();
+      fixture.detectChanges();
+    }
+
+    it('should be told apart from those that do', async () => {
+      await open(false, true);
+
+      expect(component.canUseReferences()).toBe(true);
+      expect(hint()).toMatch(
+        /This model can't use reference images, so it only gets the text\.$/
+      );
+      expect(query('.image-preview-trigger')).toBeNull();
+
+      component.onProfileChange(component.profiles()[1]);
+      fixture.detectChanges();
+
+      expect(hint()).toMatch(/Can use reference images$/);
+      expect(query('.image-preview-trigger')).not.toBeNull();
+    });
+
+    it('should not be mentioned when there is no image to send', async () => {
+      await open(false, true);
+
+      component.onWorldbuildingSelectionChange({
+        elements: [{ ...hero, includeReference: false }],
+      });
+      fixture.detectChanges();
+
+      expect(hint()).toBe('');
+    });
+
+    it.each([true, false])(
+      'should be told apart when there is only one model: %s',
+      async supports => {
+        await open(supports);
+
+        expect(component.canUseReferences()).toBe(supports);
+        expect(query('.single-profile-info')?.textContent).toMatch(
+          supports ? /Can use reference images/ : /^\s*Test Profile 1\s*$/
+        );
+      }
     );
   });
 

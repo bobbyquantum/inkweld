@@ -24,6 +24,9 @@
  * when the account has no credit left. One that contains `TAKE_YOUR_TIME` is
  * answered after two seconds, long enough to go on writing meanwhile.
  *
+ * `GET /v1/models` lists a model for texts and one for pictures, by OpenAI's
+ * names.
+ *
  * The server is intentionally stateless so parallel test workers can all
  * hit the same instance without interference.
  */
@@ -99,6 +102,9 @@ export const OUT_OF_CREDIT = 'My credit is used up.';
 /** Written into a text, it makes the mock answer after two seconds. */
 export const TAKE_YOUR_TIME = 'Take your time.';
 
+/** The models the server says it has. */
+const MODELS = ['gpt-6-luna', 'gpt-image-2.6-flare'];
+
 /**
  * Inspect the chat-completion request body and return a canned
  * `DocumentLintResponseDto` based on the user message contents.
@@ -153,6 +159,17 @@ export async function startMockLlmServer(
     if (req.method === 'GET' && req.url === '/health') {
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ status: 'ok' }));
+      return;
+    }
+
+    if (req.method === 'GET' && req.url === '/v1/models') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          object: 'list',
+          data: MODELS.map(id => ({ id, object: 'model' })),
+        })
+      );
       return;
     }
 
