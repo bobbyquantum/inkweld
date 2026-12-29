@@ -31,6 +31,9 @@ import { BaseImageDialogComponent } from '../base-image-dialog';
 /** Wide enough for a printed page, and a long image stays readable. */
 const PAGE_IMAGE_SIZE: PixelSize = { width: 2048, height: Infinity };
 
+const isSameSize = (a: PixelSize, b: PixelSize): boolean =>
+  a.width === b.width && a.height === b.height;
+
 export interface InsertImageDialogData {
   username: string;
   slug: string;
@@ -85,7 +88,7 @@ export class InsertImageDialogComponent
   /** Whether the image has more pixels than it is saved with by default. */
   readonly isLarge = computed(() => {
     const size = this.loadedImage()?.size;
-    return !!size && sizeWithin(size, this.maxSize).width < size.width;
+    return !!size && !isSameSize(sizeWithin(size, this.maxSize), size);
   });
 
   /** An image from the library that isn't cropped is used as it is. */
@@ -200,7 +203,7 @@ export class InsertImageDialogComponent
       };
     }
 
-    const isWhole = this.isWholeSelected() && size.width === part.width;
+    const isWhole = this.isWholeSelected() && isSameSize(size, part);
     const imageBlob = isWhole
       ? file
       : await drawImagePart(image.image, part, size, file.type);

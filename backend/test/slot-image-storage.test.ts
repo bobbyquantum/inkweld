@@ -195,6 +195,20 @@ describe('FileStorageService slot images', () => {
     expect(files.filter((name) => name.endsWith('.tmp'))).toEqual([]);
   });
 
+  it('keeps the last of several images that are stored at the same time', async () => {
+    // Each request has a service of its own
+    const save = (data: Buffer, contentType: string) =>
+      new FileStorageService().saveSlotImage('branding', key, data, contentType);
+    await Promise.all([
+      save(HEADERS.png, 'image/png'),
+      save(HEADERS.gif, 'image/gif'),
+      save(HEADERS.webp, 'image/webp'),
+    ]);
+
+    const files = await fs.readdir(path.join(TEST_DATA_DIR, 'branding'));
+    expect(files.filter((name) => name.startsWith(key))).toEqual([`${key}.webp`]);
+  });
+
   it('deletes idempotently', async () => {
     await service.saveSlotImage('branding', key, HEADERS.png, 'image/png');
     await service.deleteSlotImage('branding', key);

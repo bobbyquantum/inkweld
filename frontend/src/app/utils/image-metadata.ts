@@ -27,8 +27,8 @@ interface ImageFormat {
   /** How a file of this format starts, in its first {@link START_BYTES}. */
   start: RegExp;
   partsOf(file: ImageFile): Generator<FilePart>;
-  /** Make a file of what is left, or null if it can't say how to turn it. */
-  join(kept: Bytes[], orientation: number): Bytes[] | null;
+  /** Make a file of what is left, which says how to turn it if it has to be. */
+  join(kept: Bytes[], orientation: number): Bytes[];
 }
 
 /** Enough of a file to tell its format. */
@@ -56,6 +56,7 @@ const PHOTO_TEXTS = ['XML:com.adobe.xmp', 'Raw profile type '];
 
 /** Bits that say whether a WebP has notes of a camera and of a program. */
 const WEBP_NOTE_FLAGS = 0b1100;
+const WEBP_EXIF_FLAG = 0b1000;
 
 const FORMATS: readonly ImageFormat[] = [
   { start: /^\xff\xd8/, partsOf: jpegParts, join: joinJpeg },
@@ -73,8 +74,8 @@ const FORMATS: readonly ImageFormat[] = [
  * With `keepTexts`, texts of other programs stay in a PNG, such as the prompt
  * in an AI image.
  *
- * Resolves with null for an image that can only be drawn anew: a JPEG that
- * can't be read, or a PNG or WebP that lies on its side.
+ * Resolves with null for an image that can't be read, and could only be drawn
+ * anew.
  */
 export async function withoutMetadata(
   image: Blob,
@@ -98,9 +99,7 @@ export async function withoutMetadata(
       .filter(part => !isUnwanted(part) && part.kind !== 'signature')
       .map(({ from, to }) => new Uint8Array(file.buffer, from, to - from));
     const joined = format.join(kept, orientation);
-    return (
-      joined && { image: new Blob(joined, { type: image.type }), isTurned }
-    );
+    return { image: new Blob(joined, { type: image.type }), isTurned };
   } catch (error) {
     // It says that something is where the file has already ended
     if (error instanceof RangeError) return null;
@@ -155,17 +154,46 @@ function* jpegParts(file: ImageFile): Generator<FilePart> {
   yield { from: 0, to: 2, kind: 'picture' };
   let from = markerFrom(file, 2);
   while (file.getUint8(from + 1) !== START_OF_PIXELS) {
-    const to = from + 2 + file.getUint16(from + 2);
+    const to = segmentEnd(file, from);
     yield { from, to, ...jpegKind(file, from) };
     from = markerFrom(file, to);
   }
-  const to = endOfPixels(file, from);
-  yield { from, to, kind: 'picture' };
+  const end = yield* passParts(file, from);
   // A phone may append more, such as the short film of a moving photo
-  if (to < file.byteLength) {
-    yield { from: to, to: file.byteLength, kind: 'note' };
+  if (end < file.byteLength) {
+    yield { from: end, to: file.byteLength, kind: 'note' };
   }
 }
+
+/**
+ * The pixels, which can come in passes with segments between, and notes may be
+ * among these too. Returns where they end, perhaps with the file: the rest of
+ * a picture can be missing.
+ */
+function* passParts(
+  file: ImageFile,
+  start: number
+): Generator<FilePart, number> {
+  let from = start;
+  while (from < file.byteLength) {
+    const marker = nextMarker(file, from);
+    if (marker > from) yield { from, to: marker, kind: 'picture' };
+    if (marker === file.byteLength) return marker;
+    if (file.getUint8(marker + 1) === END_OF_IMAGE) {
+      yield { from: marker, to: marker + 2, kind: 'picture' };
+      return marker + 2;
+    }
+    from =
+      marker + 4 > file.byteLength
+        ? file.byteLength
+        : Math.min(file.byteLength, segmentEnd(file, marker));
+    yield { from: marker, to: from, ...jpegKind(file, marker) };
+  }
+  return from;
+}
+
+const segmentEnd = (file: ImageFile, marker: number): number =>
+  marker + 2 + file.getUint16(marker + 2);
 
 /** The marker at a place, which may be filled up with bytes 0xFF. */
 function markerFrom(file: ImageFile, at: number): number {
@@ -175,6 +203,20 @@ function markerFrom(file: ImageFile, at: number): number {
   let marker = at;
   while (file.getUint8(marker + 1) === 0xff) marker++;
   return marker;
+}
+
+/** The first marker that ends the pixels from a place on, or the file's end. */
+function nextMarker(file: ImageFile, start: number): number {
+  const bytes = new Uint8Array(file.buffer);
+  let at = bytes.indexOf(0xff, start);
+  while (at >= 0 && at + 1 < bytes.length) {
+    const next = bytes[at + 1];
+    // The byte 0xFF itself is followed by a zero. Some marks stand alone.
+    const isPixels = next === 0 || (next >= 0xd0 && next <= 0xd7);
+    if (!isPixels && next !== 0xff) return at;
+    at = bytes.indexOf(0xff, at + (isPixels ? 2 : 1));
+  }
+  return bytes.length;
 }
 
 function jpegKind(file: ImageFile, at: number): PartKind {
@@ -191,45 +233,24 @@ function jpegKind(file: ImageFile, at: number): PartKind {
   return { kind: isNote || marker === COMMENT ? 'note' : 'picture' };
 }
 
-/** Where the pixels end, which can come in passes with segments between. */
-function endOfPixels(file: ImageFile, start: number): number {
-  const bytes = new Uint8Array(file.buffer);
-  let at = start;
-  while (at >= 0 && at + 1 < bytes.length) {
-    if (bytes[at + 1] === END_OF_IMAGE) return at + 2;
-    at = bytes.indexOf(0xff, at + lengthAmongPixels(file, at));
-  }
-  // The rest of the file is missing
-  return bytes.length;
-}
-
-/** How long that is what a byte 0xFF among the pixels starts. */
-function lengthAmongPixels(file: ImageFile, at: number): number {
-  const marker = file.getUint8(at + 1);
-  if (marker === 0xff) return 1;
-  // The byte itself is followed by a zero. Some marks stand alone.
-  const isPixels = marker === 0 || (marker >= 0xd0 && marker <= 0xd7);
-  return isPixels ? 2 : 2 + file.getUint16(at + 2);
-}
-
 function joinJpeg([start, ...rest]: Bytes[], orientation: number): Bytes[] {
-  return orientation > 1
-    ? [start, orientationNote(orientation), ...rest]
-    : [start, ...rest];
+  if (orientation <= 1) return [start, ...rest];
+  const title = [...new TextEncoder().encode('Exif\0\0')];
+  const notes = [...title, ...orientationNotes(orientation)];
+  const segment = [0xff, EXIF, 0, notes.length + 2, ...notes];
+  return [start, Uint8Array.from(segment), ...rest];
 }
 
 /** The shortest notes of a camera there can be: only how to turn the photo. */
-function orientationNote(orientation: number): Bytes {
-  const notes = [
-    [0xff, EXIF, 0, 34],
-    [...new TextEncoder().encode('Exif\0\0MM\0*\0\0\0\b')],
+function orientationNotes(orientation: number): number[] {
+  return [
+    ...new TextEncoder().encode('MM\0*\0\0\0\b'),
     // A list of one: the tag, a number of two bytes, once, and the number
-    [0, 1],
-    [ORIENTATION_TAG >> 8, ORIENTATION_TAG & 0xff, 0, 3, 0, 0, 0, 1],
-    [0, orientation, 0, 0],
-    [0, 0, 0, 0],
+    ...[0, 1],
+    ...[ORIENTATION_TAG >> 8, ORIENTATION_TAG & 0xff, 0, 3, 0, 0, 0, 1],
+    ...[0, orientation, 0, 0],
+    ...[0, 0, 0, 0],
   ];
-  return Uint8Array.from(notes.flat());
 }
 
 /** A chunk is how long it is, its name, the content, and a checksum. */
@@ -259,8 +280,29 @@ function pngKind(file: ImageFile, name: string, content: number): PartKind {
   return { kind: isFromPhoto ? 'note' : 'text' };
 }
 
-function joinPng(kept: Bytes[], orientation: number): Bytes[] | null {
-  return orientation > 1 ? null : kept;
+/** How to turn it stands behind the header, which is always the first chunk. */
+function joinPng(kept: Bytes[], orientation: number): Bytes[] {
+  if (orientation <= 1) return kept;
+  const notes = orientationNotes(orientation);
+  const content = [...new TextEncoder().encode('eXIf'), ...notes];
+  const chunk = new Uint8Array(content.length + 8);
+  const numbers = new DataView(chunk.buffer);
+  numbers.setUint32(0, notes.length);
+  chunk.set(content, 4);
+  numbers.setUint32(content.length + 4, checksum(content));
+  return [...kept.slice(0, 2), chunk, ...kept.slice(2)];
+}
+
+/** The checksum of a PNG's chunk (CRC-32). A viewer skips one that is wrong. */
+function checksum(bytes: readonly number[]): number {
+  let sum = 0xffffffff;
+  for (const byte of bytes) {
+    sum ^= byte;
+    for (let bit = 0; bit < 8; bit++) {
+      sum = sum & 1 ? (sum >>> 1) ^ 0xedb88320 : sum >>> 1;
+    }
+  }
+  return ~sum >>> 0;
 }
 
 /** A chunk is its name, how long it is, and the content. */
@@ -286,14 +328,22 @@ function webpKind(name: string, content: number): PartKind {
 }
 
 /** What a WebP says about itself at its start has to fit what is left. */
-function joinWebp(kept: Bytes[], orientation: number): Bytes[] | null {
-  if (orientation > 1) return null;
+function joinWebp(kept: Bytes[], orientation: number): Bytes[] {
+  const isTurned = orientation > 1;
   const file = new DataView(kept[0].buffer);
-  const size = kept.reduce((sum, part) => sum + part.length, 0);
+  const notes = orientationNotes(orientation);
+  const chunk = [
+    ...new TextEncoder().encode('EXIF'),
+    ...[notes.length, 0, 0, 0],
+    ...notes,
+  ];
+  const parts = isTurned ? [...kept, Uint8Array.from(chunk)] : kept;
+  const size = parts.reduce((sum, part) => sum + part.length, 0);
   file.setUint32(4, size - 8, true);
   if (lettersAt(file, START_BYTES, 4) === 'VP8X') {
     const flags = START_BYTES + 8;
-    file.setUint8(flags, file.getUint8(flags) & ~WEBP_NOTE_FLAGS);
+    const others = file.getUint8(flags) & ~WEBP_NOTE_FLAGS;
+    file.setUint8(flags, isTurned ? others | WEBP_EXIF_FLAG : others);
   }
-  return kept;
+  return parts;
 }

@@ -27,10 +27,14 @@ describe('MediaAutoSyncService', () => {
   };
   let mockSetupService: { getMode: Mock };
   const canWrite = signal(true);
+  const accessLoaded = signal(true);
+  const project = signal({ username: 'Alice', slug: 'novel' });
   let mockLogger: { info: Mock; warn: Mock; error: Mock; debug: Mock };
 
   beforeEach(() => {
     canWrite.set(true);
+    accessLoaded.set(true);
+    project.set({ username: 'Alice', slug: 'novel' });
     mockMediaSyncService = {
       fullSync: vi.fn().mockResolvedValue(undefined),
       checkSyncStatus: vi.fn().mockResolvedValue({
@@ -62,7 +66,10 @@ describe('MediaAutoSyncService', () => {
         MediaAutoSyncService,
         { provide: MediaSyncService, useValue: mockMediaSyncService },
         { provide: SetupService, useValue: mockSetupService },
-        { provide: ProjectStateService, useValue: { canWrite } },
+        {
+          provide: ProjectStateService,
+          useValue: { canWrite, accessLoaded, project },
+        },
         { provide: LoggerService, useValue: mockLogger },
       ],
     });
@@ -85,6 +92,54 @@ describe('MediaAutoSyncService', () => {
         'alice/novel',
         { background: true, downloadOnly: true }
       );
+    });
+
+    it('should wait until it is known whether the person can write', async () => {
+      project.set({ username: 'bob', slug: 'story' });
+      accessLoaded.set(false);
+      canWrite.set(false);
+      const started = service.startAutoSync('alice/novel');
+
+      // Of the project that was open before
+      accessLoaded.set(true);
+      TestBed.tick();
+      await Promise.resolve();
+      expect(mockMediaSyncService.fullSync).not.toHaveBeenCalled();
+
+      project.set({ username: 'alice', slug: 'novel' });
+      canWrite.set(true);
+      TestBed.tick();
+      await started;
+      expect(mockMediaSyncService.fullSync).toHaveBeenCalledExactlyOnceWith(
+        'alice/novel',
+        { background: true, downloadOnly: false }
+      );
+    });
+
+    it('should not wait forever, and only download then', async () => {
+      vi.useFakeTimers();
+      accessLoaded.set(false);
+      canWrite.set(false);
+      const started = service.startAutoSync('alice/novel');
+      await vi.advanceTimersByTimeAsync(15_000);
+      await started;
+      vi.useRealTimers();
+
+      expect(mockMediaSyncService.fullSync).toHaveBeenCalledExactlyOnceWith(
+        'alice/novel',
+        { background: true, downloadOnly: true }
+      );
+    });
+
+    it('should not sync a project that was left while it waited', async () => {
+      accessLoaded.set(false);
+      const started = service.startAutoSync('alice/novel');
+      service.stopAutoSync();
+      accessLoaded.set(true);
+      TestBed.tick();
+      await started;
+
+      expect(mockMediaSyncService.fullSync).not.toHaveBeenCalled();
     });
 
     it('should run initial fullSync when starting', async () => {
@@ -119,6 +174,7 @@ describe('MediaAutoSyncService', () => {
       await service.startAutoSync('alice/novel');
       mockMediaSyncService.fullSync.mockClear();
 
+      project.set({ username: 'bob', slug: 'story' });
       await service.startAutoSync('bob/story');
 
       expect(mockMediaSyncService.fullSync).toHaveBeenCalledWith('bob/story', {

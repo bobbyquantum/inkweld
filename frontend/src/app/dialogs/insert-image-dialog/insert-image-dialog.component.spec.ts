@@ -256,6 +256,20 @@ describe('InsertImageDialogComponent', () => {
       expect((await inserted()).imageBlob).toBe(map);
     });
 
+    it('is made smaller also when only its height gives it away', async () => {
+      const dialogData = TestBed.inject<InsertImageDialogData>(MAT_DIALOG_DATA);
+      dialogData.maxSize = { width: 4096, height: 4096 };
+      component = TestBed.createComponent(
+        InsertImageDialogComponent
+      ).componentInstance;
+      delete dialogData.maxSize;
+      upload(map, 100, 4100);
+
+      expect(component.isLarge()).toBe(true);
+      await inserted();
+      expect(drawn).toEqual([{ width: 100, height: 4096, type: 'image/png' }]);
+    });
+
     it('keeps the full size on request', async () => {
       upload(map, 4000, 3000);
       component.keepFullSize.set(true);

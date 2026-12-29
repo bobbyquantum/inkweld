@@ -560,6 +560,11 @@ describe('CanvasExportService', () => {
 
       const svg = await exported({ ...image, src: 'media:map', x: 150 });
       expect(svg).toContain(`"${photoDataUrl()}"`);
+
+      const src = photoDataUrl({ orientation: 1, after: 'film' });
+      const inline = await exported({ ...image, src, x: 150 });
+      expect(inline).toContain(`"${photoDataUrl()}"`);
+      expect(inline).not.toContain(src);
     });
 
     it('keeps its outline when it has a shadow', async () => {

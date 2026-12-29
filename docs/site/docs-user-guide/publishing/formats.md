@@ -58,7 +58,7 @@ Each export includes:
 
 - **Cover image** — Your project cover (if enabled). EPUB and Website always show it; PDF and single-file HTML need a Title Page or the edge-to-edge option; Markdown has no cover. See [Cover images](./customization#cover-images)
 - **Table of contents** — Generated from your content items (if the plan has a Table of contents item and it is not hidden)
-- **Document content** — The documents you added to the plan. Photos in them don't say where they were taken, see [Notes in photos](../media/library#notes-in-photos)
+- **Document content** — The documents you added to the plan. JPEG, PNG and WebP photos in them don't say where they were taken. For other formats, see [Notes in photos](../media/library#notes-in-photos)
 - **Metadata** — Title, author, language, description
 
 ### Tables

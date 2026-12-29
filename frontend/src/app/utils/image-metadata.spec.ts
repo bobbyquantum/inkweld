@@ -90,6 +90,25 @@ describe('withoutMetadata', () => {
       );
     });
 
+    it('takes out notes that stand between two passes', async () => {
+      const secondPass = jpegSegment(0xda, [1, 1, 0, 1, 5, 0]);
+      const passes = (...between: number[][]) =>
+        photoBytes({
+          pixels: [7, 0xff, 0, ...between.flat(), ...secondPass, 8],
+        });
+      const notes = [exifSegment(), jpegSegment(0xfe, 'Baker Street')];
+
+      expect(await plain(passes(notes[0], TABLE, notes[1]))).toEqual(
+        passes(TABLE)
+      );
+      // Also when the file breaks off within them
+      const start = passes().slice(0, -secondPass.length - 3);
+      for (const missing of [1, 11, 13, 14]) {
+        const cutOff = [...start, ...notes[1].slice(0, -missing)];
+        expect(await plain(cutOff)).toEqual(start);
+      }
+    });
+
     it.each([2, 3, 4, 5, 6, 7, 8])(
       'keeps nothing but how to turn a photo on its side (%i)',
       async orientation => {
@@ -219,8 +238,21 @@ describe('withoutMetadata', () => {
       expect(await plain(png(signature, CAMERA))).toEqual(png());
     });
 
-    it('leaves one on its side to be drawn anew', async () => {
-      expect(await read(png(chunk('eXIf', cameraNotes(6))))).toBeNull();
+    it('keeps nothing but how to turn one on its side', async () => {
+      const turned = await read(png(PROMPT, chunk('eXIf', cameraNotes(6))));
+      const notes = [
+        ...[...four(26), ...bytesOf('eXIfMM'), 0, 42, ...four(8), 0, 1],
+        ...[0x01, 0x12, 0, 3, ...four(1), 0, 6, 0, 0, ...four(0)],
+        ...four(0xd6674b69),
+      ];
+      const header = 8 + 25;
+
+      expect(turned).toEqual({
+        bytes: [...png().slice(0, header), ...notes, ...png().slice(header)],
+        isTurned: true,
+      });
+      // Nothing more happens to one that was stored this way
+      expect(await read(turned!.bytes)).toEqual(turned);
     });
 
     it('is stored with its prompt and without the notes', async () => {
@@ -231,10 +263,15 @@ describe('withoutMetadata', () => {
       );
     });
 
-    it('is stored as it is when it lies on its side', async () => {
-      const image = blobOf(png(chunk('eXIf', cameraNotes(6))));
+    it('is stored without the notes also when it lies on its side', async () => {
+      const image = blobOf(png(chunk('eXIf', cameraNotes(6)), PROMPT));
+      const stored = await imageToStore(image);
+      const bytes = [...new Uint8Array(await stored.arrayBuffer())];
+      const letters = String.fromCodePoint(...bytes);
 
-      expect(await imageToStore(image)).toBe(image);
+      expect(letters).toContain('eXIfMM');
+      expect(letters).toContain('the murderer');
+      expect(letters).not.toContain('ACME');
     });
   });
 
@@ -286,10 +323,21 @@ describe('withoutMetadata', () => {
       );
     });
 
-    it('leaves one on its side to be drawn anew', async () => {
-      const turned = chunk('EXIF', cameraNotes(8, true));
+    it('keeps nothing but how to turn one on its side', async () => {
+      const camera = chunk('EXIF', cameraNotes(8, true));
+      const onlyTurned = chunk(
+        ...['EXIF', 'MM', [0, 42], four(8), [0, 1]],
+        ...[[0x01, 0x12, 0, 3], four(1), [0, 8, 0, 0], four(0)]
+      );
+      const expected = {
+        bytes: webp(header(0b1000), ...PIXELS, onlyTurned),
+        isTurned: true,
+      };
 
-      expect(await read(webp(header(0b1000), ...PIXELS, turned))).toBeNull();
+      expect(
+        await read(webp(header(0b1100), ...PIXELS, camera, PROGRAM))
+      ).toEqual(expected);
+      expect(await read(expected.bytes)).toEqual(expected);
     });
   });
 

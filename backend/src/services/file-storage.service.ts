@@ -446,13 +446,40 @@ export class FileStorageService {
     contentType: string
   ): Promise<void> {
     const ext = this.extensionForContentType(contentType);
-    await fs.mkdir(this.slotDir(namespace), { recursive: true });
-    await this.writeWhole(this.slotPath(namespace, key, ext), data);
-    await this.deleteSlotVariants(
-      namespace,
-      key,
-      FileStorageService.SLOT_EXTENSIONS.filter((variant) => variant !== ext)
-    );
+    const slotPath = this.slotPath(namespace, key, ext);
+    await this.inSlotOrder(namespace, key, async () => {
+      await fs.mkdir(this.slotDir(namespace), { recursive: true });
+      await this.writeWhole(slotPath, data);
+      await this.deleteSlotVariants(
+        namespace,
+        key,
+        FileStorageService.SLOT_EXTENSIONS.filter((variant) => variant !== ext)
+      );
+    });
+  }
+
+  /** The last change of each slot that is under way, for all instances of this service. */
+  private static readonly slotChanges = new Map<string, Promise<void>>();
+
+  /**
+   * Change a slot once the changes before it are done. Of two at the same time,
+   * each would otherwise take the other's image for the previous one.
+   */
+  private async inSlotOrder(
+    namespace: SlotNamespace,
+    key: string,
+    change: () => Promise<void>
+  ): Promise<void> {
+    const { slotChanges } = FileStorageService;
+    const slot = path.join(this.slotDir(namespace), key);
+    const changed = (slotChanges.get(slot) ?? Promise.resolve()).then(change);
+    const done = changed.catch(() => undefined);
+    slotChanges.set(slot, done);
+    try {
+      await changed;
+    } finally {
+      if (slotChanges.get(slot) === done) slotChanges.delete(slot);
+    }
   }
 
   /**
@@ -497,7 +524,9 @@ export class FileStorageService {
 
   /** Delete every stored variant for a slot. Missing files are not an error. */
   async deleteSlotImage(namespace: SlotNamespace, key: string): Promise<void> {
-    await this.deleteSlotVariants(namespace, key, FileStorageService.SLOT_EXTENSIONS);
+    await this.inSlotOrder(namespace, key, () =>
+      this.deleteSlotVariants(namespace, key, FileStorageService.SLOT_EXTENSIONS)
+    );
   }
 
   private async deleteSlotVariants(
