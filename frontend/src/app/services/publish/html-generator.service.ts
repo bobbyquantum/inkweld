@@ -58,6 +58,7 @@ import { countHtmlWords } from './publish-word-count';
 import {
   smartenDocument,
   typesetElements,
+  typesetEntries,
   typesetPlan,
   typographyLanguageFor,
 } from './typography';
@@ -577,7 +578,10 @@ export class HtmlGeneratorService {
     item: WorldbuildingItem,
     elements: Element[]
   ): Promise<string> {
-    const entries = await this.worldbuildingRenderer.renderItem(item, elements);
+    const entries = typesetEntries(
+      await this.worldbuildingRenderer.renderItem(item, elements),
+      this.typography
+    );
     if (entries.length === 0) return '';
     const parts: string[] = [];
     parts.push(`<section class="ink-wb-section">`);

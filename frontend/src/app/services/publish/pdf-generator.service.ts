@@ -55,6 +55,7 @@ import {
 import {
   smartenDocument,
   typesetElements,
+  typesetEntries,
   typesetPlan,
   typographyLanguageFor,
 } from './typography';
@@ -633,7 +634,10 @@ export class PdfGeneratorService {
     elements: Element[],
     ctx: PdfContext
   ): Promise<void> {
-    const entries = await this.worldbuildingRenderer.renderItem(item, elements);
+    const entries = typesetEntries(
+      await this.worldbuildingRenderer.renderItem(item, elements),
+      this.typography
+    );
     if (entries.length === 0) return;
     await this.registerImages(
       entries.flatMap(entry => {

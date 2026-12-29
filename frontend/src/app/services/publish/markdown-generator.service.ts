@@ -43,6 +43,7 @@ import { countTextWords } from './publish-word-count';
 import {
   smartenDocument,
   typesetElements,
+  typesetEntries,
   typesetPlan,
   typographyLanguageFor,
 } from './typography';
@@ -492,7 +493,10 @@ export class MarkdownGeneratorService {
     item: WorldbuildingItem,
     elements: Element[]
   ): Promise<string> {
-    const entries = await this.worldbuildingRenderer.renderItem(item, elements);
+    const entries = typesetEntries(
+      await this.worldbuildingRenderer.renderItem(item, elements),
+      this.typography
+    );
     if (!entries.length) return '';
 
     const lines: string[] = [];

@@ -71,6 +71,7 @@ import { countHtmlWords } from './publish-word-count';
 import {
   smartenDocument,
   typesetElements,
+  typesetEntries,
   typesetPlan,
   typographyLanguageFor,
 } from './typography';
@@ -1481,7 +1482,10 @@ export class EpubGeneratorService {
     item: WorldbuildingItem,
     elements: Element[]
   ): Promise<string> {
-    const entries = await this.worldbuildingRenderer.renderItem(item, elements);
+    const entries = typesetEntries(
+      await this.worldbuildingRenderer.renderItem(item, elements),
+      this.typography
+    );
     if (entries.length === 0) return '';
     // Sequential: entries render in order and package their images as they go.
     const rendered = await mapSequential(entries, entry =>
@@ -1498,7 +1502,10 @@ export class EpubGeneratorService {
     item: WorldbuildingItem,
     elements: Element[]
   ): Promise<Chapter[]> {
-    const entries = await this.worldbuildingRenderer.renderItem(item, elements);
+    const entries = typesetEntries(
+      await this.worldbuildingRenderer.renderItem(item, elements),
+      this.typography
+    );
     if (entries.length === 0) return [];
     // Headings in prose tabs are not navigation entries, and must not be added
     // to the chapter before.

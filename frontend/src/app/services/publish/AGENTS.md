@@ -37,7 +37,8 @@ readers. Pure helpers live in `epub-utils.ts`. Rules that are easy to break:
   content tree before rendering in the EPUB, PDF, HTML and website generators,
   per `plan.options.typographicQuotes` (unset = on except Markdown) and the
   plan language. They never touch stored documents; keep code skipping and
-  whole-paragraph context when changing them.
+  whole-paragraph context when changing them. What a generator prints besides
+  documents goes through `typesetPlan`, `typesetElements` and `typesetEntries`.
 - **EPUB is reflowable.** The style editor gets `[reflowable]="true"` for it,
   which hides page setup and swaps the print presets for the `ebook*` ones
   (`reflowablePresets`). The EPUB generator ignores `styles.page`.

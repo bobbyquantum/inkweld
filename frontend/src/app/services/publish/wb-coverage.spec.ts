@@ -175,6 +175,35 @@ const TABS_ENTRY: RenderedWorldbuildingEntry = {
   ],
 };
 
+/** An entry with straight quotes, a height and a list in its texts. */
+const QUOTES_ENTRY: RenderedWorldbuildingEntry = {
+  ...SAMPLE_ENTRY,
+  imageRef: undefined,
+  description: '"Never," said Ada.',
+  tabs: [
+    {
+      key: 'basics',
+      label: "Ada's basics",
+      fields: [
+        {
+          key: 'height',
+          label: 'Height',
+          rawValue: `5'10"`,
+          displayValue: `5'10"`,
+          type: 'text',
+        },
+        {
+          key: 'notes',
+          label: 'Notes',
+          rawValue: '- one\n- two -- three',
+          displayValue: '- one\n- two -- three',
+          type: 'textarea',
+        },
+      ],
+    },
+  ],
+};
+
 /** Serve the text of the prose tab, which has headings and an image. */
 function serveTabs(mocks: ReturnType<typeof makeMocks>): void {
   serveIdentityImage(mocks);
@@ -319,6 +348,13 @@ function configure(extra: unknown[] = []) {
   return mocks;
 }
 
+/** The markup of a PDF, from the logger: the $typst mock is not reliable. */
+function typstMarkup(mocks: ReturnType<typeof makeMocks>): string {
+  return (mocks.logger.debug.mock.calls as unknown[][])
+    .map(args => String(args[1]))
+    .find(message => message.startsWith('Compiling Typst markup:'))!;
+}
+
 // ---------------------------------------------------------------------------
 // Markdown
 // ---------------------------------------------------------------------------
@@ -362,6 +398,22 @@ describe('MarkdownGeneratorService – worldbuilding paths', () => {
 
     expect(text).toContain(`![Sample Entry](${PIXEL_PNG})`);
     expect(text).not.toContain('media://');
+  });
+
+  it('curls the quotes of an entry only when the plan asks for it', async () => {
+    mocks.wbRenderer.renderItem.mockResolvedValue([QUOTES_ENTRY]);
+    const plan = wbItemPlan(PublishFormat.MARKDOWN);
+    const publish = async (typographicQuotes?: boolean) => {
+      const options = { ...plan.options, typographicQuotes };
+      const result = await service.generateMarkdown({ ...plan, options });
+      return result.file!.text();
+    };
+
+    expect(await publish()).toContain(`- **Height:** 5'10"`);
+    const curled = await publish(true);
+    expect(curled).toContain('“Never,” said Ada.');
+    expect(curled).toContain('#### Ada’s basics');
+    expect(curled).toContain('- **Height:** 5′10″');
   });
 
   it('drops a media:// identity image that is not available', async () => {
@@ -460,6 +512,26 @@ describe('HtmlGeneratorService – worldbuilding + marks', () => {
     expect(html).toContain('ink-wb-schema-character');
     expect(html).toContain('ink-wb-entry-image');
     expect(html).toContain('Sample Entry');
+  });
+
+  it('curls the quotes of an entry and keeps the bullets of its lists', async () => {
+    mocks.wbRenderer.renderItem.mockResolvedValue([QUOTES_ENTRY]);
+
+    const result = await service.generateHtml(wbItemPlan(PublishFormat.HTML));
+    const page = new DOMParser().parseFromString(
+      await result.file!.text(),
+      'text/html'
+    );
+    const text = page.querySelector('.ink-wb-entry')?.textContent;
+
+    expect(text).toContain('“Never,” said Ada.');
+    expect(text).toContain('Ada’s basics');
+    expect(text).toContain('5′10″');
+    expect(
+      Array.from(page.querySelectorAll('.ink-wb-entry li'), li =>
+        li.textContent?.trim()
+      )
+    ).toEqual(['one', 'two — three']);
   });
 
   it('embeds a media:// identity image', async () => {
@@ -664,6 +736,38 @@ describe('EpubGeneratorService – worldbuilding paths', () => {
     expect(nav).not.toContain('Childhood');
   });
 
+  it.each([
+    ['an item of the plan', wbItemPlan(PublishFormat.EPUB).items],
+    [
+      'a single entry',
+      [
+        {
+          id: 'el-wb',
+          type: PublishPlanItemType.Element as const,
+          elementId: 'wb-standalone',
+          includeChildren: false,
+          isChapter: false,
+        },
+      ],
+    ],
+  ])('curls the quotes of entries in %s', async (_, items) => {
+    mocks.wbRenderer.renderItem.mockResolvedValue([QUOTES_ENTRY]);
+
+    const result = await service.generateEpub({
+      ...basePlan(PublishFormat.EPUB),
+      items,
+    });
+    const zip = await JSZip.loadAsync(await result.file!.arrayBuffer());
+    const pages = await Promise.all(
+      zip.file(/\.xhtml$/).map(file => file.async('string'))
+    );
+    const page = pages.find(text => text.includes('ink-wb-entry'));
+
+    expect(page).toContain('“Never,” said Ada.');
+    expect(page).toContain('Ada’s basics');
+    expect(page).toContain('5′10″');
+  });
+
   it('renders a Worldbuilding plan item as a chapter', async () => {
     const plan = basePlan(PublishFormat.EPUB);
     plan.items = [
@@ -777,11 +881,7 @@ describe('PdfGeneratorService – worldbuilding + chapter numbering', () => {
       wbItemPlan(PublishFormat.PDF_SIMPLE)
     );
     expect(result.success).toBe(true);
-    // Read from the logger: the $typst mock is not reliable here.
-    const markup = (mocks.logger.debug.mock.calls as unknown[][])
-      .map(args => String(args[1]))
-      .find(message => message.startsWith('Compiling Typst markup:'))!;
-    const tabs = markup.split('#wb-tab(').slice(1);
+    const tabs = typstMarkup(mocks).split('#wb-tab(').slice(1);
 
     expect(tabs).toHaveLength(3);
     expect(tabs[0]).toContain('#wb-fields(');
@@ -791,6 +891,18 @@ describe('PdfGeneratorService – worldbuilding + chapter numbering', () => {
     expect(tabs[1]).toContain('alt: "Saltmere"');
     expect(tabs[2]).toContain('[Map]');
     expect(tabs[2]).toContain('alt: "Sample Entry: Map"');
+  });
+
+  it('curls the quotes of an entry and keeps the bullets of its lists', async () => {
+    mocks.wbRenderer.renderItem.mockResolvedValue([QUOTES_ENTRY]);
+
+    await service.generatePdf(wbItemPlan(PublishFormat.PDF_SIMPLE));
+    const markup = typstMarkup(mocks);
+
+    expect(markup).toContain('“Never,” said Ada.');
+    expect(markup).toContain('Ada’s basics');
+    expect(markup).toContain('[5′10″]');
+    expect(markup).toContain('- one\n\n- two — three');
   });
 
   it('renders an inline WORLDBUILDING element via Element item', async () => {
