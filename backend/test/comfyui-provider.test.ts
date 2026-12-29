@@ -171,7 +171,7 @@ describe('ComfyUIProvider', () => {
     expect(server.uploads).toEqual(['portrait']);
     expect(server.queued[0]['8'].inputs?.image).toBe('in/reference.png');
 
-    expect(generate({ options: { workflow } })).rejects.toThrow('reference image');
+    await expect(generate({ options: { workflow } })).rejects.toThrow('reference image');
   });
 
   it('says why ComfyUI refused a workflow', async () => {

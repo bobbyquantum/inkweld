@@ -425,17 +425,7 @@ aiTextRoutes.openapi(optimizeImagePromptRoute, async (c) => {
   }
   const model = imagePromptModel || (ownServer && lintModel) || 'gpt-4o-mini';
 
-  // Try to infer provider from model ID if not explicitly set
-  if (ownServer) {
-    provider = 'openai';
-  } else if (model.includes('/')) {
-    // OpenRouter models typically have a slash (including anthropic/ prefixed models)
-    provider = 'openrouter';
-  } else if (model.startsWith('claude')) {
-    provider = 'anthropic';
-  } else if (model.startsWith('gpt') || model.startsWith('o1')) {
-    provider = 'openai';
-  }
+  if (!ownServer) provider = providerForModel(model) ?? provider;
 
   // Check if the provider is available
   let apiKey: string | null = null;
@@ -530,6 +520,15 @@ ${body.maxLength ? 'Maximum length: approximately ' + body.maxLength + ' charact
 // ============================================================================
 // Provider API Helpers
 // ============================================================================
+
+/** The provider that a model's name points to, if it does. */
+function providerForModel(model: string): TextProviderType | undefined {
+  // OpenRouter models typically have a slash (including anthropic/ prefixed models)
+  if (model.includes('/')) return 'openrouter';
+  if (model.startsWith('claude')) return 'anthropic';
+  if (model.startsWith('gpt') || model.startsWith('o1')) return 'openai';
+  return undefined;
+}
 
 /** A local server may load the model first. */
 const TEXT_TIMEOUT_MS = 3 * 60 * 1000;

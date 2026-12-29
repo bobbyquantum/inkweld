@@ -243,13 +243,12 @@ export class ComfyUIProvider extends BaseImageProvider {
    * be too busy to answer now and then, which doesn't mean the run is lost.
    */
   private async waitFor(promptId: string, deadline: number, misses = 0): Promise<HistoryEntry> {
-    let missed = misses;
+    let missed = 0;
     try {
       const entry = await this.readHistory(promptId);
       if (entry) return entry;
-      missed = 0;
     } catch (error) {
-      missed++;
+      missed = misses + 1;
       if (missed >= MAX_MISSED_POLLS) throw error;
     }
     if (Date.now() >= deadline) throw new Error('The server took too long');
