@@ -661,6 +661,15 @@
                 </p>
               }
 
+              @if (missing(); as missing) {
+                <p
+                  class="auto-saved-notice not-saved"
+                  data-testid="image-gen-fewer">
+                  <mat-icon>info</mat-icon>
+                  {{ 'media.imageGeneration.fewerImages' | transloco: missing }}
+                </p>
+              }
+
               <div class="results-layout">
                 <!-- Large selected image preview on the left -->
                 @if (getSelectedImage()) {

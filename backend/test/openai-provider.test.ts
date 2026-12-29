@@ -308,11 +308,54 @@ describe('OpenAIImageProvider', () => {
       ]);
     });
 
+    it("takes the profile's own settings, but not its prompt", async () => {
+      const options = {
+        prompt: 'something else',
+        moderation: 'low',
+        output_format: 'webp',
+        // Those two were looked at before, and one of them has another name here
+        quality: 'hd',
+        style: 'vivid',
+      };
+      events = [{ type: 'image_generation.completed', b64_json: 'BBBB' }];
+      const custom = { ...request, options };
+      const [streamed] = await Array.fromAsync(provider.generateStream(custom));
+      const { data } = await provider.generate(custom);
+
+      const told = {
+        prompt: 'a lighthouse',
+        moderation: 'low',
+        output_format: 'webp',
+        quality: 'high',
+      };
+      expect(asked).toEqual([expect.objectContaining(told), expect.objectContaining(told)]);
+      expect(asked[0]).not.toHaveProperty('style');
+      expect(streamed).toMatchObject({ result: { data: [{ mimeType: 'image/webp' }] } });
+      expect(data[0].mimeType).toBe('image/webp');
+    });
+
     it('asks for several pictures at once', async () => {
       const { data } = await provider.generate({ ...request, n: 2, quality: 'standard' });
 
       expect(data.map((picture) => picture.b64Json)).toEqual(['AAAA', 'BBBB']);
       expect(asked[0]).toMatchObject({ n: 2, quality: 'medium' });
+    });
+
+    it('tells a picture that the filter stopped from one that failed', async () => {
+      const error = {
+        message: 'Your request was rejected by the safety system.',
+        type: 'image_generation_user_error',
+        code: 'moderation_blocked',
+      };
+      const told = expect.stringMatching(
+        /^MODERATION_BLOCKED: Your request was blocked by OpenAI's content filter/
+      );
+      events = [{ type: 'error', error }];
+      expect(await stream()).toEqual([{ type: 'error', error: told }]);
+
+      refusal = () => Response.json({ error }, { status: 400 });
+      const failure = await provider.generate(withReferences).catch((reason: Error) => reason);
+      expect((failure as Error).message).toEqual(told);
     });
 
     it('says so when a stream ends without a picture', async () => {

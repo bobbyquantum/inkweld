@@ -17,6 +17,7 @@ import type {
 } from '../../types/image-generation';
 import { findModelLimits, normalizeSize } from '../../types/image-generation';
 import { BaseImageProvider } from './base-provider';
+import { generateBatch, oneByOne } from './image-batch';
 import { logger } from '../logger.service';
 
 const waiLog = logger.child('WorkersAI-Image');
@@ -146,7 +147,10 @@ export class WorkersAIImageProvider extends BaseImageProvider {
         'Workers AI is not available. Configure API token + Account ID, or use AI binding on Cloudflare.'
       );
     }
+    return generateBatch(oneByOne(request.n), () => this.generateOne(request));
+  }
 
+  private async generateOne(request: ResolvedImageRequest): Promise<ImageGenerateResponse> {
     const model = request.model;
     const modelLimits = findModelLimits(model, 'workersai');
     const usesForm = modelLimits?.requiresMultipart ?? false;

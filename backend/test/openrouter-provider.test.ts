@@ -250,6 +250,25 @@ describe('OpenRouterImageProvider', () => {
       expect(asked.map(({ path }) => path)).toEqual(['chat/completions', 'chat/completions']);
     });
 
+    it('asks once for each image, and keeps those that came', async () => {
+      const blocked = { error: { message: 'Content Moderated', metadata: { provider_name: 'X' } } };
+      answers = [{ json: CHAT_ANSWER }, { status: 403, json: blocked }, { json: CHAT_ANSWER }];
+
+      const { data } = await provider.generate(request({ n: 3 }));
+
+      expect(asked).toHaveLength(3);
+      expect(data).toEqual([
+        { b64Json: 'QUJD', mimeType: 'image/png', index: 0 },
+        {
+          textContent: expect.stringMatching(
+            /^MODERATION_BLOCKED: .* blocked by X's content filter/
+          ),
+          index: 1,
+        },
+        { b64Json: 'QUJD', mimeType: 'image/png', index: 2 },
+      ]);
+    });
+
     it('stops waiting before the app does', async () => {
       const limits: number[] = [];
       const timers = spyOn(globalThis, 'setTimeout').mockImplementation(((

@@ -15,7 +15,7 @@ const FETCH_TIMEOUT_MS = 60_000;
 export async function generatedImageBytes({
   b64Json,
   url,
-}: GeneratedImageData): Promise<Buffer | null> {
+}: Partial<GeneratedImageData>): Promise<Buffer | null> {
   if (b64Json) return Buffer.from(b64Json, 'base64');
   if (!url) return null;
   if (url.startsWith('data:')) return Buffer.from(url.slice(url.indexOf(',') + 1), 'base64');

@@ -10,11 +10,12 @@ import { imageAuditService } from '../services/image-audit.service';
 import { imageProfileService } from '../services/image-profile.service';
 import { logger } from '../services/logger.service';
 import type { DatabaseInstance } from '../types/context';
-import type {
-  CustomImageSize,
-  ImageGenerateResponse,
-  ImageProviderType,
-  ImageSize,
+import {
+  type CustomImageSize,
+  type ImageGenerateResponse,
+  type ImageProviderType,
+  type ImageSize,
+  MODERATION_BLOCKED,
 } from '../types/image-generation';
 
 const imageRequestLog = logger.child('ImageRequest');
@@ -157,6 +158,7 @@ export async function recordGenerationAudit(
     result.textContent ||
     (result.data.length > 0 && result.data.every((d) => d.textContent && !d.b64Json && !d.url))
   );
+  const reason = result.textContent || result.data[0]?.textContent;
   const outputImageUrls = result.data
     .filter((d) => d.url || d.b64Json)
     .map((d) => d.url || `data:${d.mimeType || 'image/png'};base64,[generated-image]`);
@@ -172,7 +174,7 @@ export async function recordGenerationAudit(
       // Providers honour `n`, so a request can produce several billed images.
       creditCost: profile.creditCost * Math.max(1, outputImageUrls.length),
       status: isModerated ? 'moderated' : 'success',
-      message: isModerated ? result.textContent || result.data[0]?.textContent : undefined,
+      message: isModerated ? reason?.replace(MODERATION_BLOCKED, '') : undefined,
     });
   } catch (auditError) {
     imageRequestLog.error('Failed to record image generation audit:', auditError);

@@ -401,6 +401,30 @@ describe('ImageGenerationDialogComponent', () => {
       component.generate();
     });
 
+    it('should say when fewer images came than were asked for', () => {
+      const notice = () => {
+        fixture.detectChanges();
+        const page = fixture.nativeElement as HTMLElement;
+        return page.querySelector('[data-testid="image-gen-fewer"]');
+      };
+      expect(notice()).toBeNull();
+
+      const { images, request, response } = mockCompletedJob;
+      generationService.getJob.mockReturnValue({
+        ...mockCompletedJob,
+        request: { ...request, n: 4 },
+        response: {
+          ...response!,
+          data: [...images, { textContent: 'Too many requests', index: 2 }],
+        },
+      });
+      component.currentJobId.set('job-124');
+
+      expect(notice()?.textContent).toContain(
+        '2 of 4 images were made. Too many requests'
+      );
+    });
+
     it('should get selected image', () => {
       const image = component.getSelectedImage();
       expect(image?.b64Json).toBe('base64data1');

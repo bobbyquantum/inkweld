@@ -99,6 +99,59 @@ describe('StableDiffusionProvider', () => {
       expect(asked[0].url).toBe('http://sd.test:7860/sdapi/v1/txt2img');
       expect(asked[0].body).toMatchObject({ prompt: 'a lighthouse', width: 1024, height: 1792 });
       expect(asked[0].body).not.toHaveProperty('init_images');
+      // Which model it is, the WebUI decides
+      expect(asked[0].body).not.toHaveProperty('override_settings');
+    });
+
+    it('draws with the model of the profile', async () => {
+      const { model } = await provider.generate({ ...request, model: 'dreamshaper_8' });
+
+      expect(asked[0].body.override_settings).toEqual({ sd_model_checkpoint: 'dreamshaper_8' });
+      expect(model).toBe('dreamshaper_8');
+    });
+
+    it("takes the profile's own settings, but not its prompt", async () => {
+      await provider.generate({
+        ...request,
+        model: 'turbo',
+        options: {
+          prompt: 'something else',
+          steps: 6,
+          sampler_name: 'Euler a',
+          override_settings: { CLIP_stop_at_last_layers: 2 },
+        },
+      });
+
+      expect(asked[0].body).toMatchObject({
+        prompt: 'a lighthouse',
+        steps: 6,
+        cfg_scale: 7,
+        sampler_name: 'Euler a',
+        override_settings: { sd_model_checkpoint: 'turbo', CLIP_stop_at_last_layers: 2 },
+      });
+    });
+
+    it.each([
+      [
+        'an option that it does not take',
+        422,
+        { detail: [{ loc: ['body', 'steps'], msg: 'value is not a valid integer' }] },
+        ' 422 steps: value is not a valid integer',
+      ],
+      ['a wrong name', 404, { detail: 'Sampler not found' }, ' 404 Sampler not found'],
+      [
+        'an error while drawing',
+        500,
+        { error: 'OutOfMemoryError', detail: '', body: '', errors: 'CUDA out of memory' },
+        ' 500 CUDA out of memory',
+      ],
+      ['nothing', 500, 'Internal Server Error', ' 500'],
+    ])('says why the WebUI refused: %s', async (_what, status, body, told) => {
+      fetchSpy.mockResolvedValue(Response.json(body, { status }) as never);
+
+      const failure = await provider.generate(request).catch((error: Error) => error.message);
+
+      expect(failure).toEndWith(`Stable Diffusion API error:${told}`);
     });
 
     it('starts from a reference image without stretching it', async () => {

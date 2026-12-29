@@ -244,6 +244,39 @@ export const Results: Story = {
   },
 };
 
+/** Four were asked for, and the provider made two. */
+export const FewerImages: Story = {
+  ...generation({
+    'POST /api/v1/ai/image/generate': {
+      ...GENERATED,
+      data: [
+        ...GENERATED.data.slice(0, 2),
+        {
+          index: 2,
+          textContent:
+            "MODERATION_BLOCKED: Your request was blocked by Fal.ai's content filter. Try rephrasing the prompt or using a different model.",
+        },
+        { index: 3, textContent: 'Too many requests' },
+      ],
+    },
+  }),
+  play: async () => {
+    await openPrompt();
+    await userEvent.click(
+      await screen.findByRole('combobox', { name: 'Count' })
+    );
+    await userEvent.click(
+      await screen.findByRole('option', { name: '4 images' })
+    );
+    await userEvent.click(screen.getByTestId('image-gen-generate-button'));
+    await waitFor(() =>
+      expect(screen.getByTestId('image-gen-fewer')).toHaveTextContent(
+        /2 of 4 images were made\. Your request was blocked/
+      )
+    );
+  },
+};
+
 /** The pictures are there, but this device has no room for them. */
 export const NotSaved: Story = {
   ...generation({ 'POST /api/v1/ai/image/generate': GENERATED }, undefined, {

@@ -62,6 +62,7 @@ import {
   hasUnsavedImages,
   ImageGenerationService,
   isRunning,
+  missingImages,
 } from '../../services/ai/image-generation.service';
 import { LoggerService } from '../../services/core/logger.service';
 import { SystemConfigService } from '../../services/core/system-config.service';
@@ -370,6 +371,12 @@ export class ImageGenerationDialogComponent implements OnInit, OnDestroy {
   readonly hasImages = computed(() => {
     const job = this.currentJob();
     return job?.status === 'completed' && job.images.length > 0;
+  });
+
+  /** What to say when fewer images came than were asked for */
+  readonly missing = computed(() => {
+    const job = this.currentJob();
+    return job ? missingImages(job) : undefined;
   });
 
   /** Whether the media library misses some of the images */

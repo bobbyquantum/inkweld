@@ -59,6 +59,14 @@ const RESPONSE_TIMEOUT_MS = 330_000;
 /** How long a message about a job that no dialog shows stays */
 const NOTICE_DURATION_MS = 10_000;
 
+/** How the server begins the reason when a content filter stopped an image */
+const MODERATION_BLOCKED = 'MODERATION_BLOCKED:';
+
+/** A reason from the server without the mark, for people */
+function plainReason(reason: string): string {
+  return reason.replaceAll(MODERATION_BLOCKED, '').trim();
+}
+
 /** Whether images are still being made or stored */
 export function isRunning(job: GenerationJob): boolean {
   return (
@@ -71,6 +79,26 @@ export function isRunning(job: GenerationJob): boolean {
 /** Whether a finished job has images that the media library doesn't have */
 export function hasUnsavedImages(job: GenerationJob): boolean {
   return job.status === 'completed' && job.savedMediaIds.includes(null);
+}
+
+/** What came of a job that brought fewer images than were asked for */
+export interface MissingImages {
+  made: number;
+  asked: number;
+  /** Why the others are missing, empty when nobody said it */
+  reason: string;
+}
+
+/** Undefined when a job has all its images, or isn't finished */
+export function missingImages(job: GenerationJob): MissingImages | undefined {
+  const asked = job.request.n ?? 1;
+  const made = job.images.length;
+  if (job.status !== 'completed' || made >= asked) return undefined;
+
+  const missing = job.response?.data.find(
+    image => !image.b64Json && !image.url && image.textContent
+  );
+  return { made, asked, reason: plainReason(missing?.textContent ?? '') };
 }
 
 /**
@@ -279,8 +307,7 @@ export class ImageGenerationService {
       await this.completeJob(jobId, response);
     } catch (err) {
       console.error('Generation failed:', err);
-      const failure = this.extractGenerationFailure(err);
-      this.failJob(jobId, failure.errorMessage, failure.statusMessage);
+      this.failJob(jobId, this.readFailure(err));
     }
   }
 
@@ -299,6 +326,8 @@ export class ImageGenerationService {
       response.textContent ??
       response.data.find(image => image.textContent)?.textContent ??
       'The model returned no image data.';
+    if (textContent.startsWith(MODERATION_BLOCKED)) return textContent;
+
     const prefix = this.isGenerationRefusal(textContent)
       ? 'Image generation was refused'
       : 'The model returned text instead of an image';
@@ -342,15 +371,13 @@ export class ImageGenerationService {
     this.announceEnd(jobId);
   }
 
-  private failJob(
-    jobId: string,
-    error: string,
-    message = 'Generation failed'
-  ): void {
+  private failJob(jobId: string, reason: string): void {
     this.updateJob(jobId, {
       status: 'failed',
-      message,
-      error,
+      message: reason.includes(MODERATION_BLOCKED)
+        ? 'Content blocked'
+        : 'Generation failed',
+      error: plainReason(reason),
       partialImageUrl: undefined,
     });
     this.announceEnd(jobId);
@@ -386,6 +413,12 @@ export class ImageGenerationService {
     if (hasUnsavedImages(job)) {
       return this.transloco.translate('media.background.notSaved');
     }
+    const missing = missingImages(job);
+    if (missing) {
+      return this.transloco.translate('media.background.someReady', {
+        ...missing,
+      });
+    }
     return this.transloco.translate(
       job.images.length === 1
         ? 'media.background.imageReady'
@@ -404,10 +437,7 @@ export class ImageGenerationService {
     return `Generated ${imageCount} ${imageCount === 1 ? 'image' : 'images'}`;
   }
 
-  private extractGenerationFailure(err: unknown): {
-    statusMessage: string;
-    errorMessage: string;
-  } {
+  private readFailure(err: unknown): string {
     let errorMessage = 'Generation failed';
 
     if (err instanceof TimeoutError) {
@@ -432,15 +462,7 @@ export class ImageGenerationService {
       }
     }
 
-    const isModerationBlock = errorMessage.includes('MODERATION_BLOCKED:');
-    return {
-      statusMessage: isModerationBlock
-        ? 'Content blocked'
-        : 'Generation failed',
-      errorMessage: isModerationBlock
-        ? errorMessage.replaceAll('MODERATION_BLOCKED:', '').trim()
-        : errorMessage,
-    };
+    return errorMessage;
   }
 
   /**

@@ -256,6 +256,16 @@ describe('WorkersAIImageProvider', () => {
         });
       });
 
+      it('asks once for each image', async () => {
+        const { data } = await provider.generate({ ...request(LUCID, []), n: 2 });
+
+        expect(asked).toHaveLength(2);
+        expect(data.map(({ b64Json, index }) => [b64Json, index])).toEqual([
+          ['QUJD', 0],
+          ['QUJD', 1],
+        ]);
+      });
+
       it('sends no image field when there is none', async () => {
         await provider.generate(request(LUCID, []));
         await provider.generate(request(FLUX, []));

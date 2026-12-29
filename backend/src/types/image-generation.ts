@@ -199,6 +199,16 @@ For image editing with references:
 - Lighting is THE most important element - describe source, quality, direction, temperature
 - Optimal length: 30-80 words for most work, up to 300+ words for complex scenes`,
   },
+  // OpenAI's older models at Fal.ai have three sizes and take their names
+  {
+    models: [
+      'fal-ai/gpt-image-1.5',
+      'fal-ai/gpt-image-1.5/edit',
+      'fal-ai/gpt-image-1-mini',
+      'fal-ai/gpt-image-1-mini/edit',
+    ],
+    supportedSizes: ['1024x1024', '1536x1024', '1024x1536'],
+  },
   // Add more model families as we discover their limits
 ];
 
@@ -253,6 +263,17 @@ export function referenceImageRules(
 ): ReferenceImageRules {
   const rules = REFERENCE_IMAGE_RULES[provider];
   return { ...rules, count: findModelLimits(modelId, provider)?.maxInputImages ?? rules.count };
+}
+
+/**
+ * How the reason begins when a service's content filter stopped an image. The
+ * app tells such an image from one that failed.
+ */
+export const MODERATION_BLOCKED = 'MODERATION_BLOCKED: ';
+
+/** Says that the content filter of a service stopped an image. */
+export function blockedMessage(service: string): string {
+  return `${MODERATION_BLOCKED}Your request was blocked by ${service}'s content filter. Try rephrasing the prompt or using a different model.`;
 }
 
 /** Says that a model takes no reference images. */
@@ -423,8 +444,8 @@ export interface GeneratedImageData {
   /** Image index in batch */
   index: number;
   /**
-   * Raw text content from the model (if it returned text instead of an image).
-   * This is typically a refusal message or explanation.
+   * Why there is no image, when this one was asked for and didn't come: what
+   * the model wrote in its place, or how the service refused it.
    */
   textContent?: string;
 }

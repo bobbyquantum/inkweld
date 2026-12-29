@@ -1,9 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, spyOn } from 'bun:test';
 import { fal } from '@fal-ai/client';
-import {
-  FalAiImageProvider,
-  applyProfileOptions,
-} from '../src/services/image-providers/falai-provider';
+import { applyProfileOptions } from '../src/services/image-providers/base-provider';
+import { FalAiImageProvider } from '../src/services/image-providers/falai-provider';
 import { TEST_API_KEYS } from './test-credentials';
 
 describe('FalAiImageProvider', () => {
@@ -47,10 +45,10 @@ describe('FalAiImageProvider', () => {
     it('should return default models when not configured', () => {
       const models = provider.getModels();
       expect(models.length).toBeGreaterThan(0);
-      // Check that default models include FLUX 2 Pro, GPT Image 1.5, and Nano Banana Pro
+      // Check that default models include FLUX 2 Pro, GPT Image 2.6, and Nano Banana Pro
       const modelIds = models.map((m) => m.id);
       expect(modelIds).toContain('fal-ai/flux-2-pro');
-      expect(modelIds).toContain('fal-ai/gpt-image-1.5');
+      expect(modelIds).toContain('openai/gpt-image-2.6/flare/text-to-image');
       expect(modelIds).toContain('fal-ai/nano-banana-pro');
     });
 
@@ -162,11 +160,122 @@ describe('FalAiImageProvider', () => {
       expect(input.aspect_ratio).toBeUndefined();
     });
 
+    it.each([
+      ['1536x1024', '1536x1024'],
+      ['1920x1080', '1536x1024'],
+      ['1024x1024', '1024x1024'],
+      // Stored by earlier versions, which took it for a model with aspect ratios
+      ['16:9@2K', '1536x1024'],
+      ['9:16@4K', '1024x1536'],
+      ['1:1@1K', '1024x1024'],
+    ])(
+      'gives a model that knows three sizes the name of the nearest for %s',
+      async (size, name) => {
+        const input = await inputFor('fal-ai/gpt-image-1.5', size);
+        expect(input.image_size).toBe(name);
+        expect(input).not.toHaveProperty('aspect_ratio');
+      }
+    );
+
     it('keeps stored sizes for built-in aspect-ratio models working', async () => {
       const input = await inputFor('fal-ai/nano-banana-pro', '9:16@4K');
       expect(input).toMatchObject({ aspect_ratio: '9:16', resolution: '4K' });
       const fromPixels = await inputFor('fal-ai/nano-banana-pro', '1024x1024');
       expect(fromPixels).toMatchObject({ aspect_ratio: '1:1', resolution: '2K' });
+    });
+  });
+
+  describe('several images', () => {
+    const URLS = ['a', 'b', 'c', 'd'].map((name) => `https://example.com/${name}.png`);
+    let subscribe: ReturnType<typeof spyOn>;
+    let schema: ReturnType<typeof spyOn>;
+    /** Whether the filter objected, for each image of an answer. */
+    let filtered: boolean[] | null;
+
+    beforeEach(() => {
+      filtered = null;
+      provider.configure({ apiKey: TEST_API_KEYS.FALAI, enabled: true });
+      subscribe = spyOn(fal, 'subscribe').mockImplementation(((
+        _model: string,
+        { input }: { input: { num_images?: number } }
+      ) =>
+        Promise.resolve({
+          data: {
+            images: URLS.slice(0, input.num_images ?? 1).map((url) => ({ url })),
+            has_nsfw_concepts: filtered,
+          },
+          requestId: 'req-1',
+        })) as never);
+      schema = spyOn(globalThis, 'fetch').mockImplementation(((address: string) => {
+        const id = new URL(address).searchParams.get('endpoint_id') ?? '';
+        const properties = id.includes('many') ? { num_images: { maximum: 4 } } : { prompt: {} };
+        const openapi = { components: { schemas: { Input: { properties } } } };
+        return Promise.resolve(Response.json({ models: [{ endpoint_id: id, openapi }] }));
+      }) as never);
+    });
+
+    afterEach(() => {
+      subscribe.mockRestore();
+      schema.mockRestore();
+    });
+
+    const generate = (model: string, n: number, options?: Record<string, unknown>) =>
+      provider.generate({
+        prompt: 'a lighthouse',
+        profileId: 'p',
+        provider: 'falai',
+        model,
+        n,
+        options,
+      });
+
+    const inputs = () =>
+      subscribe.mock.calls.map(([, { input }]) => input as Record<string, unknown>);
+
+    it('asks once when the model makes them together', async () => {
+      const { data } = await generate('fal-ai/many', 4);
+
+      expect(inputs()).toEqual([expect.objectContaining({ num_images: 4 })]);
+      expect(data.map(({ url }) => url)).toEqual(URLS);
+    });
+
+    it('asks once for each image when the model makes one at a time', async () => {
+      const { data } = await generate('fal-ai/single', 3);
+
+      expect(inputs()).toHaveLength(3);
+      inputs().forEach((input) => expect(input).not.toHaveProperty('num_images'));
+      expect(data.map(({ index }) => index)).toEqual([0, 1, 2]);
+    });
+
+    it("leaves the number to the profile's own setting", async () => {
+      await generate('fal-ai/many', 4, { num_images: 2 });
+
+      expect(inputs()).toEqual([expect.objectContaining({ num_images: 2 })]);
+    });
+
+    it('names a black image as one that the filter stopped', async () => {
+      filtered = [false, true];
+      const { data } = await generate('fal-ai/many', 2);
+
+      expect(data).toEqual([
+        { url: URLS[0], mimeType: 'image/png', revisedPrompt: undefined, index: 0 },
+        {
+          textContent: expect.stringMatching(
+            /^MODERATION_BLOCKED: Your request was blocked by Fal\.ai's content filter/
+          ),
+          index: 1,
+        },
+      ]);
+    });
+
+    it('takes the image of a model that names it differently', async () => {
+      subscribe.mockResolvedValue({ data: { image: { url: URLS[0] } }, requestId: 'r' } as never);
+      expect((await generate('fal-ai/other-name', 1)).data[0].url).toBe(URLS[0]);
+
+      subscribe.mockResolvedValue({ data: {}, requestId: 'r' } as never);
+      await expect(generate('fal-ai/other-name', 1)).rejects.toThrow(
+        'Failed to generate image with Fal.ai: Fal.ai did not return any images.'
+      );
     });
   });
 

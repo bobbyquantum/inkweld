@@ -216,6 +216,25 @@ describe('MCP apply_image generation rules', () => {
     expect(audit).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    [
+      'MODERATION_BLOCKED: Your request was blocked by the filter.',
+      'Your request was blocked by the filter.',
+    ],
+    ['I cannot draw that.', 'I cannot draw that.'],
+    [undefined, 'The model sent nothing.'],
+  ])('says why there is no image (%#)', async (textContent, told) => {
+    generated = { textContent, index: 0 };
+
+    const json = await generateImage('none');
+
+    expect(json.result?.isError).toBe(true);
+    expect(json.result?.content?.[0]?.text).toBe(`Error: no image was made. ${told}`);
+    expect(audit.mock.calls[0][1]).toMatchObject(
+      textContent ? { status: 'moderated', message: told } : { status: 'success' }
+    );
+  });
+
   it('scales a large image down to a cover', async () => {
     const background = { r: 20, g: 40, b: 90 };
     const large = await sharp({ create: { width: 2048, height: 2048, channels: 3, background } })

@@ -30,7 +30,12 @@ import { MAX_MEDIA_UPLOAD_BYTES } from '../../utils/upload';
 import { storedProjectFileSize } from '../../utils/quota-context';
 import { FORMAT_EXTENSIONS } from './media-upload.tools';
 import { getElements, updateWorldbuilding, updateProjectMetaCoverMediaId } from './yjs-runtime';
-import type { ImageSize, ResolvedImageRequest } from '../../types/image-generation';
+import {
+  type GeneratedImageData,
+  type ImageSize,
+  type ResolvedImageRequest,
+  MODERATION_BLOCKED,
+} from '../../types/image-generation';
 import type { DatabaseInstance } from '../../types/context';
 import { logger } from '../../services/logger.service';
 import { OPEN_WORLD_WRITE_TOOL, READ_ONLY_TOOL } from '../tool-annotations';
@@ -367,16 +372,7 @@ async function acquireFromGenerate(
   const genResult = await imageGenerationService.generate(db as DatabaseInstance, request);
   await recordGenerationAudit(db as DatabaseInstance, ctx.userId, profile, prompt, genResult, []);
 
-  if (!genResult.data || genResult.data.length === 0) {
-    return {
-      error: {
-        content: [{ type: 'text', text: 'Error: No images were generated' }],
-        isError: true,
-      },
-    };
-  }
-
-  const image = genResult.data[0];
+  const image: Partial<GeneratedImageData> = genResult.data[0] ?? {};
   let buffer: Buffer | null;
   try {
     buffer = await generatedImageBytes(image);
@@ -395,9 +391,15 @@ async function acquireFromGenerate(
     };
   }
   if (!buffer) {
+    const reason = genResult.textContent || image.textContent || 'The model sent nothing.';
     return {
       error: {
-        content: [{ type: 'text', text: 'Error: No image data returned' }],
+        content: [
+          {
+            type: 'text',
+            text: `Error: no image was made. ${reason.replace(MODERATION_BLOCKED, '')}`,
+          },
+        ],
         isError: true,
       },
     };

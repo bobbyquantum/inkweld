@@ -14,9 +14,10 @@ import {
   type ImageProviderType,
   type ImageStreamEvent,
   type ReferenceImage,
+  blockedMessage,
   NO_REFERENCES_MESSAGE,
 } from '../../types/image-generation';
-import { BaseImageProvider } from './base-provider';
+import { applyProfileOptions, BaseImageProvider } from './base-provider';
 import { fetchImageAsBase64 } from './fetch-image';
 import { logger } from '../logger.service';
 import { isOpenAiEndpoint } from '../openai-lint.service';
@@ -51,6 +52,16 @@ function asFiles(images: ReferenceImage[]): File[] {
 function lacksEditing(error: unknown): boolean {
   const { status, code } = error as { status?: number; code?: string | null };
   return !code && (status === 404 || status === 405 || status === 501);
+}
+
+/** Word a failure for the person who asked for the image. */
+function explain(error: unknown, hasReferences: boolean): Error {
+  const { code, message } = error as { code?: string | null; message?: string };
+  if (code === 'moderation_blocked') return new Error(blockedMessage('OpenAI'), { cause: error });
+  if (hasReferences && lacksEditing(error)) return new BadRequestError(NO_REFERENCES_MESSAGE);
+  return new Error(`Failed to generate image with OpenAI: ${message || 'Unknown error'}`, {
+    cause: error,
+  });
 }
 
 /**
@@ -144,8 +155,11 @@ export class OpenAIImageProvider extends BaseImageProvider {
    * server on the internal network isn't reachable for them. So read it here,
    * but only from the configured server itself, which gets the key.
    */
-  private async embedImage(img: OpenAI.Images.Image): Promise<Partial<GeneratedImageData>> {
-    const asSent = { b64Json: img.b64_json, url: img.url, mimeType: 'image/png' };
+  private async embedImage(
+    img: OpenAI.Images.Image,
+    format: string
+  ): Promise<Partial<GeneratedImageData>> {
+    const asSent = { b64Json: img.b64_json, url: img.url, mimeType: `image/${format}` };
     if (img.b64_json || !img.url || !this.endpoint || !this.usesOtherServer) return asSent;
     const url = new URL(img.url, this.endpoint);
     if (url.origin !== new URL(this.endpoint).origin) return asSent;
@@ -166,8 +180,8 @@ export class OpenAIImageProvider extends BaseImageProvider {
 
   /** What to ask for, apart from how many images and in which form they come. */
   private buildParams(request: ResolvedImageRequest) {
-    const { model, quality } = request;
-    return {
+    const { model, quality, options } = request;
+    const params = {
       prompt: this.buildPromptWithContext(request),
       model,
       size: request.size || DEFAULT_SIZE,
@@ -177,15 +191,18 @@ export class OpenAIImageProvider extends BaseImageProvider {
       }),
       // Note: GPT image models do not support the 'style' parameter
     };
+    applyProfileOptions(params, { ...options, quality: undefined, style: undefined });
+    return params;
   }
 
   private async buildResponse(
     request: ResolvedImageRequest,
     images: OpenAI.Images.Image[],
+    format: string,
     created = Math.floor(Date.now() / 1000)
   ): Promise<ImageGenerateResponse> {
     const data = images.map(async (image, index) => ({
-      ...(await this.embedImage(image)),
+      ...(await this.embedImage(image, format)),
       revisedPrompt: image.revised_prompt,
       index,
     }));
@@ -241,17 +258,14 @@ export class OpenAIImageProvider extends BaseImageProvider {
       const made: OpenAI.Images.Image[] = Array.isArray(response)
         ? response
         : (response.data ?? []);
-      return await this.buildResponse(request, made, response.created);
+      return await this.buildResponse(request, made, params.output_format, response.created);
     } catch (error: unknown) {
       const err = error as { message?: string };
       if (controller.signal.aborted) {
         throw new Error('OpenAI image generation timed out', { cause: error });
       }
       oaiLog.error(`Error generating image: ${err.message || 'Unknown error'}`);
-      if (image.length > 0 && lacksEditing(error)) throw new BadRequestError(NO_REFERENCES_MESSAGE);
-      throw new Error(`Failed to generate image with OpenAI: ${err.message || 'Unknown error'}`, {
-        cause: error,
-      });
+      throw explain(error, image.length > 0);
     } finally {
       clearTimeout(timeoutId);
     }
@@ -315,7 +329,7 @@ export class OpenAIImageProvider extends BaseImageProvider {
           case 'image_edit.completed':
             yield {
               type: 'completed',
-              result: await this.buildResponse(request, [event]),
+              result: await this.buildResponse(request, [event], params.output_format),
             };
             return;
         }
@@ -331,13 +345,7 @@ export class OpenAIImageProvider extends BaseImageProvider {
         yield { type: 'error', error: STREAM_TIMED_OUT };
       } else {
         oaiLog.error(`Streaming error: ${err.message || 'Unknown error'}`);
-        yield {
-          type: 'error',
-          error:
-            image.length > 0 && lacksEditing(error)
-              ? NO_REFERENCES_MESSAGE
-              : `Failed to generate image with OpenAI: ${err.message || 'Unknown error'}`,
-        };
+        yield { type: 'error', error: explain(error, image.length > 0).message };
       }
     } finally {
       clearTimeout(timeoutId);

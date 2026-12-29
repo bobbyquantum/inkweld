@@ -209,6 +209,7 @@
     "notSaved": "Couldn't save to the Media Library. There may be no room left on this device. Once there is, you can save again from the library.",
     "selectedPreview": "Selected preview",
     "generatedResult": "Generated result {{index}}",
+    "fewerImages": "{{made}} of {{asked}} images were made. {{reason}}",
     "nextEditPrompt": "Next: Edit Prompt",
     "generate": "Generate",
     "closeBackground": "Close (Continue in Background)",
@@ -251,6 +252,7 @@
   "background": {
     "imageReady": "Your image is in the Media Library",
     "imagesReady": "Your images are in the Media Library",
+    "someReady": "{{made}} of {{asked}} images are in the Media Library. {{reason}}",
     "failed": "An image couldn't be made: {{reason}}",
     "notSaved": "An image couldn't be saved. There may be no room left on this device.",
     "show": "Show"

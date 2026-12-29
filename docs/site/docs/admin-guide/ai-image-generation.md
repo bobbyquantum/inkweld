@@ -61,24 +61,43 @@ To create a profile:
 
 Which fields appear depends on the provider:
 
-| Field                                  | Applies to                             | What it does                                                                                                                                                                                                                       |
-| -------------------------------------- | -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Model Type**                         | Fal.ai                                 | **Text to Image** or **Image to Image**. Choose it first; it filters the model list.                                                                                                                                               |
-| **Model**                              | OpenAI, OpenRouter, Fal.ai, Workers AI | Search the provider's live list, or type an ID that isn't in it. Use the refresh button if the list is empty or your API key just changed. With OpenAI, the models Inkweld knows by name come first.                               |
-| **Checkpoint**                         | ComfyUI                                | The checkpoint's file name, as ComfyUI lists it.                                                                                                                                                                                   |
-| **Workflow in API format**             | ComfyUI                                | Your own workflow, see [below](#comfyui).                                                                                                                                                                                          |
-| **Model ID**                           | Stable Diffusion                       | Typed in by hand: the model identifier from your Stable Diffusion API.                                                                                                                                                             |
-| **Enabled**                            | All                                    | Whether users can pick the profile. Same switch as on the profile card.                                                                                                                                                            |
-| **Supports Image Input**               | All                                    | Lets people send images of characters and places along, see [reference images](#reference-images). Set when you choose a model from the list. Set it yourself for Stable Diffusion and ComfyUI, and for a model whose ID you type. |
-| **Custom Resolutions**                 | All except OpenRouter                  | Stored with the profile, but has no effect yet: users still pick a listed size.                                                                                                                                                    |
-| **Aspect Ratio Only**                  | All except OpenRouter                  | For models that accept an aspect ratio (such as 16:9) rather than pixel dimensions; the size list then shows ratios.                                                                                                               |
-| **Supported Sizes** / **Default Size** | All except OpenRouter                  | Sizes users can choose, and the one pre-selected: pixels (`1024x1024`), a ratio (`16:9`), or `auto` to let the model choose. OpenRouter models use fixed aspect ratios, configured automatically.                                  |
-| **Sort Order**                         | All                                    | Lower numbers appear first in the user's profile list.                                                                                                                                                                             |
-| **Advanced: Model Config JSON**        | All                                    | Provider-specific options as a JSON object, for example `{"quality": "medium"}`. OpenAI's models decide the quality themselves when you leave it out, and a higher one costs more.                                                 |
+| Field                                  | Applies to                             | What it does                                                                                                                                                                                                                                     |
+| -------------------------------------- | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Model Type**                         | Fal.ai                                 | **Text to Image** or **Image to Image**. Choose it first; it filters the model list.                                                                                                                                                             |
+| **Model**                              | OpenAI, OpenRouter, Fal.ai, Workers AI | Search the provider's live list, or type an ID that isn't in it. Use the refresh button if the list is empty or your API key just changed. With OpenAI, the models Inkweld knows by name come first.                                             |
+| **Checkpoint**                         | ComfyUI                                | The checkpoint's file name, as ComfyUI lists it.                                                                                                                                                                                                 |
+| **Workflow in API format**             | ComfyUI                                | Your own workflow, see [below](#comfyui).                                                                                                                                                                                                        |
+| **Model ID**                           | Stable Diffusion                       | Typed in by hand: one of your WebUI's models, by the name in its list, such as `dreamshaper_8`. The WebUI loads it for the images of this profile. With `sd-default`, or a name that it doesn't know, it draws with the model that is set there. |
+| **Enabled**                            | All                                    | Whether users can pick the profile. Same switch as on the profile card.                                                                                                                                                                          |
+| **Supports Image Input**               | All                                    | Lets people send images of characters and places along, see [reference images](#reference-images). Set when you choose a model from the list. Set it yourself for Stable Diffusion and ComfyUI, and for a model whose ID you type.               |
+| **Custom Resolutions**                 | All except OpenRouter                  | Stored with the profile, but has no effect yet: users still pick a listed size.                                                                                                                                                                  |
+| **Aspect Ratio Only**                  | All except OpenRouter                  | For models that accept an aspect ratio (such as 16:9) rather than pixel dimensions; the size list then shows ratios.                                                                                                                             |
+| **Supported Sizes** / **Default Size** | All except OpenRouter                  | Sizes users can choose, and the one pre-selected: pixels (`1024x1024`), a ratio (`16:9`), or `auto` to let the model choose. OpenRouter models use fixed aspect ratios, configured automatically.                                                |
+| **Sort Order**                         | All                                    | Lower numbers appear first in the user's profile list.                                                                                                                                                                                           |
+| **Advanced: Model Config JSON**        | All                                    | Options of the provider as a JSON object, for example `{"quality": "medium"}`, see [model options](#model-options). OpenAI's models decide the quality themselves when you leave it out, and a higher one costs more.                            |
 
 The server enforces a profile's sizes, for the app and for direct API calls. A profile with no size list accepts only its default size, `auto`, an aspect ratio, or up to 4 megapixels (2048×2048). In the admin API, leave `supportedSizes` out when you create the profile (or set it to `null` in an update) for that: an empty array counts as a list with nothing in it, so any size a request sends is refused, and so is the profile's default. A `quality` set in **Model Config JSON** can't be changed by the person generating.
 
 Each account can send 60 generation requests an hour through the app or the image API. Requests that fail count too. How the hour is measured depends on the server, see [rate limits](../developer/api.md#rate-limiting).
+
+#### Model options
+
+What you enter in **Model Config JSON** goes along with every request for the profile. The prompt can't be replaced this way.
+
+| Provider             | Options                                                                                                                                                                                                                     |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **OpenAI**           | The fields of [its API](https://developers.openai.com/api/reference/resources/images/methods/generate/), such as `{"moderation": "low"}` for a less strict content filter or `{"output_format": "webp"}` for smaller files. |
+| **OpenRouter**       | None.                                                                                                                                                                                                                       |
+| **Fal.ai**           | The fields that the model's page on fal.ai lists.                                                                                                                                                                           |
+| **ComfyUI**          | `steps`, `cfg`, `sampler_name` and `scheduler` of the simple workflow. One of your own has its options in it, see [below](#comfyui).                                                                                        |
+| **Stable Diffusion** | The fields of the WebUI's API, such as `{"steps": 6, "cfg_scale": 2}` for a turbo model. Without them it draws 30 steps with a CFG scale of 7 and the sampler DPM++ 2M Karras.                                              |
+| **Workers AI**       | `steps`.                                                                                                                                                                                                                    |
+
+Some servers, SD.Next for one, load the model that is set there again after each image. If switching takes long, `{"override_settings_restore_afterwards": false}` keeps the last one loaded. A profile with `sd-default` then draws with that one too.
+
+#### Several images
+
+People can ask for 2 or 4 images at once. Where a model makes one at a time, Inkweld asks for each of them, all at the same time. When some fail, the others are kept, and the person sees how many are missing and why.
 
 #### Reference images
 
@@ -213,7 +232,7 @@ Image generation is also gated by the [AI Kill Switch](./ai-kill-switch), which 
 - the date and the user who made the request,
 - the profile used and the prompt text,
 - the credits charged (the profile's credit cost, times the number of images returned, and at least one),
-- the status: **success**, or **moderated** when the provider returned a text refusal instead of an image,
+- the status: **success**, or **moderated** when the provider sent a refusal instead of an image or its content filter blacked out every one,
 - links to the generated image where the provider returned one (an image it sends as data, and any image an MCP client saves to a project, has no link), plus the reference images and any moderation message in the underlying record.
 
 The page header shows totals for **Total Requests**, **Total Credits Used**, **Successful** and **Moderated**. Search the prompt text with **Search prompts**, filter by **Status**, and page through the results (10 to 100 per page); the **view generated image** button opens the output. Requests that fail before the provider responds (for example a network error) are not recorded, and neither is a generation whose record the database refuses: the image is still returned, and the server log says so. Reference-image URLs and a moderation message are also stored with each record, and are available through the audits API (`/api/v1/admin/image-audits`).
@@ -230,6 +249,7 @@ Costs vary by provider. Check your provider's pricing. Self-hosted Stable Diffus
 
 - **Provider not available**: Verify API key is correct and has credits
 - **Generation failures**: Content policy violation, rate limits, or network issues
+- **Content Moderated**: The provider's content filter stopped an image. Some providers have an [option](#model-options) for a less strict one
 - **Stable Diffusion not connecting**: Ensure WebUI is running with `--api` flag
 - **ComfyUI can't be reached**: Start it with `--listen` so that it answers other machines, and check the address from the Inkweld server
 - **ComfyUI refuses the workflow**: The message names the node. "Value not in list" means that a model file has another name on your server

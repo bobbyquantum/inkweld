@@ -8,15 +8,18 @@
  * Uses direct fetch for Cloudflare Workers compatibility. The SDK's Responses
  * API accumulates CPU time through streaming, exceeding Workers limits.
  */
-import type {
-  ResolvedImageRequest,
-  GeneratedImageData,
-  ImageGenerateResponse,
-  ImageModelInfo,
-  ImageProviderType,
-  ReferenceImage,
+import {
+  type ResolvedImageRequest,
+  type GeneratedImageData,
+  type ImageGenerateResponse,
+  type ImageModelInfo,
+  type ImageProviderType,
+  type ReferenceImage,
+  blockedMessage,
+  MODERATION_BLOCKED,
 } from '../../types/image-generation';
 import { BaseImageProvider } from './base-provider';
+import { generateBatch, oneByOne } from './image-batch';
 import { logger } from '../logger.service';
 import { aspectRatioOf } from '../../utils/aspect-ratio';
 import { optimizePromptForModel } from '../../utils/prompt-utils';
@@ -143,7 +146,10 @@ export class OpenRouterImageProvider extends BaseImageProvider {
     if (!this.isAvailable()) {
       throw new Error('OpenRouter image generation is not available. Please configure API key.');
     }
+    return generateBatch(oneByOne(request.n), () => this.generateOne(request));
+  }
 
+  private async generateOne(request: ResolvedImageRequest): Promise<ImageGenerateResponse> {
     const { model } = request;
     const prompt = this.buildPrompt(request);
     const references = (request.referenceImages ?? []).map((image) => this.asPart(image));
@@ -296,11 +302,7 @@ export class OpenRouterImageProvider extends BaseImageProvider {
       rawMetadata.includes('Request Moderated') ||
       rawMetadata.includes('Moderated');
 
-    if (isModerated) {
-      return new Error(
-        `MODERATION_BLOCKED: Your request was blocked by ${providerName}'s content filter. Try rephrasing the prompt or using a different model.`
-      );
-    }
+    if (isModerated) return new Error(blockedMessage(providerName));
 
     return new OpenRouterRefusal(response.status, errorMessage);
   }
@@ -393,7 +395,7 @@ export class OpenRouterImageProvider extends BaseImageProvider {
     const err = error instanceof Error ? error : new Error('Unknown error', { cause: error });
     const errorMessage = err.message || 'Unknown error';
 
-    if (errorMessage.startsWith('MODERATION_BLOCKED:')) {
+    if (errorMessage.startsWith(MODERATION_BLOCKED)) {
       return err;
     }
 

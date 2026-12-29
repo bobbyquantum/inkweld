@@ -8,15 +8,18 @@ import type {
   ImageModelInfo,
   ImageProviderType,
 } from '../../types/image-generation';
-import { BaseImageProvider } from './base-provider';
+import { applyProfileOptions, BaseImageProvider } from './base-provider';
 import { logger } from '../logger.service';
 
 const sdLog = logger.child('StableDiffusion');
 
+/** Leaves the choice of the model to the WebUI. */
+const DEFAULT_MODEL_ID = 'sd-default';
+
 // Default models - actual models depend on the server configuration
 const DEFAULT_SD_MODELS: ImageModelInfo[] = [
   {
-    id: 'sd-default',
+    id: DEFAULT_MODEL_ID,
     name: 'Default Model',
     provider: 'stable-diffusion',
     supportedSizes: ['512x512', '1024x1024', '1024x1792', '1792x1024'],
@@ -37,6 +40,8 @@ interface SDRequest {
   sampler_name?: string;
   batch_size?: number;
   n_iter?: number;
+  /** The WebUI's own settings, for this request */
+  override_settings?: Record<string, unknown>;
 }
 
 /** Start from an image, instead of from nothing. */
@@ -56,6 +61,25 @@ interface SDResponse {
   images: string[]; // Base64 encoded images
   parameters: Record<string, unknown>;
   info: string;
+}
+
+/** Why the WebUI turned a request down. One of its options may be wrong. */
+interface SDErrorResponse {
+  detail?: string | { loc?: (string | number)[]; msg: string }[];
+  /** Of an error while it was drawing */
+  errors?: string;
+}
+
+function readReason(body: string): string {
+  let error: SDErrorResponse;
+  try {
+    error = JSON.parse(body) as SDErrorResponse;
+  } catch {
+    return '';
+  }
+  const { detail, errors } = error;
+  if (!Array.isArray(detail)) return detail || errors || '';
+  return detail.map(({ loc, msg }) => `${loc?.at(-1) ?? 'request'}: ${msg}`).join('; ');
 }
 
 interface SDModelResponse {
@@ -181,6 +205,14 @@ export class StableDiffusionProvider extends BaseImageProvider {
         resize_mode: 1,
       }),
     };
+    applyProfileOptions(sdRequest, request.options);
+    if (request.model !== DEFAULT_MODEL_ID) {
+      sdRequest.override_settings = {
+        // The WebUI passes over a name that it doesn't know
+        sd_model_checkpoint: request.model,
+        ...sdRequest.override_settings,
+      };
+    }
     const action = reference ? 'img2img' : 'txt2img';
 
     try {
@@ -207,7 +239,8 @@ export class StableDiffusionProvider extends BaseImageProvider {
       if (!response.ok) {
         const errorBody = await response.text();
         sdLog.error(`API error: ${response.status}`, { body: errorBody });
-        throw new Error(`Stable Diffusion API error: ${response.status}`);
+        const reason = readReason(errorBody);
+        throw new Error(`Stable Diffusion API error: ${response.status} ${reason}`.trimEnd());
       }
 
       const data = (await response.json()) as SDResponse;
@@ -222,7 +255,7 @@ export class StableDiffusionProvider extends BaseImageProvider {
           index,
         })),
         provider: this.type,
-        model: request.model || 'sd-default',
+        model: request.model,
         request: {
           prompt: request.prompt,
           size: request.size,

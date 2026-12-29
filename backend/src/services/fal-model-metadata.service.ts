@@ -326,6 +326,9 @@ const DEFAULT_ASPECT_RATIOS = ['1:1', '16:9', '9:16', '4:3', '3:4', '3:2', '2:3'
 /** Values that ask the model to choose; they never become a stored size. */
 const MODEL_CHOSEN_VALUES = new Set(['auto']);
 
+/** A size in pixels that is written as a text, such as "1536x1024" */
+const NAMED_PIXELS = /^\d+x\d+$/;
+
 function parseImageSizeProperty(
   info: ParsedFalModelInfo,
   schemas: Record<string, SchemaObject>,
@@ -336,7 +339,8 @@ function parseImageSizeProperty(
   const options = (prop.oneOf || prop.anyOf || []).map(
     (option) => (resolveSchema(schemas, option) as PropertySchema | undefined) ?? option
   );
-  info.supportedSizes = expandDimensionOptions(options);
+  const named = collectEnumValues(schemas, prop).filter((name) => NAMED_PIXELS.test(name));
+  info.supportedSizes = named.length > 0 ? named : expandDimensionOptions(options);
 
   if (info.supportedSizes.length === 0) {
     info.supportsCustomResolutions = true;

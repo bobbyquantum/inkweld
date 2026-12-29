@@ -12,6 +12,21 @@ import type {
   ReferenceImage,
 } from '../../types/image-generation';
 
+/**
+ * Lay a profile's model config (the admin's "Model Config JSON") over what a
+ * service is asked, so that parameters of its own, such as GPT Image's
+ * `background` or the `steps` of a turbo model, can be set per profile. The
+ * prompt is never overridden.
+ */
+export function applyProfileOptions(
+  input: object,
+  options: Record<string, unknown> | undefined
+): void {
+  const { prompt: _, ...settings } = options ?? {};
+  const given = Object.entries(settings).filter(([, value]) => value !== undefined);
+  Object.assign(input, Object.fromEntries(given));
+}
+
 export abstract class BaseImageProvider implements IImageProvider {
   abstract readonly type: ImageProviderType;
   abstract readonly name: string;

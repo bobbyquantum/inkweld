@@ -19,7 +19,10 @@ import { LocalStorageService } from '../local/local-storage.service';
 import { MediaTagService } from '../media-tag/media-tag.service';
 import { ProjectStateService } from '../project/project-state.service';
 import { MediaAutoSyncService } from '../sync/media-auto-sync.service';
-import { ImageGenerationService } from './image-generation.service';
+import {
+  ImageGenerationService,
+  missingImages,
+} from './image-generation.service';
 
 async function flushPromises(): Promise<void> {
   await new Promise(resolve => setTimeout(resolve, 0));
@@ -704,6 +707,113 @@ describe('ImageGenerationService', () => {
       // replaceAll strips all occurrences of the prefix
       expect(job?.error).not.toContain('MODERATION_BLOCKED:');
       expect(job?.error).toBe('Content violates policy');
+    });
+
+    it('should tell a blocked picture from a text of the model', async () => {
+      const textContent = 'MODERATION_BLOCKED: Blocked by the filter';
+      mockAiImageService.generateImage.mockReturnValue(
+        of({
+          ...createMockResponse(0),
+          data: [{ textContent, index: 0 }],
+        }) as never
+      );
+
+      const jobId = service.startGeneration(
+        'user/project',
+        createMockRequest()
+      );
+
+      await vi.waitFor(() =>
+        expect(service.getJob(jobId)).toMatchObject({
+          status: 'failed',
+          message: 'Content blocked',
+          error: 'Blocked by the filter',
+        })
+      );
+    });
+
+    it('should recognise it in a stream', async () => {
+      const error = 'MODERATION_BLOCKED: Blocked by the filter';
+      mockFetchResponse([{ event: 'error', data: { type: 'error', error } }]);
+
+      const jobId = service.startGeneration(
+        'user/project',
+        createMockRequest(),
+        { providerType: 'openai' }
+      );
+
+      await vi.waitFor(() =>
+        expect(service.getJob(jobId)).toMatchObject({
+          message: 'Content blocked',
+          error: 'Blocked by the filter',
+        })
+      );
+    });
+  });
+
+  describe('fewer images than were asked for', () => {
+    const textContent = 'MODERATION_BLOCKED: Blocked by the filter';
+    const twoOfThree: ImageGenerateResponse = {
+      ...createMockResponse(3),
+      data: [createMockImage(0), { textContent, index: 1 }, createMockImage(2)],
+    };
+
+    it('should be counted, with the reason', async () => {
+      mockAiImageService.generateImage.mockReturnValue(of(twoOfThree) as never);
+      const jobId = service.startGeneration(
+        'user/project',
+        createMockRequest({ n: 3 })
+      );
+      expect(missingImages(service.jobs()[0])).toBeUndefined();
+
+      await vi.waitFor(() =>
+        expect(service.getJob(jobId)?.status).toBe('completed')
+      );
+
+      expect(missingImages(service.jobs()[0])).toEqual({
+        made: 2,
+        asked: 3,
+        reason: 'Blocked by the filter',
+      });
+    });
+
+    it.each<[string, number | undefined, number]>([
+      ['one was asked for', undefined, 1],
+      ['all came', 2, 2],
+      ['more came', 2, 4],
+    ])('should not be reported when %s', async (_when, n, came) => {
+      mockAiImageService.generateImage.mockReturnValue(
+        of(createMockResponse(came)) as never
+      );
+      const jobId = service.startGeneration(
+        'user/project',
+        createMockRequest({ n })
+      );
+
+      await vi.waitFor(() =>
+        expect(service.getJob(jobId)?.status).toBe('completed')
+      );
+      expect(missingImages(service.jobs()[0])).toBeUndefined();
+    });
+
+    it('should be told when no dialog shows them', async () => {
+      const answer = new Subject<ImageGenerateResponse>();
+      mockAiImageService.generateImage.mockReturnValue(answer as never);
+      const jobId = service.startGeneration(
+        'user/project',
+        createMockRequest({ n: 3 })
+      );
+      service.release(jobId);
+
+      answer.next(twoOfThree);
+
+      await vi.waitFor(() =>
+        expect(message).toHaveBeenCalledExactlyOnceWith(
+          '2 of 3 images are in the Media Library. Blocked by the filter',
+          'Show',
+          { duration: 10_000 }
+        )
+      );
     });
   });
 

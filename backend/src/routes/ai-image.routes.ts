@@ -151,7 +151,8 @@ const GeneratedImageSchema = z
     revisedPrompt: z.string().optional().openapi({ description: 'Revised prompt if modified' }),
     index: z.number().openapi({ description: 'Image index in batch' }),
     textContent: z.string().optional().openapi({
-      description: 'Raw text content if the model returned text instead of an image',
+      description:
+        'Why this image is missing: what the model wrote instead, or how the provider refused it',
     }),
   })
   .openapi('GeneratedImage');

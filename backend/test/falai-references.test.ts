@@ -268,6 +268,14 @@ describe('FalAiImageProvider with reference images', () => {
     await expect(failure).rejects.toThrow(/^This model changes an image instead of making/);
   });
 
+  it('tells a request that the filter stopped from one that failed', async () => {
+    refuse({ loc: ['body', 'prompt'], msg: 'Flagged', type: 'content_policy_violation' });
+
+    await expect(generate('fal-ai/some-flux', [])).rejects.toThrow(
+      /^MODERATION_BLOCKED: Your request was blocked by Fal\.ai's content filter/
+    );
+  });
+
   it('says what else Fal.ai did not accept', async () => {
     refuse(
       { loc: ['body', 'mask_url'], msg: 'Field required', type: 'missing' },

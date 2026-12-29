@@ -78,7 +78,7 @@ When you go back and select other elements, a prompt you haven't touched changes
 
 Click **Generate**. Progress is shown in the dialog. You can click **Close (Continue in Background)** and carry on working — the job runs in the background and completed images appear in your media library.
 
-When generation completes, select an image from the results and click **Use Selected Image**.
+When generation completes, select an image from the results and click **Use Selected Image**. If you asked for several and some couldn't be made, a line above them says how many are missing and why.
 
 ## Background Jobs
 
@@ -95,6 +95,7 @@ If your device has no room for a finished image, make some room and click **Save
 
 - **No Generate with AI option**: Check that you have chosen **Allow AI** in **Settings → General** and that you are using a server profile. If so, ask your administrator whether AI is turned on.
 - **Generation failed**: Check your connection, or the AI service may be temporarily unavailable.
+- **Content Moderated**: The provider's content filter stopped the image. Change the prompt, or choose another **Model Profile**.
 - **A message about reference images**: The model takes fewer of them than you turned on, or can't use one of them. Go back to **Context** and turn **Reference** off where the message says so.
 - **Poor results**: Be more specific in your prompt. Results vary each generation.
 

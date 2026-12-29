@@ -11,7 +11,11 @@
 import type { ValidationError } from '@fal-ai/client';
 import { firstResultSequential } from '@inkweld/async';
 import { BadRequestError } from '../../errors';
-import { NO_REFERENCES_MESSAGE, referenceLimitMessage } from '../../types/image-generation';
+import {
+  blockedMessage,
+  NO_REFERENCES_MESSAGE,
+  referenceLimitMessage,
+} from '../../types/image-generation';
 import { fetchFalModelWithSchema, findInputSchema } from '../fal-model-metadata.service';
 
 /** Fields that take several images. */
@@ -119,6 +123,9 @@ export function explainRefusal(error: ValidationError): Error {
     msg,
     type,
   }));
+  if (refused.some(({ type }) => type === 'content_policy_violation')) {
+    return new Error(blockedMessage('Fal.ai'));
+  }
   const lacksImage = refused.some(
     ({ field, type }) => type === 'missing' && [...LIST_FIELDS, ...SINGLE_FIELDS].includes(field)
   );
