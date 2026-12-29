@@ -623,6 +623,98 @@ describe('OAuth Token Endpoint', () => {
     expect(data.access_token).toBeDefined();
   });
 
+  /** Register a confidential client and approve it, as Open WebUI does. */
+  async function approveConfidentialClient(method: string) {
+    const redirectUri = 'http://localhost:7777/callback';
+    const { json: regJson } = await unauthClient.request('/oauth/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        client_name: 'Confidential Route App',
+        redirect_uris: [redirectUri],
+        token_endpoint_auth_method: method,
+      }),
+    });
+    const registration = (await regJson()) as Record<string, string>;
+    const params = new URLSearchParams({
+      client_id: registration.client_id,
+      redirect_uri: redirectUri,
+      response_type: 'code',
+      code_challenge: codeChallenge,
+      code_challenge_method: 'S256',
+    });
+    const { json: authJson } = await client.request(`/oauth/authorize?${params}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ grants: [{ projectId: PROJECT_ID, role: 'editor' }] }),
+    });
+    const { redirectUri: answer } = (await authJson()) as { redirectUri: string };
+    return {
+      registration,
+      exchange: {
+        grant_type: 'authorization_code',
+        code: new URL(answer).searchParams.get('code') as string,
+        code_verifier: codeVerifier,
+        redirect_uri: redirectUri,
+      },
+    };
+  }
+
+  async function postTokenForm(body: Record<string, string>, basic?: string) {
+    const { response, json } = await unauthClient.request('/oauth/token', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded',
+        ...(basic ? { Authorization: `Basic ${btoa(basic)}` } : {}),
+      },
+      body: new URLSearchParams(body).toString(),
+    });
+    return { status: response.status, data: (await json()) as Record<string, string> };
+  }
+
+  it('takes the client id from the Basic header alone, for a code and for a refresh', async () => {
+    const { registration, exchange } = await approveConfidentialClient('client_secret_basic');
+    const basic = `${registration.client_id}:${registration.client_secret}`;
+
+    const issued = await postTokenForm(exchange, basic);
+    expect(issued.status).toBe(200);
+    expect(issued.data.access_token).toBeDefined();
+
+    const refreshed = await postTokenForm(
+      { grant_type: 'refresh_token', refresh_token: issued.data.refresh_token },
+      basic
+    );
+    expect(refreshed.status).toBe(200);
+    expect(refreshed.data.access_token).toBeDefined();
+  });
+
+  it('refuses a wrong secret in the Basic header', async () => {
+    const { registration, exchange } = await approveConfidentialClient('client_secret_basic');
+    const { status, data } = await postTokenForm(exchange, `${registration.client_id}:wrong`);
+    expect(status).toBe(400);
+    expect(data.error).toBe('invalid_client');
+  });
+
+  it('refuses a token request that names no client', async () => {
+    const { exchange } = await approveConfidentialClient('client_secret_basic');
+    const { status, data } = await postTokenForm(exchange);
+    expect(status).toBe(401);
+    expect(data.error).toBe('invalid_client');
+  });
+
+  it('registers client_secret_post when asked, and takes the secret from the body', async () => {
+    const { registration, exchange } = await approveConfidentialClient('client_secret_post');
+    expect(registration.token_endpoint_auth_method).toBe('client_secret_post');
+
+    const { status, data } = await postTokenForm({
+      ...exchange,
+      client_id: registration.client_id,
+      client_secret: registration.client_secret,
+    });
+    expect(status).toBe(200);
+    expect(data.access_token).toBeDefined();
+  });
+
   it('POST /oauth/token rejects malformed Basic auth header', async () => {
     const { response, json } = await unauthClient.request('/oauth/token', {
       method: 'POST',

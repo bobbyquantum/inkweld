@@ -195,22 +195,22 @@ export class OAuthService extends BaseService {
   /**
    * @endpoint post /oauth/token
    * @param grantType
-   * @param clientId
    * @param code
    * @param redirectUri
    * @param codeVerifier
    * @param refreshToken
+   * @param clientId
    * @param clientSecret
    * @param observe set whether or not to return the data Observable as the body, response or events. defaults to returning the body.
    * @param reportProgress flag to report request and response progress.
    */
   public exchangeToken(
     grantType: string,
-    clientId: string,
     code?: string,
     redirectUri?: string,
     codeVerifier?: string,
     refreshToken?: string,
+    clientId?: string,
     clientSecret?: string,
     observe?: 'body',
     reportProgress?: boolean,
@@ -222,11 +222,11 @@ export class OAuthService extends BaseService {
   ): Observable<TokenResponse>;
   public exchangeToken(
     grantType: string,
-    clientId: string,
     code?: string,
     redirectUri?: string,
     codeVerifier?: string,
     refreshToken?: string,
+    clientId?: string,
     clientSecret?: string,
     observe?: 'response',
     reportProgress?: boolean,
@@ -238,11 +238,11 @@ export class OAuthService extends BaseService {
   ): Observable<HttpResponse<TokenResponse>>;
   public exchangeToken(
     grantType: string,
-    clientId: string,
     code?: string,
     redirectUri?: string,
     codeVerifier?: string,
     refreshToken?: string,
+    clientId?: string,
     clientSecret?: string,
     observe?: 'events',
     reportProgress?: boolean,
@@ -254,11 +254,11 @@ export class OAuthService extends BaseService {
   ): Observable<HttpEvent<TokenResponse>>;
   public exchangeToken(
     grantType: string,
-    clientId: string,
     code?: string,
     redirectUri?: string,
     codeVerifier?: string,
     refreshToken?: string,
+    clientId?: string,
     clientSecret?: string,
     observe: any = 'body',
     reportProgress: boolean = false,
@@ -271,11 +271,6 @@ export class OAuthService extends BaseService {
     if (grantType === null || grantType === undefined) {
       throw new Error(
         'Required parameter grantType was null or undefined when calling exchangeToken.'
-      );
-    }
-    if (clientId === null || clientId === undefined) {
-      throw new Error(
-        'Required parameter clientId was null or undefined when calling exchangeToken.'
       );
     }
 
