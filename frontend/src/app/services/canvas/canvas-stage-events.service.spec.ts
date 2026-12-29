@@ -1,6 +1,14 @@
 import { TestBed } from '@angular/core/testing';
 import type Konva from 'konva';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from 'vitest';
 
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
 import {
@@ -475,6 +483,25 @@ describe('CanvasStageEventsService', () => {
       expect(send('touchstart', [0, 0], [100, 0])).toBe(true);
 
       expect(callbacks.onDrawCancel).not.toHaveBeenCalled();
+    });
+
+    it('zooms without being lifted once the pen has been put away', () => {
+      vi.useFakeTimers();
+      onTestFinished(() => void vi.useRealTimers());
+      fire('pointerdown', pointerEvent({ pointerType: 'pen' }));
+      vi.advanceTimersByTime(2000);
+      // The pen rests, but it is still down.
+      send('touchstart', [0, 0], [100, 0]);
+      expect(send('touchmove', [0, 0], [150, 0])).toBe(true);
+
+      fire('pointerup', pointerEvent({ pointerType: 'pen' }));
+      vi.advanceTimersByTime(1201);
+      expect(send('touchmove', [0, 0], [100, 0])).toBe(false);
+      send('touchmove', [0, 0], [200, 0]);
+      expect(zoom.zoomToPoint).toHaveBeenCalledExactlyOnceWith(
+        { x: 100, y: 0 },
+        2
+      );
     });
 
     it('is not listened to after detach', () => {

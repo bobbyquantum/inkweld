@@ -72,6 +72,9 @@ export class CanvasStageEventsService {
    */
   private activePointerId: number | null = null;
 
+  /** Whether that gesture is one of a stylus, which may rest for a while. */
+  private penIsDown = false;
+
   /** Timestamp of the last stylus event, used for palm rejection. */
   private lastPenAt = 0;
 
@@ -129,6 +132,7 @@ export class CanvasStageEventsService {
       if (this.shouldIgnore(e.evt) || isMiddleOrRightButton(e)) return;
       this.pointerActive = true;
       this.activePointerId = e.evt.pointerId;
+      this.penIsDown = e.evt.pointerType === 'pen';
       callbacks.onDrawStart(CanvasStageEventsService.toInput(e.evt));
     });
 
@@ -173,18 +177,25 @@ export class CanvasStageEventsService {
   ): void {
     const container = stage.container();
 
-    const onTouchStart = (evt: TouchEvent) => {
-      this.awaitLongPress(evt, callbacks);
-      // A palm beside the pen isn't a second finger.
-      this.navigating = evt.targetTouches.length > 1 && !this.isPenInUse();
-      if (!this.navigating) return;
-      evt.stopPropagation();
+    // A palm beside the pen isn't a second finger.
+    const startNavigating = (evt: TouchEvent) => {
+      if (evt.targetTouches.length < 2 || this.isPenInUse()) return;
+      this.navigating = true;
       this.abandonGesture(callbacks);
       CanvasStageEventsService.cancelTouches(evt);
     };
 
+    const onTouchStart = (evt: TouchEvent) => {
+      this.awaitLongPress(evt, callbacks);
+      this.navigating = false;
+      startNavigating(evt);
+      if (this.navigating) evt.stopPropagation();
+    };
+
     const onTouchMove = (evt: TouchEvent) => {
       this.endRestWhenMoved(evt);
+      // The pen may have been put away since the fingers touched the canvas.
+      if (!this.navigating) startNavigating(evt);
       if (!this.navigating) return;
       evt.stopPropagation();
       if (evt.targetTouches.length < 2) return;
@@ -401,6 +412,7 @@ export class CanvasStageEventsService {
 
   private endGesture(): void {
     this.pointerActive = false;
+    this.penIsDown = false;
     this.activePointerId = null;
   }
 
@@ -429,7 +441,7 @@ export class CanvasStageEventsService {
   }
 
   private isPenInUse(): boolean {
-    return Date.now() - this.lastPenAt < PEN_GRACE_MS;
+    return this.penIsDown || Date.now() - this.lastPenAt < PEN_GRACE_MS;
   }
 
   /** Reduce a pointer event to the bits the drawing tools need. */
