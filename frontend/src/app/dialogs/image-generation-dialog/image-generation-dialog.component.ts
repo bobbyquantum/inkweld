@@ -7,6 +7,7 @@ import {
   computed,
   effect,
   inject,
+  linkedSignal,
   type OnDestroy,
   type OnInit,
   signal,
@@ -32,7 +33,7 @@ import { RouterLink } from '@angular/router';
 import { RetryNoticeComponent } from '@components/retry-notice/retry-notice.component';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { LocalStorageService } from '@services/local/local-storage.service';
-import { formatWorldbuildingFields } from '@utils/worldbuilding.utils';
+import { shortenLongest } from '@utils/string-utils';
 import { firstValueFrom } from 'rxjs';
 
 import { AIImageGenerationService } from '../../../api-client/api/ai-image-generation.service';
@@ -43,7 +44,6 @@ import {
   type GeneratedImage,
   type ImageGenerateRequest,
   ImageGenerateRequestQuality,
-  ImageGenerateRequestStyle,
   type ImageGenerateResponse,
   type ImageGenerationStatus,
   ImageProviderType,
@@ -69,7 +69,7 @@ import { AppearanceService } from '../../services/worldbuilding/appearance.servi
 import { WorldbuildingService } from '../../services/worldbuilding/worldbuilding.service';
 
 export interface ImageGenerationDialogData {
-  /** Pre-fill prompt */
+  /** The person's own text. Without one the dialog writes the prompt. */
   prompt?: string;
   /** Pre-selected worldbuilding element IDs */
   selectedElementIds?: string[];
@@ -111,6 +111,40 @@ interface SizeOption {
  */
 const ASPECT_RATIO_SIZE_PATTERN =
   /^((\d+(?:\.\d+)?):(\d+(?:\.\d+)?))(?:@([A-Za-z0-9]+))?$/;
+
+/** The size for covers, where a profile offers it. */
+const COVER_SIZE = '768x1344';
+
+/** Width by height of a book cover, 1600 by 2560 pixels. */
+const COVER_ASPECT_RATIO = 1600 / 2560;
+
+/** The longest prompt that the server accepts. */
+const MAX_PROMPT_LENGTH = 16_000;
+
+/** The prompt, and what the dialog had filled in last. */
+interface PromptDraft {
+  text: string;
+  filledIn: string;
+}
+
+/** Width by height of a size such as "16:9@4K" or "1920x1080". */
+function aspectRatioOf(size: string): number | null {
+  const [width, height] =
+    ASPECT_RATIO_SIZE_PATTERN.exec(size)?.slice(2, 4) ?? size.split('x');
+  const ratio = Number(width) / Number(height);
+  return ratio > 0 && Number.isFinite(ratio) ? ratio : null;
+}
+
+/** The size that a cover loses least of when it is cut to its shape. */
+function nearestToCover(sizes: string[]): string | null {
+  const distances = sizes.flatMap(size => {
+    const ratio = aspectRatioOf(size);
+    if (ratio === null) return [];
+    return [{ size, distance: Math.abs(Math.log(ratio / COVER_ASPECT_RATIO)) }];
+  });
+  const nearest = Math.min(...distances.map(({ distance }) => distance));
+  return distances.find(({ distance }) => distance === nearest)?.size ?? null;
+}
 
 @Component({
   selector: 'app-image-generation-dialog',
@@ -204,16 +238,12 @@ export class ImageGenerationDialogComponent implements OnInit, OnDestroy {
   readonly status = signal<ImageGenerationStatus | null>(null);
 
   // Form state (provider and model are set from profile)
-  readonly prompt = signal<string>(this.data.prompt || '');
   readonly selectedProvider = signal<ImageProviderType | null>(null);
   readonly selectedModel = signal<string | null>(null);
   readonly imageCount = signal<number>(1);
   readonly selectedSize = signal<string>('1024x1024');
   readonly quality = signal<ImageGenerateRequestQuality>(
     ImageGenerateRequestQuality.Standard
-  );
-  readonly style = signal<ImageGenerateRequestStyle>(
-    ImageGenerateRequestStyle.Vivid
   );
   readonly negativePrompt = signal<string>('');
 
@@ -233,11 +263,46 @@ export class ImageGenerationDialogComponent implements OnInit, OnDestroy {
   /** Loadable address of each selected element's picture, by its reference. */
   readonly referencePreviews = signal<Record<string, string | null>>({});
 
-  // Auto-generated prompt based on selections
+  /** The prompt that the dialog writes for the chosen elements */
   readonly autoPrompt = computed(() => this.buildAutoPrompt());
 
-  /** What this dialog last wrote into the prompt, and what it built on. */
-  private composedPrompt: { base: string; text: string } | null = null;
+  /** Follows the chosen elements, except when a person wrote the text. */
+  private readonly draft = linkedSignal<string, PromptDraft>({
+    source: this.autoPrompt,
+    computation: (filledIn, previous) => {
+      const draft = previous?.value ?? {
+        text: this.data.prompt ?? '',
+        filledIn: '',
+      };
+      const isOwn = draft.text.trim() !== '' && draft.text !== draft.filledIn;
+      return isOwn ? draft : { text: filledIn, filledIn };
+    },
+  });
+
+  readonly prompt = computed(() => this.draft().text);
+  readonly maxPromptLength = MAX_PROMPT_LENGTH;
+
+  /** Whether the text for the chosen elements would be another one */
+  readonly canFillIn = computed(
+    () => this.autoPrompt() !== '' && this.autoPrompt() !== this.prompt()
+  );
+
+  /** Whether a text that a person changed is about a former choice */
+  readonly isAboutFormerChoice = computed(() => {
+    const { filledIn } = this.draft();
+    return (
+      this.canFillIn() && filledIn !== '' && filledIn !== this.autoPrompt()
+    );
+  });
+
+  /** What "Undo" brings back, until a person changes the text */
+  private readonly replaced = signal<PromptDraft | null>(null);
+  readonly canUndo = computed(() => this.replaced() !== null);
+
+  /** After "Improve with AI", "Undo" already brings the filled in text back */
+  readonly offersFillIn = computed(
+    () => this.isAboutFormerChoice() || (this.canFillIn() && !this.canUndo())
+  );
 
   /** Whether the server has a text model that can rewrite the prompt. */
   readonly canImprovePrompt = this.systemConfig.isAiImagePromptEnabled;
@@ -255,14 +320,6 @@ export class ImageGenerationDialogComponent implements OnInit, OnDestroy {
   /** An admin has opened the settings, which may change what is offered. */
   private setupOpened = false;
 
-  private readonly improvement = signal<{ from: string; to: string } | null>(
-    null
-  );
-  /** Undo is offered until the improved prompt is edited. */
-  readonly canUndoImprovement = computed(
-    () => this.improvement()?.to === this.prompt()
-  );
-
   /**
    * A prompt can be written, improved and copied without a model profile.
    * Only generating the image here needs one.
@@ -274,6 +331,11 @@ export class ImageGenerationDialogComponent implements OnInit, OnDestroy {
   readonly isGenerationActive = computed(() => {
     const job = this.currentJob();
     return job?.status === 'pending' || job?.status === 'generating';
+  });
+
+  readonly hasImages = computed(() => {
+    const job = this.currentJob();
+    return job?.status === 'completed' && job.images.length > 0;
   });
 
   // Generation results (for selection in generating stage)
@@ -416,42 +478,10 @@ export class ImageGenerationDialogComponent implements OnInit, OnDestroy {
    * Returns width and height normalized to fit within a 20x20 viewbox.
    */
   getAspectRatioPreview(sizeValue: string): { width: number; height: number } {
-    // Ratio, with or without a resolution: "16:9", "2.35:1", "16:9@4K"
-    const ratioMatch = ASPECT_RATIO_SIZE_PATTERN.exec(sizeValue);
-    if (ratioMatch) {
-      const w = Number.parseFloat(ratioMatch[2]);
-      const h = Number.parseFloat(ratioMatch[3]);
-      return this.normalizeToViewbox(w, h, 16);
-    }
-
-    // Check if it's a dimension format like "1920x1080"
-    const dimMatch = /^(\d+)x(\d+)$/.exec(sizeValue);
-    if (dimMatch) {
-      const w = Number.parseInt(dimMatch[1], 10);
-      const h = Number.parseInt(dimMatch[2], 10);
-      return this.normalizeToViewbox(w, h, 16);
-    }
-
-    // Default to square
-    return { width: 16, height: 16 };
-  }
-
-  /**
-   * Normalize dimensions to fit within a max size while preserving aspect ratio.
-   */
-  private normalizeToViewbox(
-    w: number,
-    h: number,
-    maxSize: number
-  ): { width: number; height: number } {
-    const ratio = w / h;
-    if (ratio >= 1) {
-      // Wider than tall
-      return { width: maxSize, height: Math.round(maxSize / ratio) };
-    } else {
-      // Taller than wide
-      return { width: Math.round(maxSize * ratio), height: maxSize };
-    }
+    const ratio = aspectRatioOf(sizeValue) ?? 1;
+    return ratio >= 1
+      ? { width: 16, height: Math.round(16 / ratio) }
+      : { width: Math.round(16 * ratio), height: 16 };
   }
 
   /**
@@ -489,46 +519,25 @@ export class ImageGenerationDialogComponent implements OnInit, OnDestroy {
   }
 
   constructor() {
-    // When profile changes, update size options if needed
+    // A profile may not offer the size that is chosen
     effect(() => {
       const profile = this.selectedProfile();
-      if (profile) {
-        const options = this.sizeOptions();
-        if (options.length > 0) {
-          const currentSize = this.selectedSize();
-          // Check if current size is still valid for this profile
-          const isValid = options.some(o => o.value === currentSize);
-          if (!isValid) {
-            // Reset to profile's default size or first option
-            const defaultSize = profile.defaultSize;
-            if (defaultSize && options.some(o => o.value === defaultSize)) {
-              this.selectedSize.set(defaultSize);
-            } else {
-              this.selectedSize.set(options[0].value);
-            }
-          }
-        }
-      }
+      const sizes = this.sizeOptions().map(({ value }) => value);
+      if (!profile || sizes.includes(this.selectedSize())) return;
+      this.selectedSize.set(this.sizeInstead(profile, sizes));
     });
 
-    // Default to cover sizes and prepopulate prompt if forCover
-    if (this.data.forCover) {
-      this.selectedSize.set('768x1344');
+    if (this.data.forCover) this.selectedSize.set(COVER_SIZE);
+  }
 
-      // Prepopulate prompt with project info if no prompt provided
-      if (!this.data.prompt) {
-        const project = this.projectState.project();
-        if (project) {
-          let coverPrompt = `Generate a front cover image for "${project.title}"`;
-          if (project.description) {
-            coverPrompt += `: ${project.description}`;
-          }
-          coverPrompt +=
-            '. Create an evocative, visually striking book cover that captures the essence of the story.';
-          this.prompt.set(coverPrompt);
-        }
-      }
-    }
+  /** What to use when the chosen size isn't among those of the profile. */
+  private sizeInstead(
+    { defaultSize }: PublicImageModelProfile,
+    sizes: string[]
+  ): string {
+    const upright = this.data.forCover ? nearestToCover(sizes) : null;
+    if (upright) return upright;
+    return defaultSize && sizes.includes(defaultSize) ? defaultSize : sizes[0];
   }
 
   ngOnInit(): void {
@@ -645,11 +654,9 @@ export class ImageGenerationDialogComponent implements OnInit, OnDestroy {
     this.selectedProvider.set(profile.provider as unknown as ImageProviderType);
     this.selectedModel.set(profile.modelId);
 
-    // Set default size if specified, unless we're in forCover mode
-    // (forCover mode has its own portrait size preference)
-    if (profile.defaultSize && !this.data.forCover) {
-      this.selectedSize.set(profile.defaultSize);
-    }
+    // A cover is upright, whatever the profile's usual size is
+    const size = this.data.forCover ? COVER_SIZE : profile.defaultSize;
+    if (size) this.selectedSize.set(size);
   }
 
   /** Handle profile selection change */
@@ -724,40 +731,12 @@ export class ImageGenerationDialogComponent implements OnInit, OnDestroy {
   }
 
   /**
-   * Navigate to the prompt editing stage
+   * Navigate to the prompt editing stage, with a prompt for the chosen
+   * elements unless there is a text already
    */
   goToPromptStage(): void {
-    this.composePrompt();
+    if (!this.prompt().trim()) this.followChoice();
     this.stage.set('edit-prompt');
-  }
-
-  /**
-   * Write the chosen elements into the prompt. A prompt that this dialog
-   * wrote follows the selection; one that the author has edited is kept.
-   */
-  private composePrompt(): void {
-    const current = this.prompt().trim();
-    const base =
-      this.composedPrompt?.text === current
-        ? this.composedPrompt.base
-        : current;
-    const elements = this.selectedWorldbuildingElements();
-    const autoPrompt = this.buildAutoPrompt();
-
-    let text = base;
-    if (!base) {
-      text = autoPrompt;
-    } else if (
-      this.data.forCover &&
-      elements.length > 0 &&
-      // Don't repeat what the cover prompt already describes
-      !elements.some(el => base.includes(el.name))
-    ) {
-      text = `${base}\n\n${autoPrompt}`;
-    }
-
-    this.composedPrompt = { base, text: text.trim() };
-    if (text !== current) this.prompt.set(text);
   }
 
   /** Copy the prompt, to use it in another image tool. */
@@ -802,8 +781,7 @@ export class ImageGenerationDialogComponent implements OnInit, OnDestroy {
         this.prompt() === from &&
         this.selectedWorldbuildingElements() === elements
       ) {
-        this.improvement.set({ from, to });
-        this.prompt.set(to);
+        this.replaceDraft({ ...this.draft(), text: to });
       }
     } catch (err) {
       this.logger.error('ImageGenDialog', 'Failed to improve the prompt', err);
@@ -819,11 +797,35 @@ export class ImageGenerationDialogComponent implements OnInit, OnDestroy {
     }
   }
 
-  undoImprovement(): void {
-    const improvement = this.improvement();
-    if (!improvement) return;
-    this.prompt.set(improvement.from);
-    this.improvement.set(null);
+  undo(): void {
+    const former = this.replaced();
+    if (!former) return;
+    this.replaced.set(null);
+    this.draft.set(former);
+    // What the dialog had written itself follows the chosen elements
+    if (former.text === former.filledIn) this.followChoice();
+  }
+
+  setPrompt(text: string): void {
+    this.draft.update(draft => ({ ...draft, text }));
+    this.replaced.set(null);
+  }
+
+  /** Puts the text for the chosen elements in the place of what is there. */
+  fillInPrompt(): void {
+    const filledIn = this.autoPrompt();
+    this.replaceDraft({ text: filledIn, filledIn });
+  }
+
+  private replaceDraft(draft: PromptDraft): void {
+    const former = this.draft();
+    this.replaced.set(former.text.trim() ? former : null);
+    this.draft.set(draft);
+  }
+
+  private followChoice(): void {
+    const filledIn = this.autoPrompt();
+    this.draft.set({ text: filledIn, filledIn });
   }
 
   /**
@@ -892,83 +894,80 @@ export class ImageGenerationDialogComponent implements OnInit, OnDestroy {
   }
 
   /**
-   * Build an automatic prompt based on selected elements and their toggles
+   * The prompt for what is chosen, a line for each fact so that people can
+   * take one out. Long texts are cut when it gets longer than allowed.
    */
   private buildAutoPrompt(): string {
     const elements = this.selectedWorldbuildingElements();
-    if (elements.length === 0) {
-      return this.data.prompt || '';
-    }
-
-    const parts: string[] = [];
-
-    // Add intro for multiple elements
+    const blocks = elements.map(element => this.describeElement(element));
     if (elements.length > 1) {
-      parts.push('Create a scene combining the following elements');
+      blocks.unshift([
+        this.transloco.translate('media.imageGeneration.scenePrompt'),
+      ]);
     }
+    if (this.data.forCover) blocks.unshift(this.describeCover());
 
-    for (const el of elements) {
-      const elementParts: string[] = [];
+    // An empty line between them
+    const lines = blocks.flatMap((block, index) =>
+      index > 0 ? ['', ...block] : block
+    );
+    return shortenLongest(lines, MAX_PROMPT_LENGTH - lines.length).join('\n');
+  }
 
-      // Add element name
-      elementParts.push(el.name);
+  private describeCover(): string[] {
+    const project = this.projectState.project();
+    if (!project) return [];
+    const { title, description } = project;
+    const task = this.transloco.translate<string>(
+      'media.imageGeneration.coverPrompt',
+      { title }
+    );
+    return description ? [task, description] : [task];
+  }
 
-      // Add description if enabled
-      if (el.includeDescription && el.description) {
-        elementParts.push(el.description);
-      }
-
-      // Add data fields if enabled
-      if (el.includeData && el.data) {
-        const dataFields = this.formatWorldbuildingData(el.data);
-        if (dataFields) {
-          elementParts.push(dataFields);
-        }
-      }
-
-      if (elementParts.length > 0) {
-        parts.push(elementParts.join('. '));
-      }
-    }
-
-    return parts.join('. ');
+  private describeElement(element: WorldbuildingElementSelection): string[] {
+    const { name, description, data } = element;
+    const lines = [name];
+    if (element.includeDescription && description) lines.push(description);
+    if (!element.includeData || !data) return lines;
+    // A template can have a field for the name too
+    const fields = Object.entries(data).filter(([, value]) => value !== name);
+    return [
+      ...lines,
+      ...fields.map(([label, value]) =>
+        value === true ? label : `${label}: ${value}`
+      ),
+    ];
   }
 
   /**
-   * Format worldbuilding data into a prompt-friendly string
-   */
-  private formatWorldbuildingData(data: Record<string, unknown>): string {
-    return formatWorldbuildingFields(data);
-  }
-
-  /**
-   * Build WorldbuildingContext array from selected elements
+   * What the server tells the model about the chosen elements, whatever the
+   * prompt says about them.
    */
   private buildWorldbuildingContext(
     elements: WorldbuildingElementSelection[]
   ): WorldbuildingContext[] {
-    return elements.map(el => {
-      // Build the context with proper typing
-      const context: WorldbuildingContext = {
-        elementId: el.id,
-        name: el.name,
-        type: el.type,
-        // Map toggles to a role - if includeReference is on, use Reference role
-        role: el.includeReference
-          ? WorldbuildingContextRole.Reference
-          : WorldbuildingContextRole.Subject,
-        data: {},
-      };
+    return elements.map(element => ({
+      elementId: element.id,
+      name: element.name,
+      type: element.typeLabel || element.type,
+      role: element.includeReference
+        ? WorldbuildingContextRole.Reference
+        : WorldbuildingContextRole.Subject,
+      data: {
+        ...(element.includeDescription &&
+          element.description && { description: element.description }),
+        ...(element.includeData && element.data),
+      },
+    }));
+  }
 
-      // Copy data fields if includeData is enabled
-      if (el.includeData && el.data) {
-        for (const [key, value] of Object.entries(el.data)) {
-          context.data[key] = value as null;
-        }
-      }
-
-      return context;
-    });
+  /**
+   * The second click of a double click on Next lands here, before anybody has
+   * seen the prompt, and an image costs money.
+   */
+  onGenerateClick(event: MouseEvent): void {
+    if (event.detail < 2) this.generate();
   }
 
   /**
@@ -1031,7 +1030,6 @@ export class ImageGenerationDialogComponent implements OnInit, OnDestroy {
     // Provider-specific options that can override profile defaults
     if (profile.provider === PublicImageModelProfileProvider.Openai) {
       request.quality = this.quality();
-      request.style = this.style();
     }
 
     if (this.takesNegativePrompt()) {

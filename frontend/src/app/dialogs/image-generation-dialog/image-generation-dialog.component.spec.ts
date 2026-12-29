@@ -164,12 +164,18 @@ describe('ImageGenerationDialogComponent', () => {
       open: vi.fn(),
     } as unknown as MockedObject<MatSnackBar>;
 
+    await createDialog(mockDialogData);
+  });
+
+  /** The dialog as a caller opens it with `data`. */
+  async function createDialog(data: ImageGenerationDialogData): Promise<void> {
+    TestBed.resetTestingModule();
     await TestBed.configureTestingModule({
       imports: [translocoTestProvider(), ImageGenerationDialogComponent],
       providers: [
         provideZonelessChangeDetection(),
         { provide: MatDialogRef, useValue: dialogRef },
-        { provide: MAT_DIALOG_DATA, useValue: mockDialogData },
+        { provide: MAT_DIALOG_DATA, useValue: data },
         { provide: AIImageGenerationService, useValue: aiImageService },
         { provide: ImageProfilesService, useValue: imageProfilesService },
         { provide: ImageGenerationService, useValue: generationService },
@@ -195,7 +201,7 @@ describe('ImageGenerationDialogComponent', () => {
 
     fixture = TestBed.createComponent(ImageGenerationDialogComponent);
     component = fixture.componentInstance;
-  });
+  }
 
   afterEach(() => {
     vi.restoreAllMocks();
@@ -312,7 +318,7 @@ describe('ImageGenerationDialogComponent', () => {
     });
 
     it('should not call generate when prompt is empty', () => {
-      component.prompt.set('');
+      component.setPrompt('');
       component.generate();
 
       // Should not call startGeneration when validation fails
@@ -325,6 +331,15 @@ describe('ImageGenerationDialogComponent', () => {
 
       // Should not call startGeneration when validation fails
       expect(generationService.startGeneration).not.toHaveBeenCalled();
+    });
+
+    it('should not ask OpenAI for a style, which its models do not have', () => {
+      component.onProfileChange(mockProfiles[1]);
+      component.generate();
+
+      const [, request] = generationService.startGeneration.mock.calls[0];
+      expect(request).toHaveProperty('quality');
+      expect(request).not.toHaveProperty('style');
     });
 
     it('should start generation and switch to generating stage', () => {
@@ -529,7 +544,7 @@ describe('ImageGenerationDialogComponent', () => {
       imageProfilesService.listImageProfiles.mockReturnValue(
         of(profiles) as never
       );
-      component.prompt.set('');
+      component.setPrompt('');
       fixture.detectChanges();
       await flushPromises();
       fixture.detectChanges();
@@ -584,7 +599,7 @@ describe('ImageGenerationDialogComponent', () => {
       expect(component.prompt()).toContain('Mira');
       expect(component.prompt()).not.toContain('Elara');
 
-      component.prompt.set('Mira on a cliff');
+      component.setPrompt('Mira on a cliff');
       component.goToSelectStage();
       select('Elara');
       component.goToPromptStage();
@@ -596,7 +611,7 @@ describe('ImageGenerationDialogComponent', () => {
       optimizeImagePrompt.mockReturnValue(
         of({ optimizedPrompt: 'Portrait, silver hair, dusk' })
       );
-      component.prompt.set('Elara, silver hair');
+      component.setPrompt('Elara, silver hair');
       component.goToPromptStage();
       fixture.detectChanges();
 
@@ -609,9 +624,9 @@ describe('ImageGenerationDialogComponent', () => {
       });
       expect(component.prompt()).toBe('Portrait, silver hair, dusk');
 
-      byTestId<HTMLButtonElement>('image-gen-undo-improve-button')!.click();
+      byTestId<HTMLButtonElement>('image-gen-undo-button')!.click();
       expect(component.prompt()).toBe('Elara, silver hair');
-      expect(component.canUndoImprovement()).toBe(false);
+      expect(component.canUndo()).toBe(false);
     });
 
     it('is not offered for improvement without a text model', async () => {
@@ -678,11 +693,11 @@ describe('ImageGenerationDialogComponent', () => {
 
     it('keeps the prompt when the server does not answer on the way back', async () => {
       await open([]);
-      component.prompt.set('A tower by the sea');
+      component.setPrompt('A tower by the sea');
       component.goToPromptStage();
       component.onSetupOpened();
       imageProfilesService.listImageProfiles.mockReturnValueOnce(
-        throwError(() => new Error('down')) as never
+        throwError(() => new Error('down'))
       );
 
       window.dispatchEvent(new Event('focus'));
@@ -718,7 +733,7 @@ describe('ImageGenerationDialogComponent', () => {
 
     it("shows the server's reason when improving fails", async () => {
       await open();
-      component.prompt.set('Elara');
+      component.setPrompt('Elara');
       optimizeImagePrompt.mockReturnValueOnce(
         throwError(
           () =>
@@ -744,7 +759,7 @@ describe('ImageGenerationDialogComponent', () => {
 
     it('is not sent when it is longer than the server takes', async () => {
       await open();
-      component.prompt.set('a'.repeat(10_001));
+      component.setPrompt('a'.repeat(10_001));
       await component.improvePrompt();
       expect(optimizeImagePrompt).not.toHaveBeenCalled();
       expect(component.error()).toContain('too long');
@@ -754,9 +769,9 @@ describe('ImageGenerationDialogComponent', () => {
       await open();
       const answer = new Subject<{ optimizedPrompt: string }>();
       optimizeImagePrompt.mockReturnValue(answer);
-      component.prompt.set('Elara');
+      component.setPrompt('Elara');
       const improving = component.improvePrompt();
-      component.prompt.set('Mira');
+      component.setPrompt('Mira');
       answer.next({ optimizedPrompt: 'Elara at dusk' });
       answer.complete();
       await improving;
@@ -787,7 +802,7 @@ describe('ImageGenerationDialogComponent', () => {
       };
       await open();
       component.onProfileChange(profile);
-      component.prompt.set('Elara');
+      component.setPrompt('Elara');
       component.negativePrompt.set('blurry');
       component.generate();
       expect(generationService.startGeneration).toHaveBeenCalledWith(
@@ -800,44 +815,34 @@ describe('ImageGenerationDialogComponent', () => {
 
   describe('forCover mode', () => {
     beforeEach(async () => {
-      TestBed.resetTestingModule();
-      await TestBed.configureTestingModule({
-        imports: [translocoTestProvider(), ImageGenerationDialogComponent],
-        providers: [
-          provideZonelessChangeDetection(),
-          { provide: MatDialogRef, useValue: dialogRef },
-          { provide: MAT_DIALOG_DATA, useValue: { forCover: true } },
-          { provide: AIImageGenerationService, useValue: aiImageService },
-          { provide: ImageGenerationService, useValue: generationService },
-          { provide: ImageProfilesService, useValue: imageProfilesService },
-          { provide: ProjectStateService, useValue: projectState },
-          { provide: WorldbuildingService, useValue: worldbuildingService },
-          { provide: MatSnackBar, useValue: snackBar },
-          { provide: Clipboard, useValue: { copy } },
-          provideRouter([]),
-          { provide: UnifiedUserService, useValue: { currentUser } },
-          {
-            provide: AITextGenerationService,
-            useValue: { optimizeImagePrompt },
-          },
-          {
-            provide: SystemConfigService,
-            useValue: {
-              isAiImagePromptEnabled: canImprove,
-              refreshSystemFeatures,
-            },
-          },
-        ],
-      }).compileComponents();
-
-      fixture = TestBed.createComponent(ImageGenerationDialogComponent);
-      component = fixture.componentInstance;
+      await createDialog({ forCover: true });
       fixture.detectChanges();
     });
 
     it('should use portrait size for cover generation', () => {
       expect(component.selectedSize()).toBe('768x1344');
     });
+
+    it.each([
+      ['1024x1536', ['1024x1024', '1536x1024', '1024x1536', 'auto']],
+      ['2:3@1K', ['1:1@1K', '16:9@1K', '9:16@1K', '2:3@1K', '2:3@4K']],
+      ['1024x1024', ['1536x1024', '1024x1024']],
+      ['auto', ['auto']],
+    ])(
+      'should take %s where the profile has no such size',
+      async (upright, supportedSizes) => {
+        await flushPromises();
+
+        component.onProfileChange({
+          ...mockProfiles[1],
+          supportedSizes,
+          defaultSize: supportedSizes[0],
+        });
+        fixture.detectChanges();
+
+        expect(component.selectedSize()).toBe(upright);
+      }
+    );
 
     it('should auto-generate cover prompt from project info', () => {
       const prompt = component.prompt();
@@ -1271,12 +1276,12 @@ describe('ImageGenerationDialogComponent', () => {
           includeData: true,
           hasImage: true,
           description: 'A brave hero',
-          data: { occupation: 'Knight' },
+          data: { Occupation: 'Knight' },
         },
       ];
 
       component.onWorldbuildingSelectionChange({ elements: mockSelection });
-      component.prompt.set('Test prompt');
+      component.setPrompt('Test prompt');
 
       component.generate();
 
@@ -1287,7 +1292,8 @@ describe('ImageGenerationDialogComponent', () => {
             expect.objectContaining({
               elementId: 'el-1',
               name: 'Hero',
-              type: 'character',
+              type: 'Character',
+              data: { description: 'A brave hero', Occupation: 'Knight' },
             }),
           ],
         }),
@@ -1296,7 +1302,7 @@ describe('ImageGenerationDialogComponent', () => {
     });
 
     it('should not include worldbuilding context when no elements selected', () => {
-      component.prompt.set('Test prompt');
+      component.setPrompt('Test prompt');
       component.generate();
 
       expect(generationService.startGeneration).toHaveBeenCalledWith(
@@ -1653,15 +1659,244 @@ describe('ImageGenerationDialogComponent', () => {
     });
   });
 
-  describe('autoPrompt', () => {
+  describe('the prompt for the chosen elements', () => {
+    function element(
+      name: string,
+      data: Record<string, string | true> = {}
+    ): WorldbuildingElementSelection {
+      return {
+        id: name,
+        name,
+        type: 'WORLDBUILDING',
+        schemaId: 'character-v1',
+        typeLabel: 'Character',
+        hasImage: false,
+        data,
+        includeReference: false,
+        includeDescription: true,
+        includeData: true,
+      };
+    }
+
+    const ada = element('Ada', { Hair: 'red' });
+    const ben = element('Ben', { Hair: 'black' });
+
+    const choose = (...elements: WorldbuildingElementSelection[]) =>
+      component.onWorldbuildingSelectionChange({ elements });
+
+    const find = (testId: string) =>
+      (fixture.nativeElement as HTMLElement).querySelector<HTMLElement>(
+        `[data-testid="${testId}"]`
+      );
+
+    beforeEach(async () => {
+      await createDialog({});
+      fixture.detectChanges();
+      await flushPromises();
+      fixture.detectChanges();
+    });
+
+    it('should have a line for each fact', () => {
+      choose({
+        ...element('Ada', { 'Full Name': 'Ada', Hair: 'red', Retired: true }),
+        description: 'A sailor from Port Vane.',
+      });
+
+      expect(component.prompt()).toBe(
+        'Ada\nA sailor from Port Vane.\nHair: red\nRetired'
+      );
+    });
+
+    it('should leave out what is switched off', () => {
+      choose({
+        ...ada,
+        description: 'A sailor from Port Vane.',
+        includeDescription: false,
+        includeData: false,
+      });
+
+      expect(component.prompt()).toBe('Ada');
+    });
+
+    it('should describe the one that is chosen now, not the one before', () => {
+      choose(ada);
+      component.goToPromptStage();
+      component.generate();
+      component.goBack();
+      component.goToSelectStage();
+
+      choose(ben);
+      component.onStepChange({ selectedIndex: 1 });
+
+      expect(component.stage()).toBe('edit-prompt');
+      expect(component.prompt()).toBe('Ben\nHair: black');
+      expect(component.canFillIn()).toBe(false);
+    });
+
+    it('should describe them all', () => {
+      choose(ada, ben);
+
+      expect(component.prompt()).toBe(
+        'Create a scene combining the following elements:\n\nAda\nHair: red\n\nBen\nHair: black'
+      );
+    });
+
+    it('should keep a text that a person changed, and offer to fill it in again', () => {
+      choose(ada);
+      component.setPrompt('Ada in the rain');
+      fixture.detectChanges();
+      expect(find('image-gen-prompt-kept')).toBeNull();
+
+      choose(ben);
+      fixture.detectChanges();
+      expect(component.prompt()).toBe('Ada in the rain');
+      expect(find('image-gen-prompt-kept')?.textContent).toBe(
+        'This was written before you chose these elements.'
+      );
+
+      find('image-gen-fill-in-button')?.click();
+      fixture.detectChanges();
+      expect(component.prompt()).toBe('Ben\nHair: black');
+      expect(find('image-gen-prompt-kept')).toBeNull();
+      expect(find('image-gen-fill-in-button')).toBeNull();
+
+      find('image-gen-undo-button')?.click();
+      fixture.detectChanges();
+      expect(component.prompt()).toBe('Ada in the rain');
+      expect(find('image-gen-undo-button')).toBeNull();
+    });
+
+    it('should bring back what a person wrote after yet another choice', () => {
+      choose(ada);
+      component.setPrompt('Ada in the rain');
+      component.fillInPrompt();
+      choose(ben);
+      expect(component.prompt()).toBe('Ben\nHair: black');
+
+      component.undo();
+      expect(component.prompt()).toBe('Ada in the rain');
+      expect(component.isAboutFormerChoice()).toBe(true);
+    });
+
+    it('should undo an improvement with a text for the present choice', async () => {
+      optimizeImagePrompt.mockReturnValue(
+        of({ optimizedPrompt: 'Portrait, red hair, dusk' })
+      );
+      choose(ada);
+      await component.improvePrompt();
+      fixture.detectChanges();
+      expect(component.prompt()).toBe('Portrait, red hair, dusk');
+      expect(find('image-gen-fill-in-button')).toBeNull();
+
+      choose(ben);
+      fixture.detectChanges();
+      expect(component.prompt()).toBe('Portrait, red hair, dusk');
+      expect(find('image-gen-prompt-kept')).not.toBeNull();
+      expect(find('image-gen-fill-in-button')).not.toBeNull();
+
+      find('image-gen-undo-button')?.click();
+      expect(component.prompt()).toBe('Ben\nHair: black');
+    });
+
+    it('should offer no undo once a person has changed the text', () => {
+      choose(ada);
+      component.setPrompt('Ada in the rain');
+      component.fillInPrompt();
+      component.setPrompt('Ada in the snow');
+
+      expect(component.canUndo()).toBe(false);
+      component.undo();
+      expect(component.prompt()).toBe('Ada in the snow');
+    });
+
+    it('should fill in a prompt that a person has emptied', () => {
+      choose(ada);
+      component.goToPromptStage();
+      component.setPrompt(' ');
+      component.goToSelectStage();
+      component.goToPromptStage();
+
+      expect(component.prompt()).toBe('Ada\nHair: red');
+
+      component.setPrompt('');
+      component.fillInPrompt();
+      expect(component.prompt()).toBe('Ada\nHair: red');
+      expect(component.canUndo()).toBe(false);
+    });
+
+    it('should not take the place of a text that the dialog was opened with', async () => {
+      await createDialog({ prompt: 'A harbour in fog' });
+      choose(ada);
+
+      expect(component.prompt()).toBe('A harbour in fog');
+      expect(component.canFillIn()).toBe(true);
+      expect(component.isAboutFormerChoice()).toBe(false);
+    });
+
+    it('should add them to the text for a cover', async () => {
+      await createDialog({ forCover: true });
+      const cover = component.prompt();
+      expect(cover).toMatch(/"Test Project"\..+\nA test project$/);
+
+      choose(ada);
+      expect(component.prompt()).toBe(`${cover}\n\nAda\nHair: red`);
+
+      choose();
+      expect(component.prompt()).toBe(cover);
+    });
+
+    it('should cut long texts to what the server accepts, and keep the short ones', () => {
+      const notes = 'She went to sea. '.repeat(600);
+      choose(
+        element('Ada', { Hair: 'red', Notes: notes }),
+        element('Ben', { Notes: notes, Hair: 'black' })
+      );
+
+      const prompt = component.prompt();
+      expect(prompt.length).toBeLessThanOrEqual(16_000);
+      expect(prompt.length).toBeGreaterThan(15_900);
+      expect(prompt).toMatch(/Ada\nHair: red\nNotes: She went .+…\n\nBen\n/);
+      expect(prompt).toMatch(/Notes: She went .+…\nHair: black$/);
+      expect(find('image-gen-prompt-input')?.getAttribute('maxlength')).toBe(
+        '16000'
+      );
+    });
+  });
+
+  describe('double clicks', () => {
+    const click = (testId: string, detail: number) =>
+      (fixture.nativeElement as HTMLElement)
+        .querySelector(`[data-testid="${testId}"]`)
+        ?.dispatchEvent(new MouseEvent('click', { bubbles: true, detail }));
+
     beforeEach(async () => {
       fixture.detectChanges();
       await flushPromises();
+      fixture.detectChanges();
     });
 
-    it('should return initial prompt when no elements selected', () => {
-      const prompt = component.autoPrompt();
-      expect(prompt).toBe('A beautiful sunset over mountains');
+    it('should not generate with the second click on Next', () => {
+      click('image-gen-next-button', 1);
+      fixture.detectChanges();
+      click('image-gen-generate-button', 2);
+      expect(generationService.startGeneration).not.toHaveBeenCalled();
+
+      click('image-gen-generate-button', 1);
+      expect(generationService.startGeneration).toHaveBeenCalledTimes(1);
+    });
+
+    it('should not have the button that closes the dialog in the place of Generate', () => {
+      component.generate();
+      fixture.detectChanges();
+
+      const buttons = (
+        fixture.nativeElement as HTMLElement
+      ).querySelectorAll<HTMLButtonElement>(
+        '[data-testid="image-gen-dialog-actions"] button'
+      );
+      const last = [...buttons].at(-1);
+      expect(last?.dataset['testid']).toBe('image-gen-use-image-button');
+      expect(last?.disabled).toBe(true);
     });
   });
 

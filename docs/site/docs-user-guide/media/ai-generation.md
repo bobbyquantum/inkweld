@@ -34,7 +34,7 @@ Select up to four worldbuilding elements to include as context. For each element
 - **Description** — Include the description text
 - **Data** — Include structured field data
 
-This helps the AI understand your characters, locations, etc. You can skip this step if you prefer to write your prompt from scratch. Whatever you select here, together with your prompt, is sent to the AI provider your administrator has configured, so leave out anything you don't want shared.
+This helps the AI understand your characters, locations, etc. You can skip this step if you prefer to write your prompt from scratch. Whatever you select here, together with your prompt, is sent to the AI provider your administrator has configured, even if you take it out of the prompt in the next step. So turn off here what you don't want shared.
 
 <ThemedImage
   src="/img/features/image-generation-dialog"
@@ -48,16 +48,18 @@ Configure your generation:
 | Field             | Description                                                                                                                                        |
 | ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Model Profile** | Which AI model to use (configured by admin). You can only choose when there is more than one                                                       |
-| **Prompt**        | What you want the image to show. Starts filled in from the elements you selected                                                                   |
+| **Prompt**        | What you want the image to show, up to 16,000 characters. Starts filled in from the elements you selected, with a line for each fact               |
 | **Size**          | Image dimensions, from the sizes the model profile supports. If your administrator added custom sizes, a profile may refuse one it doesn't support |
 | **Count**         | How many images to generate (1, 2, or 4)                                                                                                           |
 
-Depending on the model profile, you may also see **Quality** and **Style** (OpenAI) or a **Negative Prompt** (Stable Diffusion and ComfyUI).
+Depending on the model profile, you may also see **Quality** (OpenAI) or a **Negative Prompt** (Stable Diffusion and ComfyUI).
 
 Below the prompt you can:
 
 - **Copy prompt** to use it in another image tool.
-- **Improve with AI** to have your server's text model rewrite it as an image prompt. Click **Undo** to get your own text back. The button appears only when AI text features are set up on your server.
+- **Improve with AI** to have your server's text model rewrite it as an image prompt. The button appears only when AI text features are set up on your server.
+- **Fill in again** to replace what you wrote with the text for the elements you selected.
+- **Undo** to get your own text back after either of them, as long as you haven't changed the new one.
 
 If image generation isn't set up yet, you can still write, improve and copy the prompt here. Only **Generate** is missing.
 

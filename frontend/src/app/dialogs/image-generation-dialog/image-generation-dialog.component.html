@@ -243,16 +243,20 @@
 
           <!-- Prompt -->
           <div class="form-section">
-            <mat-form-field appearance="outline" class="full-width">
+            <mat-form-field
+              appearance="outline"
+              class="full-width"
+              subscriptSizing="dynamic">
               <mat-label>{{
                 'media.imageGeneration.promptLabel' | transloco
               }}</mat-label>
               <textarea
                 matInput
                 [value]="prompt()"
-                (input)="prompt.set($any($event.target).value)"
+                (input)="setPrompt($any($event.target).value)"
                 rows="6"
                 [readonly]="isImprovingPrompt()"
+                [attr.maxlength]="maxPromptLength"
                 data-testid="image-gen-prompt-input"
                 [placeholder]="
                   'media.imageGeneration.promptPlaceholder' | transloco
@@ -264,7 +268,15 @@
               <mat-hint>{{
                 'media.imageGeneration.promptHint' | transloco
               }}</mat-hint>
+              <mat-hint align="end"
+                >{{ prompt().length }}/{{ maxPromptLength }}</mat-hint
+              >
             </mat-form-field>
+            @if (isAboutFormerChoice()) {
+              <output class="prompt-kept" data-testid="image-gen-prompt-kept">{{
+                'media.imageGeneration.promptKept' | transloco
+              }}</output>
+            }
             <div class="prompt-tools">
               <button
                 mat-button
@@ -291,15 +303,24 @@
                     ) | transloco
                   }}
                 </button>
-                @if (canUndoImprovement()) {
-                  <button
-                    mat-button
-                    (click)="undoImprovement()"
-                    data-testid="image-gen-undo-improve-button">
-                    <mat-icon>undo</mat-icon>
-                    {{ 'media.imageGeneration.undoImprovement' | transloco }}
-                  </button>
-                }
+              }
+              @if (canUndo()) {
+                <button
+                  mat-button
+                  (click)="undo()"
+                  data-testid="image-gen-undo-button">
+                  <mat-icon>undo</mat-icon>
+                  {{ 'media.imageGeneration.undo' | transloco }}
+                </button>
+              }
+              @if (offersFillIn()) {
+                <button
+                  mat-button
+                  (click)="fillInPrompt()"
+                  data-testid="image-gen-fill-in-button">
+                  <mat-icon>refresh</mat-icon>
+                  {{ 'media.imageGeneration.fillIn' | transloco }}
+                </button>
               }
             </div>
             @if (needsTextSetup()) {
@@ -460,22 +481,6 @@
                   }}</mat-option>
                   <mat-option value="hd">{{
                     'media.imageGeneration.hd' | transloco
-                  }}</mat-option>
-                </mat-select>
-              </mat-form-field>
-
-              <mat-form-field appearance="outline">
-                <mat-label>{{
-                  'media.imageGeneration.styleLabel' | transloco
-                }}</mat-label>
-                <mat-select
-                  [value]="style()"
-                  (selectionChange)="style.set($event.value)">
-                  <mat-option value="vivid">{{
-                    'media.imageGeneration.vivid' | transloco
-                  }}</mat-option>
-                  <mat-option value="natural">{{
-                    'media.imageGeneration.natural' | transloco
                   }}</mat-option>
                 </mat-select>
               </mat-form-field>
@@ -709,7 +714,7 @@
       <button
         mat-raised-button
         color="primary"
-        (click)="generate()"
+        (click)="onGenerateClick($event)"
         [disabled]="!prompt().trim() || isImprovingPrompt()"
         data-testid="image-gen-generate-button">
         <mat-icon>auto_awesome</mat-icon>
@@ -735,15 +740,16 @@
         {{ 'close' | transloco }}
       }
     </button>
-    @if (currentJob()?.status === 'completed' && currentJob()?.images?.length) {
-      <button
-        mat-raised-button
-        color="primary"
-        (click)="saveAndClose()"
-        data-testid="image-gen-use-image-button">
-        <mat-icon>check</mat-icon>
-        {{ 'media.imageGeneration.useSelectedImage' | transloco }}
-      </button>
-    }
+    <!-- There before the image is, so that the second click of a double click
+         on Generate doesn't land on the button that closes the dialog -->
+    <button
+      mat-raised-button
+      color="primary"
+      (click)="saveAndClose()"
+      [disabled]="!hasImages()"
+      data-testid="image-gen-use-image-button">
+      <mat-icon>check</mat-icon>
+      {{ 'media.imageGeneration.useSelectedImage' | transloco }}
+    </button>
   }
 </mat-dialog-actions>

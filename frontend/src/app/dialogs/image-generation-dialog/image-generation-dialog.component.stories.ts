@@ -6,7 +6,7 @@ import {
   PublicImageModelProfileProvider,
 } from '@inkweld/index';
 import { type Meta, type StoryObj } from '@storybook/angular-vite';
-import { expect, screen, userEvent } from 'storybook/test';
+import { expect, screen, userEvent, waitFor } from 'storybook/test';
 
 import {
   API_PENDING,
@@ -154,12 +154,51 @@ export const CoverPrompt: Story = {
   },
 };
 
+/** Or from what is filled in about the chosen elements. */
+export const PromptFromElement: Story = {
+  ...generation({}, { selectedElementIds: ['char-elara'] }),
+  play: async () => {
+    await openPrompt();
+    await waitFor(() =>
+      expect(
+        screen.getByTestId<HTMLTextAreaElement>('image-gen-prompt-input').value
+      ).toMatch(
+        /^Elara Nightwhisper\n(.*\n)+Eye Color: Violet with silver flecks\n/
+      )
+    );
+  },
+};
+
+/** A text that somebody changed stays when they choose something else. */
+export const ChangedPrompt: Story = {
+  ...PromptFromElement,
+  play: async context => {
+    await PromptFromElement.play?.(context);
+    const prompt = await screen.findByTestId('image-gen-prompt-input');
+    await userEvent.clear(prompt);
+    await userEvent.type(prompt, 'Elara reads by candlelight');
+
+    await userEvent.click(await screen.findByTestId('image-gen-back-button'));
+    await userEvent.click(await screen.findByRole('switch', { name: /data/i }));
+    await openPrompt();
+
+    await expect(
+      await screen.findByTestId('image-gen-prompt-input')
+    ).toHaveValue('Elara reads by candlelight');
+    await expect(
+      await screen.findByText(
+        'This was written before you chose these elements.'
+      )
+    ).toBeVisible();
+  },
+};
+
 /** Some providers add settings of their own. */
-export const QualityAndStyle: Story = {
+export const Quality: Story = {
   ...generation({ 'GET /api/v1/ai/image-profiles': [PHOTOGRAPHIC] }),
   play: async () => {
     await openPrompt();
-    await expect(await screen.findByText('Vivid')).toBeInTheDocument();
+    await expect(await screen.findByText('Standard')).toBeInTheDocument();
   },
 };
 
@@ -179,9 +218,9 @@ export const Results: Story = {
   ...generation({ 'POST /api/v1/ai/image/generate': GENERATED }),
   play: async () => {
     await startGenerating();
-    await expect(
-      await screen.findByTestId('image-gen-use-image-button')
-    ).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByTestId('image-gen-use-image-button')).toBeEnabled()
+    );
   },
 };
 

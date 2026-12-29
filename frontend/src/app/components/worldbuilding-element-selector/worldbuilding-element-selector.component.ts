@@ -17,6 +17,7 @@ import { MatSlideToggleModule } from '@angular/material/slide-toggle';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { forEachSequential } from '@inkweld/async';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
+import { filledFields } from '@utils/worldbuilding.utils';
 
 import { type Element, ElementType } from '../../../api-client/model/models';
 import { DialogGatewayService } from '../../services/core/dialog-gateway.service';
@@ -46,8 +47,8 @@ export interface SelectedWorldbuildingElement {
   imageUrl?: string;
   /** Description from identity data */
   description?: string;
-  /** Full worldbuilding data */
-  data?: Record<string, unknown>;
+  /** What is filled in, by the labels of its form */
+  data?: Record<string, string | true>;
   /** Whether to include the reference image in prompt */
   includeReference: WritableSignal<boolean>;
   /** Whether to include the description in prompt */
@@ -68,7 +69,8 @@ export interface WorldbuildingElementSelection {
   hasImage: boolean;
   imageUrl?: string;
   description?: string;
-  data?: Record<string, unknown>;
+  /** What is filled in, by the labels of its form */
+  data?: Record<string, string | true>;
   includeReference: boolean;
   includeDescription: boolean;
   includeData: boolean;
@@ -190,15 +192,17 @@ export class WorldbuildingElementSelectorComponent implements OnInit {
 
     // Load identity and worldbuilding data
     let identity: WorldbuildingIdentity = {};
-    let data: Record<string, unknown> | undefined;
+    let data: Record<string, string | true> | undefined;
 
     try {
-      [identity, data] = await Promise.all([
-        this.worldbuildingService.getIdentityData(element.id, username, slug),
-        this.worldbuildingService
-          .getWorldbuildingData(element.id, username, slug)
-          .then(d => d ?? undefined),
+      const place = [element.id, username, slug] as const;
+      const [stored, fields, schema] = await Promise.all([
+        this.worldbuildingService.getIdentityData(...place),
+        this.worldbuildingService.getWorldbuildingData(...place),
+        this.worldbuildingService.getSchemaForElement(...place),
       ]);
+      identity = stored;
+      if (fields) data = filledFields(fields, schema);
     } catch (err) {
       console.warn(
         `[WorldbuildingSelector] Failed to load data for ${element.id}:`,

@@ -19,6 +19,7 @@ describe('WorldbuildingElementSelectorComponent', () => {
   let mockWorldbuildingService: {
     getIdentityData: ReturnType<typeof vi.fn>;
     getWorldbuildingData: ReturnType<typeof vi.fn>;
+    getSchemaForElement: ReturnType<typeof vi.fn>;
     getSchemaById: ReturnType<typeof vi.fn>;
     getSchemaIcon: ReturnType<typeof vi.fn>;
   };
@@ -84,8 +85,20 @@ describe('WorldbuildingElementSelectorComponent', () => {
         description: 'A brave hero',
       }),
       getWorldbuildingData: vi.fn().mockResolvedValue({
+        id: 'char-1',
+        schemaId: 'character-v1',
         occupation: 'Knight',
-        age: 25,
+        appearance: { hair: 'Black' },
+      }),
+      getSchemaForElement: vi.fn().mockResolvedValue({
+        tabs: [
+          {
+            fields: [
+              { key: 'occupation', label: 'Trade' },
+              { key: 'appearance.hair', label: 'Hair' },
+            ],
+          },
+        ],
       }),
       getSchemaById: vi.fn().mockImplementation((schemaId: string) => {
         const icons: Record<string, string> = {
@@ -185,9 +198,17 @@ describe('WorldbuildingElementSelectorComponent', () => {
       'test-project'
     );
 
+    expect(mockWorldbuildingService.getSchemaForElement).toHaveBeenCalledWith(
+      'char-1',
+      'testuser',
+      'test-project'
+    );
+
     const selected = component.selectedElements()[0];
     expect(selected.hasImage).toBe(true);
     expect(selected.description).toBe('A brave hero');
+    // Named as in the form, without the ids that the record holds
+    expect(selected.data).toEqual({ Trade: 'Knight', Hair: 'Black' });
   });
 
   it('should auto-enable toggles based on available data', async () => {
