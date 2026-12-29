@@ -1,10 +1,19 @@
-import { provideZonelessChangeDetection } from '@angular/core';
+import { ElementRef, provideZonelessChangeDetection } from '@angular/core';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
 import { MatSnackBar } from '@angular/material/snack-bar';
-import { type ImageCroppedEvent, type LoadedImage } from 'ngx-image-cropper';
-import { beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
+import { type LoadedImage } from 'ngx-image-cropper';
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  type Mock,
+  vi,
+} from 'vitest';
 
+import { photoFile } from '../../../testing/photo';
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
 import { DialogGatewayService } from '../../services/core/dialog-gateway.service';
 import { SystemConfigService } from '../../services/core/system-config.service';
@@ -12,6 +21,7 @@ import { ProjectStateService } from '../../services/project/project-state.servic
 import {
   InsertImageDialogComponent,
   type InsertImageDialogData,
+  type InsertImageDialogResult,
 } from './insert-image-dialog.component';
 
 describe('InsertImageDialogComponent', () => {
@@ -99,72 +109,373 @@ describe('InsertImageDialogComponent', () => {
     });
   });
 
-  describe('applyCroppedImage', () => {
-    it('should close dialog with result when croppedBlob exists', () => {
-      const testBlob = new Blob(['test'], { type: 'image/png' });
-      component.croppedBlob.set(testBlob);
+  describe('the image that is inserted', () => {
+    /** How wide the cropper shows every image, in pixels of the screen. */
+    const SHOWN_WIDTH = 400;
+    const context = { drawImage: vi.fn() };
+    const picture = document.createElement('img');
+    let drawn: { width: number; height: number; type: string }[];
 
-      component.applyCroppedImage();
-
-      expect(dialogRefMock.close).toHaveBeenCalledWith(
-        expect.objectContaining({
-          mediaId: expect.stringMatching(/^img-/),
-          imageBlob: testBlob,
-        })
+    beforeEach(() => {
+      drawn = [];
+      context.drawImage.mockReset();
+      vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(
+        context as never
       );
+      vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation(
+        function (this: HTMLCanvasElement, done, type = '') {
+          drawn.push({ width: this.width, height: this.height, type });
+          done(new Blob(['drawn'], { type }));
+        }
+      );
+      vi.spyOn(console, 'error').mockImplementation(() => {});
     });
 
-    it('names a cropped copy after the picked file', () => {
-      component.croppedBlob.set(new Blob(['test'], { type: 'image/png' }));
-      component.pendingFileName.set('Harbour map.jpg');
-
-      component.applyCroppedImage();
-
-      expect(dialogRefMock.close).toHaveBeenCalledWith(
-        expect.objectContaining({ filename: 'Harbour map.png' })
-      );
+    afterEach(() => {
+      vi.restoreAllMocks();
     });
 
-    const applyUncropped = (libraryMediaId: string) => {
-      component.libraryMediaId.set(libraryMediaId);
-      component.pendingFileName.set('map.jpg');
-      component.imageBase64.set(`data:image/jpeg;base64,${btoa('jpeg')}`);
+    /** What the cropper reports once the browser has read the image. */
+    const load = (width: number, height: number) =>
       component.onImageLoaded({
-        original: { size: { width: 80, height: 60 } },
-        transformed: { size: { width: 80, height: 60 } },
-      } as unknown as LoadedImage);
-      component.imageCropped({
-        objectUrl: 'blob:x',
-        blob: new Blob(['png'], { type: 'image/png' }),
-        imagePosition: { x1: 0, y1: 0, x2: 80, y2: 60 },
-      } as unknown as ImageCroppedEvent);
-      component.applyCroppedImage();
+        transformed: { image: picture, size: { width, height } },
+      } as LoadedImage);
+
+    const pick = (file: File) =>
+      component.onFileSelected({
+        target: { files: [file] },
+      } as unknown as Event);
+
+    const upload = (file: File, width: number, height: number) => {
+      pick(file);
+      load(width, height);
+    };
+
+    const pickFromLibrary = async (
+      mediaId: string,
+      width: number,
+      height: number
+    ) => {
+      const blob = new Blob(['photo'], { type: 'image/jpeg' });
+      dialogGatewayMock.openMediaSelectorDialog.mockResolvedValue({
+        blob,
+        selected: { mediaId, filename: 'map.jpg' },
+      });
+      await component.openMediaLibrary();
+      load(width, height);
+    };
+
+    /** Pull the frame to a place on the screen. */
+    const select = (x1: number, y1: number, x2: number, y2: number) => {
+      const shown = document.createElement('div');
+      shown.style.width = `${SHOWN_WIDTH}px`;
+      document.body.append(shown);
+      component.onFrameChange(
+        { x1, y1, x2, y2 },
+        { sourceImage: new ElementRef(shown) }
+      );
+      shown.remove();
+    };
+
+    const inserted = async (): Promise<InsertImageDialogResult> => {
+      await component.applyCroppedImage();
+      expect(dialogRefMock.close).toHaveBeenCalledOnce();
       return dialogRefMock.close.mock.calls[0][0];
     };
 
-    it('returns an uncropped library image itself rather than a copy', () => {
-      const result = applyUncropped('upload-1');
+    const map = new File(['map'], 'Harbour map.png', { type: 'image/png' });
 
-      expect(result).toMatchObject({
+    it('is the file itself when nothing is cut off', async () => {
+      upload(map, 2048, 1536);
+
+      expect(await inserted()).toEqual({
+        mediaId: expect.stringMatching(/^img-/),
+        imageBlob: map,
+        filename: 'Harbour map.png',
+      });
+      expect(drawn).toEqual([]);
+    });
+
+    it('is a photo itself, however the phone was held', async () => {
+      const photo = photoFile('IMG_1.JPG', { orientation: 6 });
+      upload(photo, 60, 80);
+
+      expect((await inserted()).imageBlob).toBe(photo);
+      expect(drawn).toEqual([]);
+    });
+
+    it('has the pixels of the original where the frame is', async () => {
+      upload(map, 2000, 1500);
+      select(100, 50, 300, 250);
+
+      const { imageBlob, filename } = await inserted();
+      expect(await imageBlob.text()).toBe('drawn');
+      expect(filename).toBe('Harbour map.png');
+      expect(drawn).toEqual([{ width: 1000, height: 1000, type: 'image/png' }]);
+      expect(context.drawImage).toHaveBeenCalledExactlyOnceWith(
+        picture,
+        ...[500, 250, 1000, 1000],
+        ...[0, 0, 1000, 1000]
+      );
+    });
+
+    it('is the file itself after the frame was pulled back', async () => {
+      upload(map, 2000, 1501);
+      select(100, 50, 300, 250);
+      // The cropper rounds the height at which it shows the image
+      select(0, 0, 400, 300.1);
+
+      expect((await inserted()).imageBlob).toBe(map);
+    });
+
+    it('never reaches over the edge of the original', async () => {
+      upload(map, 2000, 1500);
+      select(-0.4, 150, 400.4, 300.4);
+      await inserted();
+
+      expect(context.drawImage.mock.calls[0].slice(1, 5)).toEqual([
+        0, 750, 2000, 750,
+      ]);
+    });
+
+    it('is as wide as a page needs it', async () => {
+      upload(map, 4000, 3000);
+      expect(component.savedSize()).toEqual({ width: 2048, height: 1536 });
+      await inserted();
+
+      expect(drawn).toEqual([{ width: 2048, height: 1536, type: 'image/png' }]);
+      expect(context.drawImage.mock.calls[0].slice(1, 5)).toEqual([
+        0, 0, 4000, 3000,
+      ]);
+    });
+
+    it('stays readable when it is long', async () => {
+      upload(map, 1000, 12000);
+
+      expect(component.isLarge()).toBe(false);
+      expect((await inserted()).imageBlob).toBe(map);
+    });
+
+    it('is made smaller also when only its height gives it away', async () => {
+      const dialogData = TestBed.inject<InsertImageDialogData>(MAT_DIALOG_DATA);
+      dialogData.maxSize = { width: 4096, height: 4096 };
+      component = TestBed.createComponent(
+        InsertImageDialogComponent
+      ).componentInstance;
+      delete dialogData.maxSize;
+      upload(map, 100, 4100);
+
+      expect(component.isLarge()).toBe(true);
+      await inserted();
+      expect(drawn).toEqual([{ width: 100, height: 4096, type: 'image/png' }]);
+    });
+
+    it('keeps the full size on request', async () => {
+      upload(map, 4000, 3000);
+      component.keepFullSize.set(true);
+
+      expect(component.savedSize()).toEqual({ width: 4000, height: 3000 });
+      expect((await inserted()).imageBlob).toBe(map);
+    });
+
+    it('keeps the full size of a part on request', async () => {
+      upload(map, 8000, 6000);
+      select(0, 0, 200, 300);
+      component.keepFullSize.set(true);
+      await inserted();
+
+      expect(drawn).toEqual([{ width: 4000, height: 6000, type: 'image/png' }]);
+    });
+
+    it('is an uncropped library image itself rather than a copy', async () => {
+      await pickFromLibrary('upload-1', 4000, 3000);
+      expect(component.savedSize()).toEqual({ width: 4000, height: 3000 });
+
+      expect(await inserted()).toEqual({
         mediaId: 'upload-1',
+        imageBlob: component.pickedFile(),
         filename: 'map.jpg',
         reused: true,
       });
-      expect(result.imageBlob.type).toBe('image/jpeg');
+      expect(drawn).toEqual([]);
     });
 
-    it('copies a cover, whose file goes when the cover is removed', () => {
-      const result = applyUncropped('cover-1798146768432');
+    it('is a new image after a library image was cropped', async () => {
+      await pickFromLibrary('upload-1', 2000, 1500);
+      select(0, 0, 200, 300);
 
-      expect(result.mediaId).not.toContain('cover');
+      const result = await inserted();
+      expect(result.mediaId).toMatch(/^img-/);
+      expect(result.reused).toBeUndefined();
+      expect(drawn).toEqual([
+        { width: 1000, height: 1500, type: 'image/jpeg' },
+      ]);
+    });
+
+    it('is a copy of a cover, whose file goes when the cover is removed', async () => {
+      await pickFromLibrary('cover-1798146768432', 80, 60);
+
+      const result = await inserted();
+      expect(result.mediaId).toMatch(/^img-/);
       expect(result.reused).toBeUndefined();
     });
 
-    it('should not close dialog when croppedBlob is null', () => {
-      component.croppedBlob.set(null);
-      component.applyCroppedImage();
-      expect(dialogRefMock.close).not.toHaveBeenCalled();
+    it('is the generated image that the library holds already', async () => {
+      dialogGatewayMock.openImageGenerationDialog.mockResolvedValue({
+        saved: true,
+        imageData: `data:image/webp;base64,${btoa('generated')}`,
+        mediaId: 'generated-1',
+      });
+      await component.openGenerateDialog();
+      load(1536, 1024);
+
+      const result = await inserted();
+      expect(result).toMatchObject({ mediaId: 'generated-1', reused: true });
+      expect(result.imageBlob.type).toBe('image/webp');
+      expect(await result.imageBlob.text()).toBe('generated');
     });
+
+    it('is stored when the generator could not store it', async () => {
+      dialogGatewayMock.openImageGenerationDialog.mockResolvedValue({
+        saved: true,
+        imageData: `data:image/png;base64,${btoa('generated')}`,
+      });
+      await component.openGenerateDialog();
+      load(1536, 1024);
+
+      const result = await inserted();
+      expect(result.mediaId).toMatch(/^img-/);
+      expect(result.reused).toBeUndefined();
+    });
+
+    it('is named after its format', async () => {
+      // Safari can't write WebP and makes a PNG
+      vi.mocked(HTMLCanvasElement.prototype.toBlob).mockImplementation(done =>
+        done(new Blob(['drawn'], { type: 'image/png' }))
+      );
+      upload(new File(['x'], 'v1.2 map.jpg', { type: 'image/jpeg' }), 80, 60);
+      select(0, 0, 200, 300);
+
+      expect((await inserted()).filename).toBe('v1.2 map.png');
+    });
+
+    it('stays in the window when the browser has no room for it', async () => {
+      const toBlob = vi.mocked(HTMLCanvasElement.prototype.toBlob);
+      toBlob.mockImplementationOnce(done => done(null));
+      upload(map, 4000, 3000);
+      await component.applyCroppedImage();
+
+      expect(dialogRefMock.close).not.toHaveBeenCalled();
+      expect(snackBarMock.open).toHaveBeenCalledWith(
+        expect.stringContaining('Select a smaller part'),
+        'Close',
+        { duration: 5000 }
+      );
+      expect(component.showCropper()).toBe(true);
+
+      expect(await inserted()).toMatchObject({ filename: 'Harbour map.png' });
+    });
+
+    describe('in the window', () => {
+      const byTestId = (id: string) =>
+        (fixture.nativeElement as HTMLElement).querySelector<HTMLElement>(
+          `[data-testid="${id}"]`
+        );
+      const button = (id: string) => byTestId(id) as HTMLButtonElement;
+      const fullSize = () =>
+        byTestId('insert-image-full-size')?.querySelector('input');
+      const size = () => byTestId('insert-image-size')?.textContent.trim();
+
+      beforeEach(() => {
+        // The browser of the tests loads no images: the tests say when
+        URL.createObjectURL ??= () => '';
+        vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:map');
+      });
+
+      it('says how large it is going to be', () => {
+        pick(map);
+        fixture.detectChanges();
+        expect(size()).toBeUndefined();
+        expect(button('insert-image-apply').disabled).toBe(true);
+
+        load(4000, 3000);
+        fixture.detectChanges();
+        expect(size()).toBe('Size: 2048 × 1536 pixels');
+        expect(button('insert-image-apply').disabled).toBe(false);
+
+        select(0, 0, 100, 300);
+        fixture.detectChanges();
+        expect(size()).toBe('Size: 1000 × 3000 pixels');
+      });
+
+      it('says nothing about the next image before that one has loaded', () => {
+        upload(map, 4000, 3000);
+        component.cancelCropping();
+        pick(map);
+        fixture.detectChanges();
+
+        expect(size()).toBeUndefined();
+        expect(button('insert-image-apply').disabled).toBe(true);
+      });
+
+      it('offers the full size of a large image', () => {
+        upload(map, 4000, 3000);
+        fixture.detectChanges();
+        expect(fullSize()?.checked).toBe(false);
+
+        fullSize()?.click();
+        fixture.detectChanges();
+        expect(size()).toBe('Size: 4000 × 3000 pixels');
+      });
+
+      it('offers nothing for an image that keeps its size anyway', () => {
+        upload(map, 2048, 1536);
+        fixture.detectChanges();
+
+        expect(fullSize()).toBeUndefined();
+      });
+
+      it('shows that a library image keeps its size until it is cropped', async () => {
+        await pickFromLibrary('upload-1', 4000, 3000);
+        fixture.detectChanges();
+        expect(fullSize()).toMatchObject({ checked: true, disabled: true });
+
+        select(0, 0, 300, 300);
+        fixture.detectChanges();
+        expect(fullSize()).toMatchObject({ checked: false, disabled: false });
+        expect(size()).toBe('Size: 2048 × 2048 pixels');
+      });
+
+      it('makes it once, however often Insert is clicked', async () => {
+        let finish: BlobCallback = () => {};
+        vi.mocked(HTMLCanvasElement.prototype.toBlob).mockImplementation(
+          done => {
+            finish = done;
+          }
+        );
+        upload(map, 4000, 3000);
+        fixture.detectChanges();
+        const first = component.applyCroppedImage();
+        const second = component.applyCroppedImage();
+        fixture.detectChanges();
+        expect(button('insert-image-apply').disabled).toBe(true);
+        expect(button('insert-image-back').disabled).toBe(true);
+
+        await vi.waitFor(() =>
+          expect(HTMLCanvasElement.prototype.toBlob).toHaveBeenCalledOnce()
+        );
+        finish(new Blob(['drawn'], { type: 'image/png' }));
+        await Promise.all([first, second]);
+        expect(dialogRefMock.close).toHaveBeenCalledOnce();
+      });
+    });
+  });
+
+  it('cannot insert anything before an image is there', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    await component.applyCroppedImage();
+
+    expect(dialogRefMock.close).not.toHaveBeenCalled();
   });
 
   describe('openGenerateDialog', () => {

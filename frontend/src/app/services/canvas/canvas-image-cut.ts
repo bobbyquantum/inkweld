@@ -6,6 +6,7 @@ import {
   type SvgImagePart,
 } from '@inkweld/canvas';
 import { blobToDataUrl } from '@utils/base64-utils';
+import { loadPicture } from '@utils/draw-image-part';
 
 import { clampPixelRatio, MAX_EXPORT_PIXELS } from './canvas-raster';
 
@@ -51,16 +52,6 @@ export async function cutImages(
     parts.set(object.id, href ? { href, ...crop.placed } : null);
   }
   return parts;
-}
-
-async function loadPicture(url: string): Promise<HTMLImageElement> {
-  const picture = new Image();
-  picture.src = url;
-  await picture.decode();
-  if (!picture.naturalWidth || !picture.naturalHeight) {
-    throw new Error('The image has no size');
-  }
-  return picture;
 }
 
 /** How far to enlarge a drawing so that it stays sharp once it is pixels. */

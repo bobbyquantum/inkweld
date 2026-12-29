@@ -421,6 +421,21 @@ The texts were stored inside the old container and were deleted together with it
 
 Every browser that has opened a project still has its own copy. On each of them, open Inkweld's home page, press **Sync All**, and then open each project once. This sends the texts and pictures that the browser still has back to the server. Until then, don't clear the data of those browsers. Published files have to be made again.
 
+### The disk was full
+
+While the disk takes nothing, the server keeps what people write in memory and logs `Could not store a change of` with the document's name. Free some space and leave the server running until the log says that the store of the project `takes changes again`, at most half a minute later. What is only in memory is gone if the server stops before that. Every browser still has what was written in it, so open the project there once and press **Sync All** on the home page.
+
+### One project doesn't sync
+
+When the server can't open the texts of a project, the log says `Could not open the LevelDB store at` with the project's folder, and then the reason:
+
+- **`LOCK: Resource temporarily unavailable`**: Another program has the folder open, for example a second Inkweld container with the same volume. Only one server at a time can use a data folder.
+- **`Permission denied`**: The files belong to another user, as after copying them back as root. See [Permission denied on data volume](#permission-denied-on-data-volume).
+- **`No space left on device`** or **`Read-only file system`**: Free some space, or mount the volume so that the server can write to it.
+- **`Corruption`**: Files in the folder are damaged or incomplete, as after a copy made while the server was running. Keep a copy of the folder before you replace it with the one from a [backup](#backup-and-restore).
+
+Once the cause is gone, the project opens again without a restart. What people wrote in the meantime is in their browsers, which then send it.
+
 ### WebSocket connection fails
 
 Ensure your reverse proxy is configured to handle WebSocket upgrades (see examples above).

@@ -61,7 +61,14 @@ LevelDB per project for Yjs documents (Durable Objects on Workers). The root
   handle up and storing a new one: a client opens many documents at once, and
   a second handle can't take the LevelDB lock, so y-leveldb drops every write
   through it with only a console warning. Close handles with
-  `releasePersistence()`, which waits for the lock before a reopen.
+  `releasePersistence()`, which waits for the lock before a reopen. A store
+  that can't be opened (another server on the same folder, a full disk) rejects
+  there with LevelDB's reason in the log and isn't kept: the next load tries
+  again.
+  After a write that failed, as on a full disk, a store loses what it takes next
+  as soon as it is opened again. So `noteFailedWrite()` stops writing to it,
+  the project's documents stay in memory, and `renewStore()` opens it again and
+  writes each of them whole once the disk has room.
 - **MCP canvas tools** (`mcp/tools/canvas.tools.ts`) only do the storage; what
   they accept and return is in `@inkweld/canvas`, shared with WebMCP. An edit
   must also mirror the canvas onto its element's `canvasConfig` metadata, which
@@ -104,6 +111,11 @@ LevelDB per project for Yjs documents (Durable Objects on Workers). The root
   `createProjectFile` only stores a file that isn't there; checking first is not
   enough. A tool's links for its caller use `ctx.requestOrigin`, not BASE_URL,
   which can be out of date. Details: `docs/site/docs/developer/mcp-oauth.md`.
+- **Files on disk** (`services/file-storage.service.ts`) go through
+  `writeWhole`: into a dot file beside their place, then renamed. Written
+  straight to its name, a file is empty or cut off when the disk is full, and
+  devices take that for a newer version of their own whole picture. When one
+  file replaces another, delete the old one last.
 - **Serializing a document to XML**: use `yjsFragmentToXml` / `yjsNodeToXml`
   (`utils/xml-utils.ts`), never `Y.XmlFragment.toString()`. Yjs writes mark
   attributes unescaped, so a comment preview with a `"` and a `<` breaks the

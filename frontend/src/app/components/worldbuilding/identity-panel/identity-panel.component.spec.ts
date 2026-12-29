@@ -6,6 +6,7 @@ import {
 import { signal } from '@angular/core';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { DialogGatewayService } from '@services/core/dialog-gateway.service';
+import { InsertImageService } from '@services/core/insert-image.service';
 import { StorageContextService } from '@services/core/storage-context.service';
 import { LocalStorageService } from '@services/local/local-storage.service';
 import { TagService } from '@services/tag/tag.service';
@@ -360,6 +361,23 @@ describe('IdentityPanelComponent', () => {
 
       await component.onImageClick();
 
+      expect(worldbuildingService.saveIdentityData).not.toHaveBeenCalled();
+    });
+
+    it('says that the browser refuses the image, and keeps the old one', async () => {
+      fixture.detectChanges();
+      dialogGatewayService.openWorldbuildingImageDialog.mockResolvedValue({
+        imageData: 'data:image/png;base64,abc123',
+      });
+      const reason = new Error('The disk is full');
+      identityImageService.toIdentityImage.mockRejectedValue(reason);
+      const sayNotStored = vi
+        .spyOn(TestBed.inject(InsertImageService), 'sayNotStored')
+        .mockReturnValue();
+
+      await component.onImageClick();
+
+      expect(sayNotStored).toHaveBeenCalledWith(reason);
       expect(worldbuildingService.saveIdentityData).not.toHaveBeenCalled();
     });
 

@@ -5,7 +5,6 @@ import { xmlToMarkdown } from '@inkweld/prosemirror/markdown';
 import { TranslocoService } from '@jsverse/transloco';
 import { isPublishableByDefault } from '@models/scene-metadata';
 import { blobToDataUrl } from '@utils/base64-utils';
-import { mediaIdFromReference } from '@utils/media-reference';
 import { trimHyphens } from '@utils/string-utils';
 import { isWorldbuildingType } from '@utils/worldbuilding.utils';
 import { BehaviorSubject, type Observable, Subject } from 'rxjs';
@@ -38,7 +37,7 @@ import { flattenConversation } from './conversation-publish';
 import { mediaIdFromSrc } from './html-generator.service';
 import { emptyMatterWarning, matterContent } from './matter-content';
 import { nestHeadings, TAB_HEADING_LEVEL } from './nested-headings';
-import { shrinkImageToJpeg } from './publish-image-shrink';
+import { dataUrlForEmbedding, imageForEmbedding } from './publish-image';
 import { countTextWords } from './publish-word-count';
 import {
   smartenDocument,
@@ -74,12 +73,6 @@ export interface MarkdownResult {
   warnings: string[];
   error?: string;
 }
-
-/**
- * Images larger than this are scaled down and re-encoded before they are
- * inlined, as in the single-file HTML export.
- */
-const MARKDOWN_IMAGE_SHRINK_THRESHOLD_BYTES = 512 * 1024;
 
 /**
  * Plain text typed into the plan, as Markdown that reads the same: markup in it
@@ -140,7 +133,10 @@ export class MarkdownGeneratorService {
 
   private readonly completeSubject = new Subject<MarkdownResult>();
 
-  /** Data URL per media id for the current run (null: could not be loaded). */
+  /**
+   * What to write for an image in the current run, by its media id or else its
+   * source (null: could not be loaded).
+   */
   private readonly resolvedImages = new Map<string, string | null>();
   private pendingWarnings: string[] = [];
   /** The language to typeset text in, or null to keep it as typed. */
@@ -525,19 +521,24 @@ export class MarkdownGeneratorService {
   private async inlineImageRef(
     ref: string | undefined
   ): Promise<string | undefined> {
-    if (!ref?.startsWith('media://')) return ref;
-    return (await this.resolveMediaId(mediaIdFromReference(ref))) ?? undefined;
+    if (!ref) return ref;
+    await this.resolveImage(ref);
+    return this.imageSrc(ref) || undefined;
+  }
+
+  /** Find what to write for an image, once per run, see {@link imageSrc}. */
+  private async resolveImage(src: string): Promise<void> {
+    const mediaId = mediaIdFromSrc(src);
+    if (this.resolvedImages.has(mediaId ?? src)) return;
+    if (mediaId) await this.resolveMediaId(mediaId);
+    else this.resolvedImages.set(src, await dataUrlForEmbedding(src));
   }
 
   /**
-   * Load a project media file as a data URL, once per run. A large image is
-   * scaled down first; one that can't be loaded resolves to null and adds a
-   * warning.
+   * Load a project media file as a data URL. A large image is scaled down
+   * first; one that can't be loaded resolves to null and adds a warning.
    */
-  private async resolveMediaId(mediaId: string): Promise<string | null> {
-    if (this.resolvedImages.has(mediaId)) {
-      return this.resolvedImages.get(mediaId) ?? null;
-    }
+  private async resolveMediaId(mediaId: string): Promise<void> {
     let href: string | null = null;
     const project = this.projectStateService.project();
     try {
@@ -547,47 +548,39 @@ export class MarkdownGeneratorService {
             mediaId
           )
         : null;
-      if (blob) href = await blobToDataUrl(await this.shrinkForEmbedding(blob));
+      if (blob) href = await blobToDataUrl(await imageForEmbedding(blob));
     } catch (error) {
       this.logger.warn('MarkdownGenerator', `Failed to load ${mediaId}`, error);
     }
     if (!href)
       this.pendingWarnings.push(`Image ${mediaId} could not be loaded`);
     this.resolvedImages.set(mediaId, href);
-    return href;
-  }
-
-  private async shrinkForEmbedding(blob: Blob): Promise<Blob> {
-    if (blob.size <= MARKDOWN_IMAGE_SHRINK_THRESHOLD_BYTES) return blob;
-    return (await shrinkImageToJpeg(blob))?.blob ?? blob;
   }
 
   /**
-   * Load every project image a document uses ahead of the synchronous
-   * conversion, so `renderImageXml` can inline them.
+   * Load every image a document uses ahead of the synchronous conversion, so
+   * `renderImageXml` can inline them.
    */
   private async resolveDocumentImages(content: unknown): Promise<void> {
-    const ids = new Set<string>();
-    this.collectMediaIds(content as ProseMirrorNode, ids);
+    const sources = new Set<string>();
+    this.collectImageSources(content as ProseMirrorNode, sources);
     // Sequential: images are loaded one at a time into the per-run cache.
-    await forEachSequential(ids, async id => {
-      await this.resolveMediaId(id);
-    });
+    await forEachSequential(sources, src => this.resolveImage(src));
   }
 
-  private collectMediaIds(node: ProseMirrorNode, out: Set<string>): void {
+  private collectImageSources(node: ProseMirrorNode, out: Set<string>): void {
     if (!node || typeof node !== 'object') return;
     if (Array.isArray(node)) {
-      for (const child of node) this.collectMediaIds(child, out);
+      for (const child of node) this.collectImageSources(child, out);
       return;
     }
     if (this.getNodeName(node) === 'image') {
       const attrs = node['attrs'] as Record<string, unknown> | undefined;
-      const id = mediaIdFromSrc(attrs?.['src']);
-      if (id) out.add(id);
+      const src = this.safeStringAttr(attrs, 'src');
+      if (src) out.add(src);
     }
     for (const child of this.getChildren(node)) {
-      this.collectMediaIds(child, out);
+      this.collectImageSources(child, out);
     }
   }
 
@@ -883,12 +876,10 @@ export class MarkdownGeneratorService {
 
   /**
    * The source to write for an image: a project image becomes its data URL
-   * (or nothing when it couldn't be loaded); any other source is kept.
+   * (or nothing when it couldn't be loaded); a remote one is kept.
    */
   private imageSrc(src: string): string {
-    const mediaId = mediaIdFromSrc(src);
-    if (!mediaId) return src;
-    return this.resolvedImages.get(mediaId) ?? '';
+    return this.resolvedImages.get(mediaIdFromSrc(src) ?? src) ?? '';
   }
 
   private escapeXmlText(text: string): string {

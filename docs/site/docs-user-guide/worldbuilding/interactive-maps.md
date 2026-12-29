@@ -24,7 +24,7 @@ A background is any canvas image flagged as a backdrop. Backgrounds ignore the p
 
 To add one:
 
-- Click **⋮** on a layer → **Add background image…** and pick from the media library, or
+- Click **⋮** on a layer → **Add background image…** and upload a file or pick one from the media library, or
 - Place an image with the **Image** tool, then right-click it → **Set as background**
 
 Use **Detach from background** to make it an ordinary, movable image again.

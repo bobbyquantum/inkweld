@@ -34,9 +34,26 @@
     // there could never be reached and the result looked pre-cropped.
     ::ng-deep image-cropper {
       --cropper-overlay-color: var(--sys-surface-container);
-      max-height: 60vh;
+      // Material shows 65vh of a dialog's content at once. The rest of it is
+      // the lines above and below the image, which says how large it will be.
+      max-height: max(200px, calc(65vh - 150px));
       width: 100%;
       margin: 0 auto;
+    }
+  }
+
+  .image-size {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px 16px;
+    color: var(--sys-on-surface-variant);
+    font-size: 0.875rem;
+
+    // The two would share one line or not as the numbers change, and the
+    // image above would move under the finger
+    @media (max-width: 599px) {
+      flex-direction: column;
     }
   }
 }

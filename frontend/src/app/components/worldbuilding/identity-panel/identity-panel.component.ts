@@ -22,6 +22,7 @@ import { TooltipAriaLabelDirective } from '@directives/tooltip-aria-label.direct
 import { TranslocoModule } from '@jsverse/transloco';
 import { type ElementAppearance } from '@models/element-appearance';
 import { DialogGatewayService } from '@services/core/dialog-gateway.service';
+import { InsertImageService } from '@services/core/insert-image.service';
 import { StorageContextService } from '@services/core/storage-context.service';
 import { LocalStorageService } from '@services/local/local-storage.service';
 import {
@@ -93,6 +94,7 @@ export class IdentityPanelComponent implements OnDestroy {
   private readonly storageContext = inject(StorageContextService);
   private readonly localStorage = inject(LocalStorageService);
   private readonly identityImages = inject(IdentityImageService);
+  private readonly insertImage = inject(InsertImageService);
 
   // State
   identity = signal<WorldbuildingIdentity>({});
@@ -447,10 +449,12 @@ export class IdentityPanelComponent implements OnDestroy {
       // Store the image as project media and keep only a reference in the
       // identity map (never the base64 itself).
       const elementId = this.elementId();
-      const image = await this.identityImages.toIdentityImage(
-        `${username}/${slug}`,
-        result
-      );
+      const image = await this.identityImages
+        .toIdentityImage(`${username}/${slug}`, result)
+        .catch((error: unknown) => {
+          this.insertImage.sayNotStored(error);
+          return null;
+        });
       if (!image) return;
       await this.worldbuildingService.saveIdentityData(
         elementId,

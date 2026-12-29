@@ -1438,7 +1438,9 @@ export class DocumentService {
           throw new Error('No project key available for saving image');
         }
         const mediaId = generateMediaId();
-        await this.localStorage.saveMedia(projectKey, mediaId, blob);
+        if (!(await this.insertImageService.store(projectKey, mediaId, blob))) {
+          throw new Error('The browser refused the image');
+        }
         this.logger.debug(
           'DocumentService',
           `Saved pasted image as ${mediaId} in ${projectKey}`

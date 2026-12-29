@@ -1,9 +1,21 @@
-import { inject, Injectable, type OnDestroy, signal } from '@angular/core';
+import {
+  computed,
+  inject,
+  Injectable,
+  type OnDestroy,
+  signal,
+} from '@angular/core';
+import { toObservable } from '@angular/core/rxjs-interop';
 import { isLocalOrCloudMode } from '@services/core/storage-context.service';
+import { filter, firstValueFrom, of, timeout } from 'rxjs';
 
 import { LoggerService } from '../core/logger.service';
 import { SetupService } from '../core/setup.service';
 import { MediaSyncService } from '../local/media-sync.service';
+import { ProjectStateService } from '../project/project-state.service';
+
+/** How long the first sync waits to learn whether the person can write. */
+const ACCESS_TIMEOUT_MS = 15_000;
 
 /**
  * Service that automates media library synchronization.
@@ -32,6 +44,18 @@ export class MediaAutoSyncService implements OnDestroy {
   private readonly logger = inject(LoggerService);
   private readonly setupService = inject(SetupService);
   private readonly mediaSyncService = inject(MediaSyncService);
+  private readonly projectState = inject(ProjectStateService);
+
+  /**
+   * The project whose access is known, by its key. The project that was open
+   * before stays there until the next one's details have come.
+   */
+  private readonly knownProjectKey = computed(() => {
+    const project = this.projectState.project();
+    if (!project || !this.projectState.accessLoaded()) return null;
+    return `${project.username}/${project.slug}`.toLowerCase();
+  });
+  private readonly knownProjectKey$ = toObservable(this.knownProjectKey);
 
   /** Currently active project key */
   private activeProjectKey: string | null = null;
@@ -83,10 +107,29 @@ export class MediaAutoSyncService implements OnDestroy {
     this.logger.info('MediaAutoSync', `Starting auto-sync for ${projectKey}`);
 
     // 1. Initial sync on project open
+    await this.accessKnown(projectKey);
+    // The project was left in the meantime
+    if (this.activeProjectKey !== projectKey) return;
     await this.runSync('initial');
 
     // 2. Start periodic background sync
     this.startPeriodicSync();
+  }
+
+  /**
+   * Resolves once it is known whether the person can write to a project, or
+   * after a while without an answer. The project is still loading when the sync
+   * starts, and its author would be taken for a reader until then.
+   */
+  private async accessKnown(projectKey: string): Promise<void> {
+    const key = projectKey.toLowerCase();
+    if (this.knownProjectKey() === key) return;
+    await firstValueFrom(
+      this.knownProjectKey$.pipe(
+        filter(known => known === key),
+        timeout({ first: ACCESS_TIMEOUT_MS, with: () => of(null) })
+      )
+    );
   }
 
   /**
@@ -148,7 +191,12 @@ export class MediaAutoSyncService implements OnDestroy {
         `Running ${trigger} sync for ${projectKey}`
       );
 
-      await this.mediaSyncService.fullSync(projectKey, { background: true });
+      await this.mediaSyncService.fullSync(projectKey, {
+        background: true,
+        // The server refuses files of somebody who can only read. Those that
+        // are missing there have been deleted by somebody else.
+        downloadOnly: !this.projectState.canWrite(),
+      });
 
       this.lastSyncTime.set(new Date().toISOString());
 

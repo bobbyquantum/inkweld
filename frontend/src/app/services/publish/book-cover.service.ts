@@ -9,6 +9,8 @@ import { CoverSourceService } from '@services/project/cover-source.service';
 import { ProjectStateService } from '@services/project/project-state.service';
 import { mediaIdFromReference } from '@utils/media-reference';
 
+import { imageForReaders } from './publish-image';
+
 /** Finds the cover of the open project's book, in the same way for each format. */
 @Injectable({ providedIn: 'root' })
 export class BookCoverService {
@@ -48,7 +50,7 @@ export class BookCoverService {
     } else if (!stored && (failed || names.length > 0)) {
       warnings.push(this.transloco.translate('publish.complete.missingCover'));
     }
-    return stored ?? null;
+    return stored ? await imageForReaders(stored) : null;
   }
 
   /** An image of the project from this device, or else from the server. */

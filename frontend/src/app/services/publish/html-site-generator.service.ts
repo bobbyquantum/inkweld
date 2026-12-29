@@ -29,6 +29,7 @@ import {
   type RenderedHeading,
 } from './html-generator.service';
 import { PublishCssEmitterService } from './publish-css-emitter.service';
+import { imageForReaders } from './publish-image';
 import { countHtmlWords } from './publish-word-count';
 import {
   typesetElements,
@@ -625,11 +626,12 @@ export class HtmlSiteGeneratorService {
     if (existing) return existing.path;
     const project = this.projectStateService.project();
     if (!project) return null;
-    const blob = await this.localStorage.getMedia(
+    const file = await this.localStorage.getMedia(
       `${project.username}/${project.slug}`,
       mediaId
     );
-    if (!blob) return null;
+    if (!file) return null;
+    const blob = await imageForReaders(file);
     const safeId = mediaId.replaceAll(/[^a-zA-Z0-9_-]/g, '_');
     const path = `${MEDIA_DIR}/${safeId}.${this.extensionForMime(blob.type)}`;
     assets.set(mediaId, { path, blob });

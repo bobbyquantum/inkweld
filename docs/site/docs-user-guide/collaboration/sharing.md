@@ -56,6 +56,8 @@ A public link lets anyone read the project in a browser, without an account. It 
 Readers can open every document, note, worldbuilding element and canvas, and the media library, not only finished chapters. If you want to share only a finished book, [publish it](../publishing/publish-plans) instead.
 :::
 
+Photos you added with version 1.0.0-beta.12 or earlier can still say where they were taken. See [Notes in photos](../media/library#notes-in-photos).
+
 The page is a live, read-only view of the project, so readers see your changes as you make them. They cannot edit anything, and they do not see Project Settings, Publishing or snapshots.
 
 While public access is on, two more switches appear. Both are off until you turn them on:

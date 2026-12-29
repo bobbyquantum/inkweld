@@ -2,8 +2,9 @@
  * Image Insert Feature Tests - Local Mode
  *
  * Tests that verify image insertion functionality works correctly,
- * including the toolbar button, keyboard shortcut, upload and crop. (Pasting
- * is not covered: Playwright cannot put an image on the clipboard here.)
+ * including the toolbar button, keyboard shortcut, upload, size and crop.
+ * (Pasting is not covered: Playwright cannot put an image on the clipboard
+ * here.)
  */
 import { type Page } from '@playwright/test';
 
@@ -186,6 +187,67 @@ test.describe('Image Insert', () => {
         'ngx-editor .ProseMirror img[data-media-id]'
       );
       await expect(reloadedImage.first()).toBeVisible();
+    });
+  });
+
+  test('the window says how large an image will be, and its file name is kept', async ({
+    localPageWithProject: page,
+  }) => {
+    await createDocumentAndFocus(page, 'Large Image Test');
+
+    const size = page.getByTestId('insert-image-size');
+    const fullSize = page.getByTestId('insert-image-full-size');
+
+    await test.step('a wide image is made as wide as a page needs', async () => {
+      await page.getByTestId('toolbar-image').click();
+      await page.getByTestId('insert-image-file-input').setInputFiles({
+        name: 'Harbour map.png',
+        mimeType: 'image/png',
+        buffer: dataUrlToBuffer(
+          await createTestImageDataUrl(page, 'teal', 4000, 3000)
+        ),
+      });
+      await expect(size).toHaveText('Size: 2048 × 1536 pixels');
+    });
+
+    await test.step('unless its full size is kept', async () => {
+      await fullSize.getByRole('checkbox').check();
+      await expect(size).toHaveText('Size: 4000 × 3000 pixels');
+    });
+
+    await test.step('the frame cuts out a part of it', async () => {
+      const corner = page.locator('.ngx-ic-resize.ngx-ic-bottomright');
+      const { x, y } = (await corner.boundingBox())!;
+      await corner.hover();
+      await page.mouse.down();
+      await page.mouse.move(x - 100, y - 50, { steps: 5 });
+      await page.mouse.up();
+      await expect(size).not.toHaveText('Size: 4000 × 3000 pixels');
+    });
+
+    await test.step('the image is inserted with the size that was shown', async () => {
+      const shown = await size.innerText();
+      await page.getByTestId('insert-image-apply').click();
+      await expect(page.getByRole('dialog')).not.toBeVisible();
+
+      const image = page.locator('ngx-editor .ProseMirror img[data-media-id]');
+      await expect
+        .poll(() =>
+          image.evaluate(
+            (img: HTMLImageElement) =>
+              `Size: ${img.naturalWidth} × ${img.naturalHeight} pixels`
+          )
+        )
+        .toBe(shown);
+    });
+
+    await test.step('the media library knows it by the name of its file', async () => {
+      await page.getByTestId('sidebar-media-button').click();
+      await expect(
+        page
+          .getByTestId('media-thumbnail')
+          .and(page.getByAltText('Harbour map.png'))
+      ).toBeVisible();
     });
   });
 });

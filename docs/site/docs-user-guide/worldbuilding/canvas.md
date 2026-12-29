@@ -201,6 +201,8 @@ When a layer has no objects, a hint tells you how to add your first one.
 
 The **Image** tool places reference art, maps, or textures directly on the canvas. Upload a file, select one from your project's media library, or generate one with AI if your server offers it. When the canvas has a size, a picture bigger than the page is scaled down to fit it. Once placed, images can be moved, resized, and sent to different layers like any other object.
 
+An uploaded image keeps up to 4096 pixels on its longer side, so the small names on a map are still sharp when you zoom in. The window that opens shows how large the image will be. Tick **Keep the full size** there for a map with more pixels than that. Very large images can be slow to open on a phone.
+
 Common uses:
 
 - Place a scanned or hand-drawn map, mark it as a **background**, then annotate on layers above (see [Interactive Maps](./interactive-maps#background-images))

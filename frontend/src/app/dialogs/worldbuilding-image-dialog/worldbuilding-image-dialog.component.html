@@ -16,8 +16,7 @@
       </p>
       <div class="cropper-container">
         <image-cropper
-          [imageChangedEvent]="imageChangedEvent()"
-          [imageBase64]="imageBase64()"
+          [imageFile]="pickedFile()"
           [maintainAspectRatio]="true"
           [aspectRatio]="aspectRatio"
           [roundCropper]="false"
