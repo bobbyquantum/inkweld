@@ -273,6 +273,17 @@ when it's missing or isn't newer than `environment.version`. The dialog opens
 with the focus on itself, not on a button: people are typing when it appears,
 and a space would press "Later".
 
+While a build downloads, `UpdateService.download` is set and
+`UpdateProgressComponent` shows it. Angular's worker fetches a new build one
+file after another, and nearly all of the ~200 code files get a new name in
+every release (they import each other by hashed name), so round trips made it
+take minutes. `prefetchUpdate()` (`utils/update-download.ts`) fetches them five
+at a time from the page into the HTTP cache, where the worker finds them. It
+relies on those files being served `immutable` (`public/_headers`,
+`buildAssetHeaders` in the backend): without that they'd be downloaded twice.
+The worker checks for updates by itself too, so events for one build can come
+twice; compare hashes before acting on one.
+
 The app's own warning bars (`app.component.html`) take a row above the page.
 Anything `position: fixed` at the top of the window needs
 `top: var(--app-bar-height, 0px)`, or it covers them.

@@ -2,8 +2,9 @@ import { TestBed } from '@angular/core/testing';
 import { MatDialog } from '@angular/material/dialog';
 import { SwUpdate, type VersionReadyEvent } from '@angular/service-worker';
 import { ConfirmationDialogComponent } from '@dialogs/confirmation-dialog/confirmation-dialog.component';
+import type { prefetchUpdate as prefetchUpdateFn } from '@utils/update-download';
 import { of, Subject } from 'rxjs';
-import { vi } from 'vitest';
+import { type Mock, vi } from 'vitest';
 
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
 import { UpdateService } from './update.service';
@@ -15,9 +16,13 @@ describe('UpdateService', () => {
   let dialogMock: any;
   let versionUpdatesSubject: Subject<any>;
   let unrecoverableSubject: Subject<any>;
+  let prefetchUpdate: Mock<typeof prefetchUpdateFn>;
 
   beforeEach(() => {
     localStorage.removeItem(LAST_SEEN_VERSION_KEY);
+    prefetchUpdate = vi
+      .fn<typeof prefetchUpdateFn>()
+      .mockResolvedValue(undefined);
     versionUpdatesSubject = new Subject();
     unrecoverableSubject = new Subject();
     swUpdateMock = {
@@ -60,6 +65,8 @@ describe('UpdateService', () => {
     service = TestBed.inject(UpdateService);
     // Pin the running version so the spec doesn't depend on the release.
     (service as { currentVersion: string }).currentVersion = '1.0.0-beta.1';
+    (service as unknown as { prefetchUpdate: unknown }).prefetchUpdate =
+      prefetchUpdate;
     service.initialize();
   });
 
@@ -202,6 +209,121 @@ describe('UpdateService', () => {
 
     expect(openedData().title).toBe('Update Available');
     expect(openedData().details).toBeUndefined();
+  });
+
+  describe('while an update downloads', () => {
+    const detected = (hash = 'v2', appData?: object) => ({
+      type: 'VERSION_DETECTED',
+      version: { hash, appData },
+    });
+    /** The progress callback and signal of the latest prefetch. */
+    const prefetch = () => {
+      const [signal, onProgress] = prefetchUpdate.mock.lastCall!;
+      return { signal, onProgress };
+    };
+
+    afterEach(() => vi.useRealTimers());
+
+    it('says which version it is and how far it got', () => {
+      versionUpdatesSubject.next(
+        detected('v2', { version: '1.0.0-beta.2', releases: [] })
+      );
+      expect(service.download()).toEqual({
+        hash: 'v2',
+        version: '1.0.0-beta.2',
+        progress: null,
+      });
+
+      prefetch().onProgress(50, 200);
+      expect(service.download()?.progress).toBe(25);
+    });
+
+    it('names no version when the build has the same one', () => {
+      versionUpdatesSubject.next(
+        detected('v2', { version: '1.0.0-beta.1', releases: [] })
+      );
+      expect(service.download()?.version).toBeNull();
+    });
+
+    it('ends when the update is ready', () => {
+      versionUpdatesSubject.next(detected());
+      versionUpdatesSubject.next(readyWith(undefined));
+      expect(service.download()).toBeNull();
+      expect(prefetch().signal.aborted).toBe(true);
+
+      prefetch().onProgress(200, 200);
+      expect(service.download()).toBeNull();
+    });
+
+    it('ends when the download fails, and can start again', () => {
+      versionUpdatesSubject.next(detected());
+      versionUpdatesSubject.next({
+        type: 'VERSION_INSTALLATION_FAILED',
+        version: { hash: 'v2' },
+        error: 'offline',
+      });
+      expect(service.download()).toBeNull();
+
+      versionUpdatesSubject.next(detected());
+      expect(service.download()).not.toBeNull();
+    });
+
+    it('goes on when the prefetch fails', async () => {
+      prefetchUpdate.mockRejectedValue(new Error('offline'));
+      versionUpdatesSubject.next(detected());
+      await Promise.resolve();
+      expect(service.download()).not.toBeNull();
+    });
+
+    it('takes a second check that finds the same build as one download', () => {
+      dialogMock.open.mockReturnValue({ afterClosed: () => of(false) });
+      versionUpdatesSubject.next(detected());
+      versionUpdatesSubject.next(detected());
+      expect(prefetchUpdate).toHaveBeenCalledTimes(1);
+
+      versionUpdatesSubject.next(readyWith(undefined));
+      versionUpdatesSubject.next(detected());
+      versionUpdatesSubject.next(readyWith(undefined));
+      expect(service.download()).toBeNull();
+      expect(dialogMock.open).toHaveBeenCalledTimes(1);
+    });
+
+    it('moves on to a newer build', () => {
+      versionUpdatesSubject.next(detected('v2'));
+      const first = prefetch();
+      versionUpdatesSubject.next(detected('v3'));
+      expect(first.signal.aborted).toBe(true);
+
+      versionUpdatesSubject.next(readyWith(undefined));
+      expect(service.download()?.hash).toBe('v3');
+    });
+
+    it('stops saying so when nothing has come for a while', () => {
+      vi.useFakeTimers();
+      versionUpdatesSubject.next(detected());
+      vi.advanceTimersByTime(4 * 60 * 1000);
+      prefetch().onProgress(1, 200);
+      vi.advanceTimersByTime(4 * 60 * 1000);
+      expect(service.download()).not.toBeNull();
+
+      vi.advanceTimersByTime(60 * 1000);
+      expect(service.download()).toBeNull();
+    });
+  });
+
+  it('checks again on coming back after a while', () => {
+    const now = Date.now();
+    const clock = vi.spyOn(Date, 'now');
+    swUpdateMock.checkForUpdate.mockClear();
+
+    clock.mockReturnValue(now + 60 * 1000);
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(swUpdateMock.checkForUpdate).not.toHaveBeenCalled();
+
+    clock.mockReturnValue(now + 60 * 60 * 1000);
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(swUpdateMock.checkForUpdate).toHaveBeenCalledTimes(1);
+    clock.mockRestore();
   });
 
   it('should handle checkForUpdate error gracefully', async () => {

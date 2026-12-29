@@ -1,0 +1,41 @@
+.update-progress {
+  position: fixed;
+  right: 16px;
+  bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  z-index: 900;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  box-sizing: border-box;
+  max-width: min(360px, calc(100vw - 32px));
+  padding: 8px 8px 12px 16px;
+  overflow: hidden;
+  border: 1px solid var(--sys-outline-variant);
+  border-radius: 8px;
+  background: var(--sys-surface-container-high);
+  color: var(--sys-on-surface);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+}
+
+.update-progress-text {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.update-progress-title {
+  font: var(--sys-label-large);
+}
+
+.update-progress-hint {
+  color: var(--sys-on-surface-variant);
+  font: var(--sys-body-small);
+}
+
+mat-progress-bar {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+}
