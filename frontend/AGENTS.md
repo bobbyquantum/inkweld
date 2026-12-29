@@ -37,6 +37,9 @@ Never run `npm install` here; install from the repo root with `bun install`.
 - **Built-in control flow only**: `@if`/`@else` (with `as` when useful),
   `@for` with `track` on a unique id (not identity) and `@empty`, `@switch`.
   No `*ngIf`, `*ngFor`, `*ngSwitch`.
+- `@defer (on idle)` needs a limit, as in `on idle(500ms)`: a slow computer
+  that draws a moving background is never idle, and the spinner of a
+  placeholder is enough to keep it busy.
 - Signals for reactive state where appropriate; strict typing, no `any`.
 - Alias imports (`@components`, `@services`, …).
 - Never edit `src/api-client/`; it is generated (see the root `AGENTS.md`).

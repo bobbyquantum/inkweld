@@ -41,7 +41,7 @@
           <mat-icon>close</mat-icon>
         </button>
         @if (getCurrentDocumentId()) {
-          @defer (on idle) {
+          @defer (on idle(500ms)) {
             <app-document-element-editor
               [documentId]="getCurrentDocumentId()!"
               [tabsDisabled]="!useTabsDesktop()"
@@ -83,7 +83,7 @@
               </button>
             </div>
           </div>
-          @defer (on idle) {
+          @defer (on idle(500ms)) {
             <app-project-tree
               (documentOpened)="onDocumentOpened($event)"></app-project-tree>
           } @placeholder {
@@ -94,7 +94,7 @@
             </div>
           }
           <!-- Connection Status -->
-          @defer (on idle) {
+          @defer (on idle(500ms)) {
             <app-connection-status
               [syncState]="stripSyncState()"
               [incomplete]="stripIncomplete()"
@@ -309,7 +309,7 @@
 
                 <!-- Bottom section: Sync, Media, Settings, Exit -->
                 <div class="collapsed-sidebar-bottom">
-                  @defer (on idle) {
+                  @defer (on idle(500ms)) {
                     <app-connection-status
                       [syncState]="stripSyncState()"
                       [incomplete]="stripIncomplete()"
@@ -399,7 +399,7 @@
             } @else {
               <!-- Desktop expanded sidebar -->
               <div class="desktop-sidebar" [style.width.px]="sidebarWidth()">
-                @defer (on idle) {
+                @defer (on idle(500ms)) {
                   <app-project-tree
                     [showCollapseButton]="true"
                     [dense]="denseLayout()"
@@ -415,7 +415,7 @@
                   </div>
                 }
                 <!-- Connection Status -->
-                @defer (on idle) {
+                @defer (on idle(500ms)) {
                   <app-connection-status
                     [syncState]="stripSyncState()"
                     [incomplete]="stripIncomplete()"
