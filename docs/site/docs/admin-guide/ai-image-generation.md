@@ -183,6 +183,8 @@ Choosing a model also sets **Supports Image Input**, which is on for a model tha
 
 #### A ComfyUI workflow in Open WebUI
 
+This describes Open WebUI 0.13.4 and later. Older versions have a single image engine instead of connections, and ignore the model of an Inkweld profile when they generate an image with ComfyUI: they always use the **Model** set under **Create Image** in their own image settings. Update Open WebUI to choose the model in Inkweld.
+
 A ComfyUI connection in Open WebUI draws with the workflow you upload there as **Generation Workflow**. Below it, Open WebUI lists the values it fills in. Each one needs the ID of a node in your workflow and the key, which is the name of the input on that node. The keys it starts with suit workflows built on a single checkpoint. Look up the right ones in the file you exported from ComfyUI. For a Qwen Image 2.1 Turbo workflow, for example:
 
 | Value      | Key at first | Key for Qwen Image 2.1 Turbo                    |
@@ -194,9 +196,11 @@ A ComfyUI connection in Open WebUI draws with the workflow you upload there as *
 A wrong key or an empty node ID gives no error. The workflow then keeps the value it was saved with:
 
 - **Every image shows the same thing, whatever the prompt**: correct the **Prompt** row.
-- **Choosing another model changes nothing**: correct the **Model** row. The model only replaces the file name in that node, and the rest of the workflow stays the same, so choose models that work with its text encoder, VAE and steps.
+- **Choosing another model changes nothing**: correct the **Model** row, or update an Open WebUI older than 0.13.4.
 
-The models to choose from are the connection's **Model IDs** in Open WebUI. Without any, Inkweld lists the connection itself, and the model set in the workflow is used.
+The model only replaces the file name in its node, and the rest of the workflow stays the same. Choose models of the family the workflow was made for: with one of another family, the text encoder and VAE don't fit, and the workflow fails.
+
+The models to choose from are the connection's **Model IDs** in Open WebUI. Without any, Inkweld lists the connection under its name, and the model set in the workflow is used.
 
 Reference images need a second workflow, the connection's **Edit Workflow**, with its own list of values.
 
