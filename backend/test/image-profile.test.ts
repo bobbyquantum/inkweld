@@ -255,6 +255,66 @@ describe('Image Profile Routes', () => {
     });
   });
 
+  describe('ComfyUI profiles', () => {
+    const send = (method: string, path: string, body: unknown, client = adminClient) =>
+      client.request(`/api/v1/admin/image-profiles${path}`, {
+        method,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+    const workflow = {
+      '6': { class_type: 'CLIPTextEncode', inputs: { text: 'a lighthouse' } },
+      '7': { class_type: 'CLIPTextEncode', inputs: { text: '' } },
+    };
+    const profile = { provider: 'comfyui', modelId: 'custom-workflow', enabled: true };
+
+    it('refuses a workflow that would never see the prompt', async () => {
+      const { response, json } = await send('POST', '', {
+        ...profile,
+        name: 'Comfy broken',
+        modelConfig: { workflow, nodes: { prompt: [['6', 'prompt']] } },
+      });
+      expect(response.status).toBe(400);
+      expect(((await json()) as { error: string }).error).toContain('"prompt" of node 6');
+    });
+
+    it('checks changes, and says whether a negative prompt has an effect', async () => {
+      const nodes = { prompt: [['6', 'text']], negative_prompt: [['7', 'text']] };
+      const created = await send('POST', '', {
+        ...profile,
+        name: 'Comfy',
+        modelConfig: { workflow, nodes },
+      });
+      expect(created.response.status).toBe(201);
+      const { id, supportsNegativePrompt } = (await created.json()) as {
+        id: string;
+        supportsNegativePrompt: boolean;
+      };
+      createdProfileIds.push(id);
+      expect(supportsNegativePrompt).toBe(true);
+
+      const broken = await send('PATCH', `/${id}`, { modelConfig: { workflow, nodes: {} } });
+      expect(broken.response.status).toBe(400);
+      const cleared = await send('PATCH', `/${id}`, { modelConfig: null });
+      expect(cleared.response.status).toBe(400);
+
+      const changed = await send('PATCH', `/${id}`, {
+        modelConfig: { workflow, nodes: { prompt: nodes.prompt } },
+      });
+      expect(changed.response.status).toBe(200);
+      expect(await changed.json()).toMatchObject({ supportsNegativePrompt: false });
+    });
+
+    it('checks a workflow for administrators, and says when ComfyUI is not set up', async () => {
+      const path = '/comfyui/inspect';
+      expect((await send('POST', path, { workflow }, userClient)).response.status).toBe(403);
+      expect((await send('POST', path, { workflow: { nodes: [] } })).response.status).toBe(400);
+      const { response, json } = await send('POST', path, { workflow });
+      expect(response.status).toBe(503);
+      expect(((await json()) as { error: string }).error).toContain('ComfyUI');
+    });
+  });
+
   describe('GET /api/v1/admin/image-profiles', () => {
     it('should list all profiles for admin', async () => {
       const { response, json } = await adminClient.request('/api/v1/admin/image-profiles');

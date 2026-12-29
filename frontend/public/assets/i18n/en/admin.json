@@ -648,15 +648,6 @@
     "modelNotInList": "Not in the provider's list. You can still save it as it is.",
     "refreshModels": "Refresh models",
     "modelSearchHint": "Choose from the list, or type the ID of a model",
-    "checkpointLabel": "Checkpoint",
-    "checkpointPlaceholder": "e.g., sd_xl_base_1.0.safetensors",
-    "checkpointHint": "The file name as ComfyUI lists it",
-    "workflowLabel": "Workflow in API format (optional)",
-    "workflowAria": "ComfyUI workflow in API format",
-    "workflowHint": "Without a workflow, Inkweld uses a simple text-to-image one with the checkpoint above. To use your own, export it in ComfyUI with File > Export (API), put %prompt% where the prompt goes and paste it here. You can also use %negative_prompt%, %width%, %height%, %seed%, %model% (the checkpoint above, which is optional without it) and %reference_image%.",
-    "workflowInvalid": "This is not valid JSON. Paste the whole exported file.",
-    "workflowNotApi": "This is not a workflow in API format. Export it in ComfyUI with File > Export (API).",
-    "workflowNoPrompt": "Put %prompt% in the text input where the prompt goes",
     "enabledToggle": "Enabled",
     "supportsImageInput": "Supports Image Input",
     "imageInputTooltip": "People can send the image of a character or place along, so that the new image looks like it",
@@ -686,6 +677,32 @@
     "sizeInvalid": "Write a size like 1024x1024, 16:9 or auto",
     "textToImage": "Text to Image",
     "imageToImage": "Image to Image"
+  },
+  "comfyWorkflow": {
+    "upload": "Upload workflow",
+    "replace": "Upload another workflow",
+    "nodeCount": "Workflow with {{count}} nodes",
+    "uploadHint": "Get the workflow running in ComfyUI, then save it there with File > Export (API) and upload that file.",
+    "problems": {
+      "invalid": "This file is not valid JSON. Export the workflow again in ComfyUI with File > Export (API).",
+      "notApi": "This file is not in ComfyUI's API format. If you used File > Export or Save, use File > Export (API) instead."
+    },
+    "mappingTitle": "What Inkweld fills in",
+    "mappingHint": "Inkweld found these inputs by itself. Correct them if they are wrong. Whatever you leave empty keeps the workflow's own value.",
+    "roles": {
+      "prompt": "Prompt",
+      "negative_prompt": "Negative prompt",
+      "width": "Width",
+      "height": "Height",
+      "seed": "Seed",
+      "reference_image": "Reference image"
+    },
+    "noPrompt": "Choose the input that takes the prompt. Without it, every picture would show the same.",
+    "unused": "The saved image doesn't use {{inputs}}. Choose another input.",
+    "filesTitle": "Model files",
+    "fileMissing": "ComfyUI doesn't have this file. Choose another.",
+    "unknownNodes": "ComfyUI doesn't know these nodes: {{nodes}}. Install them there first.",
+    "serverUnavailable": "ComfyUI didn't answer, so its model files can't be listed. Check on the AI Providers page that it is turned on and has the right address."
   },
   "appearance": {
     "loginTitle": "Login background",

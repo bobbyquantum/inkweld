@@ -65,15 +65,14 @@ Which fields appear depends on the provider:
 | -------------------------------------- | --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Model Type**                         | Fal.ai                | **Text to Image** or **Image to Image**. Choose it first; it filters the model list.                                                                                                                                                                                                    |
 | **Model**                              | All except ComfyUI    | Search the provider's live list, or type an ID that isn't in it. When the list can't be loaded, the form says why; use the refresh button once that is solved. With OpenAI, the models Inkweld knows by name come first. For Stable Diffusion, see [your own WebUI](#stable-diffusion). |
-| **Checkpoint**                         | ComfyUI               | The checkpoint's file name, as ComfyUI lists it.                                                                                                                                                                                                                                        |
-| **Workflow in API format**             | ComfyUI               | Your own workflow, see [below](#comfyui).                                                                                                                                                                                                                                               |
+| **Workflow**                           | ComfyUI               | The workflow to draw with, what Inkweld fills in and its model files, see [below](#comfyui).                                                                                                                                                                                            |
 | **Enabled**                            | All                   | Whether users can pick the profile. Same switch as on the profile card.                                                                                                                                                                                                                 |
-| **Supports Image Input**               | All                   | Lets people send images of characters and places along, see [reference images](#reference-images). Set when you choose a model from the list. Set it yourself for Stable Diffusion and ComfyUI, and for a model whose ID you type.                                                      |
+| **Supports Image Input**               | All except ComfyUI    | A ComfyUI workflow says so itself. Lets people send images of characters and places along, see [reference images](#reference-images). Set when you choose a model from the list. Set it yourself for Stable Diffusion, and for a model whose ID you type.                               |
 | **Custom Resolutions**                 | All except OpenRouter | Stored with the profile, but has no effect yet: users still pick a listed size.                                                                                                                                                                                                         |
 | **Aspect Ratio Only**                  | All except OpenRouter | For models that accept an aspect ratio (such as 16:9) rather than pixel dimensions; the size list then shows ratios.                                                                                                                                                                    |
 | **Supported Sizes** / **Default Size** | All except OpenRouter | Sizes users can choose, and the one pre-selected: pixels (`1024x1024`), a ratio (`16:9`), or `auto` to let the model choose. OpenRouter models use fixed aspect ratios, configured automatically.                                                                                       |
 | **Sort Order**                         | All                   | Lower numbers appear first in the user's profile list.                                                                                                                                                                                                                                  |
-| **Advanced: Model Config JSON**        | All                   | Options of the provider as a JSON object, for example `{"quality": "medium"}`, see [model options](#model-options). OpenAI's models decide the quality themselves when you leave it out, and a higher one costs more.                                                                   |
+| **Advanced: Model Config JSON**        | All except ComfyUI    | Options of the provider as a JSON object, for example `{"quality": "medium"}`, see [model options](#model-options). OpenAI's models decide the quality themselves when you leave it out, and a higher one costs more.                                                                   |
 
 The server enforces a profile's sizes, for the app and for direct API calls. A profile with no size list accepts only its default size, `auto`, an aspect ratio, or up to 4 megapixels (2048×2048). In the admin API, leave `supportedSizes` out when you create the profile (or set it to `null` in an update) for that: an empty array counts as a list with nothing in it, so any size a request sends is refused, and so is the profile's default. A `quality` set in **Model Config JSON** can't be changed by the person generating.
 
@@ -88,7 +87,6 @@ What you enter in **Model Config JSON** goes along with every request for the pr
 | **OpenAI**           | The fields of [its API](https://developers.openai.com/api/reference/resources/images/methods/generate/), such as `{"moderation": "low"}` for a less strict content filter or `{"output_format": "webp"}` for smaller files. |
 | **OpenRouter**       | None.                                                                                                                                                                                                                       |
 | **Fal.ai**           | The fields that the model's page on fal.ai lists.                                                                                                                                                                           |
-| **ComfyUI**          | `steps`, `cfg`, `sampler_name` and `scheduler` of the simple workflow. One of your own has its options in it, see [below](#comfyui).                                                                                        |
 | **Stable Diffusion** | The fields of the WebUI's API, such as `{"steps": 6, "cfg_scale": 2}` for a turbo model. Without them it draws 30 steps with a CFG scale of 7 and the sampler DPM++ 2M Karras.                                              |
 | **Workers AI**       | `steps`.                                                                                                                                                                                                                    |
 
@@ -107,7 +105,7 @@ With **Supports Image Input** on, people can send the images of the elements the
 | **OpenAI**           | Takes up to 16, at the API's address for editing (`/images/edits`, or `/images/edit` in Open WebUI). A server of your own may have neither: switch **Supports Image Input** off then.               |
 | **OpenRouter**       | Takes up to 16 beside the prompt.                                                                                                                                                                   |
 | **Fal.ai**           | The model takes them itself. For one that only reads a prompt, such as `fal-ai/flux-2-pro`, Inkweld asks its variant for editing, `fal-ai/flux-2-pro/edit`. How many it takes depends on the model. |
-| **ComfyUI**          | Takes one, in a workflow of yours that has `%reference_image%` in it, see [below](#comfyui). The simple workflow uses none.                                                                         |
+| **ComfyUI**          | Takes one, in a [workflow](#comfyui) whose **Reference image** is connected. Every request then needs it.                                                                                           |
 | **Stable Diffusion** | Starts from one image (img2img), so the new one keeps its composition.                                                                                                                              |
 | **Workers AI**       | The FLUX.2 models take up to 4, other models that change images take 1. They are made smaller than 512 pixels.                                                                                      |
 
@@ -152,20 +150,23 @@ The endpoint is the address of your WebUI, such as `http://192.168.1.20:7860`. S
 
 1. On **Admin → AI Providers**, add the endpoint of your ComfyUI server to the **ComfyUI** card.
 2. On **Admin → AI Images**, create a profile with the provider **ComfyUI**.
-3. Enter a **Checkpoint**, for example `sd_xl_base_1.0.safetensors`. Inkweld then uses a simple text-to-image workflow, which suits Stable Diffusion 1.5, SDXL and models built on them. You can change `steps`, `cfg`, `sampler_name` and `scheduler` in **Model Config JSON**, for example `{"steps": 25, "cfg": 5}`.
+3. Get your workflow running in ComfyUI and save it there with **File → Export (API)**. The normal export and **Save** write another format, which Inkweld can't use.
+4. Choose **Upload workflow** and pick that file.
+5. Check **What Inkweld fills in**. Inkweld finds the inputs by following the workflow back from the image it saves; correct what it got wrong, or connect what it left empty. It warns about an input that the saved image doesn't use.
 
-For Flux, LoRAs, upscaling or anything else, use a workflow of your own. Get it running in ComfyUI, export it with **File → Export (API)**, put placeholders where Inkweld should fill something in, and paste it into **Workflow in API format**:
+| Filled in             | With                                                                                                                                                                    | If you leave it empty                                                          |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| **Prompt**            | The author's prompt                                                                                                                                                     | The profile can't be saved                                                     |
+| **Negative prompt**   | What the author wants to avoid; the workflow's own text if the author writes nothing. Models that run at a guidance (`cfg`) of 1, such as most turbo models, ignore it. | Authors don't get the field                                                    |
+| **Width**, **Height** | The size the author picked                                                                                                                                              | Authors can't pick a size, and the workflow's own applies                      |
+| **Seed**              | A new seed for each image                                                                                                                                               | A request for several images gives one                                         |
+| **Reference image**   | The picture of the element with **Reference** on, uploaded to ComfyUI for a **Load Image** node. Every request needs one.                                               | Authors can't attach one, and the workflow keeps the picture it was saved with |
 
-| Placeholder           | Filled in with                                                                                                                 |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| `%prompt%`            | The author's prompt. Required.                                                                                                 |
-| `%negative_prompt%`   | The author's negative prompt                                                                                                   |
-| `%width%`, `%height%` | The size the author picked                                                                                                     |
-| `%seed%`              | A new seed for each image. Without it, a request for several images gives one.                                                 |
-| `%model%`             | The profile's **Checkpoint**. Leave it out if the workflow names its own models.                                               |
-| `%reference_image%`   | The picture of the element with **Reference** on, uploaded to ComfyUI for a **Load Image** node. Every request then needs one. |
+You can connect one value to several inputs, for example a prompt to both encoders of an SDXL workflow.
 
-For example, a text node becomes `"inputs": { "text": "ink drawing of %prompt%", "clip": ["4", 1] }` and a sampler gets `"seed": "%seed%"`. Write the quotes, also for numbers: Inkweld sends the number itself.
+**Model files** lists every file the workflow loads: the diffusion model or checkpoint, text encoders, VAE and LoRAs. Choose from what your ComfyUI server has; a file it lacks is marked. To use the same workflow with another model, create a second profile and choose another file there.
+
+Inkweld replaces the whole value of an input. To keep text of your own around the prompt, write it in ComfyUI with `%prompt%` in it, such as `ink drawing of %prompt%`, before you export the workflow.
 
 The workflow has to end in a **Save Image** node. ComfyUI gets only the prompt as the author sees it, not the raw data of the selected elements. A request may take up to 10 minutes.
 
@@ -260,7 +261,8 @@ Costs vary by provider. Check your provider's pricing. Self-hosted Stable Diffus
 - **Content Moderated**: The provider's content filter stopped an image. Some providers have an [option](#model-options) for a less strict one
 - **Stable Diffusion not connecting**: Choose Stable Diffusion in the form for a new profile, which says what [your WebUI](#stable-diffusion) answers. A common cause is a WebUI that was started without `--api`
 - **ComfyUI can't be reached**: Start it with `--listen` so that it answers other machines, and check the address from the Inkweld server
-- **ComfyUI refuses the workflow**: The message names the node. "Value not in list" means that a model file has another name on your server
+- **ComfyUI refuses the workflow**: The message names the node. "Value not in list" means that a model file has another name on your server: choose it again under **Model files** in the profile
+- **Every ComfyUI image shows the same**: The prompt goes to an input that the workflow doesn't use, for example the prompt enhancer of a template where that is switched off. Choose another input for **Prompt** in the profile
 
 API keys are stored encrypted and never displayed after saving.
 

@@ -1,8 +1,9 @@
-import { afterEach, describe, expect, it } from 'bun:test';
+import { afterEach, describe, expect, it, spyOn } from 'bun:test';
 import { ComfyUIProvider } from '../src/services/image-providers/comfyui-provider';
 import {
   fillWorkflow,
   resolveWorkflow,
+  workflowUses,
   type ComfyWorkflow,
 } from '../src/services/image-providers/comfyui-workflow';
 import type { ResolvedImageRequest } from '../src/types/image-generation';
@@ -16,10 +17,26 @@ const WORKFLOW: ComfyWorkflow = {
   '6': { class_type: 'CLIPTextEncode', inputs: { text: 'ink drawing of %prompt%' } },
 };
 
+/** A workflow as ComfyUI exports it, with nothing marked in it. */
+const EXPORTED: ComfyWorkflow = {
+  '3': { class_type: 'KSampler', inputs: { seed: 1, steps: 4, positive: ['6', 0] } },
+  '5': {
+    class_type: 'EmptyLatentImage',
+    inputs: { width: ['13', 0], height: ['13', 1], batch_size: 1 },
+  },
+  '6': { class_type: 'CLIPTextEncode', inputs: { text: ['9:1', 0] } },
+  '7': { class_type: 'CLIPTextEncode', inputs: { text: '' } },
+  '9:1': { class_type: 'PrimitiveStringMultiline', inputs: { value: 'a lighthouse' } },
+};
+
 /** A ComfyUI server that finishes every workflow at the second look. */
 class FakeComfyUI {
   readonly queued: ComfyWorkflow[] = [];
   readonly deleted: string[][] = [];
+  readonly cancelled: string[][] = [];
+  /** Whether the server has the jobs API, which older ones don't */
+  jobs = true;
+  nodeTypes: Record<string, unknown> = {};
   readonly keys = new Set<string | null>();
   readonly uploads: string[] = [];
   refusal?: unknown;
@@ -80,6 +97,14 @@ class FakeComfyUI {
       this.uploads.push(await file.text());
       return Response.json({ name: 'reference.png', subfolder: 'in', type: 'input' });
     }
+    if (pathname === '/api/jobs/cancel' && this.jobs) {
+      this.cancelled.push(((await request.json()) as { job_ids: string[] }).job_ids);
+      return Response.json({ cancelled: true });
+    }
+    if (pathname.startsWith('/api/object_info/')) {
+      const type = decodeURIComponent(pathname.split('/').pop() ?? '');
+      return Response.json(type in this.nodeTypes ? { [type]: this.nodeTypes[type] } : {});
+    }
     if (pathname === '/api/queue') {
       this.deleted.push(((await request.json()) as { delete: string[] }).delete);
       return new Response();
@@ -107,11 +132,12 @@ describe('ComfyUIProvider', () => {
       provider.generate({
         prompt: 'a castle',
         model: 'sdxl.safetensors',
+        options: { workflow: WORKFLOW },
         provider: 'comfyui',
         size: '832x1248',
         ...request,
       } as ResolvedImageRequest);
-    return { server, generate };
+    return { server, provider, generate };
   }
 
   it('is available with an endpoint alone', () => {
@@ -123,20 +149,32 @@ describe('ComfyUIProvider', () => {
     ).toBe(false);
   });
 
-  it('draws with the checkpoint of the profile', async () => {
+  it('fills in the inputs the profile connects', async () => {
     const { server, generate } = setUp();
-    const result = await generate({ negativePrompt: 'fog', options: { steps: 12 } });
+    const result = await generate({
+      negativePrompt: 'fog',
+      options: {
+        workflow: EXPORTED,
+        nodes: {
+          prompt: [['9:1', 'value']],
+          negative_prompt: [['7', 'text']],
+          width: [['5', 'width']],
+          height: [['5', 'height']],
+          seed: [['3', 'seed']],
+        },
+      },
+    });
 
     expect(result.data).toEqual([
       { b64Json: PNG.toString('base64'), mimeType: 'image/png', index: 0 },
     ]);
     const [workflow] = server.queued;
-    expect(workflow.checkpoint.inputs).toEqual({ ckpt_name: 'sdxl.safetensors' });
-    expect(workflow.positive.inputs?.text).toBe('a castle');
-    expect(workflow.negative.inputs?.text).toBe('fog');
-    expect(workflow.latent.inputs).toMatchObject({ width: 832, height: 1248 });
-    expect(workflow.sampler.inputs?.steps).toBe(12);
-    expect(workflow.sampler.inputs?.seed).toBeNumber();
+    expect(workflow['9:1'].inputs).toEqual({ value: 'a castle' });
+    expect(workflow['7'].inputs?.text).toBe('fog');
+    // A connected input gives way to the value, the others keep theirs
+    expect(workflow['5'].inputs).toEqual({ width: 832, height: 1248, batch_size: 1 });
+    expect(workflow['3'].inputs).toMatchObject({ steps: 4, positive: ['6', 0] });
+    expect(workflow['3'].inputs?.seed).toBeNumber();
     expect([...server.keys]).toEqual([null]);
   });
 
@@ -151,6 +189,18 @@ describe('ComfyUIProvider', () => {
     // An aspect ratio becomes about a megapixel, in multiples of 64
     expect(server.queued[0]['5'].inputs).toEqual({ width: 832, height: 1280 });
     expect([...server.keys]).toEqual([`Bearer ${TEST_API_KEYS.GENERIC}`]);
+  });
+
+  it("keeps the workflow's own negative prompt when the author has none", async () => {
+    const { server, generate } = setUp();
+    const own = { class_type: 'CLIPTextEncode', inputs: { text: 'blurry' } };
+    const options = {
+      workflow: { ...EXPORTED, '7': own },
+      nodes: { prompt: [['9:1', 'value']], negative_prompt: [['7', 'text']] },
+    };
+    await generate({ options });
+    await generate({ options, negativePrompt: 'fog' });
+    expect(server.queued.map((workflow) => workflow['7'].inputs?.text)).toEqual(['blurry', 'fog']);
   });
 
   it('runs a workflow without a seed once, as it would only repeat itself', async () => {
@@ -211,11 +261,39 @@ describe('ComfyUIProvider', () => {
     expect((await generate()).data).toHaveLength(1);
   });
 
-  it('takes its runs out of the queue when it gives up', async () => {
+  it('cancels its runs when it gives up', async () => {
     const { server, generate } = setUp(undefined, 20);
     server.finishes = false;
     await expect(generate({ n: 2 })).rejects.toThrow('took too long');
+    expect(server.cancelled).toEqual([['run-1', 'run-2']]);
+    expect(server.deleted).toEqual([]);
+  });
+
+  it('takes its runs out of the queue of an older server', async () => {
+    const { server, generate } = setUp(undefined, 20);
+    server.finishes = false;
+    server.jobs = false;
+    await expect(generate({ n: 2 })).rejects.toThrow('took too long');
     expect(server.deleted).toEqual([['run-1', 'run-2']]);
+  });
+
+  it('still empties the queue when the request to cancel gets lost', async () => {
+    const { server, generate } = setUp(undefined, 20);
+    server.finishes = false;
+    const realFetch = globalThis.fetch;
+    const fetchSpy = spyOn(globalThis, 'fetch').mockImplementation(((
+      url: string,
+      init?: RequestInit
+    ) =>
+      url.endsWith('/jobs/cancel')
+        ? Promise.reject(new Error('reset'))
+        : realFetch(url, init)) as never);
+    try {
+      await expect(generate()).rejects.toThrow('took too long');
+    } finally {
+      fetchSpy.mockRestore();
+    }
+    expect(server.deleted).toEqual([['run-1']]);
   });
 
   it('takes back the runs it queued before one was refused', async () => {
@@ -223,7 +301,40 @@ describe('ComfyUIProvider', () => {
     server.refusal = { error: 'full' };
     server.accepts = 1;
     await expect(generate({ n: 2 })).rejects.toThrow('full');
-    expect(server.deleted).toEqual([['run-1']]);
+    expect(server.cancelled).toEqual([['run-1']]);
+  });
+
+  it('lists the files the server has for a workflow, and the nodes it lacks', async () => {
+    const { server, provider } = setUp();
+    server.nodeTypes = {
+      // Older nodes list the files in place of the type, newer ones beside it
+      UNETLoader: { input: { required: { unet_name: [['a.safetensors'], {}] } } },
+      'New/Loader': {
+        input: { optional: { vae_name: ['COMBO', { options: ['b.safetensors'] }] } },
+      },
+      DualCLIPLoader: {
+        input: { required: { clip_name1: [['c.safetensors']], clip_name2: [['d.safetensors']] } },
+      },
+      KSamplerSelect: { input: { required: { sampler_name: [['euler']] } } },
+    };
+    const inspection = await provider.inspectWorkflow({
+      '1': { class_type: 'UNETLoader', inputs: { unet_name: 'x', weight_dtype: 'default' } },
+      '2': { class_type: 'New/Loader', inputs: { vae_name: 'y' } },
+      '3': { class_type: 'KSamplerSelect', inputs: { sampler_name: 'euler' } },
+      '4': { class_type: 'SomebodysNode', inputs: { model_name: 'z' } },
+      '5': { class_type: 'DualCLIPLoader', inputs: { clip_name1: 'c', clip_name2: 'd' } },
+    });
+    expect(inspection).toEqual({
+      choices: [
+        { node: '1', input: 'unet_name', options: ['a.safetensors'] },
+        { node: '2', input: 'vae_name', options: ['b.safetensors'] },
+        { node: '5', input: 'clip_name1', options: ['c.safetensors'] },
+        { node: '5', input: 'clip_name2', options: ['d.safetensors'] },
+      ],
+      unknownNodes: ['SomebodysNode'],
+    });
+    await server.stop();
+    await expect(provider.inspectWorkflow(EXPORTED)).rejects.toThrow("can't be reached");
   });
 
   it('explains an unreachable server and a workflow without a picture', async () => {
@@ -239,7 +350,75 @@ describe('ComfyUI workflows', () => {
   it('refuses what is not in API format or has no prompt', () => {
     expect(() => resolveWorkflow({ workflow: { nodes: [], links: [] } })).toThrow('API format');
     expect(() => resolveWorkflow({ workflow: {} })).toThrow('API format');
-    expect(() => resolveWorkflow({ workflow: { '5': WORKFLOW['5'] } })).toThrow('%prompt%');
+    const odd = { '1': { class_type: 'X', inputs: 'bad' } };
+    expect(() => resolveWorkflow({ workflow: odd })).toThrow('API format');
+    expect(() => resolveWorkflow({ workflow: { '5': WORKFLOW['5'] } })).toThrow(
+      "prompt isn't connected"
+    );
+    expect(() => resolveWorkflow({ steps: 20 })).toThrow('no workflow');
+  });
+
+  it.each([
+    [{ prompt: [['99', 'text']] }, 'node 99'],
+    // As with an Open WebUI mapping that names "text" where the node has "prompt"
+    [{ prompt: [['6', 'prompt']] }, 'input "prompt" of node 6'],
+    [{ prompt: [['constructor', 'name']] }, 'node constructor'],
+    [{ prompt: ['6'] }, "doesn't have"],
+    [{ prompt: [['6', 'text']], negative_prompt: [['6', 'text']] }, 'more than once'],
+    [{ prompt: [['6', 'text']], steps: [['3', 'steps']] }, 'unknown entry "steps"'],
+    [{ prompt: '6' }, 'unknown entry "prompt"'],
+    [[], 'not an object'],
+    [{}, "prompt isn't connected"],
+  ])('refuses the mapping %j', (nodes, reason) => {
+    expect(() => resolveWorkflow({ workflow: EXPORTED, nodes })).toThrow(reason);
+  });
+
+  it('keeps the text around a placeholder, and the profile as it is', () => {
+    const nodes = { prompt: [['6', 'text']], seed: [['3', 'steps']] };
+    const workflow = resolveWorkflow({ workflow: WORKFLOW, nodes });
+    expect(workflow['6'].inputs?.text).toBe('ink drawing of %prompt%');
+    expect(workflow['3'].inputs?.steps).toBe('%seed%');
+    expect(WORKFLOW['3'].inputs?.steps).toBe(4);
+  });
+
+  it('refuses a value that is disconnected while its placeholder is still there', () => {
+    const nodes = { prompt: [['6', 'text']], seed: [] };
+    expect(() => resolveWorkflow({ workflow: WORKFLOW, nodes })).toThrow('has %seed% in it');
+    expect(resolveWorkflow({ workflow: EXPORTED, nodes })['3'].inputs?.seed).toBe(1);
+  });
+
+  it('fills in the model inside a path', () => {
+    const workflow = { '4': { class_type: 'Loader', inputs: { ckpt_name: 'SDXL/%model%' } } };
+    const filled = fillWorkflow(workflow, {
+      prompt: '',
+      negative_prompt: '',
+      width: 1,
+      height: 1,
+      seed: 1,
+      model: 'base.safetensors',
+    });
+    expect(filled['4'].inputs?.ckpt_name).toBe('SDXL/base.safetensors');
+  });
+
+  it("leaves ComfyUI's own placeholders in a file name to ComfyUI", () => {
+    const workflow = resolveWorkflow({
+      workflow: {
+        ...EXPORTED,
+        '8': { class_type: 'SaveImage', inputs: { filename_prefix: '%width%x%height%_%seed%' } },
+      },
+      nodes: { prompt: [['9:1', 'value']] },
+    });
+    // Counting this as a seed would draw the same image several times
+    expect(workflowUses(workflow, 'seed')).toBe(false);
+    const filled = fillWorkflow(workflow, {
+      prompt: 'a castle',
+      negative_prompt: '',
+      width: 832,
+      height: 1248,
+      seed: 7,
+      model: '',
+    });
+    expect(filled['8'].inputs?.filename_prefix).toBe('%width%x%height%_%seed%');
   });
 
   it('never fills in placeholders that stand in the prompt itself', () => {

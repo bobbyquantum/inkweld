@@ -3891,6 +3891,10 @@
           "supportsImageInput": {
             "type": "boolean"
           },
+          "supportsNegativePrompt": {
+            "type": "boolean",
+            "description": "Whether a negative prompt has any effect"
+          },
           "supportsCustomResolutions": {
             "type": "boolean"
           },
@@ -3924,6 +3928,7 @@
           "modelId",
           "enabled",
           "supportsImageInput",
+          "supportsNegativePrompt",
           "supportsCustomResolutions",
           "usesAspectRatioOnly",
           "supportedSizes",
@@ -3962,6 +3967,50 @@
               "updatedAt"
             ]
           }
+        ]
+      },
+      "ComfyUiWorkflowInspection": {
+        "type": "object",
+        "properties": {
+          "choices": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "node": {
+                  "type": "string",
+                  "description": "Node ID in the workflow"
+                },
+                "input": {
+                  "type": "string",
+                  "example": "unet_name"
+                },
+                "options": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Files the server has"
+                }
+              },
+              "required": [
+                "node",
+                "input",
+                "options"
+              ]
+            }
+          },
+          "unknownNodes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Node types the server does not have"
+          }
+        },
+        "required": [
+          "choices",
+          "unknownNodes"
         ]
       },
       "CreateImageModelProfileRequest": {
@@ -13566,6 +13615,89 @@
           },
           "403": {
             "description": "Forbidden - Admin access required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/image-profiles/comfyui/inspect": {
+      "post": {
+        "tags": [
+          "Admin - Image Profiles"
+        ],
+        "summary": "Check a ComfyUI workflow",
+        "description": "List the model files the ComfyUI server has for a workflow, and the nodes it lacks (admin only)",
+        "operationId": "adminInspectComfyUiWorkflow",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "workflow": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "nullable": true
+                    },
+                    "description": "Workflow in ComfyUI's API format"
+                  }
+                },
+                "required": [
+                  "workflow"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "What the server has",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComfyUiWorkflowInspection"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - Admin access required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The ComfyUI server is not set up or does not answer",
             "content": {
               "application/json": {
                 "schema": {

@@ -6,9 +6,11 @@ import {
   MatDialogModule,
   MatDialogRef,
 } from '@angular/material/dialog';
+import { detectMapping } from '@utils/comfy-workflow';
 import {
   type AdminImageModelProfile,
   AdminImageModelProfileProvider,
+  AdminImageProfilesService,
   type AdminListImageProviders200ResponseInner,
   AIImageGenerationService,
   AIProvidersService,
@@ -22,6 +24,7 @@ import {
 import { NEVER, type Observable, of, Subject, throwError } from 'rxjs';
 import { vi } from 'vitest';
 
+import { IMAGE_EDIT_WORKFLOW } from '../../../../../testing/comfy-workflows';
 import { translocoTestProvider } from '../../../../../testing/transloco-test-provider';
 import {
   ImageProfileDialogComponent,
@@ -151,6 +154,13 @@ describe('ImageProfileDialogComponent', () => {
         { provide: MatDialogRef, useValue: mockDialogRef },
         { provide: AIImageGenerationService, useValue: mockAiImageService },
         { provide: AIProvidersService, useValue: mockAiProvidersService },
+        {
+          provide: AdminImageProfilesService,
+          useValue: {
+            adminInspectComfyUiWorkflow: () =>
+              of({ choices: [], unknownNodes: [] }),
+          },
+        },
       ],
     }).compileComponents();
 
@@ -196,7 +206,6 @@ describe('ImageProfileDialogComponent', () => {
         unlistedDefaultSize: null,
         sortOrder: 0,
         modelConfigJson: '',
-        workflowJson: '',
       });
 
       component.onSubmit();
@@ -255,6 +264,7 @@ describe('ImageProfileDialogComponent', () => {
       modelId: 'gpt-image-1',
       enabled: true,
       supportsImageInput: false,
+      supportsNegativePrompt: false,
       supportsCustomResolutions: false,
       supportedSizes: ['1024x1024', '1792x1024'],
       defaultSize: '1024x1024',
@@ -272,6 +282,26 @@ describe('ImageProfileDialogComponent', () => {
         profile: existingProfile,
         providers: mockProviders,
       });
+    });
+
+    it('keeps the size "auto" of an OpenAI profile', async () => {
+      TestBed.resetTestingModule();
+      await createComponent({
+        mode: 'edit',
+        profile: {
+          ...existingProfile,
+          supportedSizes: ['1024x1024', 'auto'],
+          defaultSize: 'auto',
+        },
+        providers: mockProviders,
+      });
+      component.onSubmit();
+      expect(mockDialogRef.close).toHaveBeenCalledWith(
+        expect.objectContaining({
+          supportedSizes: ['1024x1024', 'auto'],
+          defaultSize: 'auto',
+        })
+      );
     });
 
     it('should be in edit mode', () => {
@@ -821,6 +851,7 @@ describe('ImageProfileDialogComponent', () => {
       modelId: 'vendor/covers',
       enabled: true,
       supportsImageInput: true,
+      supportsNegativePrompt: false,
       supportsCustomResolutions: true,
       supportedSizes: ['1024x1024', '1024x1536', '1536x1024'],
       defaultSize: '1024x1536',
@@ -1235,92 +1266,135 @@ describe('ImageProfileDialogComponent', () => {
       );
     });
 
-    it('needs a checkpoint for ComfyUI without a workflow', async () => {
+    it('needs a workflow with the prompt connected for ComfyUI', async () => {
+      await createComponent({ mode: 'create', providers: mockProviders });
+      // Options that ComfyUI doesn't have must not block it out of sight
+      component.form.modelConfigJson().value.set('{');
+      choose('comfyui');
+      expect(byTestId('profile-workflow-editor')).toBeTruthy();
+      expect(byTestId('profile-model-id-input')).toBeNull();
+      expect(byTestId('toggle-model-config')).toBeNull();
+      expect(component.canSubmit()).toBe(false);
+
+      component.workflow.set(WORKFLOW);
+      component.onSubmit();
+      expect(mockDialogRef.close).not.toHaveBeenCalled();
+
+      component.nodes.set({ prompt: [['6', 'text']] });
+      expect(component.canSubmit()).toBe(true);
+    });
+
+    it('saves the workflow, its mapping and what they decide', async () => {
       await createComponent({ mode: 'create', providers: mockProviders });
       choose('comfyui');
-      expect(byTestId('profile-workflow-input')).toBeTruthy();
-      expect(component.form().valid()).toBe(false);
-
-      component.form.modelId().value.set('sd_xl_base_1.0.safetensors');
+      const nodes = detectMapping(IMAGE_EDIT_WORKFLOW);
+      component.workflow.set(IMAGE_EDIT_WORKFLOW);
+      component.nodes.set(nodes);
       component.onSubmit();
 
       expect(mockDialogRef.close).toHaveBeenCalledWith(
         expect.objectContaining({
-          provider: 'comfyui',
-          modelId: 'sd_xl_base_1.0.safetensors',
-          modelConfig: undefined,
+          modelId: 'qwen_image_2.1_turbo_int8_convrot.safetensors',
+          modelConfig: { workflow: IMAGE_EDIT_WORKFLOW, nodes },
+          supportsImageInput: true,
+          supportedSizes: ['auto'],
+          defaultSize: 'auto',
         })
       );
     });
 
-    it('saves a workflow beside the other options, without a checkpoint', async () => {
+    it('lists sizes only for a workflow that takes one', async () => {
       await createComponent({ mode: 'create', providers: mockProviders });
       choose('comfyui');
-      component.form.workflowJson().value.set(JSON.stringify(WORKFLOW));
-      component.form.modelConfigJson().value.set('{"steps": 8}');
-      component.onSubmit();
+      component.workflow.set(WORKFLOW);
+      component.nodes.set({ prompt: [['6', 'text']] });
+      expect(component.listsSizes()).toBe(false);
 
+      component.nodes.set({
+        prompt: [['6', 'text']],
+        width: [['5', 'width']],
+        height: [['5', 'height']],
+      });
+      expect(component.listsSizes()).toBe(true);
+      component.addSize();
+      component.form.supportedSizes[0]().value.set('832x1248');
+      component.onSubmit();
       expect(mockDialogRef.close).toHaveBeenCalledWith(
         expect.objectContaining({
           modelId: 'custom-workflow',
-          modelConfig: { steps: 8, workflow: WORKFLOW },
+          supportedSizes: ['832x1248'],
+          supportsImageInput: false,
         })
       );
-    });
-
-    it('still needs a checkpoint when the workflow asks for one', async () => {
-      await createComponent({ mode: 'create', providers: mockProviders });
-      choose('comfyui');
-      component.form.workflowJson().value.set(
-        JSON.stringify({
-          ...WORKFLOW,
-          '4': { class_type: 'Loader', inputs: { ckpt_name: '%model%' } },
-        })
-      );
-      expect(component.form.modelId().valid()).toBe(false);
     });
 
     it.each([
-      ['not json', 'not valid JSON'],
-      ['{"nodes": [], "links": []}', 'API format'],
-      ['{"6": {"class_type": "SaveImage", "inputs": {}}}', '%prompt%'],
-      [
-        '{"6": {"class_type": "A", "inputs": {}, "_meta": {"title": "%prompt%"}}}',
-        '%prompt%',
-      ],
-    ])('refuses the workflow %s and says why', async (json, reason) => {
+      ['an empty', ''],
+      ['an impossible', 'huge'],
+    ])(
+      'is not blocked by %s size once the sizes are hidden',
+      async (_, size) => {
+        await createComponent({ mode: 'create', providers: mockProviders });
+        choose('comfyui');
+        component.workflow.set(WORKFLOW);
+        component.nodes.set({
+          prompt: [['6', 'text']],
+          width: [['5', 'width']],
+        });
+        component.model.update(model => ({ ...model, supportedSizes: [size] }));
+        expect(component.canSubmit()).toBe(false);
+        component.nodes.set({ prompt: [['6', 'text']] });
+        expect(component.canSubmit()).toBe(true);
+      }
+    );
+
+    it('drops the workflow when the provider changes', async () => {
       await createComponent({ mode: 'create', providers: mockProviders });
       choose('comfyui');
-      component.form.modelId().value.set('model.safetensors');
-      component.form.workflowJson().value.set(json);
+      component.workflow.set(WORKFLOW);
+      choose('stable-diffusion');
+      expect(component.workflow()).toBeNull();
+      component.form.modelId().value.set('sd');
       component.onSubmit();
-      fixture.detectChanges();
-
-      expect(mockDialogRef.close).not.toHaveBeenCalled();
-      expect(byTestId('workflow-error')?.textContent).toContain(reason);
+      expect(mockDialogRef.close).toHaveBeenCalledWith(
+        expect.objectContaining({ modelId: 'sd', modelConfig: undefined })
+      );
     });
 
-    it('opens a saved workflow in its own field', async () => {
-      await createComponent({
+    const saved = (modelConfig: Record<string, unknown>) =>
+      createComponent({
         mode: 'edit',
         providers: mockProviders,
         profile: {
           id: 'comfy',
           name: 'Mine',
           provider: AdminImageModelProfileProvider.Comfyui,
-          modelId: 'custom-workflow',
-          modelConfig: { workflow: WORKFLOW },
+          modelId: 'flux.safetensors',
+          supportedSizes: ['auto'],
+          defaultSize: 'auto',
+          modelConfig,
         } as unknown as AdminImageModelProfile,
       });
 
-      expect(JSON.parse(component.model().workflowJson)).toEqual(WORKFLOW);
+    it('opens a saved workflow as it was connected', async () => {
+      const nodes = { prompt: [['5', 'text']] };
+      await saved({ workflow: WORKFLOW, nodes });
+      expect(component.workflow()).toEqual(WORKFLOW);
+      expect(component.nodes()).toEqual(nodes);
       expect(component.model().modelConfigJson).toBe('');
       expect(component.showModelConfig()).toBe(false);
+      expect(component.sizesArray).toEqual([]);
+    });
 
-      // The stand-in for a model isn't a checkpoint to draw with
-      expect(component.model().modelId).toBe('');
-      component.form.workflowJson().value.set('');
-      expect(component.form.modelId().valid()).toBe(false);
+    it('opens a workflow with placeholders from before the mapping', async () => {
+      const loader = (file: string) => ({
+        ...WORKFLOW,
+        '4': { class_type: 'UNETLoader', inputs: { unet_name: file } },
+      });
+      await saved({ workflow: loader('%model%') });
+      expect(component.workflow()).toEqual(loader('flux.safetensors'));
+      expect(component.nodes().prompt).toEqual([['6', 'text']]);
+      expect(component.canSubmit()).toBe(true);
     });
   });
 });
