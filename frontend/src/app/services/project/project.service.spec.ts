@@ -1426,6 +1426,25 @@ describe('ProjectService', () => {
       expect(projectSync.markPendingUpload).not.toHaveBeenCalled();
     });
 
+    it('counts a cover that the server has, though this browser has no room', async () => {
+      setup.getMode.mockReturnValue('server');
+      localStorage.saveMedia.mockRejectedValue(new Error('The disk is full'));
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+      const uploadPromise = service.uploadProjectCover(
+        'alice',
+        'project-1',
+        new Blob(['test cover'], { type: 'image/png' })
+      );
+      httpMock
+        .expectOne(req => req.url.endsWith('/cover') && req.method === 'POST')
+        .flush({ message: 'ok', coverImage: 'cover-1.jpg' });
+
+      await expect(uploadPromise).resolves.toBe('cover-1.jpg');
+      expect(warn).toHaveBeenCalledOnce();
+      expect(service.error()).toBeUndefined();
+    });
+
     it('keeps the username and slug in their own path segments', async () => {
       setup.getMode.mockReturnValue('server');
       localStorage.saveMedia.mockResolvedValue(undefined);

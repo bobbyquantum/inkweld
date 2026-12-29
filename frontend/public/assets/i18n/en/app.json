@@ -25,6 +25,9 @@
     "message": "This project was moved to {{name}} in another window and is no longer on the bookshelf of this profile. What you wrote here during the move may be missing in the new profile, and what you write here from now on can't be found again.",
     "stay": "Stay, only to copy text"
   },
+  "notSaved": {
+    "image": "This browser couldn't store the image, so it wasn't added."
+  },
   "whatsNew": {
     "updated": "Updated to Inkweld {{version}}",
     "action": "What's new"

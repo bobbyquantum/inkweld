@@ -296,6 +296,12 @@ page away. It hears of failed pages from the router and of failed dialogs from
 `unhandledrejection`, so code that `import()`s on demand and catches the error
 has to tell the writer itself.
 
+## Pictures that somebody adds
+
+Store them with `InsertImageService.store()`, and add the picture only if that
+resolves with `true`. It has told the person if not: a browser with a full disk
+refuses it, and there would be an empty frame in its place.
+
 ## Commands, the command palette and keyboard shortcuts
 
 Every palette command and every app-wide keyboard shortcut is an `AppCommand`

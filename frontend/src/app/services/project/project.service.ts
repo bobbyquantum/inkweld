@@ -960,7 +960,12 @@ export class ProjectService {
 
       // Cache the cover image to IndexedDB using the server filename as mediaId
       const mediaId = coverFilename.replace(/\.[^.]+$/, '');
-      await this.localStorage.saveMedia(projectKey, mediaId, coverImage);
+      try {
+        await this.localStorage.saveMedia(projectKey, mediaId, coverImage);
+      } catch (e) {
+        // The server has it, so a browser without room can load it again
+        console.warn('Could not keep the uploaded cover in this browser', e);
+      }
       // A successful upload supersedes any cover still waiting to be sent.
       await this.clearPendingCoverUploads(projectKey);
 

@@ -62,7 +62,6 @@ import {
   AutoReviewApiService,
   type AutoReviewClickEvent,
 } from '@services/lint/auto-review.service';
-import { LocalStorageService } from '@services/local/local-storage.service';
 import { CommentService } from '@services/project/comment.service';
 import { ConversationService } from '@services/project/conversation.service';
 import { DocumentService } from '@services/project/document.service';
@@ -176,7 +175,6 @@ export class DocumentElementEditorComponent
   private readonly relationshipService = inject(RelationshipService);
   private readonly dialog = inject(MatDialog);
   private readonly dialogGateway = inject(DialogGatewayService);
-  private readonly localStorage = inject(LocalStorageService);
   private readonly insertImageService = inject(InsertImageService);
   private readonly insertLinkService = inject(InsertLinkService);
   protected elementRefService = inject(ElementRefService);
@@ -1128,13 +1126,14 @@ export class DocumentElementEditorComponent
     if (result?.mediaId && result?.imageBlob) {
       // Save the image to local storage, unless it came from there
       const projectKey = `${project.username}/${project.slug}`;
-      if (!result.reused) {
-        await this.localStorage.saveMedia(
+      const isStored =
+        result.reused ||
+        (await this.insertImageService.store(
           projectKey,
           result.mediaId,
           result.imageBlob
-        );
-      }
+        ));
+      if (!isStored) return;
 
       // At the cursor, which moves along with what others write meanwhile
       const imageNode = this.editor.view.state.schema.nodes['image'].create({

@@ -1058,6 +1058,29 @@ describe('DocumentElementEditorComponent', () => {
         component.ngOnInit();
       });
 
+      it('adds an image only when the browser has stored it', async () => {
+        dialogGatewayMock.openInsertImageDialog = vi.fn().mockResolvedValue({
+          mediaId: 'img-1',
+          imageBlob: new Blob(['map']),
+        });
+        const store = vi
+          .spyOn(TestBed.inject(InsertImageService), 'store')
+          .mockResolvedValue(false);
+        const view = new ProseMirrorView(null, {
+          state: EditorState.create({ schema: extendedSchema }),
+        });
+        component.editor = { view, destroy: vi.fn() } as unknown as Editor;
+
+        await component.openInsertImageDialog();
+        expect(store).toHaveBeenCalledOnce();
+        expect(view.state.doc.toString()).not.toContain('image');
+
+        store.mockResolvedValue(true);
+        await component.openInsertImageDialog();
+        expect(view.state.doc.toString()).toContain('image');
+        view.destroy();
+      });
+
       it('should call openInsertLinkDialog on the gateway when editor view exists', async () => {
         (
           dialogGatewayMock.openInsertLinkDialog as ReturnType<typeof vi.fn>

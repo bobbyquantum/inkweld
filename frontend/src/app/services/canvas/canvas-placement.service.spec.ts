@@ -410,6 +410,19 @@ describe('CanvasPlacementService', () => {
       );
     });
 
+    it('adds nothing when the browser refuses the image', async () => {
+      dialogGateway.openInsertImageDialog.mockResolvedValue({
+        mediaId: 'm1',
+        imageBlob: new Blob(['x'], { type: 'image/png' }),
+      });
+      localStorage.saveMedia.mockRejectedValue(new Error('The disk is full'));
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+
+      await expect(service.addImage(handlers)).resolves.toBeNull();
+      expect(localStorage.preCacheMediaUrl).not.toHaveBeenCalled();
+      expect(canvasService.addObject).not.toHaveBeenCalled();
+    });
+
     it('uses a picked library image as it is instead of saving a copy', async () => {
       dialogGateway.openInsertImageDialog.mockResolvedValue({
         mediaId: 'upload-1',

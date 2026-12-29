@@ -23,6 +23,7 @@ import type {
 import { canvasSizeFrame } from '@models/canvas.model';
 import { CanvasService } from '@services/canvas/canvas.service';
 import { DialogGatewayService } from '@services/core/dialog-gateway.service';
+import { InsertImageService } from '@services/core/insert-image.service';
 import { LocalStorageService } from '@services/local/local-storage.service';
 import { ProjectStateService } from '@services/project/project-state.service';
 import { RelationshipService } from '@services/relationship/relationship.service';
@@ -69,6 +70,7 @@ export class CanvasPlacementService {
   private readonly canvasService = inject(CanvasService);
   private readonly dialog = inject(MatDialog);
   private readonly dialogGateway = inject(DialogGatewayService);
+  private readonly insertImage = inject(InsertImageService);
   private readonly localStorageService = inject(LocalStorageService);
   private readonly projectState = inject(ProjectStateService);
   private readonly relationshipService = inject(RelationshipService);
@@ -321,7 +323,7 @@ export class CanvasPlacementService {
   /**
    * Open the insert-image dialog, store the blob, and place the image.
    * Resolves with the created object once it has been added (or null when the
-   * dialog was cancelled or the image failed to decode).
+   * dialog was cancelled, the browser refused the image or it failed to decode).
    */
   async addImage(
     handlers: PlacementHandlers,
@@ -339,12 +341,13 @@ export class CanvasPlacementService {
     const projectKey = `${project.username}/${project.slug}`;
 
     if (!result.reused) {
-      await this.localStorageService.saveMedia(
+      const isStored = await this.insertImage.store(
         projectKey,
         result.mediaId,
         result.imageBlob,
         result.filename
       );
+      if (!isStored) return null;
 
       this.localStorageService.preCacheMediaUrl(
         projectKey,
