@@ -1,13 +1,13 @@
 name: Validate PR Title
 
+# Runs on pull_request: GitHub blocks pull_request_target in public
+# repositories by default. Reading the title needs no write token.
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, edited, synchronize, reopened]
 
 permissions:
-  contents: read
-  pull-requests: write
-  statuses: write
+  pull-requests: read
 
 jobs:
   validate-title:
@@ -38,6 +38,4 @@ jobs:
             The subject "{subject}" must start with a lowercase letter.
             Example: feat: add login page  ✅
             Example: feat: Add login page  ❌
-          # Helpful error message shown on failure
-          wip: true
           validateSingleCommit: false
