@@ -47,6 +47,17 @@ When the library is empty, you'll see a placeholder card explaining what kinds o
   alt="Empty media library state"
 />
 
+### Notes in photos
+
+A photo carries notes from the camera: where and when it was taken, with which device, and sometimes a name or a description. Inkweld leaves them out when you add a JPEG, PNG or WebP image, and when you export one in a book, a web page or a canvas. The picture itself doesn't change.
+
+These keep their notes:
+
+- **Videos, and images in other formats**, such as HEIC
+- **Photos you added with version 1.0.0-beta.12 or earlier**, as long as they stay in the library. Exports leave the notes out, but a backup contains them, and so does a [public project](../collaboration/sharing). To get rid of them, upload the photo again and use the new one
+
+Some AI programs write the prompt into their images. It stays in the library, so you can look it up, and exports leave it out.
+
 ## Searching
 
 A search bar sits at the top of the media tab ("Search media, elements, or tags..."). Type a keyword and the grid updates instantly to show items where it matches any of:

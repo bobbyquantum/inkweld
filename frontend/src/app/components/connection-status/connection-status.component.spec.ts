@@ -4,6 +4,7 @@ import { vi } from 'vitest';
 
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
 import { DocumentSyncState } from '../../models/document-sync-state';
+import { DocumentStorageService } from '../../services/local/document-storage.service';
 import { type MediaSyncState } from '../../services/local/media-sync.service';
 import { ConnectionStatusComponent } from './connection-status.component';
 
@@ -258,6 +259,27 @@ describe('ConnectionStatusComponent', () => {
 
       expect(component.syncTooltip()).toBe(
         'Working in a Browser profile - changes saved to browser storage'
+      );
+    });
+
+    it('does not say that changes are saved while they are not', async () => {
+      TestBed.inject(DocumentStorageService).hold('alice:novel:chapter', {
+        text: new Uint8Array(),
+        isWhole: true,
+        isSent: false,
+      });
+      await fixture.whenStable();
+      expect(component.syncTooltip()).toBe(
+        "This browser isn't saving your changes"
+      );
+
+      fixture.componentRef.setInput('isLocalMode', true);
+      await fixture.whenStable();
+      expect(component.syncTooltip()).toBe(
+        "This browser isn't saving your changes"
+      );
+      expect(component.syncStatusText()).toBe(
+        "This browser isn't saving your changes"
       );
     });
 

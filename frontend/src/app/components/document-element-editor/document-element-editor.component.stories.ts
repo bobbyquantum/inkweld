@@ -1,5 +1,5 @@
 import { type Meta, type StoryObj } from '@storybook/angular-vite';
-import { expect, userEvent } from 'storybook/test';
+import { expect, userEvent, waitFor } from 'storybook/test';
 
 import {
   projectTab,
@@ -12,12 +12,15 @@ import { DocumentElementEditorComponent } from './document-element-editor.compon
 const documentId = (elementId: string) =>
   `${STORY_USER.username}:${STORY_PROJECT_SLUG}:${elementId}`;
 
-/** The text arrives from browser storage a moment after the editor. */
+/**
+ * The text arrives from browser storage a moment after the editor, which stays
+ * hidden until then.
+ */
 const waitForText =
   (text: RegExp): Story['play'] =>
   async ({ canvas }) => {
     const [found] = await canvas.findAllByText(text);
-    await expect(found).toBeVisible();
+    await waitFor(() => expect(found).toBeVisible());
   };
 
 const meta: Meta<DocumentElementEditorComponent> = {

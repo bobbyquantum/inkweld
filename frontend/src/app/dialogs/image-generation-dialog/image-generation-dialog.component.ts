@@ -254,13 +254,9 @@ export class ImageGenerationDialogComponent implements OnInit, OnDestroy {
     this.data.retryOf?.request.negativePrompt ?? ''
   );
 
-  readonly takesNegativePrompt = computed(() => {
-    const provider = this.selectedProfile()?.provider;
-    return (
-      provider === PublicImageModelProfileProvider.StableDiffusion ||
-      provider === PublicImageModelProfileProvider.Comfyui
-    );
-  });
+  readonly takesNegativePrompt = computed(
+    () => this.selectedProfile()?.supportsNegativePrompt ?? false
+  );
 
   // Selected worldbuilding elements (from selector component)
   readonly selectedWorldbuildingElements = signal<

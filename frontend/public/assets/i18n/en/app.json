@@ -32,6 +32,31 @@
     "message": "This project was moved to {{name}} in another window and is no longer on the bookshelf of this profile. What you wrote here during the move may be missing in the new profile, and what you write here from now on can't be found again.",
     "stay": "Stay, only to copy text"
   },
+  "notSaved": {
+    "refused": "This browser isn't saving your changes. Keep this page open, and free some disk space.",
+    "offline": "This browser isn't saving your changes. Keep this page open until you're connected again.",
+    "removed": "Another window renamed or removed this project. This window no longer saves it.",
+    "status": "This browser isn't saving your changes",
+    "image": "This browser couldn't store the image, so it wasn't added.",
+    "help": "Help",
+    "bookshelf": "Bookshelf"
+  },
+  "unreadable": {
+    "projectTitle": "This browser can't open this project right now",
+    "documentTitle": "This browser can't open this document right now",
+    "entryTitle": "This browser can't open this entry right now",
+    "message": "It couldn't read what is stored on this device. Inkweld hasn't deleted anything: your writing should be back as soon as the browser can read it again.",
+    "hint": "Close other Inkweld windows, free some disk space or restart the browser. Then try again.",
+    "serverHint": "It also opens once you're connected to the server. If you are, close other Inkweld windows, free some disk space or restart the browser. Then try again.",
+    "tryAgain": "Try Again"
+  },
+  "storageBlocked": {
+    "title": "Inkweld can't store anything in this browser",
+    "message": "Your projects, your sign-in and your settings are kept in the browser's storage. This browser doesn't let Inkweld use it, so the app can't start.",
+    "allow": "In the browser's settings, look for cookies and site data. Allow them for all websites or only for {{address}}, then reload this page.",
+    "reload": "Reload",
+    "guide": "Where to find the setting"
+  },
   "whatsNew": {
     "updated": "Updated to Inkweld {{version}}",
     "action": "What's new"
@@ -78,7 +103,9 @@
     "subtitleProfile": "Set up your profile",
     "subtitleWho": "Who are you on {{ provider }}?",
     "subtitleClash": "Some project addresses are taken",
+    "separateApp": "This app can't use what a browser on this device has stored. If you wrote in one before, your projects are still there. Export them in that browser and import them here, or connect both to sync.",
     "browserDesc": "Your projects live only in this browser. Nothing leaves your device and there is nothing to sign up for. Ideal for trying Inkweld or writing on a single machine.",
+    "browserDeletes": "This browser can delete projects when you don't open Inkweld for a few weeks, so export them from time to time.",
     "browserAction": "Start in Browser",
     "cloudDesc": "Keep writing across your devices using your own cloud storage. Inkweld saves into a folder in your account. There is no Inkweld server and no Inkweld account involved.",
     "cloudAction": "Connect Cloud Storage",
@@ -89,7 +116,7 @@
     "serverTitle": "Inkweld Server",
     "footnote": "Each choice becomes a profile. You can add more later and switch between them from your user menu, and move your projects with you.",
     "serverUrlHint": "The address of your Inkweld server for syncing projects and collaboration.",
-    "localUsernameHint": "Optional. Defaults to \"local\". Used for project paths and if you later connect to a server. You can change this in settings.",
+    "localUsernameHint": "Optional. Defaults to \"local\". Used in project addresses, and as your username if you later move to an Inkweld server. It can't be changed.",
     "localDisplayNameHint": "Optional. Defaults to \"Local User\". How your name appears in the app. Can be changed later in settings.",
     "cloudFootnote": "You'll be sent to your provider to sign in and grant Inkweld access to its own folder. Inkweld never sees your password.",
     "nextcloudIntroBefore": "Inkweld talks to your Nextcloud directly from this browser, so the server has to allow it first. Follow the",
@@ -116,8 +143,11 @@
     "newFolderIntro": "This looks like a new Inkweld folder. Pick how you'd like to appear. Your other devices will pick this up automatically when they connect to the same account.",
     "displayNameHint": "How your name appears in the app. Can be changed later in settings.",
     "usernameHint": "Used in project addresses, and as your username if you later move to an Inkweld server.",
+    "usernameCharacters": "Use only the letters a to z, numbers, hyphens (-) and underscores (_), for example anna-lee.",
+    "browserProfileExists": "This device already has a Browser profile with the username @{{username}}. Open it, or choose another username for a new one.",
     "connectNextcloud": "Connect to Nextcloud",
     "createBrowserProfile": "Create Browser profile",
+    "openBrowserProfile": "Open Browser profile",
     "copyWithNewAddresses": "Copy with new addresses",
     "startSyncing": "Start Syncing",
     "dropboxDesc": "Inkweld gets its own folder under Apps in your Dropbox and cannot see anything else.",

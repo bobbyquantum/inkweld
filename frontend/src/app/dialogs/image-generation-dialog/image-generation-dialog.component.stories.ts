@@ -57,6 +57,7 @@ const PAINTERLY: PublicImageModelProfile = {
   modelId: 'painterly-v2',
   enabled: true,
   supportsImageInput: true,
+  supportsNegativePrompt: false,
   supportsCustomResolutions: false,
   usesAspectRatioOnly: false,
   supportedSizes: null,
@@ -73,6 +74,7 @@ const PHOTOGRAPHIC: PublicImageModelProfile = {
   provider: PublicImageModelProfileProvider.Openai,
   modelId: 'photographic-v1',
   supportsImageInput: false,
+  supportsNegativePrompt: false,
 };
 
 const PROMPT =
@@ -125,8 +127,12 @@ function generation(
   );
 }
 
-const openPrompt = async () =>
-  userEvent.click(await screen.findByTestId('image-gen-next-button'));
+/** Goes to the prompt, and waits until the stepper really shows that step. */
+const openPrompt = async () => {
+  const next = await screen.findByTestId('image-gen-next-button');
+  await userEvent.click(next);
+  await waitFor(() => expect(next).not.toBeVisible());
+};
 
 const startGenerating = async () => {
   await openPrompt();
@@ -377,9 +383,9 @@ export const NothingSetUp: Story = {
   ...generation({ 'GET /api/v1/ai/image-profiles': [] }, undefined, NO_TEXT_AI),
   play: async () => {
     await openPrompt();
-    await expect(
-      await screen.findByTestId('image-gen-no-text-ai')
-    ).toBeVisible();
+    // It is on the page before its step opens
+    const hint = await screen.findByTestId('image-gen-no-text-ai');
+    await waitFor(() => expect(hint).toBeVisible());
     await expect(screen.queryByTestId('image-gen-setup-text')).toBeNull();
   },
 };
@@ -392,9 +398,9 @@ export const NothingSetUpAdmin: Story = {
   }),
   play: async () => {
     await openPrompt();
-    await expect(
-      await screen.findByTestId('image-gen-setup-profiles')
-    ).toBeVisible();
+    // It is on the page before its step opens
+    const hint = await screen.findByTestId('image-gen-setup-profiles');
+    await waitFor(() => expect(hint).toBeVisible());
     await expect(screen.getByTestId('image-gen-setup-text')).toBeVisible();
   },
 };

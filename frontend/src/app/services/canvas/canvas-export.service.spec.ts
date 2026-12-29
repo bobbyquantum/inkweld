@@ -5,6 +5,7 @@ import { ProjectStateService } from '@services/project/project-state.service';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { installCanvas2dStub } from '../../../testing/canvas-2d-stub';
+import { photoDataUrl, photoFile } from '../../../testing/photo';
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
 import { CanvasService } from './canvas.service';
 import { CanvasExportService } from './canvas-export.service';
@@ -549,6 +550,21 @@ describe('CanvasExportService', () => {
       const svg = await exported(stored, { ...stored, id: 'i2', x: 150 });
       expect(svg).toContain(`data:image/jpeg;base64,${btoa('part')}`);
       expect(svg).toContain(`data:image/jpeg;base64,${btoa('WHOLE')}`);
+    });
+
+    it('is in the file without what a camera wrote in it', async () => {
+      const photo = photoFile('IMG_1.JPG', { orientation: 1, after: 'film' });
+      vi.stubGlobal('fetch', () =>
+        Promise.resolve({ ok: true, blob: () => Promise.resolve(photo) })
+      );
+
+      const svg = await exported({ ...image, src: 'media:map', x: 150 });
+      expect(svg).toContain(`"${photoDataUrl()}"`);
+
+      const src = photoDataUrl({ orientation: 1, after: 'film' });
+      const inline = await exported({ ...image, src, x: 150 });
+      expect(inline).toContain(`"${photoDataUrl()}"`);
+      expect(inline).not.toContain(src);
     });
 
     it('keeps its outline when it has a shadow', async () => {

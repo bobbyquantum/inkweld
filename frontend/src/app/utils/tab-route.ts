@@ -14,10 +14,35 @@ export function projectRouteCommands(
   ];
 }
 
-/** Project-relative URL segments for either authenticated or public routes. */
+/**
+ * Project-relative URL segments for either authenticated or public routes.
+ * The username and the slug come first, as the project has them ("Anna Lee",
+ * not "Anna%20Lee"). The others are still encoded; their readers decode them.
+ */
 export function projectUrlSegments(url: string): string[] {
   const segments = url.split(/[?#]/)[0].split('/').filter(Boolean);
-  return segments[0] === 'public' ? segments.slice(1) : segments;
+  if (segments[0] === 'public') segments.shift();
+  return segments.map((segment, i) =>
+    i < 2 ? decodeSegment(segment) : segment
+  );
+}
+
+/** Whether a URL is of `project`: its home page or anything inside it. */
+export function isUrlOfProject(
+  url: string,
+  project: Pick<Project, 'username' | 'slug'>
+): boolean {
+  const [username, slug] = projectUrlSegments(url);
+  return username === project.username && slug === project.slug;
+}
+
+function decodeSegment(segment: string): string {
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    // Not encoded by the app: a "%" typed by hand
+    return segment;
+  }
 }
 
 /** Router commands for the URL that shows `tab` inside `project`. */

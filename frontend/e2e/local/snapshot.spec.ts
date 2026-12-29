@@ -61,7 +61,7 @@ async function closeSnapshotsDialog(page: Page): Promise<void> {
 
 /**
  * Wait until the worldbuilding editor's debounced save has flushed by
- * polling every `local:worldbuilding:*` y-indexeddb database for the given
+ * polling every `local:worldbuilding:*` database for the given
  * value (Yjs persists updates verbatim, so the value appears as a UTF-8
  * substring once written).
  */

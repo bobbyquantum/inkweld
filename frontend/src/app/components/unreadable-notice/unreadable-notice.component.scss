@@ -1,0 +1,38 @@
+:host {
+  display: flex;
+  height: 100%;
+  overflow: auto;
+}
+
+section {
+  max-width: 480px;
+  // Centred while it fits, and scrollable from the top when it doesn't.
+  margin: auto;
+  padding: 24px;
+  text-align: center;
+  color: var(--sys-on-surface);
+}
+
+mat-icon {
+  width: 48px;
+  height: 48px;
+  font-size: 48px;
+  color: var(--sys-on-surface-variant);
+}
+
+h2 {
+  margin: 8px 0 16px;
+  font: var(--sys-title-large);
+}
+
+p {
+  margin: 0 0 16px;
+  font: var(--sys-body-large);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}

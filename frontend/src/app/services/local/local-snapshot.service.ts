@@ -389,51 +389,13 @@ export class LocalSnapshotService {
    * @param projectKey Project key
    */
   async deleteAllForProject(projectKey: string): Promise<void> {
-    const db = await this.ensureDb();
-
-    return new Promise((resolve, reject) => {
-      const transaction = db.transaction(STORE_NAME, 'readwrite');
-      const store = transaction.objectStore(STORE_NAME);
-      const request = store.getAll();
-
-      request.onsuccess = () => {
-        const all = request.result as StoredSnapshot[];
-        const prefix = `${projectKey}:`;
-        const toDelete = all.filter(s => s.id.startsWith(prefix));
-
-        this.deleteSnapshots(store, toDelete)
-          .then(() => {
-            this.logger.debug(
-              'LocalSnapshot',
-              `Deleted ${toDelete.length} snapshots for ${projectKey}`
-            );
-            resolve();
-          })
-          .catch(reject);
-      };
-
-      request.onerror = () =>
-        reject(new Error(request.error?.message ?? 'Request failed'));
-      transaction.onerror = () =>
-        reject(new Error(transaction.error?.message ?? 'Transaction failed'));
-    });
-  }
-
-  private deleteSnapshots(
-    store: IDBObjectStore,
-    snapshots: StoredSnapshot[]
-  ): Promise<void[]> {
-    return Promise.all(
-      snapshots.map(
-        s =>
-          new Promise<void>((res, rej) => {
-            const deleteReq = store.delete(s.id);
-            deleteReq.onsuccess = () => res();
-            deleteReq.onerror = () =>
-              rej(new Error(deleteReq.error?.message ?? 'Delete failed'));
-          })
-      )
+    const prefix = `${projectKey}:`;
+    await this.storageService.delete(
+      await this.ensureDb(),
+      STORE_NAME,
+      IDBKeyRange.bound(prefix, `${prefix}\uffff`)
     );
+    this.logger.debug('LocalSnapshot', `Deleted snapshots for ${projectKey}`);
   }
 
   /**

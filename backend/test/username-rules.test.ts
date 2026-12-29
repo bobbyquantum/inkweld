@@ -4,6 +4,7 @@
  * predate it keep working.
  */
 import { afterAll, beforeAll, describe, expect, it, spyOn } from 'bun:test';
+import { readFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import * as path from 'node:path';
 import type { R2Bucket } from '@cloudflare/workers-types';
@@ -19,6 +20,8 @@ import userRoutes from '../src/routes/user.routes';
 import {
   fitsUsernameRule,
   isReservedUsername,
+  RESERVED_STORAGE_NAMES,
+  RESERVED_USERNAMES,
   usernameBase,
   USERNAME_MAX_LENGTH,
 } from '../src/schemas/auth.schemas';
@@ -112,6 +115,16 @@ describe('username rule', () => {
       expect(isReservedUsername(name)).toBe(true);
     }
     expect(isReservedUsername('worldbuilder')).toBe(false);
+  });
+
+  it('has the same reserved names as the app', () => {
+    const source = readFileSync(
+      new URL('../../frontend/src/app/utils/username-rules.ts', import.meta.url),
+      'utf8'
+    );
+    const list = /const RESERVED_USERNAMES = new Set\(\[([^\]]*)\]/.exec(source)?.[1];
+    const names = [...(list ?? '').matchAll(/'([^']+)'/g)].map((match) => match[1]);
+    expect(names).toEqual([...RESERVED_USERNAMES, ...RESERVED_STORAGE_NAMES]);
   });
 
   it('reduces provider names to a lower-case stem, with a fallback', () => {

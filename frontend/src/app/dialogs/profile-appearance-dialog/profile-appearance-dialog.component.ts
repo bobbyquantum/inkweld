@@ -180,7 +180,7 @@ export class ProfileAppearanceDialogComponent {
     this.isBusy.set(true);
     try {
       await firstValueFrom(
-        this.profileService.uploadBanner(blob, this.fileName() || 'banner.jpg')
+        this.profileService.uploadBanner(blob, this.fileName() || 'banner.webp')
       );
       this.changed = true;
       this.hasBanner.set(true);

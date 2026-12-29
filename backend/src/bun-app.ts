@@ -19,6 +19,8 @@ import { join } from 'node:path';
 import { config } from './config/env';
 import { errorHandler } from './middleware/error-handler';
 import {
+  acceptsBrotli,
+  assetResponse,
   sanitizeSpaPath,
   shouldBypassSpa,
   findEmbeddedFile,
@@ -27,7 +29,6 @@ import {
   injectCustomHtml,
   injectIngressBase,
   patchNgswIndexHash,
-  wasmContentEncoding,
 } from './utils/spa-utils';
 import {
   buildContentSecurityPolicy,
@@ -607,7 +608,7 @@ async function serveSpaAsset(
   const filePath = join(root, relativePath);
 
   // Check for pre-compressed Brotli asset if client supports it
-  if (acceptEncoding?.includes('br')) {
+  if (acceptsBrotli(acceptEncoding)) {
     const brFilePath = `${filePath}.br`;
     const brFile = Bun.file(brFilePath);
     if (await brFile.exists()) {
@@ -621,13 +622,8 @@ async function serveSpaAsset(
     return null;
   }
 
-  const encoding = relativePath.endsWith('.wasm') ? await wasmContentEncoding(file) : undefined;
-  const headers = buildAssetHeaders(
-    file.type || 'application/octet-stream',
-    relativePath,
-    encoding
-  );
-  return new Response(file, { headers });
+  const contentType = file.type || 'application/octet-stream';
+  return assetResponse(relativePath, contentType, file, acceptEncoding);
 }
 
 function createEmbeddedSpaHandler(
@@ -743,7 +739,7 @@ async function serveEmbeddedAsset(
   logger.debug('SPA', `Looking for asset: "${pathname}" -> "${relativePath}"`);
 
   // Check for pre-compressed Brotli asset if client supports it
-  if (acceptEncoding?.includes('br')) {
+  if (acceptsBrotli(acceptEncoding)) {
     const brFile = embeddedFiles.get(`${relativePath}.br`);
     if (brFile) {
       const headers = buildAssetHeaders(guessMimeType(relativePath), relativePath, 'br');
@@ -766,15 +762,8 @@ async function serveEmbeddedAsset(
   }
 
   const content = typeof result.file === 'string' ? Bun.file(result.file) : result.file;
-  const encoding = result.matchedPath.endsWith('.wasm')
-    ? await wasmContentEncoding(content)
-    : undefined;
-  const headers = buildAssetHeaders(
-    guessMimeType(result.matchedPath),
-    result.matchedPath,
-    encoding
-  );
-  return new Response(content, { headers });
+  const contentType = guessMimeType(result.matchedPath);
+  return assetResponse(result.matchedPath, contentType, content, acceptEncoding);
 }
 
 // Function to create and initialize the app for testing

@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { SigningSecretError } from '../src/config/signing-secret';
+import { BadRequestError, SlugTakenError } from '../src/errors';
 import { errorHandler, shouldExposeErrorDetails } from '../src/middleware/error-handler';
 
 describe('Error Handler Middleware', () => {
@@ -95,6 +96,30 @@ describe('Error Handler Middleware', () => {
 
       const json = await res.json();
       expect(json.message).toBe('Access denied');
+    });
+  });
+
+  describe('SlugTakenError handling', () => {
+    it('names the refusal by a code, which other bad requests do not have', async () => {
+      const app = createTestApp();
+      app.get('/taken', () => {
+        throw new SlugTakenError();
+      });
+      app.get('/other', () => {
+        throw new BadRequestError('Too long');
+      });
+
+      const taken = await app.request('/taken');
+      expect(taken.status).toBe(400);
+      expect(await taken.json()).toEqual({
+        error: 'Bad Request',
+        message: 'Project with this slug already exists',
+        code: 'SLUG_TAKEN',
+      });
+
+      const other = await app.request('/other');
+      expect(other.status).toBe(400);
+      expect(await other.json()).toEqual({ error: 'Bad Request', message: 'Too long' });
     });
   });
 

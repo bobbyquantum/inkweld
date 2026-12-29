@@ -2,8 +2,7 @@
  * ComfyUI image generation provider.
  *
  * Queues a workflow on a self-hosted ComfyUI server, waits for it and reads the
- * images. The workflow is the profile's own (`modelConfig.workflow`) or a plain
- * checkpoint one, see comfyui-workflow.ts.
+ * images. The workflow is the profile's own, see comfyui-workflow.ts.
  */
 import { mapSequential } from '@inkweld/async';
 import type {
@@ -13,6 +12,7 @@ import type {
   ImageProviderType,
   ReferenceImage,
 } from '../../types/image-generation';
+import { mapWithConcurrency } from '../../utils/concurrency';
 import { stripTrailingSlashes } from '../../utils/string-utils';
 import { logger } from '../logger.service';
 import { BaseImageProvider } from './base-provider';
@@ -35,18 +35,8 @@ const MAX_MISSED_POLLS = 3;
 /** Pixels to aim for when a request only names an aspect ratio. */
 const RATIO_PIXELS = 1024 * 1024;
 
-const DEFAULT_COMFYUI_MODELS: ImageModelInfo[] = [
-  {
-    id: 'sd_xl_base_1.0.safetensors',
-    name: 'Stable Diffusion XL',
-    provider: 'comfyui',
-    supportedSizes: ['1024x1024', '832x1248', '1248x832'],
-    supportsQuality: false,
-    supportsStyle: false,
-    maxImages: 4,
-    description: 'Any checkpoint on the ComfyUI server, by its file name',
-  },
-];
+/** Node types asked about at once. */
+const NODE_INFO_CONCURRENCY = 6;
 
 interface ComfyError {
   message?: string;
@@ -63,6 +53,19 @@ interface OutputImage {
   filename: string;
   subfolder?: string;
   type?: string;
+}
+
+/** One node type of GET /object_info, as far as it is read here. */
+interface NodeInfo {
+  input?: Record<string, Record<string, unknown[]> | undefined>;
+}
+
+/** What a ComfyUI server has for a workflow. */
+export interface WorkflowInspection {
+  /** Files to choose from, for each input that names one */
+  choices: { node: string; input: string; options: string[] }[];
+  /** Node types the server doesn't know, for example from a custom node */
+  unknownNodes: string[];
 }
 
 interface HistoryEntry {
@@ -98,7 +101,37 @@ export class ComfyUIProvider extends BaseImageProvider {
   }
 
   getModels(): ImageModelInfo[] {
-    return DEFAULT_COMFYUI_MODELS;
+    // A workflow names its models itself
+    return [];
+  }
+
+  /** Which files the server has for a workflow, and which nodes it lacks. */
+  async inspectWorkflow(workflow: ComfyWorkflow): Promise<WorkflowInspection> {
+    if (!this.isAvailable()) {
+      throw new Error('ComfyUI is not available. Please configure its endpoint.');
+    }
+    const types = [...new Set(Object.values(workflow).map((node) => node.class_type))];
+    const infos = new Map(
+      await mapWithConcurrency(
+        types,
+        NODE_INFO_CONCURRENCY,
+        async (type) => [type, await this.readNodeInfo(type)] as const
+      )
+    );
+    const choices = Object.entries(workflow).flatMap(([node, { class_type, inputs }]) =>
+      Object.keys(inputs ?? {}).flatMap((input) => {
+        const options = fileOptions(infos.get(class_type), input);
+        return options ? [{ node, input, options }] : [];
+      })
+    );
+    return { choices, unknownNodes: types.filter((type) => !infos.get(type)) };
+  }
+
+  private async readNodeInfo(type: string): Promise<NodeInfo | undefined> {
+    const response = await this.call(`/object_info/${encodeURIComponent(type)}`);
+    if (!response.ok) throw new Error(`The server answered ${response.status}`);
+    // An unknown type gets an empty object
+    return ((await response.json()) as Record<string, NodeInfo>)[type];
   }
 
   async generate(request: ResolvedImageRequest): Promise<ImageGenerateResponse> {
@@ -107,7 +140,11 @@ export class ComfyUIProvider extends BaseImageProvider {
     }
 
     try {
-      const workflow = resolveWorkflow(request.options);
+      // Without a negative prompt from the author, the workflow's own stays
+      const workflow = resolveWorkflow(
+        request.options,
+        request.negativePrompt ? [] : ['negative_prompt']
+      );
       const [width, height] = pixelSize(request.size);
       const reference = await this.prepareReference(workflow, request.referenceImages);
       const seed = randomSeed();
@@ -230,13 +267,25 @@ export class ComfyUIProvider extends BaseImageProvider {
       });
       return await mapSequential(promptIds, (id) => this.waitFor(id, deadline));
     } catch (error) {
-      // Take back what hasn't started, or it would still be drawn for nobody.
-      // A run in progress stays: older servers can only stop whatever is
-      // running, which may be somebody else's.
-      if (promptIds.length > 0) {
-        await this.postJson('/queue', { delete: promptIds }).catch(() => undefined);
-      }
+      if (promptIds.length > 0) await this.takeBack(promptIds);
       throw error;
+    }
+  }
+
+  /**
+   * Stop runs that would still be drawn for nobody. Servers without a jobs API
+   * only take back what hasn't started: they can stop whatever is running, but
+   * that may be somebody else's.
+   */
+  private async takeBack(promptIds: string[]): Promise<void> {
+    try {
+      const cancelled = await this.postJson('/jobs/cancel', { job_ids: promptIds }).then(
+        ({ ok }) => ok,
+        () => false
+      );
+      if (!cancelled) await this.postJson('/queue', { delete: promptIds });
+    } catch (error) {
+      comfyLog.warn('Could not cancel the runs', { error });
     }
   }
 
@@ -283,6 +332,20 @@ function outputImages(entry: HistoryEntry): OutputImage[] {
   const images = Object.values(entry.outputs ?? {}).flatMap((output) => output.images ?? []);
   const saved = images.filter((image) => image.type === 'output');
   return saved.length > 0 ? saved : images;
+}
+
+/**
+ * The files an input can name (`ckpt_name`, `clip_name2`…), undefined for any
+ * other input. Older nodes list them in place of the type, newer ones beside it.
+ */
+function fileOptions(info: NodeInfo | undefined, input: string): string[] | undefined {
+  if (!/_name\d*$/.test(input) || input === 'sampler_name') return undefined;
+  const [type, details] =
+    Object.values(info?.input ?? {}).find((group) => group?.[input])?.[input] ?? [];
+  const options = Array.isArray(type)
+    ? (type as unknown[])
+    : (details as { options?: unknown[] } | undefined)?.options;
+  return options?.filter((option): option is string => typeof option === 'string');
 }
 
 function describeRefusal({ error, node_errors }: PromptRefusal): string {

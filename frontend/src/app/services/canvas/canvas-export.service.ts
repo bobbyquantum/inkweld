@@ -10,6 +10,8 @@ import {
 import { CanvasService } from '@services/canvas/canvas.service';
 import { CanvasRendererService } from '@services/canvas/canvas-renderer.service';
 import { ProjectStateService } from '@services/project/project-state.service';
+import { dataUrlToBlob as inlineImage } from '@services/publish/epub-utils';
+import { imageForReaders } from '@services/publish/publish-image';
 import { blobToDataUrl } from '@utils/base64-utils';
 import type Konva from 'konva';
 
@@ -204,9 +206,17 @@ export class CanvasExportService {
       parts.forEach((part, id) => embedded.parts.set(id, part));
     };
 
+    const addWhole = async (file: Blob): Promise<void> => {
+      if (images.every(image => embedded.parts.has(image.id))) return;
+      const image = await imageForReaders(file);
+      embedded.whole.set(src, await blobToDataUrl(image));
+    };
+
     if (url.startsWith('data:')) {
-      // The object itself carries the whole image
       await addParts(url, /^data:([^;,]*)/.exec(url)?.[1] ?? '');
+      // Without it, the file carries the image as the object does
+      const file = inlineImage(url);
+      if (file) await addWhole(file);
       return;
     }
 
@@ -218,9 +228,7 @@ export class CanvasExportService {
     } finally {
       URL.revokeObjectURL(blobUrl);
     }
-    if (images.some(image => !embedded.parts.has(image.id))) {
-      embedded.whole.set(src, await blobToDataUrl(blob));
-    }
+    await addWhole(blob);
   }
 
   private async readImage(url: string): Promise<Blob | null> {

@@ -12,10 +12,12 @@ import {
 import { type TrashEntry } from '@models/trash';
 import { IDBFactory } from 'fake-indexeddb';
 import { vi } from 'vitest';
-import { type IndexeddbPersistence } from 'y-indexeddb';
 import * as Y from 'yjs';
 
+import { refuseWrites } from '../../../testing/document-database';
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
+import { type DocumentPersistence } from './document-persistence';
+import { DocumentStorageService } from './document-storage.service';
 import { LocalProjectElementsService } from './local-project-elements.service';
 
 // Note: nanoid is difficult to mock in Vitest due to hoisting issues
@@ -625,26 +627,21 @@ describe('LocalProjectElementsService', () => {
       });
 
       /** Lets the test decide when, or whether, the next database opens. */
-      const holdNextDatabase = (db = Promise.resolve({} as IDBDatabase)) => {
+      const holdNextDatabase = () => {
         let open!: () => void;
         let fail!: (error: Error) => void;
-        const whenSynced = new Promise<never>((resolve, reject) => {
-          open = resolve as () => void;
+        const whenSynced = new Promise<void>((resolve, reject) => {
+          open = resolve;
           fail = reject;
         });
-        // Taken from an open database: test files share the service, so the
-        // class it uses need not be the one an import gives here.
-        const { provider } = service['yjsConnections'].get(
-          `${TEST_USERNAME}:${TEST_SLUG}`
-        )!;
+        const close = () => Promise.resolve();
         vi.spyOn(
-          Object.getPrototypeOf(provider) as IndexeddbPersistence,
-          '_db',
-          'get'
-        ).mockImplementationOnce(function (this: IndexeddbPersistence) {
-          this.whenSynced = whenSynced;
-          return db;
-        });
+          TestBed.inject(DocumentStorageService),
+          'open'
+        ).mockReturnValueOnce({
+          whenSynced,
+          close,
+        } as unknown as DocumentPersistence);
         return { open, fail };
       };
 
@@ -734,7 +731,7 @@ describe('LocalProjectElementsService', () => {
         const load = service.loadElements(TEST_USERNAME, 'other');
         next.fail(new Error('Storage failed'));
 
-        expect(await load).toBe(false);
+        await expect(load).rejects.toThrow('Storage failed');
         expect(service.elements()).toEqual([]);
         expect(service.isLoading()).toBe(false);
       });
@@ -755,9 +752,10 @@ describe('LocalProjectElementsService', () => {
       });
 
       it('tries again after a database could not be opened', async () => {
-        holdNextDatabase(Promise.reject(new Error('Disk full')));
-        void service.loadElements(TEST_USERNAME, 'other');
-        await Promise.resolve();
+        const next = holdNextDatabase();
+        const load = service.loadElements(TEST_USERNAME, 'other');
+        next.fail(new Error('Disk full'));
+        await expect(load).rejects.toThrow('Disk full');
 
         await service.loadElements(TEST_USERNAME, 'other');
 
@@ -787,6 +785,18 @@ describe('LocalProjectElementsService', () => {
         expect(first).toBe(second);
       });
     });
+  });
+
+  it('tells whether the browser has stored a project', async () => {
+    await service.saveElements(TEST_USERNAME, TEST_SLUG, []);
+    await service.flush(TEST_USERNAME, TEST_SLUG);
+
+    const refusal = refuseWrites();
+    await service.addElement(TEST_USERNAME, TEST_SLUG, ElementType.Item, 'One');
+    await expect(service.flush(TEST_USERNAME, TEST_SLUG)).rejects.toThrow();
+
+    refusal.mockRestore();
+    await service.flush(TEST_USERNAME, TEST_SLUG);
   });
 
   describe('elements from merged copies', () => {

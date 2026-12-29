@@ -1,4 +1,5 @@
 import { mediaIdFromSrc } from './html-generator.service';
+import { imageForReaders } from './publish-image';
 import { shrinkImageToJpeg } from './publish-image-shrink';
 
 /** An image registered with the Typst compiler for one PDF run. */
@@ -84,7 +85,8 @@ export async function prepareImageForTypst(
   }
   const ext = TYPST_IMAGE_TYPES[blob.type.toLowerCase()];
   if (!ext) return null;
-  return { bytes: new Uint8Array(await blob.arrayBuffer()), ext };
+  const image = await imageForReaders(blob);
+  return { bytes: new Uint8Array(await image.arrayBuffer()), ext };
 }
 
 /**

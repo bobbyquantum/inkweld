@@ -135,6 +135,16 @@ function isPublishedOutput(mediaId: string, mimeType?: string): boolean {
   );
 }
 
+/**
+ * Whether a listed file holds anything. An empty one is what is left of a copy
+ * that broke off: a server whose disk was full used to keep such files. It
+ * counts as no file, so that a whole copy elsewhere takes its place, and never
+ * the other way round.
+ */
+function hasContent(item: { size: number }): boolean {
+  return item.size > 0;
+}
+
 const DEFAULT_STATE: MediaSyncState = {
   isSyncing: false,
   lastChecked: null,
@@ -267,6 +277,38 @@ export class MediaSyncService {
   }
 
   /**
+   * The local media that take part in sync. An upload names the server file
+   * after the id, so only ids that are a single plain path segment (every id
+   * this app creates) do.
+   */
+  private localById(media: readonly MediaInfo[]): Map<string, MediaInfo> {
+    return new Map(
+      media
+        .filter(
+          item =>
+            hasContent(item) &&
+            isSafeMediaFilename(item.mediaId) &&
+            !isPublishedOutput(item.mediaId, item.mimeType)
+        )
+        .map(item => [item.mediaId, item])
+    );
+  }
+
+  /** The server's media that take part in sync. */
+  private serverById(
+    media: readonly ServerMediaItem[]
+  ): Map<string, ServerMediaItem> {
+    const byId = new Map<string, ServerMediaItem>();
+    for (const item of media) {
+      const mediaId = this.filenameToMediaId(item.filename);
+      if (hasContent(item) && !isPublishedOutput(mediaId, item.mimeType)) {
+        byId.set(mediaId, item);
+      }
+    }
+    return byId;
+  }
+
+  /**
    * Check the sync status between local and server
    */
   async checkSyncStatus(projectKey: string): Promise<MediaSyncState> {
@@ -283,27 +325,8 @@ export class MediaSyncService {
       // Fetch local media list
       const localMedia = await this.localStorage.listMedia(projectKey);
 
-      // Build a map of local media by ID. An upload names the server file
-      // after the id, so only ids that are a single plain path segment
-      // (every id this app creates) take part in sync.
-      const localMap = new Map<string, MediaInfo>();
-      for (const item of localMedia) {
-        if (
-          isSafeMediaFilename(item.mediaId) &&
-          !isPublishedOutput(item.mediaId, item.mimeType)
-        ) {
-          localMap.set(item.mediaId, item);
-        }
-      }
-
-      // Build a map of server media by ID
-      const serverMap = new Map<string, ServerMediaItem>();
-      for (const item of serverResponse.items) {
-        const mediaId = this.filenameToMediaId(item.filename);
-        if (!isPublishedOutput(mediaId, item.mimeType)) {
-          serverMap.set(mediaId, item);
-        }
-      }
+      const localMap = this.localById(localMedia);
+      const serverMap = this.serverById(serverResponse.items);
 
       // Combine into unified list with sync status
       const allMediaIds = new Set([...localMap.keys(), ...serverMap.keys()]);
@@ -374,8 +397,7 @@ export class MediaSyncService {
         this.http.get(url, { responseType: 'blob' })
       );
 
-      // Save to IndexedDB
-      await this.localStorage.saveMedia(projectKey, mediaId, blob, filename);
+      await this.keepDownload(projectKey, filename, blob);
 
       // Update state
       state.update(s => ({
@@ -396,6 +418,23 @@ export class MediaSyncService {
       }));
       throw error;
     }
+  }
+
+  /** Store a file that was fetched. An empty one never replaces anything. */
+  private async keepDownload(
+    projectKey: string,
+    filename: string,
+    blob: Blob
+  ): Promise<void> {
+    if (!hasContent(blob)) {
+      throw new Error(`${filename} is empty on the server`);
+    }
+    await this.localStorage.saveMedia(
+      projectKey,
+      this.filenameToMediaId(filename),
+      blob,
+      filename
+    );
   }
 
   /**
@@ -455,12 +494,7 @@ export class MediaSyncService {
           })
           .pipe(timeout(MISSING_MEDIA_TIMEOUT_MS))
       );
-      await this.localStorage.saveMedia(
-        projectKey,
-        this.filenameToMediaId(filename),
-        blob,
-        filename
-      );
+      await this.keepDownload(projectKey, filename, blob);
       this.mediaSyncVersion.update(v => v + 1);
       return true;
     } catch {
@@ -737,14 +771,19 @@ export class MediaSyncService {
    * Full bidirectional sync: download missing from server, upload local changes.
    * A file that cannot be downloaded does not hold back the uploads; the
    * failure is rethrown afterwards, also when an upload failed too.
-   * `background` honours a quota pause (see {@link uploadAllToServer}).
+   * `background` honours a quota pause (see {@link uploadAllToServer}), and
+   * `downloadOnly` leaves the uploads out.
    */
   async fullSync(
     projectKey: string,
-    options: { background?: boolean } = {}
+    options: { background?: boolean; downloadOnly?: boolean } = {}
   ): Promise<void> {
     // First check status
     await this.checkSyncStatus(projectKey);
+    if (options.downloadOnly) {
+      await this.downloadAllFromServer(projectKey);
+      return;
+    }
 
     // Download from server first (so we have latest), then upload local changes
     const state = this.getSyncState(projectKey);

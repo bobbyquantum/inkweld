@@ -43,7 +43,7 @@ graph TB
 
 - **Framework**: Angular with standalone components
 - **State Management**: Services holding Angular signals, with RxJS for HTTP and event streams
-- **Offline Storage**: IndexedDB via y-indexeddb
+- **Offline Storage**: IndexedDB, one database per document (`DocumentStorageService`)
 - **Real-Time**: Yjs + y-websocket provider
 - **Editor**: ProseMirror with y-prosemirror binding
 - **Build**: Angular CLI (`@angular/build` application builder, esbuild + Vite dev server)
@@ -79,6 +79,7 @@ export class MyComponent {
 - **UserService** (`services/user/`) - Current user, sign-in state and account actions; passkey, recovery, password-reset and policy-acceptance helpers live in `services/auth/`
 - **DocumentSyncPlannerService** (`services/sync/`) - Decides which documents "Sync All" can skip (see [Bulk Sync Fast Path](#bulk-sync-fast-path))
 - **ProjectUploadService** (`services/sync/`) - Sends a whole project to the server and names what is missing there (see [Sending a Whole Project](#sending-a-whole-project))
+- **UnsentEditsService** (`services/sync/`) - Notes what is edited in an open project, so that it is sent later if it couldn't go out at once (see [What Couldn't Be Sent at Once](#what-couldnt-be-sent-at-once))
 
 ### Public live project sharing
 
@@ -293,7 +294,7 @@ graph TD
     YPM --> YDoc["Yjs Document<br/>(CRDT)"]
 
     YDoc --> YWS["y-websocket<br/>(to server)"]
-    YDoc --> YIdb["y-indexeddb<br/>(local cache)"]
+    YDoc --> YIdb["IndexedDB<br/>(local copy)"]
 
     YWS --> WSServer["WebSocket Server"]
     WSServer --> YLevel["y-leveldb<br/>(persistence)"]
@@ -421,7 +422,7 @@ Both runtimes read the document id with one parser, `utils/yjs-document-id.ts`, 
 
 The socket URL also carries the client's sync protocol and app version. Before any token or document work, both runtimes refuse a client whose protocol differs from `PROTOCOL_VERSION`, or whose version is below `MIN_CLIENT_VERSION` (`config/protocol.ts`, checked by `utils/sync-client-gate.ts`), with `access-denied:version-mismatch` (code 4426), because an old build that can't read newer content would delete it for everyone. The version check compares `MAJOR.MINOR.PATCH` only, so it can't tell betas of one version apart, and it skips clients that send no version. To lock out older betas, raise `PROTOCOL_VERSION`. On Cloudflare a socket can outlive an update: a hibernated one stays connected when its Durable Object wakes with the new code. So the object stores the protocol of each socket, and when it wakes it closes those of another protocol (code 4526, transient: the client reconnects and is refused as above).
 
-- **Bun / Node** - `services/yjs.service.ts` keeps `WSSharedDoc` instances in memory, persists every update to the project's LevelDB, compacts a document after 50 incremental updates (`LEVELDB_COMPACT_THRESHOLD`), and evicts idle documents. `services/presence.service.ts` holds the in-process presence registry. Every socket handler in `routes/yjs.routes.ts` catches its own errors, so a problem with one socket's input only affects that socket, and binary frames whose message type cannot be read are dropped. `bun-runner.ts` and `node-runner.ts` log any promise rejection nothing handled (`utils/unhandled-rejection.ts`) and keep running.
+- **Bun / Node** - `services/yjs.service.ts` keeps `WSSharedDoc` instances in memory, persists every update to the project's LevelDB, compacts a document after 50 incremental updates (`LEVELDB_COMPACT_THRESHOLD`), and evicts idle documents. When a write fails, as on a full disk, it keeps the project's documents in memory, tries at least every 30 seconds to open the store again, and then writes each of them whole: LevelDB would lose whatever it took after the failed write. `services/presence.service.ts` holds the in-process presence registry. Every socket handler in `routes/yjs.routes.ts` catches its own errors, so a problem with one socket's input only affects that socket, and binary frames whose message type cannot be read are dropped. `bun-runner.ts` and `node-runner.ts` log any promise rejection nothing handled (`utils/unhandled-rejection.ts`) and keep running.
 - **Cloudflare Workers** - `durable-objects/yjs-project.do.ts` is one Durable Object per `username:slug` that manages all of the project's documents (rather than one object per document, which is far cheaper). It uses WebSocket hibernation, keeps connection state in socket attachments, enforces the auth deadline with an alarm, persists update frames in batches (`yjs-do-write-batch.ts`: the first update after a pause at once, then the rest merged into one row a second) and a compacted snapshot through `yjs-do-storage.ts`, and owns its own presence registry. `durable-objects/ws-rate-limiter.ts` throttles reconnect storms per document and account (readers of a public project share a larger budget), and `utils/ws-guards.ts` holds the guards for its asynchronous auth step.
 - **Access** - Access is resolved once when a socket authenticates, so a collaborator removal or role change closes that user's open sockets (`utils/collaborator-revocation.ts`) and the client's reconnect re-runs the access check, after which the app asks for the user's access again and switches the open project between editable and read-only.
 
@@ -431,12 +432,15 @@ The socket URL also carries the client's sync protocol and app version. Before a
 document. Instead it first asks the server which documents have changed:
 
 - `GET /api/v1/projects/:username/:slug/docs/sync-manifest` returns an opaque
-  `revision` token per document (`document-revision.service.ts`). On Bun it is
-  the document's LevelDB update clock; on Workers it is the newest `update:*`
-  row key in the project's Durable Object, or, once compaction has removed
-  them all, a unique revision marker written with each snapshot. Tokens from
-  the two runtimes are not comparable, and a client only compares tokens from
-  the same server.
+  `revision` token for every document of the project
+  (`document-revision.service.ts`): the tree, the chapters and the
+  worldbuilding entries, those in the Trash too. On Bun it is the clock and a
+  hash of the document's newest LevelDB update; on Workers it is the newest
+  `update:*` row key in the project's Durable Object, or, once compaction has
+  removed them all, a unique revision marker written with each snapshot. A
+  token never comes back, not even when the server's data was lost or replaced
+  by an older backup. Tokens from the two runtimes are not comparable, and a
+  client only compares tokens from the same server.
 - `DocumentSyncPlannerService` skips a document only when its revision is
   unchanged **and** its local Yjs state digest still matches the checkpoint
   stored in IndexedDB — that is, nothing changed on either side since the last
@@ -475,6 +479,10 @@ It returns what the server still lacks, in words for the writer.
   with the id of the server's project. A document that hasn't changed since
   isn't opened again, so a second run takes a few requests however long the
   project is.
+- The checkpoint also holds the revision with which the server confirmed the
+  document. If the sync manifest now lists another one, or no longer lists the
+  document, it is compared again: the server may have gone back to an older
+  backup.
 - A project that isn't complete on the server keeps a mark in its sync state
   (`contentPending`). The app goes on with those when it starts, when the
   connection returns and after a sign-in. This also covers projects made
@@ -486,6 +494,24 @@ profile run `LocalCopyCheckService` before they ask. If everything is safe, the
 question is the plain one. Otherwise it lists what exists only on this device
 and asks for `DELETE` to be typed. With Cloud Sync the check syncs the project
 with the cloud folder instead.
+
+### What Couldn't Be Sent at Once
+
+The tree is connected as long as a project is open, a chapter or entry only
+while it is open itself. What is written in one that is closed before the
+connection returns is sent later:
+
+- `UnsentEditsService` notes in the checkpoints which documents were edited
+  since the server confirmed them.
+- Five seconds after an open project has connected, the app compares the sync
+  manifest with its checkpoints and sends (`ProjectUploadService.sendChanges`)
+  what was edited, what the server no longer has, and what it has in another
+  state than it confirmed. So a server that went back to an older backup also
+  gets back what was written since. While there is nothing to send, this takes
+  two requests.
+- A project that was written in without a connection also gets the mark for
+  projects that aren't complete on the server (`contentPending`). So it is sent
+  even if nobody opens it again.
 
 ## Database Schema
 

@@ -1,4 +1,6 @@
-@if (documentUnavailable()) {
+@if (documentUnavailable() && isUnreadable()) {
+  <app-unreadable-notice what="entry" />
+} @else if (documentUnavailable()) {
   <div class="error-message" data-testid="unsynchronized-document-warning">
     <p>{{ 'worldbuilding.tab.notSynced' | transloco }}</p>
     <p>

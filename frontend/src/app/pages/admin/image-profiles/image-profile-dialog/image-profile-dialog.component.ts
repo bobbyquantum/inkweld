@@ -30,9 +30,18 @@ import { MatSlideToggleModule } from '@angular/material/slide-toggle';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { TooltipAriaLabelDirective } from '@directives/tooltip-aria-label.directive';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
+import {
+  type ComfyWorkflow,
+  isComfyWorkflow,
+  mainModel,
+  type NodeMapping,
+  placeholderMapping,
+  withModel,
+} from '@utils/comfy-workflow';
 import { serverReason } from '@utils/server-reason';
 import {
   type AdminImageModelProfile,
+  AdminImageModelProfileProvider,
   type AdminListImageProviders200ResponseInner,
   AIImageGenerationService,
   AIProvidersService,
@@ -41,6 +50,8 @@ import {
   type UpdateImageModelProfileRequestProvider,
 } from 'api-client';
 import { firstValueFrom, map, type Observable } from 'rxjs';
+
+import { ComfyWorkflowEditorComponent } from '../comfy-workflow-editor/comfy-workflow-editor.component';
 
 export interface ImageProfileDialogData {
   mode: 'create' | 'edit';
@@ -115,8 +126,6 @@ interface ImageProfileFormValue {
   unlistedDefaultSize: string | null;
   sortOrder: number;
   modelConfigJson: string;
-  /** ComfyUI only: the workflow, kept apart from the other options. */
-  workflowJson: string;
 }
 
 /** The form's fields for a list of sizes and the default among them. */
@@ -166,54 +175,60 @@ function parseModelConfig(
   }
 }
 
-/** Stands in for a model ID when a ComfyUI workflow names its own models. */
+/** Stands in for a model ID when a ComfyUI workflow uses several models. */
 const WORKFLOW_MODEL_ID = 'custom-workflow';
 
-/** The field stays empty for the stand-in, which is no model to ask for. */
-function savedModelId(modelId: string | undefined): string {
-  return !modelId || modelId === WORKFLOW_MODEL_ID ? '' : modelId;
-}
+/** The size of a ComfyUI workflow that sets its own. */
+const OWN_SIZE = 'auto';
 
-/** What is wrong with a pasted ComfyUI workflow, as a translation key. */
-function workflowProblem(json: string): string | null {
-  if (!json.trim()) return null;
-  const workflow = parseModelConfig(json);
-  if (!workflow) return 'admin.imageProfile.workflowInvalid';
-  const nodes = Object.values(workflow) as ({
-    class_type?: unknown;
-    inputs?: unknown;
-  } | null)[];
-  if (
-    nodes.length === 0 ||
-    !nodes.every(node => typeof node?.class_type === 'string')
-  ) {
-    return 'admin.imageProfile.workflowNotApi';
+/** The sizes to edit. For ComfyUI "auto" is none; others have it as a size. */
+function savedSizes(
+  profile: AdminImageModelProfile | undefined
+): ReturnType<typeof sizeFields> {
+  const sizes = profile?.supportedSizes ?? [];
+  const size = profile?.defaultSize;
+  if (profile?.provider !== AdminImageModelProfileProvider.Comfyui) {
+    return sizeFields(sizes, size);
   }
-  // Only inputs are filled in, not the title of a node
-  return JSON.stringify(nodes.map(node => node?.inputs)).includes('%prompt%')
-    ? null
-    : 'admin.imageProfile.workflowNoPrompt';
+  return sizeFields(
+    sizes.filter(item => item !== OWN_SIZE),
+    size === OWN_SIZE ? null : size
+  );
 }
 
-/** The profile's options without the workflow, which has its own field. */
-function splitModelConfig(
-  config: Record<string, unknown> | null | undefined,
-  provider: string | undefined
-): { modelConfigJson: string; workflowJson: string } {
-  const { workflow, ...rest } = config ?? {};
-  const ownField = provider === 'comfyui' && !!workflow;
-  const options = ownField ? rest : (config ?? {});
+/** The workflow of a saved ComfyUI profile and how it is connected. */
+function savedWorkflow(profile: AdminImageModelProfile | undefined): {
+  workflow: ComfyWorkflow | null;
+  nodes: NodeMapping;
+} {
+  const saved: unknown = profile?.modelConfig?.['workflow'];
+  if (
+    profile?.provider !== AdminImageModelProfileProvider.Comfyui ||
+    !isComfyWorkflow(saved)
+  ) {
+    return { workflow: null, nodes: {} };
+  }
+  const nodes = profile.modelConfig?.['nodes'] as NodeMapping | undefined;
   return {
-    modelConfigJson: Object.keys(options).length
-      ? JSON.stringify(options, null, 2)
-      : '',
-    workflowJson: ownField ? JSON.stringify(workflow, null, 2) : '',
+    workflow: withModel(saved, profile.modelId),
+    nodes: nodes ?? placeholderMapping(saved),
   };
+}
+
+/** The other options as JSON: a ComfyUI workflow has its own fields. */
+function optionsJson(profile: AdminImageModelProfile | undefined): string {
+  const options = { ...profile?.modelConfig };
+  if (profile?.provider === AdminImageModelProfileProvider.Comfyui) {
+    delete options['workflow'];
+    delete options['nodes'];
+  }
+  return Object.keys(options).length ? JSON.stringify(options, null, 2) : '';
 }
 
 @Component({
   selector: 'app-image-profile-dialog',
   imports: [
+    ComfyWorkflowEditorComponent,
     TooltipAriaLabelDirective,
     FormField,
     MatAutocompleteModule,
@@ -246,7 +261,7 @@ export class ImageProfileDialogComponent implements OnInit {
     name: this.data.profile?.name ?? '',
     description: this.data.profile?.description ?? '',
     provider: this.data.profile?.provider ?? '',
-    modelId: savedModelId(this.data.profile?.modelId),
+    modelId: this.data.profile?.modelId ?? '',
     enabled: this.data.profile?.enabled ?? true,
     supportsImageInput: this.data.profile?.supportsImageInput ?? false,
     supportsCustomResolutions:
@@ -254,16 +269,21 @@ export class ImageProfileDialogComponent implements OnInit {
     usesAspectRatioOnly: Boolean(
       this.data.profile?.usesAspectRatioOnly ?? false
     ),
-    ...sizeFields(
-      this.data.profile?.supportedSizes ?? [],
-      this.data.profile?.defaultSize
-    ),
+    ...savedSizes(this.data.profile),
     sortOrder: this.data.profile?.sortOrder ?? 0,
-    ...splitModelConfig(
-      this.data.profile?.modelConfig,
-      this.data.profile?.provider
-    ),
+    modelConfigJson: optionsJson(this.data.profile),
   });
+
+  private readonly saved = savedWorkflow(this.data.profile);
+  /** ComfyUI only: the uploaded workflow, and the inputs Inkweld fills in. */
+  readonly workflow = signal(this.saved.workflow);
+  readonly nodes = signal(this.saved.nodes);
+  readonly workflowReady = computed(
+    () => !!this.workflow() && !!this.nodes().prompt?.length
+  );
+  readonly workflowTakesSize = computed(
+    () => !!(this.nodes().width?.length || this.nodes().height?.length)
+  );
 
   readonly form = form(this.model, schemaPath => {
     required(schemaPath.name, {
@@ -273,19 +293,18 @@ export class ImageProfileDialogComponent implements OnInit {
       message: () => this.message('admin.imageProfile.providerRequired'),
     });
     required(schemaPath.modelId, {
-      // A workflow of their own names its models itself, unless it asks for one
-      when: ({ valueOf }) => {
-        const workflow = valueOf(schemaPath.workflowJson);
-        return !workflow.trim() || workflow.includes('%model%');
-      },
+      // A ComfyUI workflow names its models itself
+      when: ({ valueOf }) => valueOf(schemaPath.provider) !== 'comfyui',
       message: () => this.message('admin.imageProfile.modelIdRequired'),
     });
     applyEach(schemaPath.supportedSizes, item => {
       required(item, {
+        // Out of sight, an empty size would block saving without a reason
+        when: () => this.listsSizes(),
         message: () => this.message('admin.imageProfile.sizeRequired'),
       });
       validate(item, ({ value }) =>
-        value() && !isImageSize(cleanSize(value()))
+        this.listsSizes() && value() && !isImageSize(cleanSize(value()))
           ? {
               kind: 'size',
               message: this.message('admin.imageProfile.sizeInvalid'),
@@ -301,12 +320,6 @@ export class ImageProfileDialogComponent implements OnInit {
           }
         : undefined
     );
-    validate(schemaPath.workflowJson, ({ value }) => {
-      const problem = workflowProblem(value());
-      return problem
-        ? { kind: 'workflow', message: this.message(problem) }
-        : undefined;
-    });
   });
 
   readonly showModelConfig = signal(false);
@@ -416,9 +429,23 @@ export class ImageProfileDialogComponent implements OnInit {
     return this.model().provider in this.modelLists;
   }
 
-  /** Check if current provider is ComfyUI (checkpoint or own workflow) */
+  /** Check if current provider is ComfyUI, which draws with a workflow */
   isComfyUiProvider(): boolean {
     return this.model().provider === 'comfyui';
+  }
+
+  /** Whether the profile lists sizes, or something else decides on them. */
+  listsSizes(): boolean {
+    return (
+      !this.isOpenRouterProvider() &&
+      (!this.isComfyUiProvider() || this.workflowTakesSize())
+    );
+  }
+
+  canSubmit(): boolean {
+    return (
+      this.form().valid() && (!this.isComfyUiProvider() || this.workflowReady())
+    );
   }
 
   ngOnInit(): void {
@@ -645,9 +672,12 @@ export class ImageProfileDialogComponent implements OnInit {
       supportsImageInput: false,
       supportsCustomResolutions: false,
       usesAspectRatioOnly: false,
-      workflowJson: '',
       ...this.providerSettings(m.provider),
     }));
+    this.workflow.set(null);
+    this.nodes.set({});
+    // Hidden for ComfyUI, where a mistake in it would block saving unseen
+    if (this.isComfyUiProvider()) this.form.modelConfigJson().value.set('');
 
     // Fal.ai's list is long and depends on the type, which may change next
     if (!this.isFalaiProvider()) void this.loadModelsForProvider();
@@ -797,7 +827,7 @@ export class ImageProfileDialogComponent implements OnInit {
   }
 
   onSubmit(): void {
-    if (this.form().invalid()) {
+    if (!this.canSubmit()) {
       // Mark all fields touched so validation errors are visible when the
       // user tries to save an invalid form (e.g. OpenAI model not selected).
       this.form().markAsTouched();
@@ -805,9 +835,7 @@ export class ImageProfileDialogComponent implements OnInit {
     }
 
     const values = this.model();
-    const workflow = parseModelConfig(values.workflowJson);
     const options = parseModelConfig(values.modelConfigJson);
-    const modelConfig = workflow ? { ...options, workflow } : options;
     const sizes = values.supportedSizes.map(cleanSize);
     const defaultSize =
       sizes.length > 0
@@ -820,7 +848,7 @@ export class ImageProfileDialogComponent implements OnInit {
       name: values.name.trim(),
       description: values.description?.trim() || blank,
       provider: values.provider as UpdateImageModelProfileRequestProvider,
-      modelId: values.modelId.trim() || WORKFLOW_MODEL_ID,
+      modelId: values.modelId.trim(),
       enabled: values.enabled,
       supportsImageInput: values.supportsImageInput,
       supportsCustomResolutions: values.supportsCustomResolutions,
@@ -828,10 +856,28 @@ export class ImageProfileDialogComponent implements OnInit {
       supportedSizes: sizes.length > 0 ? sizes : blank,
       defaultSize: defaultSize || blank,
       sortOrder: values.sortOrder,
-      modelConfig: modelConfig ?? blank,
+      modelConfig: options ?? blank,
+      ...this.workflowSettings(options),
     } satisfies UpdateImageModelProfileRequest;
 
     this.dialogRef.close(result);
+  }
+
+  /** What a ComfyUI workflow decides about its profile. */
+  private workflowSettings(
+    options: Record<string, unknown> | null | undefined
+  ): Partial<UpdateImageModelProfileRequest> {
+    const workflow = this.workflow();
+    if (!this.isComfyUiProvider() || !workflow) return {};
+    const nodes = this.nodes();
+    return {
+      modelId: mainModel(workflow) ?? WORKFLOW_MODEL_ID,
+      modelConfig: { ...options, workflow, nodes },
+      supportsImageInput: !!nodes.reference_image?.length,
+      ...(this.workflowTakesSize()
+        ? {}
+        : { supportedSizes: [OWN_SIZE], defaultSize: OWN_SIZE }),
+    };
   }
 
   onCancel(): void {

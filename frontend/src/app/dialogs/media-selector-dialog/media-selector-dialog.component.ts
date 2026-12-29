@@ -30,6 +30,7 @@ import {
   type MediaSyncStatus,
 } from '@services/local/media-sync.service';
 import { MediaAutoSyncService } from '@services/sync/media-auto-sync.service';
+import { imageToStore } from '@utils/image-metadata';
 
 export interface MediaSelectorDialogData {
   /** Project username */
@@ -383,11 +384,11 @@ export class MediaSelectorDialogComponent implements OnInit, OnDestroy {
     const ids = files.map((_, i) => `upload-${timestamp + i}`);
     try {
       await Promise.all(
-        files.map((file, i) =>
+        files.map(async (file, i) =>
           this.localStorage.saveMedia(
             this.projectKey,
             ids[i],
-            file,
+            await imageToStore(file),
             uploadName(file.name, timestamp + i)
           )
         )

@@ -1,10 +1,10 @@
 import type { ElementTypeSchema } from '@models/schema-types';
+import type { DocumentPersistence } from '@services/local/document-persistence';
 import {
   compareKeys,
   schemaContentHash,
   stableStringify,
 } from '@utils/schema-hash';
-import type { IndexeddbPersistence } from 'y-indexeddb';
 import * as Y from 'yjs';
 
 /*
@@ -115,31 +115,16 @@ export function hasContent(ydoc: Y.Doc): boolean {
 
 /** Notes in an entry's local database that the server has no content for it. */
 export async function noteKnownEmpty(
-  database: IndexeddbPersistence
+  database: DocumentPersistence
 ): Promise<void> {
   await database.set(KNOWN_EMPTY_KEY, 1);
 }
 
 /** Whether that was noted, now or in an earlier session. */
 export async function isKnownEmpty(
-  database: IndexeddbPersistence
+  database: DocumentPersistence
 ): Promise<boolean> {
   return (await database.get(KNOWN_EMPTY_KEY)) === 1;
-}
-
-/**
- * Resolves when an opened database has been read, and also when that failed,
- * which y-indexeddb doesn't tell. It reads the updates in one transaction, and
- * this one can only start after that.
- */
-export async function readingIsOver({
-  db,
-}: IndexeddbPersistence): Promise<void> {
-  await new Promise<void>((resolve, reject) => {
-    const count = db!.transaction('updates').objectStore('updates').count();
-    count.onsuccess = () => resolve();
-    count.onerror = () => reject(count.error!);
-  });
 }
 
 /** Stores what the app fills in by itself: it gives way to entered values. */

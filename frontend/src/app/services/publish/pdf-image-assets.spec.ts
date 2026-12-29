@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import { photoBytes, photoFile } from '../../../testing/photo';
 import {
   collectImageSources,
   PdfImageAssets,
@@ -59,6 +60,13 @@ describe('prepareImageForTypst', () => {
     const prepared = await prepareImageForTypst(blob);
     expect(prepared?.ext).toBe('png');
     expect([...(prepared?.bytes ?? [])]).toEqual([9, 8, 7]);
+  });
+
+  it('leaves out what a camera wrote when it cannot re-encode', async () => {
+    const photo = photoFile('IMG_1.JPG', { orientation: 1, after: 'film' });
+
+    const prepared = await prepareImageForTypst(photo);
+    expect([...(prepared?.bytes ?? [])]).toEqual(photoBytes());
   });
 
   it('refuses types Typst cannot read', async () => {

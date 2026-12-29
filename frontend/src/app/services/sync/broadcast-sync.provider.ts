@@ -31,8 +31,8 @@ type BroadcastSyncMessage =
  *
  * In server mode y-websocket already does this (it opens its own broadcast
  * channel alongside the socket), but local and cloud-sync modes have no
- * WebSocket provider at all. There, y-indexeddb is the only provider, and it
- * never notifies other contexts: a second window would not see an edit until
+ * WebSocket provider at all. There, only the browser's own copy is written, and
+ * that notifies no other context: a second window would not see an edit until
  * it reloaded. This provider fills that gap, and is harmless when a WebSocket
  * provider is also present because Yjs updates are idempotent.
  *

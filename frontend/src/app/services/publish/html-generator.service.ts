@@ -49,7 +49,7 @@ import {
   printBackground,
   splitLongText,
 } from './publish-entry-format';
-import { shrinkImageToJpeg } from './publish-image-shrink';
+import { dataUrlForEmbedding, imageForEmbedding } from './publish-image';
 import { PublishStyleResolverService } from './publish-style-resolver.service';
 import { countHtmlWords } from './publish-word-count';
 import {
@@ -64,9 +64,6 @@ import {
   type RenderedWorldbuildingTab,
   WorldbuildingPublishRendererService,
 } from './worldbuilding-publish-renderer.service';
-
-/** Images larger than this are shrunk before being embedded as data URLs. */
-const HTML_IMAGE_SHRINK_THRESHOLD_BYTES = 512 * 1024;
 
 function clampLevel(n: number): 1 | 2 | 3 | 4 | 5 | 6 {
   if (!Number.isFinite(n)) return 1;
@@ -229,10 +226,11 @@ export class HtmlGeneratorService {
    */
   private imageHrefResolver: ImageHrefResolver | null = null;
 
-  /** media id → resolved href (or null when unavailable) for the current run. */
+  /**
+   * media id, or any other source → resolved href (or null when unavailable)
+   * for the current run.
+   */
   private readonly resolvedImages = new Map<string, string | null>();
-  /** Large `data:` images already shrunk in this run, by source. */
-  private readonly shrunkDataUrls = new Map<string, string>();
 
   /** icon name → inline SVG (or null when unavailable) for the current run. */
   private readonly resolvedIcons = new Map<string, string | null>();
@@ -364,7 +362,6 @@ export class HtmlGeneratorService {
 
   resetRenderState(): void {
     this.resolvedImages.clear();
-    this.shrunkDataUrls.clear();
     this.resolvedIcons.clear();
     this.resetHeadingIds();
     this.pendingWarnings = [];
@@ -403,23 +400,12 @@ export class HtmlGeneratorService {
       const coverBlob = await this.bookCover.load(this.pendingWarnings);
       if (coverBlob) {
         this.coverImageData = await this.blobToBase64(
-          await this.shrinkForEmbedding(coverBlob)
+          await imageForEmbedding(coverBlob)
         );
       }
     } catch (error) {
       this.logger.warn('HtmlGenerator', 'Failed to load cover', error);
     }
-  }
-
-  /**
-   * A single-page HTML file carries its images as data URLs, so a large
-   * image (generated art is often a multi-megabyte PNG) is scaled down and
-   * re-encoded as JPEG first. Small images keep their format, and so any
-   * transparency.
-   */
-  private async shrinkForEmbedding(blob: Blob): Promise<Blob> {
-    if (blob.size <= HTML_IMAGE_SHRINK_THRESHOLD_BYTES) return blob;
-    return (await shrinkImageToJpeg(blob))?.blob ?? blob;
   }
 
   private blobToBase64(blob: Blob): Promise<string> {
@@ -621,42 +607,18 @@ export class HtmlGeneratorService {
   async resolveImageHref(src: string | undefined): Promise<string | null> {
     if (!src) return null;
     const mediaId = mediaIdFromSrc(src);
-    if (mediaId) {
-      if (!this.resolvedImages.has(mediaId)) {
-        await this.resolveMediaId(mediaId);
-      }
-      return this.resolvedImages.get(mediaId) ?? null;
+    if (!this.resolvedImages.has(mediaId ?? src)) {
+      if (mediaId) await this.resolveMediaId(mediaId);
+      else this.resolvedImages.set(src, await dataUrlForEmbedding(src));
     }
-    if (!isPassthroughImageSrc(src)) return null;
-    return this.isLargeDataUrl(src) ? this.shrinkDataUrl(src) : src;
+    return this.resolvedHref(src);
   }
 
-  /**
-   * A `data:` image over the embedding threshold. Identity images made by
-   * the image generator are stored this way, often as multi-megabyte PNGs.
-   */
-  private isLargeDataUrl(src: string): boolean {
-    // Base64 carries 3 bytes in 4 characters.
-    return (
-      /^data:image\//i.test(src) &&
-      (src.length * 3) / 4 > HTML_IMAGE_SHRINK_THRESHOLD_BYTES
-    );
-  }
-
-  /** Shrink a large `data:` image once per run, keeping it if that fails. */
-  private async shrinkDataUrl(src: string): Promise<string> {
-    const cached = this.shrunkDataUrls.get(src);
-    if (cached) return cached;
-    let href = src;
-    try {
-      const blob = await (await fetch(src)).blob();
-      const shrunk = await this.shrinkForEmbedding(blob);
-      if (shrunk !== blob) href = await this.blobToBase64(shrunk);
-    } catch (error) {
-      this.logger.warn('HtmlGenerator', 'Failed to shrink an image', error);
-    }
-    this.shrunkDataUrls.set(src, href);
-    return href;
+  /** What {@link resolveImageHref} found for an image in the current run. */
+  private resolvedHref(src: string): string | null {
+    const mediaId = mediaIdFromSrc(src);
+    if (!mediaId && !isPassthroughImageSrc(src)) return null;
+    return this.resolvedImages.get(mediaId ?? src) ?? null;
   }
 
   /**
@@ -1172,16 +1134,16 @@ export class HtmlGeneratorService {
   }
 
   /**
-   * Find every `media:` image in a document and resolve it to an href
-   * ahead of the synchronous render pass. Results are cached per run so a
-   * media file referenced from several documents is only loaded once.
+   * Find every image in a document and resolve it to an href ahead of the
+   * synchronous render pass. Results are cached per run so an image
+   * referenced from several documents is only loaded once.
    */
   private async resolveDocumentImages(content: unknown): Promise<void> {
-    const ids = new Set<string>();
-    this.collectMediaIds(content as ProseMirrorNode, ids);
+    const sources = new Set<string>();
+    this.collectImageSources(content as ProseMirrorNode, sources);
     // Sequential: images are loaded one at a time into the per-run cache.
-    await forEachSequential(ids, async id => {
-      if (!this.resolvedImages.has(id)) await this.resolveMediaId(id);
+    await forEachSequential(sources, async src => {
+      await this.resolveImageHref(src);
     });
   }
 
@@ -1201,18 +1163,18 @@ export class HtmlGeneratorService {
     this.resolvedImages.set(id, href);
   }
 
-  private collectMediaIds(node: ProseMirrorNode, out: Set<string>): void {
+  private collectImageSources(node: ProseMirrorNode, out: Set<string>): void {
     if (!node || typeof node !== 'object') return;
     if (Array.isArray(node)) {
-      for (const n of node) this.collectMediaIds(n, out);
+      for (const n of node) this.collectImageSources(n, out);
       return;
     }
     if (this.getNodeTypeName(node).toLowerCase() === 'image') {
-      const id = mediaIdFromSrc(this.nodeAttrs(node)?.['src']);
-      if (id) out.add(id);
+      const src = this.nodeAttrs(node)?.['src'];
+      if (typeof src === 'string') out.add(src);
     }
     for (const child of this.getChildren(node)) {
-      this.collectMediaIds(child, out);
+      this.collectImageSources(child, out);
     }
   }
 
@@ -1225,7 +1187,7 @@ export class HtmlGeneratorService {
       mediaId
     );
     if (!blob) return null;
-    return await this.blobToBase64(await this.shrinkForEmbedding(blob));
+    return await this.blobToBase64(await imageForEmbedding(blob));
   }
 
   private nodeAttrs(node: ProseMirrorNode): Record<string, unknown> | null {
@@ -1312,10 +1274,9 @@ export class HtmlGeneratorService {
   }
 
   /**
-   * Render an inline image. `media:` sources resolve through the cache
-   * filled by {@link resolveDocumentImages}; http(s) and `data:image/`
-   * sources pass through; anything else is dropped. A missing image
-   * renders as a visible placeholder so the gap is obvious in the output.
+   * Render an inline image, whose source {@link resolveDocumentImages} has
+   * resolved. A missing image renders as a visible placeholder so the gap is
+   * obvious in the output.
    */
   private renderImage(node: ProseMirrorNode): string {
     const attrs = this.nodeAttrs(node);
@@ -1323,16 +1284,7 @@ export class HtmlGeneratorService {
     const alt = typeof attrs?.['alt'] === 'string' ? attrs['alt'] : '';
     const title = typeof attrs?.['title'] === 'string' ? attrs['title'] : '';
 
-    let src: string | null = null;
-    if (typeof rawSrc === 'string') {
-      const id = mediaIdFromSrc(rawSrc);
-      if (id) {
-        src = this.resolvedImages.get(id) ?? null;
-      } else if (isPassthroughImageSrc(rawSrc)) {
-        src = rawSrc;
-      }
-    }
-
+    const src = typeof rawSrc === 'string' ? this.resolvedHref(rawSrc) : null;
     if (!src) {
       const label = alt ? `Image unavailable: ${alt}` : 'Image unavailable';
       return `<span class="ink-doc-image-missing" role="img" aria-label="${this.escapeHtml(label)}">[${this.escapeHtml(label)}]</span>`;

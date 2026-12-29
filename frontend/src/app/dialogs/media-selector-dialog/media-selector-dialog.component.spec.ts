@@ -156,6 +156,10 @@ describe('MediaSelectorDialogComponent', () => {
           provide: StorageContextService,
           useValue: { isServerMode },
         },
+        {
+          provide: MediaAutoSyncService,
+          useValue: { triggerSyncAfterUpload },
+        },
       ],
     }).compileComponents();
 
@@ -202,6 +206,10 @@ describe('MediaSelectorDialogComponent', () => {
         {
           provide: StorageContextService,
           useValue: { isServerMode },
+        },
+        {
+          provide: MediaAutoSyncService,
+          useValue: { triggerSyncAfterUpload },
         },
       ],
     }).compileComponents();
@@ -356,6 +364,10 @@ describe('MediaSelectorDialogComponent', () => {
           {
             provide: StorageContextService,
             useValue: { isServerMode },
+          },
+          {
+            provide: MediaAutoSyncService,
+            useValue: { triggerSyncAfterUpload },
           },
         ],
       }).compileComponents();
@@ -818,6 +830,21 @@ describe('MediaSelectorDialogComponent', () => {
       expect(component.selectedItem()?.mediaId).toBe(added[1].mediaId);
       expect(triggerSyncAfterUpload).toHaveBeenCalledTimes(1);
       expect(component.isUploading()).toBe(false);
+    });
+
+    it('leaves out what the camera wrote in a photo', async () => {
+      const notes = 'Exif\0\0GPS';
+      const photo = Uint8Array.of(
+        ...[0xff, 0xd8, 0xff, 0xe1, 0, notes.length + 2],
+        ...new TextEncoder().encode(notes),
+        ...[0xff, 0xda, 0, 2, 1, 2, 3, 0xff, 0xd9]
+      );
+      await component.upload(
+        inputWith(new File([photo], 'beach.jpg', { type: 'image/jpeg' }))
+      );
+      const stored = localStorageService.saveMedia.mock.calls[0][2];
+      expect(stored.type).toBe('image/jpeg');
+      expect(await stored.text()).not.toContain('GPS');
     });
 
     it('does nothing without an image', async () => {

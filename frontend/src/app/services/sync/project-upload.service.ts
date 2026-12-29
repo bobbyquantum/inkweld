@@ -10,11 +10,9 @@ import {
 import { TranslocoService } from '@jsverse/transloco';
 import { elementsIncludingTrash } from '@models/trash';
 import { LoggerService } from '@services/core/logger.service';
-import {
-  openExistingDatabase,
-  StorageContextService,
-} from '@services/core/storage-context.service';
+import { StorageContextService } from '@services/core/storage-context.service';
 import { BackgroundSyncService } from '@services/local/background-sync.service';
+import { DocumentStorageService } from '@services/local/document-storage.service';
 import { LocalSnapshotService } from '@services/local/local-snapshot.service';
 import { LocalStorageService } from '@services/local/local-storage.service';
 import {
@@ -27,12 +25,18 @@ import { AutoSnapshotService } from '@services/project/auto-snapshot.service';
 import { DocumentService } from '@services/project/document.service';
 import { UnifiedSnapshotService } from '@services/project/unified-snapshot.service';
 import { firstValueFrom, timeout } from 'rxjs';
-import { IndexeddbPersistence } from 'y-indexeddb';
 import * as Y from 'yjs';
 
 import { withLock } from '../../utils/with-lock';
-import { DocumentSyncManifestService } from './document-sync-manifest.service';
-import { DocumentSyncPlannerService } from './document-sync-planner.service';
+import {
+  type DocumentSyncManifest,
+  DocumentSyncManifestService,
+  serverDocumentId,
+} from './document-sync-manifest.service';
+import {
+  DocumentSyncPlannerService,
+  type ServerProject,
+} from './document-sync-planner.service';
 import { areUnrelated } from './server-copy';
 
 /** How long the server may take to say whether it has a project. */
@@ -101,6 +105,7 @@ export interface ProjectUploadResult {
 @Injectable({ providedIn: 'root' })
 export class ProjectUploadService {
   private readonly storageContext = inject(StorageContextService);
+  private readonly documentStorage = inject(DocumentStorageService);
   private readonly projectsApi = inject(ProjectsService);
   private readonly projectSync = inject(ProjectSyncService);
   private readonly backgroundSync = inject(BackgroundSyncService);
@@ -114,7 +119,7 @@ export class ProjectUploadService {
   private readonly transloco = inject(TranslocoService);
   private readonly logger = inject(LoggerService);
 
-  /** The last call of {@link send} for each project, which the next waits for */
+  /** The last thing sent for each project, which the next waits for */
   private readonly lastSends = new Map<string, Promise<unknown>>();
 
   /**
@@ -131,13 +136,50 @@ export class ProjectUploadService {
     scope: UploadScope = 'everything'
   ): Promise<ProjectUploadResult> {
     onProgress(this.text('checking'));
+    return this.whenFree(projectKey, () =>
+      this.sendNow(projectKey, onProgress, scope)
+    );
+  }
+
+  /**
+   * Send what this device has of an open project and the server doesn't: what
+   * was written here without a connection, or in a chapter that was closed
+   * before it was sent, and what the server has lost since, because an older
+   * backup was put in its place, say. Such a chapter would otherwise go out
+   * only when it's opened here again. The tree and what is on screen have
+   * connections of their own. Never rejects.
+   */
+  sendChanges(projectKey: string): Promise<void> {
+    return this.whenFree(projectKey, async () => {
+      try {
+        const project = await this.findOnServer(projectKey);
+        if (!project || project.access?.canWrite === false) return;
+        const manifest = await this.readManifest(projectKey);
+        const server = { projectId: project.id, manifest };
+        const doubtful = await this.findDoubtful(projectKey, server);
+        if (doubtful.size === 0) return;
+        const left = await this.sendDocuments(projectKey, server, doubtful);
+        this.logger.info(
+          'ProjectUpload',
+          `Compared ${doubtful.size} document(s) of ${projectKey}, ${left.length} could not be sent`
+        );
+      } catch (error) {
+        this.logger.warn(
+          'ProjectUpload',
+          `Could not compare ${projectKey} with the server`,
+          error
+        );
+      }
+    });
+  }
+
+  /** Run something that sends a project, one at a time over all windows. */
+  private whenFree<T>(projectKey: string, run: () => Promise<T>): Promise<T> {
     // Another profile can have a project at the same address.
     const key = this.storageContext.prefixDbName(projectKey);
     const last = this.lastSends.get(key) ?? Promise.resolve();
     const result = last.then(() =>
-      withLock(`inkweld-send-project:${key}`, () =>
-        this.sendNow(projectKey, onProgress, scope)
-      )
+      withLock(`inkweld-send-project:${key}`, run)
     );
     this.lastSends.set(key, result);
     return result;
@@ -265,9 +307,11 @@ export class ProjectUploadService {
       return [this.text('wholeProject')];
     }
 
+    const manifest = await this.readManifest(projectKey);
     const missing = await this.sendDocuments(
       projectKey,
-      project.id,
+      { projectId: project.id, manifest },
+      await this.storedDocuments(projectKey),
       onProgress
     );
     if (scope === 'documents') return missing;
@@ -388,34 +432,46 @@ export class ProjectUploadService {
     );
   }
 
-  /** Send the tree, chapters and entries. Resolves to the names of the rest. */
+  /**
+   * Send those of these documents that the server isn't known to hold: the
+   * tree, chapters and entries by name. Resolves to the names of those left.
+   */
   private async sendDocuments(
     projectKey: string,
-    projectId: string,
-    onProgress: (step: string) => void
+    server: ServerProject,
+    names: ReadonlyMap<string, string>,
+    onProgress?: (step: string) => void
   ): Promise<string[]> {
-    const names = await this.storedDocuments(projectKey);
     const unsent = await this.planner.findUnconfirmed(
       [...names.keys()],
-      projectId
+      server
     );
     const missing = new Set(unsent);
     const arrived = new Map<string, string>();
     let failedBatches = 0;
     let done = 0;
+    let startedAt = new Date().toISOString();
     const noteArrived = async (documentIds: string[]) => {
-      for (const id of await this.findUnsaved(projectKey, documentIds)) {
+      // What was sent since the server was asked has another revision now.
+      const manifest =
+        unsent.length > 0
+          ? await this.readManifest(projectKey)
+          : server.manifest;
+      for (const id of this.findUnsaved(manifest, documentIds)) {
         arrived.delete(id);
         missing.add(id);
       }
-      await this.planner.confirm(projectId, arrived);
+      await this.planner.confirm({ ...server, manifest }, arrived, startedAt);
       arrived.clear();
+      startedAt = new Date().toISOString();
     };
 
     // Sequential batches: a few documents at a time, the tree in the first.
     await forEachSequential(chunk(unsent, UPLOAD_CONCURRENCY), async batch => {
       if (failedBatches === MAX_FAILED_BATCHES) return;
-      onProgress(this.text('sendingDocuments', { done, total: unsent.length }));
+      onProgress?.(
+        this.text('sendingDocuments', { done, total: unsent.length })
+      );
       const digests = await this.sendBatch(batch, names);
       for (const [id, digest] of digests) {
         arrived.set(id, digest);
@@ -434,24 +490,43 @@ export class ProjectUploadService {
     return [...names].filter(([id]) => missing.has(id)).map(([, name]) => name);
   }
 
-  /**
-   * Which of these documents the server has only in its memory, because it
-   * could not store them. It answers with them until it restarts.
-   */
-  private async findUnsaved(
-    projectKey: string,
-    documentIds: string[]
-  ): Promise<string[]> {
+  /** What the server has of each document. Rejects when it doesn't say. */
+  private async readManifest(
+    projectKey: string
+  ): Promise<DocumentSyncManifest> {
     const [username, slug] = projectKey.split('/');
     const manifest = await this.manifest.getManifest(username, slug);
     // Then nobody knows, and nothing may be noted as safe.
     if (!manifest) throw new Error(`No sync manifest for ${projectKey}`);
+    return manifest;
+  }
+
+  /**
+   * Which of these documents the server has only in its memory, because it
+   * could not store them. It answers with them until it restarts.
+   */
+  private findUnsaved(
+    manifest: DocumentSyncManifest,
+    documentIds: string[]
+  ): string[] {
     // Servers before this list can't tell: that goes by what arrived.
     const unsaved = new Set(manifest.unsaved);
-    // The server knows entries by the address without the kind in front.
-    return documentIds.filter(id =>
-      unsaved.has(id.replace('worldbuilding:', ''))
-    );
+    return documentIds.filter(id => unsaved.has(serverDocumentId(id)));
+  }
+
+  /**
+   * The chapters and entries on this device of which the server may lack
+   * something, by name, without the chapters that are open.
+   */
+  private async findDoubtful(
+    projectKey: string,
+    server: ServerProject
+  ): Promise<Map<string, string>> {
+    const [, ...documents] = await this.listDocuments(projectKey);
+    const names = new Map(documents);
+    for (const id of this.documents.getConnectedDocumentIds()) names.delete(id);
+    const doubtful = await this.planner.findDoubtful([...names.keys()], server);
+    return this.onlyStored(new Map(doubtful.map(id => [id, names.get(id)!])));
   }
 
   /** Resolves to the digests of those documents that the server holds now. */
@@ -509,42 +584,48 @@ export class ProjectUploadService {
     ];
   }
 
-  /**
-   * The project's documents on this device with the writer's names for them:
-   * the tree first, then the chapters and entries, those in the Trash too.
-   */
+  /** The project's documents on this device, by name. The tree comes first. */
   private async storedDocuments(
+    projectKey: string
+  ): Promise<Map<string, string>> {
+    return this.onlyStored(await this.listDocuments(projectKey));
+  }
+
+  /**
+   * The project's documents with the writer's names for them, whether or not
+   * they're on this device: the tree first, then the chapters and entries,
+   * those in the Trash too. None when this device doesn't have the tree.
+   */
+  private async listDocuments(
     projectKey: string
   ): Promise<Map<string, string>> {
     const address = projectKey.replace('/', ':');
     const tree = `${address}:elements`;
     if (!(await this.isStored(tree))) return new Map();
 
-    const documents = [{ id: tree, name: this.text('tree') }];
+    const documents = new Map([[tree, this.text('tree')]]);
     for (const { id, type, name } of await this.readElements(tree)) {
       if (type === ElementType.Item) {
-        documents.push({ id: `${address}:${id}`, name });
+        documents.set(`${address}:${id}`, name);
       } else if (type === ElementType.Worldbuilding) {
-        documents.push({ id: `worldbuilding:${address}:${id}`, name });
+        documents.set(`worldbuilding:${address}:${id}`, name);
       }
     }
-    const stored = await Promise.all(documents.map(d => this.isStored(d.id)));
-    return new Map(
-      documents.filter((_, i) => stored[i]).map(({ id, name }) => [id, name])
-    );
+    return documents;
   }
 
-  /**
-   * Whether this device has a document. A database without stores can hold
-   * none, and y-indexeddb would never finish loading it.
-   */
-  private async isStored(documentId: string): Promise<boolean> {
-    const db = await openExistingDatabase(
+  private async onlyStored(
+    documents: ReadonlyMap<string, string>
+  ): Promise<Map<string, string>> {
+    const all = [...documents];
+    const stored = await Promise.all(all.map(([id]) => this.isStored(id)));
+    return new Map(all.filter((_, i) => stored[i]));
+  }
+
+  private isStored(documentId: string): Promise<boolean> {
+    return this.documentStorage.isStored(
       this.storageContext.prefixDocumentId(documentId)
     );
-    const isStored = db !== null && db.objectStoreNames.length > 0;
-    db?.close();
-    return isStored;
   }
 
   private async readElements(treeId: string): Promise<Element[]> {
@@ -553,12 +634,11 @@ export class ProjectUploadService {
 
   private async readTree(treeId: string): Promise<Y.Doc> {
     const doc = new Y.Doc();
-    const stored = new IndexeddbPersistence(
+    const stored = await this.documentStorage.openBriefly(
       this.storageContext.prefixDocumentId(treeId),
       doc
     );
-    await stored.whenSynced;
-    await stored.destroy();
+    await stored.close();
     return doc;
   }
 

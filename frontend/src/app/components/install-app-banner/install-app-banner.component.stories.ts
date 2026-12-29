@@ -47,7 +47,10 @@ export const WithInstallButton: Story = {
   decorators: [installable('prompt')],
 };
 
-/** On an iPhone the reader has to use the Share menu. */
+/**
+ * On an iPhone the reader has to use the Share menu, and the app starts with an
+ * empty storage of its own.
+ */
 export const OnIphone: Story = {
   globals: { viewport: { value: 'mobile2', isRotated: false } },
   decorators: [installable('ios')],

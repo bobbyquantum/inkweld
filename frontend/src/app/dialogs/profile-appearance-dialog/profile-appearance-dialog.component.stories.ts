@@ -4,8 +4,9 @@ import {
   ProfileBackgroundPresetPresetId,
 } from '@inkweld/index';
 import { type Meta, type StoryObj } from '@storybook/angular-vite';
-import { screen, userEvent } from 'storybook/test';
+import { expect, screen, userEvent, waitFor } from 'storybook/test';
 
+import { type StoryRequest } from '../../../testing/stories/story-api';
 import { STORY_USER, storyApp } from '../../../testing/stories/story-app';
 import { dialogStory } from '../../../testing/stories/story-dialog';
 import {
@@ -31,12 +32,21 @@ const banner = new Blob(
   { type: 'image/svg+xml' }
 );
 
+/** The banner that was uploaded last. */
+let uploaded: Blob | null = null;
+
 const meta: Meta = {
   title: 'Dialogs/Profile Appearance',
   decorators: [
     storyApp({
       mode: 'server',
-      api: { [`GET /api/v1/users/${STORY_USER.username}/banner`]: banner },
+      api: {
+        [`GET /api/v1/users/${STORY_USER.username}/banner`]: banner,
+        'POST /api/v1/users/me/banner': ({ body }: StoryRequest) => {
+          uploaded = (body as FormData).get('banner') as Blob;
+          return { message: 'Banner uploaded successfully' };
+        },
+      },
     }),
   ],
 };
@@ -86,6 +96,37 @@ export const Cropping: Story = {
       new File([await image.blob()], 'silverhollow.jpg', { type: 'image/jpeg' })
     );
     await screen.findByTestId('profile-banner-upload');
+  },
+};
+
+/** Lettering on nothing stays that way, for the profile card to show through. */
+export const TransparentBanner: Story = {
+  ...appearanceDialog({
+    hasBanner: false,
+    background: { kind: ProfileBackgroundPlainKind.Plain },
+  }),
+  play: async () => {
+    uploaded = null;
+    const lettering = new OffscreenCanvas(900, 300);
+    const pen = lettering.getContext('2d')!;
+    pen.fillStyle = '#14213d';
+    pen.fillRect(300, 120, 300, 60);
+    await userEvent.upload(
+      await screen.findByTestId('profile-banner-input'),
+      new File([await lettering.convertToBlob()], 'lettering.png', {
+        type: 'image/png',
+      })
+    );
+    await userEvent.click(await screen.findByTestId('profile-banner-upload'));
+
+    await waitFor(() => expect(uploaded).not.toBeNull());
+    const result = await createImageBitmap(uploaded!);
+    pen.clearRect(0, 0, 900, 300);
+    pen.drawImage(result, 0, 0, 900, 300);
+    const alphaAt = (x: number, y: number) =>
+      pen.getImageData(x, y, 1, 1).data[3];
+    await expect(alphaAt(5, 5)).toBe(0);
+    await expect(alphaAt(450, 150)).toBe(255);
   },
 };
 

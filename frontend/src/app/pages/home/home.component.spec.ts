@@ -37,18 +37,18 @@ import {
 } from '@services/core/project-cover-open.service';
 import { SetupService } from '@services/core/setup.service';
 import { StorageContextService } from '@services/core/storage-context.service';
+import { StoragePersistenceService } from '@services/core/storage-persistence.service';
 import { TutorialService } from '@services/core/tutorial.service';
-import { LocalProjectElementsService } from '@services/local/local-project-elements.service';
+import { LocalProjectDataService } from '@services/local/local-project-data.service';
 import { LocalStorageService } from '@services/local/local-storage.service';
 import { ProjectActivationService } from '@services/local/project-activation.service';
 import { UnifiedProjectService } from '@services/local/unified-project.service';
-import { ProjectServiceError } from '@services/project/project.service';
+import { ProjectServiceError } from '@services/project/project-service-error';
 import { CoverSyncService } from '@services/sync/cover-sync.service';
 import { LocalCopyCheckService } from '@services/sync/local-copy-check.service';
 import { SyncQueueService } from '@services/sync/sync-queue.service';
 import { UnifiedUserService } from '@services/user/unified-user.service';
 import { UserService } from '@services/user/user.service';
-import { WorldbuildingService } from '@services/worldbuilding/worldbuilding.service';
 import { ThemeService } from '@themes/theme.service';
 import { of, throwError } from 'rxjs';
 import {
@@ -60,6 +60,7 @@ import {
   type MockedObject,
   vi,
 } from 'vitest';
+import { mock, type MockProxy } from 'vitest-mock-extended';
 
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
 import {
@@ -76,6 +77,7 @@ describe('HomeComponent', () => {
   let avatarUserService: Partial<UserService>;
   let projectService: Partial<UnifiedProjectService>;
   let localStorageService: Partial<LocalStorageService>;
+  let localProjectData: MockProxy<LocalProjectDataService>;
   let collaborationApiService: Partial<CollaborationApiService>;
   let setupService: Partial<SetupService>;
   let dialogGateway: Partial<DialogGatewayService>;
@@ -102,6 +104,10 @@ describe('HomeComponent', () => {
     getProjectStatus: ReturnType<typeof vi.fn>;
   };
   let localCopyCheck: { checkProject: ReturnType<typeof vi.fn> };
+  let storagePersistence: {
+    warns: WritableSignal<boolean>;
+    shelfOpened: ReturnType<typeof vi.fn>;
+  };
   let mockActivationService: {
     initialize: ReturnType<typeof vi.fn>;
     isActivated: ReturnType<typeof vi.fn>;
@@ -306,6 +312,15 @@ describe('HomeComponent', () => {
 
     localCopyCheck = { checkProject: vi.fn().mockResolvedValue({}) };
 
+    storagePersistence = {
+      warns: signal(false),
+      shelfOpened: vi.fn().mockResolvedValue(undefined),
+    };
+
+    localProjectData = mock<LocalProjectDataService>();
+    localProjectData.removeContent.mockResolvedValue(undefined);
+    localProjectData.removeDeleted.mockResolvedValue(undefined);
+
     mockActivationService = {
       initialize: vi.fn().mockResolvedValue(undefined),
       isActivated: vi.fn().mockReturnValue(true),
@@ -325,7 +340,6 @@ describe('HomeComponent', () => {
             initialize: () => undefined,
             syncNow: vi.fn().mockResolvedValue(undefined),
             syncProject: vi.fn().mockResolvedValue(true),
-            forgetProject: vi.fn().mockResolvedValue(undefined),
           },
         },
         provideZonelessChangeDetection(),
@@ -341,6 +355,7 @@ describe('HomeComponent', () => {
         { provide: SetupService, useValue: setupService },
         { provide: DialogGatewayService, useValue: dialogGateway },
         { provide: LocalStorageService, useValue: localStorageService },
+        { provide: LocalProjectDataService, useValue: localProjectData },
         { provide: UserService, useValue: avatarUserService },
         { provide: BreakpointObserver, useValue: breakpointObserver },
         { provide: HttpClient, useValue: httpClient },
@@ -353,6 +368,7 @@ describe('HomeComponent', () => {
         { provide: ProjectsService, useValue: projectsService },
         { provide: SyncQueueService, useValue: mockSyncQueueService },
         { provide: LocalCopyCheckService, useValue: localCopyCheck },
+        { provide: StoragePersistenceService, useValue: storagePersistence },
         {
           provide: NetworkStatusService,
           useValue: { online: networkOnline.asReadonly() },
@@ -409,6 +425,31 @@ describe('HomeComponent', () => {
     const headings = el.querySelectorAll('main h1');
     expect(headings).toHaveLength(1);
     expect(headings[0].textContent?.trim()).toBe('Your projects');
+  });
+
+  describe('in a browser that deletes the projects', () => {
+    const shown = (selector: string): boolean =>
+      (fixture.nativeElement as HTMLElement).querySelector(selector) !== null;
+
+    it('warns in place of offering the app, once there are projects', () => {
+      storagePersistence.warns.set(true);
+      component.isInitializing.set(false);
+      fixture.detectChanges();
+
+      expect(storagePersistence.shelfOpened).toHaveBeenCalledOnce();
+      expect(shown('app-storage-warning-banner')).toBe(false);
+      expect(shown('app-install-app-banner')).toBe(true);
+
+      mockProjectsSignal.set([{ id: '1', slug: 'novel' } as Project]);
+      fixture.detectChanges();
+      expect(shown('app-storage-warning-banner')).toBe(true);
+      expect(shown('app-install-app-banner')).toBe(false);
+
+      storagePersistence.warns.set(false);
+      fixture.detectChanges();
+      expect(shown('app-storage-warning-banner')).toBe(false);
+      expect(shown('app-install-app-banner')).toBe(true);
+    });
   });
 
   it('should load projects on init', () => {
@@ -491,9 +532,7 @@ describe('HomeComponent', () => {
 
   it('should open import project dialog when importProject is called', () => {
     component.importProject();
-    expect(dialogGateway.openImportProjectDialog).toHaveBeenCalledWith(
-      'testuser'
-    );
+    expect(dialogGateway.openImportProjectDialog).toHaveBeenCalled();
   });
 
   it('should reload projects after successful import', async () => {
@@ -1559,67 +1598,15 @@ describe('HomeComponent', () => {
         afterClosedCb!(true);
 
         await vi.waitFor(() => {
-          expect(mockActivationService.deactivate).toHaveBeenCalledWith(
-            'testuser/test-project'
+          expect(localProjectData.removeContent).toHaveBeenCalledWith(
+            'testuser',
+            'test-project'
           );
         });
-      });
-    });
-
-    describe('removing a project from this device', () => {
-      function purge(): Promise<void> {
-        localStorageService.deleteProjectMedia = vi
-          .fn()
-          .mockResolvedValue(undefined);
-        return (
-          component as unknown as {
-            purgeProjectLocalData(project: Project): Promise<void>;
-          }
-        ).purgeProjectLocalData(mockProjects[0]);
-      }
-
-      it('forgets what Cloud Sync pulled, so downloading it again pulls it all', async () => {
-        (setupService.getMode as ReturnType<typeof vi.fn>).mockReturnValue(
-          'cloud'
+        expect(mockActivationService.deactivate).toHaveBeenCalledWith(
+          'testuser/test-project'
         );
-
-        await purge();
-
-        expect(
-          TestBed.inject(CloudSyncEngineService).forgetProject
-        ).toHaveBeenCalledWith('testuser', 'test-project');
-      });
-
-      it('closes its open documents before their databases are deleted', async () => {
-        const steps: string[] = [];
-        const closing = (name: string) => () => {
-          steps.push(name);
-          return Promise.resolve();
-        };
-        vi.spyOn(
-          TestBed.inject(LocalProjectElementsService),
-          'closeConnection'
-        ).mockImplementation(closing('tree'));
-        const closeProject = vi
-          .spyOn(TestBed.inject(WorldbuildingService), 'closeProject')
-          .mockImplementation(closing('entries'));
-        vi.spyOn(indexedDB, 'databases').mockImplementation(() => {
-          steps.push('delete');
-          return Promise.resolve([]);
-        });
-
-        await purge();
-
-        expect(steps).toEqual(['tree', 'entries', 'delete']);
-        expect(closeProject).toHaveBeenCalledWith('testuser', 'test-project');
-      });
-
-      it('leaves Cloud Sync alone on other profiles', async () => {
-        await purge();
-
-        expect(
-          TestBed.inject(CloudSyncEngineService).forgetProject
-        ).not.toHaveBeenCalled();
+        expect(localProjectData.removeDeleted).not.toHaveBeenCalled();
       });
     });
 
@@ -1651,14 +1638,14 @@ describe('HomeComponent', () => {
         );
       });
 
-      it('should delete, deactivate, and purge when confirmed', async () => {
-        (
-          dialogGateway.openConfirmationDialog as ReturnType<typeof vi.fn>
-        ).mockResolvedValueOnce(true);
-        // Spy on the private purge method to confirm it runs without breaking flow.
-        const purgeSpy = vi
-          .spyOn(component as any, 'purgeProjectLocalData')
-          .mockResolvedValue(undefined);
+      it('deletes the project, and then what this device has of it', async () => {
+        vi.mocked(dialogGateway.openConfirmationDialog!).mockResolvedValueOnce(
+          true
+        );
+        let finish = (): void => {};
+        vi.mocked(projectService.deleteProject!).mockReturnValue(
+          new Promise<void>(resolve => (finish = resolve))
+        );
 
         component.onProjectDeleteRequested(mockProjects[0]);
 
@@ -1667,12 +1654,16 @@ describe('HomeComponent', () => {
             'testuser',
             'test-project'
           );
-          expect(mockActivationService.deactivate).toHaveBeenCalledWith(
-            'testuser/test-project'
-          );
-          expect(purgeSpy).toHaveBeenCalledWith(mockProjects[0]);
         });
-        purgeSpy.mockRestore();
+        expect(localProjectData.removeDeleted).not.toHaveBeenCalled();
+
+        finish();
+        await vi.waitFor(() => {
+          expect(localProjectData.removeDeleted).toHaveBeenCalledWith(
+            'testuser',
+            'test-project'
+          );
+        });
       });
 
       it('should show an error snackbar when deletion fails', async () => {
@@ -1695,6 +1686,7 @@ describe('HomeComponent', () => {
             { duration: 5000 }
           );
         });
+        expect(localProjectData.removeDeleted).not.toHaveBeenCalled();
         consoleSpy.mockRestore();
       });
     });

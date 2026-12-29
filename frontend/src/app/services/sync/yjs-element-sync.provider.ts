@@ -65,7 +65,6 @@ import {
   startWith,
   Subject,
 } from 'rxjs';
-import { IndexeddbPersistence } from 'y-indexeddb';
 import { type WebsocketProvider } from 'y-websocket';
 import * as Y from 'yjs';
 
@@ -80,6 +79,8 @@ import { LoggerService } from '../core/logger.service';
 import { PublicProjectContextService } from '../core/public-project-context.service';
 import { StorageContextService } from '../core/storage-context.service';
 import { VersionCompatibilityService } from '../core/version-compatibility.service';
+import { type DocumentPersistence } from '../local/document-persistence';
+import { DocumentStorageService } from '../local/document-storage.service';
 import {
   HARD_DENIAL_REASONS,
   isAccessLoss,
@@ -172,6 +173,7 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
   private readonly authTokenService = inject(AuthTokenService);
   private readonly publicContext = inject(PublicProjectContextService);
   private readonly storageContext = inject(StorageContextService);
+  private readonly documentStorage = inject(DocumentStorageService);
   private readonly versionCompatibility = inject(VersionCompatibilityService);
 
   /**
@@ -187,7 +189,7 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
   // Yjs infrastructure
   private doc: Y.Doc | null = null;
   private wsProvider: WebsocketProvider | null = null;
-  private idbProvider: IndexeddbPersistence | null = null;
+  private idbProvider: DocumentPersistence | null = null;
   /** Document ID for server communication (unprefixed) */
   private docId: string | null = null;
   /** Document ID for local IndexedDB storage (prefixed) */
@@ -377,18 +379,21 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
     // Set initial state to Syncing while we connect
     this.syncStateSubject.next(DocumentSyncState.Syncing);
 
+    const isCurrent = () => generation === this.connectionGeneration;
+    const superseded = { success: false, error: 'Another project was opened' };
+
     try {
       // Create new Yjs document
-      this.doc = new Y.Doc();
+      const doc = new Y.Doc();
+      this.doc = doc;
 
       // Set up IndexedDB persistence FIRST for local-first experience
       // This ensures we have local data available immediately
       // Use the prefixed localDocId for storage isolation
-      if (!this.publicContext.active()) {
-        this.idbProvider = new IndexeddbPersistence(this.localDocId, this.doc);
-        await this.idbProvider.whenSynced;
-      }
-      this.logger.info('YjsSync', '✅ IndexedDB synced');
+      const failure = this.publicContext.active()
+        ? undefined
+        : await this.openStoredCopy(this.localDocId, doc);
+      if (!isCurrent()) return superseded;
 
       // Load elements from local storage first
       this.loadElementsFromDoc();
@@ -398,42 +403,14 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
       // reach the UI.
       this.setupDocumentObserver();
 
-      // Get auth token for WebSocket authentication, as long as the server
-      // this was asked to connect to is still the active profile's
-      const authToken = this.publicContext.active()
-        ? 'public-view'
-        : this.authTokenService.getTokenForUrl(webSocketUrl);
-      if (!authToken) {
-        this.logger.error(
-          'YjsSync',
-          'No auth token available for WebSocket connection'
-        );
-        // Continue offline - we already have IndexedDB data
-        this.syncStateSubject.next(DocumentSyncState.Local);
-        return { success: true };
-      }
-
-      // A server whose version was incompatible may have been updated since.
-      if (!this.publicContext.active()) {
-        await this.versionCompatibility.recheckIfBlocked();
-      }
-
-      // Now set up authenticated WebSocket connection for server sync
-      // The server expects the auth token as the first text message after connection
-      this.wsUrl = `${webSocketUrl}/api/v1/ws/yjs?documentId=${this.docId}`;
-      this.logger.info('YjsSync', `🌐 WebSocket URL: ${this.wsUrl}`);
-
-      const opening = this.openFirstWebSocket(generation);
-      if (this.elementsSubject.getValue().length === 0) {
-        await opening;
-      } else {
-        // The tree is on this device, so the project can open. A server out of
-        // reach often gives no answer at all: don't wait for the end of that.
-        await waitAtMost(opening, FIRST_SOCKET_WAIT_MS);
-      }
+      await this.connectToServer(webSocketUrl, generation);
+      if (!isCurrent()) return superseded;
+      // An empty tree would pass for the project
+      if (failure && !this.wsProvider) throw failure;
 
       return { success: true };
     } catch (error) {
+      if (!isCurrent()) return superseded;
       const errorMessage =
         error instanceof Error ? error.message : 'Unknown connection error';
       this.logger.error('YjsSync', 'Connection failed', error);
@@ -443,7 +420,67 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
       // Clean up on failure
       this.disconnect();
 
-      return { success: false, error: errorMessage };
+      return { success: false, error: errorMessage, cause: error };
+    }
+  }
+
+  /**
+   * Opens this device's copy of the document. The server may have the project
+   * when that fails, so it returns the error instead of throwing it.
+   */
+  private async openStoredCopy(
+    localDocId: string,
+    doc: Y.Doc
+  ): Promise<Error | undefined> {
+    this.idbProvider = this.documentStorage.open(localDocId, doc, {
+      isSent: () => !!this.wsProvider?.synced,
+    });
+    try {
+      await this.idbProvider.whenSynced;
+      this.logger.info('YjsSync', '✅ IndexedDB synced');
+      return undefined;
+    } catch (error) {
+      return error as Error;
+    }
+  }
+
+  /** Opens the first socket of a session, unless it may only work locally. */
+  private async connectToServer(
+    webSocketUrl: string,
+    generation: number
+  ): Promise<void> {
+    // Get auth token for WebSocket authentication, as long as the server
+    // this was asked to connect to is still the active profile's
+    const authToken = this.publicContext.active()
+      ? 'public-view'
+      : this.authTokenService.getTokenForUrl(webSocketUrl);
+    if (!authToken) {
+      this.logger.error(
+        'YjsSync',
+        'No auth token available for WebSocket connection'
+      );
+      // Continue offline - we already have IndexedDB data
+      this.syncStateSubject.next(DocumentSyncState.Local);
+      return;
+    }
+
+    // A server whose version was incompatible may have been updated since.
+    if (!this.publicContext.active()) {
+      await this.versionCompatibility.recheckIfBlocked();
+    }
+
+    // Now set up authenticated WebSocket connection for server sync
+    // The server expects the auth token as the first text message after connection
+    this.wsUrl = `${webSocketUrl}/api/v1/ws/yjs?documentId=${this.docId}`;
+    this.logger.info('YjsSync', `🌐 WebSocket URL: ${this.wsUrl}`);
+
+    const opening = this.openFirstWebSocket(generation);
+    if (this.elementsSubject.getValue().length === 0) {
+      await opening;
+    } else {
+      // The tree is on this device, so the project can open. A server out of
+      // reach often gives no answer at all: don't wait for the end of that.
+      await waitAtMost(opening, FIRST_SOCKET_WAIT_MS);
     }
   }
 
@@ -496,6 +533,11 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
     // 1. Destroy doc first (removes all bindings)
     // 2. Then destroy providers (no bindings to update)
 
+    // Its copy before that: while the socket is there, it is known whether
+    // the server has everything
+    void this.idbProvider?.close();
+    this.idbProvider = null;
+
     if (this.doc) {
       try {
         this.doc.destroy();
@@ -503,17 +545,6 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
         this.logger.warn('YjsSync', 'Error destroying Y.Doc', error);
       }
       this.doc = null;
-    }
-
-    if (this.idbProvider) {
-      void this.idbProvider.destroy().catch(error => {
-        this.logger.warn(
-          'YjsSync',
-          'Error destroying IndexedDB provider',
-          error
-        );
-      });
-      this.idbProvider = null;
     }
 
     if (this.wsProvider) {

@@ -1,8 +1,10 @@
+import { Clipboard } from '@angular/cdk/clipboard';
 import { CommonModule } from '@angular/common';
 import {
   ChangeDetectionStrategy,
   Component,
   computed,
+  effect,
   inject,
   signal,
 } from '@angular/core';
@@ -29,6 +31,7 @@ import {
 import { SetupService } from '@services/core/setup.service';
 import { ProjectStateService } from '@services/project/project-state.service';
 import { PublishedFilesService } from '@services/publish/published-files.service';
+import { copyText } from '@utils/copy-text';
 
 /**
  * Data passed to the publish complete dialog
@@ -90,6 +93,7 @@ export class PublishCompleteDialogComponent {
   private readonly publishedFilesService = inject(PublishedFilesService);
   private readonly setupService = inject(SetupService);
   private readonly snackBar = inject(MatSnackBar);
+  private readonly clipboard = inject(Clipboard);
   private readonly transloco = inject(TranslocoService);
 
   /** The published file */
@@ -131,6 +135,14 @@ export class PublishCompleteDialogComponent {
   /** Only the owner can store and share published files on the server. */
   readonly isOwner = inject(ProjectStateService).isOwner;
 
+  /**
+   * The file is stored on this device, on the server or on both. Otherwise it
+   * is gone with this window, unless it is downloaded.
+   */
+  readonly isKept = computed(() =>
+    this.publishedFilesService.isKept(this.data.projectKey, this.file())
+  );
+
   /** The file is on this device but not on the server. */
   readonly deviceOnly = computed(() =>
     this.publishedFilesService.isDeviceOnly(this.data.projectKey, this.file())
@@ -163,6 +175,13 @@ export class PublishCompleteDialogComponent {
       icon: 'public',
     },
   ];
+
+  constructor() {
+    // A click beside the window would throw the file away.
+    effect(() => {
+      this.dialogRef.disableClose = !this.isKept();
+    });
+  }
 
   /** Format display name */
   get formatName(): string {
@@ -213,6 +232,7 @@ export class PublishCompleteDialogComponent {
     a.click();
     a.remove();
     URL.revokeObjectURL(url);
+    this.dialogRef.disableClose = false;
 
     this.snackBar.open(
       this.transloco.translate('publish.complete.fileDownloaded'),
@@ -260,7 +280,7 @@ export class PublishCompleteDialogComponent {
     }
 
     try {
-      await navigator.clipboard.writeText(url);
+      await copyText(url, this.clipboard);
       this.snackBar.open(
         this.transloco.translate('publish.complete.linkCopied'),
         this.transloco.translate('dismiss'),

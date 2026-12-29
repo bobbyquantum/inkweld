@@ -64,6 +64,7 @@ import { UserService } from '@services/user/user.service';
 import { appUrl } from '@utils/app-base';
 import { takeReturnUrlForNewProfile } from '@utils/return-url';
 import { normalizeServerUrl, stripTrailingSlashes } from '@utils/string-utils';
+import { usernameProblem } from '@utils/username-rules';
 import { firstValueFrom } from 'rxjs';
 
 import {
@@ -899,10 +900,14 @@ export class ProfileManagerDialogComponent {
       return;
     }
 
-    // Validate username format (alphanumeric, hyphens, underscores)
-    if (!/^[a-zA-Z0-9_-]+$/.test(username)) {
+    const problem = usernameProblem(username);
+    if (problem) {
       this.localError.set(
-        this.transloco.translate('dialogs.profileManager.usernameFormat')
+        this.transloco.translate(
+          problem === 'reserved'
+            ? 'auth.registration.usernameReserved'
+            : 'dialogs.profileManager.usernameFormat'
+        )
       );
       return;
     }

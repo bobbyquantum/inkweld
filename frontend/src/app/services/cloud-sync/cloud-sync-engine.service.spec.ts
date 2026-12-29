@@ -11,8 +11,8 @@ import { LoggerService } from '@services/core/logger.service';
 import { SetupService } from '@services/core/setup.service';
 import { StorageContextService } from '@services/core/storage-context.service';
 import { LocalProjectService } from '@services/local/local-project.service';
+import { LocalProjectDataService } from '@services/local/local-project-data.service';
 import { LocalProjectElementsService } from '@services/local/local-project-elements.service';
-import { LocalStorageService } from '@services/local/local-storage.service';
 import { ProjectActivationService } from '@services/local/project-activation.service';
 import { ProjectSyncService } from '@services/local/project-sync.service';
 import { LiveDocumentRegistryService } from '@services/project/live-document-registry.service';
@@ -28,6 +28,7 @@ import {
   type Mock,
   vi,
 } from 'vitest';
+import { mock, type MockProxy } from 'vitest-mock-extended';
 import * as Y from 'yjs';
 
 import {
@@ -41,7 +42,6 @@ import {
 import { CloudSyncConnectService } from './cloud-sync-connect.service';
 import { CloudSyncEngineService } from './cloud-sync-engine.service';
 import { CLOUD_SYNC_PROTOCOL_PATH } from './cloud-sync-protocol';
-import { CloudSyncStateService } from './cloud-sync-state.service';
 import { GoogleDriveAuthService } from './google-drive/google-drive-auth.service';
 import {
   RemoteAuthError,
@@ -92,16 +92,12 @@ describe('CloudSyncEngineService', () => {
     importProjects: ReturnType<typeof vi.fn>;
     deleteProject: ReturnType<typeof vi.fn>;
   };
-  let media: { deleteProjectMedia: ReturnType<typeof vi.fn> };
-  let activation: {
-    isActivated: ReturnType<typeof vi.fn>;
-    deactivate: ReturnType<typeof vi.fn>;
-  };
+  let localProjectData: MockProxy<LocalProjectDataService>;
+  let activation: { isActivated: ReturnType<typeof vi.fn> };
   let projectSync: {
     getAllTombstones: Mock<() => Promise<typeof tombstones>>;
     removeTombstone: ReturnType<typeof vi.fn>;
   };
-  let state: { deleteByPrefix: ReturnType<typeof vi.fn> };
   let activeConfigId: string;
 
   const config = {
@@ -189,16 +185,15 @@ describe('CloudSyncEngineService', () => {
         projects.update(list => list.filter(p => p.slug !== slug))
       ),
     };
-    media = { deleteProjectMedia: vi.fn().mockResolvedValue(undefined) };
+    localProjectData = mock<LocalProjectDataService>();
+    localProjectData.removeDeleted.mockResolvedValue(undefined);
     activation = {
       isActivated: vi.fn((key: string) => activated.has(key)),
-      deactivate: vi.fn().mockResolvedValue(undefined),
     };
     projectSync = {
       getAllTombstones: vi.fn(() => Promise.resolve(tombstones)),
       removeTombstone: vi.fn().mockResolvedValue(undefined),
     };
-    state = { deleteByPrefix: vi.fn().mockResolvedValue(undefined) };
 
     TestBed.configureTestingModule({
       providers: [
@@ -215,26 +210,21 @@ describe('CloudSyncEngineService', () => {
         { provide: CloudSyncConnectService, useValue: connect },
         { provide: GoogleDriveAuthService, useValue: googleAuth },
         { provide: CloudProjectMirrorService, useValue: mirror },
-        { provide: CloudSyncStateService, useValue: state },
         { provide: LocalProjectService, useValue: localProjects },
         {
           provide: LocalProjectElementsService,
           useValue: {
             getYjsDocument: vi.fn().mockResolvedValue(elementsDoc),
-            closeConnection: vi.fn().mockResolvedValue(undefined),
           },
         },
-        { provide: LocalStorageService, useValue: media },
+        { provide: LocalProjectDataService, useValue: localProjectData },
         { provide: ProjectActivationService, useValue: activation },
         { provide: ProjectSyncService, useValue: projectSync },
         { provide: ProjectStateService, useValue: { project: currentProject } },
         { provide: LiveDocumentRegistryService, useValue: { localEdit$ } },
         {
           provide: WorldbuildingService,
-          useValue: {
-            localEdit$: wbEdit$,
-            closeProject: vi.fn().mockResolvedValue(undefined),
-          },
+          useValue: { localEdit$: wbEdit$ },
         },
         {
           provide: LoggerService,
@@ -455,23 +445,11 @@ describe('CloudSyncEngineService', () => {
     expect(localProjects.deleteProject).toHaveBeenCalledWith('bobby', 'gone', {
       createTombstone: false,
     });
-    expect(media.deleteProjectMedia).toHaveBeenCalledWith('bobby/gone');
-    expect(activation.deactivate).toHaveBeenCalledWith('bobby/gone');
-    expect(state.deleteByPrefix).toHaveBeenCalledWith('/projects/bobby/gone/');
+    expect(localProjectData.removeDeleted).toHaveBeenCalledWith(
+      'bobby',
+      'gone'
+    );
     expect(mirror.syncProject.mock.calls.map(c => c[2])).not.toContain('gone');
-    // Or the documents kept in memory would answer when it comes back
-    expect(
-      TestBed.inject(LocalProjectElementsService).closeConnection
-    ).toHaveBeenCalledWith('bobby', 'gone');
-    expect(
-      TestBed.inject(WorldbuildingService).closeProject
-    ).toHaveBeenCalledWith('bobby', 'gone');
-  });
-
-  it('forgets what it synced for a project removed from this device', async () => {
-    await engine.forgetProject('bobby', 'novel');
-
-    expect(state.deleteByPrefix).toHaveBeenCalledWith('/projects/bobby/novel/');
   });
 
   it('keeps a local project edited after the remote deletion', async () => {

@@ -74,6 +74,7 @@ import { ProjectStateService } from '@services/project/project-state.service';
 import { MediaAutoSyncService } from '@services/sync/media-auto-sync.service';
 import { TagService } from '@services/tag/tag.service';
 import { WorldbuildingService } from '@services/worldbuilding/worldbuilding.service';
+import { imageToStore } from '@utils/image-metadata';
 import { mediaExtension } from '@utils/media-extension';
 import { mediaIdFromReference } from '@utils/media-reference';
 import { proseTabContent, writtenProseTabKeys } from '@utils/prose-tabs';
@@ -1240,6 +1241,7 @@ export class MediaTabComponent implements OnInit, OnDestroy {
 
   /** Remove a project tag from a media item */
   removeMediaProjectTag(mediaId: string, tagId: string): void {
+    if (!this.projectState.canWrite()) return;
     this.mediaProjectTagService.removeTag(mediaId, tagId);
   }
 
@@ -1338,7 +1340,7 @@ export class MediaTabComponent implements OnInit, OnDestroy {
       await this.localStorage.saveMedia(
         projectKey,
         mediaId,
-        file,
+        await imageToStore(file),
         `${file.name.replace(/\.[^.]+$/, '')}-${timestamp}.${ext}`
       );
 

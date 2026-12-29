@@ -1,0 +1,121 @@
+<section class="workflow">
+  <div class="upload">
+    <input
+      #fileInput
+      type="file"
+      accept=".json,application/json"
+      hidden
+      id="comfy-workflow-file"
+      data-testid="workflow-file-input"
+      [attr.aria-label]="'admin.comfyWorkflow.upload' | transloco"
+      (change)="onFileSelected($event)" />
+    <button
+      mat-stroked-button
+      type="button"
+      data-testid="workflow-upload-button"
+      (click)="fileInput.click()">
+      <mat-icon>upload_file</mat-icon>
+      {{
+        (workflow()
+          ? 'admin.comfyWorkflow.replace'
+          : 'admin.comfyWorkflow.upload'
+        ) | transloco
+      }}
+    </button>
+    @if (workflow()) {
+      <span class="note" data-testid="workflow-node-count">{{
+        'admin.comfyWorkflow.nodeCount' | transloco: { count: nodeCount() }
+      }}</span>
+    }
+  </div>
+
+  @if (problem(); as problem) {
+    <p class="error" role="alert" data-testid="workflow-error">
+      {{ 'admin.comfyWorkflow.problems.' + problem | transloco }}
+    </p>
+  }
+
+  @if (!workflow()) {
+    <p class="note">{{ 'admin.comfyWorkflow.uploadHint' | transloco }}</p>
+  } @else {
+    <h3>{{ 'admin.comfyWorkflow.mappingTitle' | transloco }}</h3>
+    <p class="note">{{ 'admin.comfyWorkflow.mappingHint' | transloco }}</p>
+    <div class="fields">
+      @for (field of fields(); track field.role) {
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>{{
+            'admin.comfyWorkflow.roles.' + field.role | transloco
+          }}</mat-label>
+          <mat-select
+            multiple
+            [value]="field.value"
+            [compareWith]="sameInput"
+            [attr.data-testid]="'workflow-role-' + field.role"
+            (selectionChange)="connect(field.role, $event.value)">
+            <mat-select-trigger>{{ field.connected }}</mat-select-trigger>
+            @for (option of field.options; track option.label + option.detail) {
+              <mat-option [value]="option.ref">
+                <span class="option">
+                  <span>{{ option.label }}</span>
+                  <span class="note">{{ option.detail }}</span>
+                </span>
+              </mat-option>
+            }
+          </mat-select>
+          @if (field.unused) {
+            <mat-hint
+              class="error"
+              [attr.data-testid]="'workflow-unused-' + field.role"
+              >{{
+                'admin.comfyWorkflow.unused'
+                  | transloco: { inputs: field.unused }
+              }}</mat-hint
+            >
+          }
+        </mat-form-field>
+      }
+    </div>
+    @if (!nodes().prompt?.length) {
+      <p class="error" role="alert" data-testid="workflow-no-prompt">
+        {{ 'admin.comfyWorkflow.noPrompt' | transloco }}
+      </p>
+    }
+
+    @if (files().length) {
+      <h3>{{ 'admin.comfyWorkflow.filesTitle' | transloco }}</h3>
+      <div class="fields files">
+        @for (file of files(); track file.ref.join()) {
+          <mat-form-field appearance="outline" subscriptSizing="dynamic">
+            <mat-label>{{ file.label }}</mat-label>
+            <mat-select
+              [value]="file.value"
+              [attr.data-testid]="'workflow-file-' + file.ref.join('-')"
+              (selectionChange)="chooseFile(file.ref, $event.value)">
+              @for (option of file.options; track option) {
+                <mat-option [value]="option">{{ option }}</mat-option>
+              }
+            </mat-select>
+            @if (file.missing) {
+              <mat-hint class="error" data-testid="workflow-file-missing">{{
+                'admin.comfyWorkflow.fileMissing' | transloco
+              }}</mat-hint>
+            }
+          </mat-form-field>
+        }
+      </div>
+    }
+    @if (unknownNodes()) {
+      <p class="error" role="alert" data-testid="workflow-unknown-nodes">
+        {{
+          'admin.comfyWorkflow.unknownNodes'
+            | transloco: { nodes: unknownNodes() }
+        }}
+      </p>
+    }
+    @if (serverUnavailable()) {
+      <output class="note" data-testid="workflow-server-unavailable">
+        {{ 'admin.comfyWorkflow.serverUnavailable' | transloco }}
+      </output>
+    }
+  }
+</section>

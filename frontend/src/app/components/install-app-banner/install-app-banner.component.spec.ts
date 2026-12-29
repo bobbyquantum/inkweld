@@ -13,8 +13,10 @@ describe('InstallAppBannerComponent', () => {
   let fixture: ComponentFixture<InstallAppBannerComponent>;
   let mode: ReturnType<typeof signal<InstallMode>>;
   let showBanner: ReturnType<typeof signal<boolean>>;
+  let ownStorageKey: ReturnType<typeof signal<string | null>>;
   let pwaInstall: {
     mode: typeof mode;
+    ownStorageKey: typeof ownStorageKey;
     showBanner: typeof showBanner;
     install: ReturnType<typeof vi.fn>;
     dismiss: ReturnType<typeof vi.fn>;
@@ -28,8 +30,10 @@ describe('InstallAppBannerComponent', () => {
   beforeEach(async () => {
     mode = signal<InstallMode>('prompt');
     showBanner = signal(true);
+    ownStorageKey = signal<string | null>(null);
     pwaInstall = {
       mode,
+      ownStorageKey,
       showBanner,
       install: vi.fn().mockResolvedValue(true),
       dismiss: vi.fn(() => showBanner.set(false)),
@@ -52,6 +56,7 @@ describe('InstallAppBannerComponent', () => {
       'Install Inkweld'
     );
     expect(query('install-app-ios-hint')).toBeNull();
+    expect(query('install-app-storage-hint')).toBeNull();
 
     query('install-app-button')?.click();
 
@@ -65,6 +70,19 @@ describe('InstallAppBannerComponent', () => {
     expect(query('install-app-button')).toBeNull();
     expect(query('install-app-ios-hint')?.textContent).toContain(
       'Add to Home Screen'
+    );
+  });
+
+  it('says that the projects do not come along', async () => {
+    mode.set('ios');
+    ownStorageKey.set('home.installBanner.ownStorageBrowser');
+    await fixture.whenStable();
+
+    expect(query('install-app-storage-hint')?.textContent).toContain(
+      'starts empty'
+    );
+    expect(query('install-app-guide')?.getAttribute('href')).toBe(
+      'https://inkweld.org/user-guide/getting-started/install-app#iphone-and-ipad'
     );
   });
 

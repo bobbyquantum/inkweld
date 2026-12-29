@@ -45,6 +45,7 @@ const profile = (
   modelId: 'fal-ai/flux/dev',
   enabled: true,
   supportsImageInput: false,
+  supportsNegativePrompt: false,
   supportsCustomResolutions: false,
   usesAspectRatioOnly: false,
   supportedSizes: ['1024x1024', '1024x1536'],
@@ -62,6 +63,7 @@ const PROFILES: AdminImageModelProfile[] = [
     description: 'Slow and detailed, in the shape of a paperback.',
     modelId: 'fal-ai/flux-pro/v1.1',
     supportsImageInput: true,
+    supportsNegativePrompt: false,
   }),
   profile('profile-sketches', 'Quick sketches', {
     provider: AdminImageModelProfileProvider.Openrouter,

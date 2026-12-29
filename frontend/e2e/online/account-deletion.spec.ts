@@ -60,9 +60,10 @@ function api(token: string) {
 }
 
 /**
- * Documents in the server's copy of a project tree, read through the sync
+ * Documents of a project that the server has stored, read through the sync
  * manifest — LevelDB on Bun, the project's Durable Object on Workers — or -1
- * when the project cannot be read.
+ * when the project cannot be read. The manifest lists the project tree even
+ * when nothing is stored of it.
  */
 async function countServerDocuments(
   page: Page,
@@ -75,8 +76,10 @@ async function countServerDocuments(
     { headers: api(auth) }
   );
   if (!res.ok()) return -1;
-  const { documents } = (await res.json()) as { documents: unknown[] };
-  return documents.length;
+  const { documents } = (await res.json()) as {
+    documents: { revision: string | null }[];
+  };
+  return documents.filter(({ revision }) => revision !== null).length;
 }
 
 /** IndexedDB databases this page's origin holds whose name mentions `text`. */

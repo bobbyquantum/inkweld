@@ -8,15 +8,22 @@ import { getRequestCorrelationId, pathForLogging } from './request-logger';
 const log = logger.child('ErrorHandler');
 
 /**
- * Domain errors that map 1:1 to a status and a plain `{ error, message }` body.
+ * Domain errors that map 1:1 to a status and a plain `{ error, message }` body,
+ * with a `code` where the client has to tell one refusal from the others.
  * Kept as a table so adding a new one does not add another branch to the
  * handler (and so the handler's cognitive complexity stays low).
  */
 const PLAIN_ERROR_RESPONSES: Record<
   string,
-  { status: ContentfulStatusCode; error: string; fallbackMessage: string }
+  { status: ContentfulStatusCode; error: string; code?: string; fallbackMessage: string }
 > = {
   BadRequestError: { status: 400, error: 'Bad Request', fallbackMessage: 'Invalid request' },
+  SlugTakenError: {
+    status: 400,
+    error: 'Bad Request',
+    code: 'SLUG_TAKEN',
+    fallbackMessage: 'Project with this slug already exists',
+  },
   UnauthorizedError: {
     status: 401,
     error: 'Unauthorized',
@@ -136,7 +143,11 @@ export const errorHandler: ErrorHandler = (err, c) => {
   const plain = PLAIN_ERROR_RESPONSES[err.name];
   if (plain) {
     return c.json(
-      { error: plain.error, message: err.message || plain.fallbackMessage },
+      {
+        error: plain.error,
+        message: err.message || plain.fallbackMessage,
+        ...(plain.code ? { code: plain.code } : {}),
+      },
       plain.status
     );
   }

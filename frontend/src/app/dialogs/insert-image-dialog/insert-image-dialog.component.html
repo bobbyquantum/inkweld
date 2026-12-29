@@ -13,24 +13,41 @@
         {{ 'dialogs.insertImage.cropSubtitle' | transloco }}
       </p>
       <div class="cropper-container">
+        <!-- Only shows the frame: the image is cut once, on "Insert" -->
         <image-cropper
-          [imageChangedEvent]="imageChangedEvent()"
-          [imageBase64]="imageBase64()"
+          #cropper
+          [imageFile]="pickedFile()"
+          [autoCrop]="false"
           [maintainAspectRatio]="maintainAspectRatio"
           [aspectRatio]="aspectRatio"
           [roundCropper]="false"
-          format="png"
-          output="blob"
-          [resizeToWidth]="1024"
           [cropperMinWidth]="50"
           [cropperMinHeight]="50"
-          [onlyScaleDown]="true"
-          (imageCropped)="imageCropped($event)"
           (imageLoaded)="onImageLoaded($event)"
+          (cropperChange)="onFrameChange($event, cropper)"
           (cropperReady)="onCropperReady()"
           (loadImageFailed)="onLoadImageFailed()">
         </image-cropper>
       </div>
+      @if (savedSize(); as size) {
+        <div class="image-size">
+          @if (isLarge()) {
+            <mat-checkbox
+              [checked]="keepFullSize() || isReused()"
+              [disabled]="isReused() || isLoading()"
+              (change)="keepFullSize.set($event.checked)"
+              data-testid="insert-image-full-size">
+              {{ 'dialogs.insertImage.keepFullSize' | transloco }}
+            </mat-checkbox>
+          }
+          <span aria-live="polite" data-testid="insert-image-size">
+            {{
+              'dialogs.insertImage.size'
+                | transloco: { width: size.width, height: size.height }
+            }}
+          </span>
+        </div>
+      }
     </div>
   } @else {
     <div class="main-view">
@@ -103,14 +120,18 @@
 
 <mat-dialog-actions align="end">
   @if (showCropper()) {
-    <button mat-button (click)="cancelCropping()">
+    <button
+      mat-button
+      (click)="cancelCropping()"
+      [disabled]="isLoading()"
+      data-testid="insert-image-back">
       {{ 'back' | transloco }}
     </button>
     <button
       mat-flat-button
       color="primary"
       (click)="applyCroppedImage()"
-      [disabled]="!croppedBlob()"
+      [disabled]="!savedSize() || isLoading()"
       data-testid="insert-image-apply">
       {{ 'dialogs.insertImage.insert' | transloco }}
     </button>

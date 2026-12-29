@@ -68,8 +68,13 @@ export class ThemeService implements OnDestroy {
   }
 
   private getColorTheme() {
-    const theme = (localStorage.getItem(THEME_KEY) ?? 'system') as ThemeOption;
-    this.colorTheme.next(theme);
+    let theme: string | null = null;
+    try {
+      theme = localStorage.getItem(THEME_KEY);
+    } catch {
+      // The notice that the browser blocks its storage has colors too.
+    }
+    this.colorTheme.next((theme ?? 'system') as ThemeOption);
   }
 
   private updateBodyClass() {

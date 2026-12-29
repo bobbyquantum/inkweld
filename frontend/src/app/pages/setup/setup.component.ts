@@ -34,6 +34,7 @@ import {
   setProfileUpgradeSource,
   takeProfileUpgradeSource,
 } from '@services/core/profile-manager.service';
+import { PwaInstallService } from '@services/core/pwa-install.service';
 import {
   buildCloudConfigId,
   type CloudProvider,
@@ -43,10 +44,16 @@ import {
   type StorageConfigType,
   StorageContextService,
 } from '@services/core/storage-context.service';
+import { StoragePersistenceService } from '@services/core/storage-persistence.service';
 import { appBasePath, appUrl } from '@utils/app-base';
+import { type UsernameProblem, usernameProblem } from '@utils/username-rules';
 
 import { environment } from '../../../environments/environment';
-import { APP_PRIVACY_POLICY_PATH, docsUrl } from '../../config/docs-links';
+import {
+  APP_PRIVACY_POLICY_PATH,
+  APPLE_INSTALL_GUIDE_PATH,
+  docsUrl,
+} from '../../config/docs-links';
 import { SetupService } from '../../services/core/setup.service';
 
 /** Display metadata for a cloud provider option */
@@ -83,8 +90,15 @@ const PROVIDER_OPTIONS: Record<
 export const NEXTCLOUD_SETUP_GUIDE_PATH =
   '/user-guide/getting-started/nextcloud-sync';
 
-/** Display name a Browser profile gets when the user leaves the field empty */
+/** What a Browser profile is called when the user leaves the fields empty */
+const DEFAULT_LOCAL_USERNAME = 'local';
 const DEFAULT_LOCAL_DISPLAY_NAME = 'Local User';
+
+/** What stands beside a username that a new profile can't have */
+const USERNAME_PROBLEM_KEYS: Record<UsernameProblem, string> = {
+  characters: 'app.setup.usernameCharacters',
+  reserved: 'auth.registration.usernameReserved',
+};
 
 /**
  * Server URL input default.
@@ -147,6 +161,11 @@ export class SetupComponent implements OnInit {
   private readonly snackBar = inject(MatSnackBar);
   private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly pwaInstall = inject(PwaInstallService);
+
+  /** Safari in a tab: the projects of a Browser profile don't stay for good */
+  protected readonly browserDeletes = inject(StoragePersistenceService)
+    .deletesUnvisited;
 
   protected readonly isLoading = this.setupService.isLoading;
   protected readonly showServerSetup = signal(false);
@@ -196,6 +215,7 @@ export class SetupComponent implements OnInit {
   private takenSlugs = new Set<string>();
   protected readonly nextcloudGuideUrl = docsUrl(NEXTCLOUD_SETUP_GUIDE_PATH);
   protected readonly appPrivacyPolicyUrl = docsUrl(APP_PRIVACY_POLICY_PATH);
+  protected readonly installGuideUrl = docsUrl(APPLE_INSTALL_GUIDE_PATH);
   /** Name of the profile being upgraded, when this visit is an upgrade */
   protected readonly upgradeSourceName = signal<string | null>(null);
   /** Kind of the profile being upgraded, when this visit is an upgrade */
@@ -395,6 +415,18 @@ export class SetupComponent implements OnInit {
     if (this.isMoving()) return false;
     if (this.inSubStep() && this.hasModeChoice()) return true;
     return this.canReturnToApp();
+  }
+
+  /**
+   * The first start of an installed app that has a storage of its own. It looks
+   * like a first visit, whatever was written in the browser beside it.
+   */
+  protected isNewSeparateApp(): boolean {
+    return (
+      this.pwaInstall.runsApart() &&
+      !this.canReturnToApp() &&
+      (this.shouldShowModeSelection() || this.showLocalSetup())
+    );
   }
 
   /** Already configured, so the welcome screen is optional */
@@ -667,21 +699,48 @@ export class SetupComponent implements OnInit {
     globalThis.location.assign(appUrl('/'));
   }
 
+  /**
+   * The Browser profile on this device that has the username in the form. The
+   * form opens that one as it is, instead of adding another.
+   */
+  protected existingBrowserProfile():
+    { name: string; username: string } | undefined {
+    const username = this.userName.trim() || DEFAULT_LOCAL_USERNAME;
+    return this.storageContext
+      .getConfigurations()
+      .map(config => (config.type === 'local' ? config.userProfile : undefined))
+      .find(profile => profile && sameUsername(profile.username, username));
+  }
+
+  /**
+   * Why a new profile can't have the username in the form, as the key of the
+   * text that says so. An empty field is fine, because a name is filled in for
+   * it, and so is a username that a profile has already: it can be older than
+   * the rule.
+   */
+  protected usernameProblemKey(): string | null {
+    const username = this.userName.trim();
+    if (!username || this.upgradeUsername() !== null) return null;
+    if (this.showLocalSetup() && this.existingBrowserProfile()) return null;
+    const problem = usernameProblem(username);
+    return problem && USERNAME_PROBLEM_KEYS[problem];
+  }
+
   protected setupLocalMode(): void {
     if (this.isUpgrade()) return;
     if (!this.canUseLocalMode()) {
       this.refuseByPolicy();
       return;
     }
+    if (this.usernameProblemKey()) return;
     // Use defaults if fields are empty
-    const username = this.userName.trim() || 'local';
-    const displayName = this.displayName.trim() || DEFAULT_LOCAL_DISPLAY_NAME;
+    const { username, name } = this.existingBrowserProfile() ?? {
+      username: this.userName.trim() || DEFAULT_LOCAL_USERNAME,
+      name: this.displayName.trim() || DEFAULT_LOCAL_DISPLAY_NAME,
+    };
 
     try {
-      this.setupService.configureLocalMode({
-        username: username,
-        name: displayName,
-      });
+      this.setupService.configureLocalMode({ username, name });
 
       this.snackBar.open(
         this.transloco.translate('app.setup.browserReady'),
@@ -718,6 +777,8 @@ export class SetupComponent implements OnInit {
       this.goBack();
       return;
     }
+
+    if (this.usernameProblemKey()) return;
 
     const profile = {
       username:

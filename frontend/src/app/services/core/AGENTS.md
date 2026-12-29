@@ -8,8 +8,8 @@ and the command palette (`CommandRegistryService`). The rules in the root and
 
 ## Local document storage is profile-scoped
 
-Prose documents and worldbuilding docs are cached in IndexedDB (y-indexeddb)
-under `storageContext.prefixDocumentId(docId)` — e.g. `local:alice:novel:<id>`,
+Prose documents and worldbuilding docs are kept in IndexedDB
+(`DocumentStorageService`) under `storageContext.prefixDocumentId(docId)` — e.g. `local:alice:novel:<id>`,
 `srv:<configId>:alice:novel:<id>` or `local:worldbuilding:alice:novel:<id>` —
 just like the elements doc. **Only the local database name carries the prefix;
 the WebSocket document id stays the bare `username:slug:elementId`** (for
@@ -26,6 +26,39 @@ reset/purge paths, and the project rename/migration services. Because of this,
 deletion) removes a profile's documents and worldbuilding data without
 touching another profile's copy of the same `username:slug`, and
 `renameProjectInContext()` moves both.
+
+## The browser's storage can fail for a moment
+
+A browser may refuse to store something (full disk), close all databases of a
+page (iOS, while the app is in the background) or fail to open one. The two
+services that keep things in IndexedDB expect that, so go through them:
+
+- **Records** (`StorageService`): ask `initializeDatabase()` for the connection
+  before each use and never keep it in a field. The service keeps it, and opens
+  the database again after the browser has closed it. What it writes is stored
+  when the call resolves. In a transaction of your own, wait for
+  `whenComplete()` (`utils/indexed-db.ts`): a request can succeed and be undone
+  after that, because there is no room.
+- **Yjs documents** (`DocumentStorageService`): `open()` stores a document for
+  as long as it is open and tries again after a refusal. Use `use()` to read or
+  change one that isn't open, then `flush()` to know that a change is stored,
+  and `isStored()` to ask for one without making a database. Code that deletes
+  or renames document databases emits `StorageContextService.databaseRemoval$`
+  first, or an open document writes its text back.
+
+The person has to know when that happens:
+
+- `DocumentStorageService.isNotSaving()` is true while something isn't stored.
+  The bar at the top of the page (`NotSavedBarComponent`) shows it, and every
+  text that says "saved" has to ask for it first.
+- A document whose copy can't be read fails with `UnreadableDocumentError`.
+  Show `UnreadableNoticeComponent` then: an empty page would look like lost
+  writing.
+- Store a picture that somebody adds with `InsertImageService.store()`, and add
+  it only if that resolves with `true`. It has told the person if not.
+- In a browser that blocks its storage altogether the word `localStorage`
+  throws. Then the app doesn't start at all (`start-app.ts` shows a notice), so
+  only code that runs before or inside that notice has to expect it.
 
 ## Public project browsing
 
@@ -92,8 +125,8 @@ into its new name with `cloneDatabase` and deletes the original, then rekeys
 media/snapshots/activations/what still has to be sent (`inkweld-sync`)/saved
 tabs (`documentCache`)/project cache, the project list and the project tree's
 saved state (`projectTreeStateKey`).
-`cloneDatabase` never overwrites an existing target: y-indexeddb `updates`
-records are appended under fresh keys, other records only fill free keys.
+`cloneDatabase` never overwrites an existing target: the `updates` records of a
+document are appended under fresh keys, other records only fill free keys.
 Don't add a second copy step in front of it. The server side of a rename is
 described in `backend/AGENTS.md`.
 
@@ -306,6 +339,12 @@ but only if the server answers: without a connection a reload would take the
 page away. It hears of failed pages from the router and of failed dialogs from
 `unhandledrejection`, so code that `import()`s on demand and catches the error
 has to tell the writer itself.
+
+## Pictures that somebody adds
+
+Store them with `InsertImageService.store()`, and add the picture only if that
+resolves with `true`. It has told the person if not: a browser with a full disk
+refuses it, and there would be an empty frame in its place.
 
 ## Commands, the command palette and keyboard shortcuts
 

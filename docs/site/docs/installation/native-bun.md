@@ -371,7 +371,7 @@ sudo systemctl start inkweld
 
 Don't unpack a backup over the present data. The two would mix, and chapters deleted since the backup would stay deleted.
 
-A backup is for a lost disk or a failed update, not for bringing back a single chapter. Browsers keep a copy of each project, and send what is newer in it, deletions included, to the server as soon as they connect again. To bring back a chapter, look into the project's [Trash](/user-guide/organizing/documents#the-trash) or restore one of its [snapshots](/user-guide/writing/snapshots).
+A backup is for a lost disk or a failed update, not for bringing back a single chapter. Browsers keep a copy of each project, and send what is newer in it, deletions included, to the server a few seconds after the project is opened there again. So if something was written after the backup, open the project once in each browser it was written in. To bring back a chapter, look into the project's [Trash](/user-guide/organizing/documents#the-trash) or restore one of its [snapshots](/user-guide/writing/snapshots).
 
 ## Performance Tuning
 

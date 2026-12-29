@@ -1317,6 +1317,17 @@ describe('ProfileManagerDialogComponent', () => {
       );
     });
 
+    it('refuses a username that is an address of the app', () => {
+      component['localUsername'].set('Public');
+
+      component.addLocalMode();
+
+      expect(component['localError']()).toBe(
+        'This username is reserved. Please choose another.'
+      );
+      expect(setupServiceMock.configureLocalMode).not.toHaveBeenCalled();
+    });
+
     it('should configure local mode with valid username', () => {
       (
         component as unknown as { localUsername: { set: (v: string) => void } }

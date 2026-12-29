@@ -1,9 +1,11 @@
 import {
+  afterNextRender,
   ChangeDetectionStrategy,
   Component,
   computed,
   effect,
   inject,
+  Injector,
   signal,
   untracked,
 } from '@angular/core';
@@ -17,11 +19,7 @@ import {
   validate,
 } from '@angular/forms/signals';
 import { MatButtonModule } from '@angular/material/button';
-import {
-  MAT_DIALOG_DATA,
-  MatDialogModule,
-  MatDialogRef,
-} from '@angular/material/dialog';
+import { MatDialogModule, MatDialogRef } from '@angular/material/dialog';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
@@ -35,13 +33,12 @@ import {
   ProjectArchiveErrorType,
 } from '../../models/project-archive';
 import { ProjectImportService } from '../../services/project/project-import.service';
-
-export interface ImportProjectDialogData {
-  username?: string;
-}
+import { isStorageFull } from '../../utils/storage-full';
 
 export interface ImportProjectDialogResult {
   success: boolean;
+  /** Where the imported project is */
+  username?: string;
   slug?: string;
   error?: string;
 }
@@ -96,15 +93,17 @@ function parseErrorKey(error: unknown): string {
   ],
 })
 export class ImportProjectDialogComponent {
-  protected readonly data = inject<ImportProjectDialogData | null>(
-    MAT_DIALOG_DATA,
-    { optional: true }
-  );
   private readonly dialogRef = inject(
     MatDialogRef<ImportProjectDialogComponent, ImportProjectDialogResult>
   );
   private readonly importService = inject(ProjectImportService);
   private readonly transloco = inject(TranslocoService);
+  private readonly injector = inject(Injector);
+
+  /** Loaded while the person looks for the file */
+  private readonly takenSlugs = this.importService.loadTakenSlugs();
+  /** Refused by the server, although nothing here knows a project there */
+  private readonly refusedSlugs = new Set<string>();
 
   readonly step = signal<DialogStep>('file-select');
   readonly isDragOver = signal(false);
@@ -127,6 +126,7 @@ export class ImportProjectDialogComponent {
   readonly importStatus = signal('');
   readonly importError = signal<string | null>(null);
   readonly importedSlug = signal<string | null>(null);
+  private importedBy: string | undefined;
   /** What the server didn't get of the imported project */
   readonly unsent = this.importService.unsent;
 
@@ -231,11 +231,11 @@ export class ImportProjectDialogComponent {
     this.parseError.set(null);
     try {
       const preview = await this.importService.previewArchive(file);
+      await this.takenSlugs;
       this.archivePreview.set(preview);
       this.archiveFile.set(file);
       const suggestedSlug = this.importService.suggestSlug(
-        preview.manifest.originalSlug,
-        this.data?.username
+        preview.manifest.originalSlug
       );
       this.model.set({ slug: suggestedSlug });
       this.slugTaken.set(false);
@@ -252,12 +252,10 @@ export class ImportProjectDialogComponent {
 
   private validateSlugAvailability(slug: string): void {
     this.isValidating.set(true);
-    const result = this.importService.validateSlug(slug, this.data?.username);
-    this.validationResult.set({
-      available: result.available,
-      error: result.error,
-    });
-    if (!result.available) {
+    const result = this.importService.validateSlug(slug);
+    const available = result.available && !this.refusedSlugs.has(slug);
+    this.validationResult.set({ available, error: result.error });
+    if (!available) {
       this.slugTaken.set(true);
       // Say why Import is disabled without waiting for the field to be left.
       this.form.slug().markAsTouched();
@@ -284,21 +282,44 @@ export class ImportProjectDialogComponent {
       this.transloco.translate('dialogs.importProject.startingImport')
     );
     this.importError.set(null);
+    const { slug } = this.model();
     try {
-      await this.importService.importProject(file, {
-        slug: this.model().slug,
-        username: this.data?.username,
-      });
-      this.importedSlug.set(this.model().slug);
+      const project = await this.importService.importProject(file, { slug });
+      this.importedBy = project.username;
+      this.importedSlug.set(slug);
       this.step.set('complete');
     } catch (error) {
-      this.importError.set(
-        error instanceof Error
-          ? error.message
-          : this.transloco.translate('dialogs.importProject.nothingImported')
-      );
+      if (
+        error instanceof ProjectArchiveError &&
+        error.type === ProjectArchiveErrorType.SlugTaken
+      ) {
+        this.refuseSlug(slug);
+        return;
+      }
+      this.importError.set(this.describeError(error));
       this.step.set('complete');
     }
+  }
+
+  /** What went wrong, for the writer. Some errors of a browser say nothing. */
+  private describeError(error: unknown): string {
+    if (isStorageFull(error)) {
+      return this.transloco.translate('dialogs.importProject.storageFull');
+    }
+    return (
+      (error as Error | undefined)?.message ||
+      this.transloco.translate('dialogs.importProject.nothingImported')
+    );
+  }
+
+  /** Back to the address, which another device has taken in the meantime. */
+  private refuseSlug(slug: string): void {
+    this.refusedSlugs.add(slug);
+    this.step.set('configure');
+    this.validateSlugAvailability(slug);
+    afterNextRender(() => this.form.slug().focusBoundControl(), {
+      injector: this.injector,
+    });
   }
 
   onBack(): void {
@@ -320,6 +341,7 @@ export class ImportProjectDialogComponent {
   onClose(): void {
     this.dialogRef.close({
       success: !this.importError(),
+      username: this.importedBy,
       slug: this.importedSlug() ?? undefined,
       error: this.importError() ?? undefined,
     });

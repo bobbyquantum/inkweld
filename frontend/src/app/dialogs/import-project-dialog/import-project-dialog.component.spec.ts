@@ -2,7 +2,7 @@ import { provideHttpClient, withXhr } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { provideZonelessChangeDetection, signal } from '@angular/core';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
-import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
+import { MatDialogRef } from '@angular/material/dialog';
 import {
   beforeEach,
   describe,
@@ -17,11 +17,12 @@ import {
   ARCHIVE_VERSION,
   type ArchiveProgress,
   ImportPhase,
+  ProjectArchiveError,
+  ProjectArchiveErrorType,
 } from '../../models/project-archive';
 import { ProjectImportService } from '../../services/project/project-import.service';
 import {
   ImportProjectDialogComponent,
-  type ImportProjectDialogData,
   type ImportProjectDialogResult,
 } from './import-project-dialog.component';
 
@@ -36,14 +37,11 @@ describe('ImportProjectDialogComponent', () => {
     isImporting: ReturnType<typeof signal<boolean>>;
     error: ReturnType<typeof signal<string | undefined>>;
     unsent: ReturnType<typeof signal<string | undefined>>;
+    loadTakenSlugs: ReturnType<typeof vi.fn>;
     previewArchive: ReturnType<typeof vi.fn>;
     validateSlug: ReturnType<typeof vi.fn>;
     suggestSlug: ReturnType<typeof vi.fn>;
     importProject: ReturnType<typeof vi.fn>;
-  };
-
-  const mockDialogData: ImportProjectDialogData = {
-    username: 'testuser',
   };
 
   const mockPreview = {
@@ -93,6 +91,7 @@ describe('ImportProjectDialogComponent', () => {
       isImporting: signal(false),
       error: signal<string | undefined>(undefined),
       unsent: signal<string | undefined>(undefined),
+      loadTakenSlugs: vi.fn().mockResolvedValue(undefined),
       previewArchive: vi.fn().mockResolvedValue(mockPreview),
       validateSlug: vi.fn().mockReturnValue({
         valid: true,
@@ -109,7 +108,6 @@ describe('ImportProjectDialogComponent', () => {
         provideHttpClient(withXhr()),
         provideHttpClientTesting(),
         { provide: MatDialogRef, useValue: dialogRef },
-        { provide: MAT_DIALOG_DATA, useValue: mockDialogData },
         { provide: ProjectImportService, useValue: importService },
       ],
     }).compileComponents();
@@ -201,6 +199,29 @@ describe('ImportProjectDialogComponent', () => {
       });
     });
 
+    it('suggests an address once it knows which are taken', async () => {
+      let loaded = (): void => {};
+      importService.loadTakenSlugs.mockReturnValue(
+        new Promise<void>(resolve => (loaded = resolve))
+      );
+      const dialog = TestBed.createComponent(
+        ImportProjectDialogComponent
+      ).componentInstance;
+      const file = new File(['test'], 'test.zip', { type: 'application/zip' });
+      const input = { files: [file] } as unknown as HTMLInputElement;
+
+      dialog.onFileSelected({ target: input } as unknown as Event);
+      await vi.waitFor(() =>
+        expect(importService.previewArchive).toHaveBeenCalled()
+      );
+      await Promise.resolve();
+      expect(importService.suggestSlug).not.toHaveBeenCalled();
+
+      loaded();
+      await vi.waitFor(() => expect(dialog.step()).toBe('configure'));
+      expect(importService.suggestSlug).toHaveBeenCalledWith('test-project');
+    });
+
     it('should handle preview errors', async () => {
       importService.previewArchive.mockRejectedValue(
         new Error('Invalid archive')
@@ -262,10 +283,7 @@ describe('ImportProjectDialogComponent', () => {
         component.form.slug().value.set('valid-slug');
         await vi.advanceTimersByTimeAsync(350);
 
-        expect(importService.validateSlug).toHaveBeenCalledWith(
-          'valid-slug',
-          'testuser'
-        );
+        expect(importService.validateSlug).toHaveBeenCalledWith('valid-slug');
       } finally {
         vi.useRealTimers();
       }
@@ -434,6 +452,71 @@ describe('ImportProjectDialogComponent', () => {
       expect(component.importError()).toBe('Import failed');
     });
 
+    it.each([
+      ['has no room for it', 'QuotaExceededError', /has no room/],
+      // As some errors of a browser are
+      ['fails without a reason', 'UnknownError', /nothing was imported/],
+    ])('says so when the browser %s', async (_what, name, message) => {
+      const reason = new DOMException('', name);
+      importService.importProject.mockRejectedValue(
+        new ProjectArchiveError(
+          ProjectArchiveErrorType.StorageError,
+          reason.message,
+          reason
+        )
+      );
+      component.validationResult.set({ available: true });
+
+      await component.onStartImport();
+
+      expect(component.importError()).toMatch(message);
+    });
+
+    describe('when the address is taken by now', () => {
+      const slugInput = () =>
+        (fixture.nativeElement as HTMLElement).querySelector(
+          '[data-testid="import-slug-input"]'
+        );
+
+      beforeEach(async () => {
+        document.body.append(fixture.nativeElement as HTMLElement);
+        importService.importProject.mockRejectedValueOnce(
+          new ProjectArchiveError(ProjectArchiveErrorType.SlugTaken, 'taken')
+        );
+        component.validationResult.set({ available: true });
+
+        await component.onStartImport();
+        await fixture.whenStable();
+        expect(importService.importProject).toHaveBeenCalled();
+      });
+
+      it('goes back to the address', () => {
+        expect(component.step()).toBe('configure');
+        expect(component.importError()).toBeNull();
+        expect(document.activeElement).toBe(slugInput());
+        expect((fixture.nativeElement as HTMLElement).textContent).toContain(
+          'This slug is already taken'
+        );
+        expect(component.canImport()).toBe(false);
+      });
+
+      it('does not call it available when it is typed again', async () => {
+        vi.useFakeTimers();
+        try {
+          component.form.slug().value.set('another-project');
+          await vi.advanceTimersByTimeAsync(350);
+          expect(component.canImport()).toBe(true);
+
+          // Nothing on this device knows a project there
+          component.form.slug().value.set('test-project');
+          await vi.advanceTimersByTimeAsync(350);
+          expect(component.canImport()).toBe(false);
+        } finally {
+          vi.useRealTimers();
+        }
+      });
+    });
+
     it('should not start import if canImport is false', async () => {
       component.form.slug().value.set('');
 
@@ -501,6 +584,7 @@ describe('ImportProjectDialogComponent', () => {
 
       expect(dialogRef.close).toHaveBeenCalledWith({
         success: true,
+        username: 'testuser',
         slug: 'my-project',
         error: undefined,
       });
@@ -526,6 +610,7 @@ describe('ImportProjectDialogComponent', () => {
 
       expect(dialogRef.close).toHaveBeenCalledWith({
         success: false,
+        username: undefined,
         slug: undefined,
         error: 'Import failed',
       });

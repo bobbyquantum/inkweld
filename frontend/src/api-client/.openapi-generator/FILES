@@ -45,6 +45,7 @@ model/add-o-auth-grant-request.ts
 model/admin-create-announcement-request.ts
 model/admin-get-all-config200-response-value.ts
 model/admin-image-model-profile.ts
+model/admin-inspect-comfy-ui-workflow-request.ts
 model/admin-list-config-keys200-response-inner.ts
 model/admin-list-image-providers200-response-inner.ts
 model/admin-list-pending-users200-response-inner.ts
@@ -74,6 +75,8 @@ model/collaboration-error.ts
 model/collaboration-message.ts
 model/collaborator-role.ts
 model/collaborator.ts
+model/comfy-ui-workflow-inspection-choices-inner.ts
+model/comfy-ui-workflow-inspection.ts
 model/comment-message-response.ts
 model/comment-thread-response.ts
 model/comment-thread-summary.ts
@@ -205,6 +208,7 @@ model/project-rename-redirect.ts
 model/project-storage-size.ts
 model/project-tombstone.ts
 model/project.ts
+model/provider-connection-test.ts
 model/provider-error.ts
 model/provider-setting-source.ts
 model/provider-status.ts

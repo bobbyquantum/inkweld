@@ -58,7 +58,11 @@ describe('BackgroundSyncService', () => {
     getMigratedProjectsInConfig: vi.fn(),
   };
 
-  const mockProjectUpload = { send: vi.fn(), findCreated: vi.fn() };
+  const mockProjectUpload = {
+    send: vi.fn(),
+    sendChanges: vi.fn(),
+    findCreated: vi.fn(),
+  };
 
   const mockUserService = { isAuthenticated: signal(true) };
 
@@ -562,6 +566,53 @@ describe('BackgroundSyncService', () => {
 
         expect(sync).not.toHaveBeenCalled();
       });
+    });
+  });
+
+  describe('sendChanges', () => {
+    const signedIn = vi.fn<() => boolean>();
+
+    beforeEach(() => {
+      signedIn.mockReturnValue(true);
+      vi.spyOn(TestBed.inject(AuthTokenService), 'hasToken').mockImplementation(
+        signedIn
+      );
+    });
+
+    it('sends what the server lacks of a project', async () => {
+      await service.sendChanges('alice/novel');
+
+      expect(mockProjectUpload.sendChanges).toHaveBeenCalledExactlyOnceWith(
+        'alice/novel'
+      );
+    });
+
+    it('does nothing while the device is offline', async () => {
+      Object.defineProperty(navigator, 'onLine', {
+        value: false,
+        configurable: true,
+      });
+
+      await service.sendChanges('alice/novel');
+
+      expect(mockProjectUpload.sendChanges).not.toHaveBeenCalled();
+    });
+
+    it('does nothing while nobody is signed in', async () => {
+      signedIn.mockReturnValue(false);
+
+      await service.sendChanges('alice/novel');
+
+      expect(mockProjectUpload.sendChanges).not.toHaveBeenCalled();
+    });
+
+    it('never rejects', async () => {
+      mockProjectUpload.sendChanges.mockRejectedValueOnce(
+        new Error('no chunk')
+      );
+
+      await expect(service.sendChanges('alice/novel')).resolves.toBeUndefined();
+      expect(mockLoggerService.warn).toHaveBeenCalled();
     });
   });
 

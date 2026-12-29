@@ -234,6 +234,16 @@ docker compose up -d
 
 The repository also ships `compose.yaml` (builds the image from source) and `compose.deploy.yaml` (pulls the published image); the deploy script above uses the second one.
 
+## Plain HTTP in a Home Network
+
+On a home network you can also open the server without https, for example as `http://192.168.1.20:8333`. Add that address to `ALLOWED_ORIGINS`. Browsers keep some features for `https://` pages and for `localhost`, so three things don't work there:
+
+- **Passkeys.** Sign-in with a password is off by default, so set [`PASSWORD_LOGIN_ENABLED=true`](../configuration.md#password_login_enabled).
+- **Installing Inkweld as an app.**
+- **Opening Inkweld while the server can't be reached.** A window that is already open keeps working.
+
+For these, put a reverse proxy with a certificate in front, as described next.
+
 ## Reverse Proxy Setup
 
 For production, run Inkweld behind a reverse proxy like Nginx or Caddy to handle SSL/TLS. When you do:
@@ -399,7 +409,7 @@ The file with the data from before is called `inkweld-before-restore-<date and t
 
 Don't unpack a backup over the present data. The two would mix, and chapters deleted since the backup would stay deleted.
 
-A backup is for a lost disk or a failed update, not for bringing back a single chapter. Browsers keep a copy of each project, and send what is newer in it, deletions included, to the server as soon as they connect again. To bring back a chapter, look into the project's [Trash](/user-guide/organizing/documents#the-trash) or restore one of its [snapshots](/user-guide/writing/snapshots).
+A backup is for a lost disk or a failed update, not for bringing back a single chapter. Browsers keep a copy of each project, and send what is newer in it, deletions included, to the server a few seconds after the project is opened there again. So if something was written after the backup, open the project once in each browser it was written in. To bring back a chapter, look into the project's [Trash](/user-guide/organizing/documents#the-trash) or restore one of its [snapshots](/user-guide/writing/snapshots).
 
 ## Troubleshooting
 
@@ -424,6 +434,21 @@ Common issues:
 The texts were stored inside the old container and were deleted together with it (see the warning under [Updating](#updating)). Versions after 1.0.0-beta.11 keep the texts in the data volume. On an older version, first delete the `DATA_PATH` line from your `.env` file and create the container again, or the next update deletes the texts again.
 
 Every browser that has opened a project still has its own copy. On each of them, open Inkweld's home page, press **Sync All**, and then open each project once. This sends the texts and pictures that the browser still has back to the server. Until then, don't clear the data of those browsers. Published files have to be made again.
+
+### The disk was full
+
+While the disk takes nothing, the server keeps what people write in memory and logs `Could not store a change of` with the document's name. Free some space and leave the server running until the log says that the store of the project `takes changes again`, at most half a minute later. What is only in memory is gone if the server stops before that. Every browser still has what was written in it, so open the project there once and press **Sync All** on the home page.
+
+### One project doesn't sync
+
+When the server can't open the texts of a project, the log says `Could not open the LevelDB store at` with the project's folder, and then the reason:
+
+- **`LOCK: Resource temporarily unavailable`**: Another program has the folder open, for example a second Inkweld container with the same volume. Only one server at a time can use a data folder.
+- **`Permission denied`**: The files belong to another user, as after copying them back as root. See [Permission denied on data volume](#permission-denied-on-data-volume).
+- **`No space left on device`** or **`Read-only file system`**: Free some space, or mount the volume so that the server can write to it.
+- **`Corruption`**: Files in the folder are damaged or incomplete, as after a copy made while the server was running. Keep a copy of the folder before you replace it with the one from a [backup](#backup-and-restore).
+
+Once the cause is gone, the project opens again without a restart. What people wrote in the meantime is in their browsers, which then send it.
 
 ### WebSocket connection fails
 

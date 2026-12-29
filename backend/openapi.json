@@ -3433,6 +3433,37 @@
           "accountId"
         ]
       },
+      "ProviderConnectionTest": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "description": "Whether the provider answered as it should"
+          },
+          "problem": {
+            "type": "string",
+            "enum": [
+              "invalidAddress",
+              "ipFromCloudflare",
+              "nameFromCloudflare",
+              "unreachable",
+              "timeout",
+              "keyNeeded",
+              "keyRefused",
+              "wrongService",
+              "errorStatus"
+            ],
+            "description": "What is wrong, when it did not"
+          },
+          "status": {
+            "type": "integer",
+            "description": "The HTTP status it answered with, when it refused"
+          }
+        },
+        "required": [
+          "ok"
+        ]
+      },
       "SetImageEnabledRequest": {
         "type": "object",
         "properties": {
@@ -3892,6 +3923,10 @@
           "supportsImageInput": {
             "type": "boolean"
           },
+          "supportsNegativePrompt": {
+            "type": "boolean",
+            "description": "Whether a negative prompt has any effect"
+          },
           "supportsCustomResolutions": {
             "type": "boolean"
           },
@@ -3925,6 +3960,7 @@
           "modelId",
           "enabled",
           "supportsImageInput",
+          "supportsNegativePrompt",
           "supportsCustomResolutions",
           "usesAspectRatioOnly",
           "supportedSizes",
@@ -3963,6 +3999,50 @@
               "updatedAt"
             ]
           }
+        ]
+      },
+      "ComfyUiWorkflowInspection": {
+        "type": "object",
+        "properties": {
+          "choices": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "node": {
+                  "type": "string",
+                  "description": "Node ID in the workflow"
+                },
+                "input": {
+                  "type": "string",
+                  "example": "unet_name"
+                },
+                "options": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Files the server has"
+                }
+              },
+              "required": [
+                "node",
+                "input",
+                "options"
+              ]
+            }
+          },
+          "unknownNodes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Node types the server does not have"
+          }
+        },
+        "required": [
+          "choices",
+          "unknownNodes"
         ]
       },
       "CreateImageModelProfileRequest": {
@@ -9376,7 +9456,7 @@
         "tags": [
           "Documents"
         ],
-        "description": "Per-document revision tokens for every prose document in a project. A client that already synced a revision can skip that document instead of opening a WebSocket for it.",
+        "description": "Revision tokens for every document in a project: the element tree, the chapters and the worldbuilding entries, those in the Trash too. A client that already synced a revision can skip that document instead of opening a WebSocket for it.",
         "parameters": [
           {
             "schema": {
@@ -12433,6 +12513,70 @@
         }
       }
     },
+    "/api/v1/ai/providers/{providerId}/test": {
+      "post": {
+        "tags": [
+          "AI Providers"
+        ],
+        "summary": "Test the connection to a provider",
+        "description": "Ask a provider for something small with the settings in use, to find out whether its address and key work. Nothing is generated.",
+        "operationId": "testAiProviderConnection",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "description": "Provider ID"
+            },
+            "required": true,
+            "description": "Provider ID",
+            "name": "providerId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "How the test went. A provider that does not work is no error of this request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderConnectionTest"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid provider, or it is not set up yet",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Admin access required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/ai/providers/{providerId}/image-enabled": {
       "put": {
         "tags": [
@@ -13567,6 +13711,89 @@
           },
           "403": {
             "description": "Forbidden - Admin access required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/image-profiles/comfyui/inspect": {
+      "post": {
+        "tags": [
+          "Admin - Image Profiles"
+        ],
+        "summary": "Check a ComfyUI workflow",
+        "description": "List the model files the ComfyUI server has for a workflow, and the nodes it lacks (admin only)",
+        "operationId": "adminInspectComfyUiWorkflow",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "workflow": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "nullable": true
+                    },
+                    "description": "Workflow in ComfyUI's API format"
+                  }
+                },
+                "required": [
+                  "workflow"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "What the server has",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComfyUiWorkflowInspection"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden - Admin access required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The ComfyUI server is not set up or does not answer",
             "content": {
               "application/json": {
                 "schema": {

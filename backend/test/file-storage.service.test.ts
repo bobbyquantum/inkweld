@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from 'bun:test';
+import { describe, it, expect, beforeEach, afterEach, spyOn } from 'bun:test';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { config } from '../src/config/env';
@@ -17,6 +17,12 @@ import { FileStorageService } from '../src/services/file-storage.service';
 
 // Build a test-specific base directory under the configured data path
 const TEST_DATA_DIR = path.resolve(config.dataPath);
+
+/** Data of a write that breaks off after its first bytes, as on a full disk. */
+function* diskFillsUp() {
+  yield Buffer.from('half a file');
+  throw Object.assign(new Error('disk full'), { code: 'ENOSPC' });
+}
 
 describe('FileStorageService', () => {
   let service: FileStorageService;
@@ -96,6 +102,32 @@ describe('FileStorageService', () => {
 
   // ──────────────────────────────── File CRUD ──────────────────────────────────────
 
+  describe('assertProjectWritable', () => {
+    const files = () => fs.readdir(service.getProjectPath(testUser, testSlug));
+
+    it('passes when the disk has the room, and leaves nothing behind', async () => {
+      await service.assertProjectWritable(testUser, testSlug, 1024);
+      expect(await files()).toEqual([]);
+    });
+
+    it('rejects when the disk has less room', async () => {
+      await expect(service.assertProjectWritable(testUser, testSlug, 2 ** 60)).rejects.toThrow(
+        `${2 ** 60} are needed`
+      );
+    });
+
+    it('rejects when the disk takes nothing, whatever room it reports', async () => {
+      const write = spyOn(fs, 'writeFile').mockRejectedValue(new Error('read-only file system'));
+      try {
+        await expect(service.assertProjectWritable(testUser, testSlug, 1024)).rejects.toThrow(
+          'read-only file system'
+        );
+      } finally {
+        write.mockRestore();
+      }
+    });
+  });
+
   describe('saveProjectFile / readProjectFile', () => {
     it('should save and read a text file', async () => {
       await service.saveProjectFile(testUser, testSlug, 'chapter1.txt', 'Hello World');
@@ -121,6 +153,34 @@ describe('FileStorageService', () => {
       await service.saveProjectFile(testUser, testSlug, 'draft.txt', 'v2');
       const content = await service.readProjectFile(testUser, testSlug, 'draft.txt');
       expect(content.toString()).toBe('v2');
+    });
+
+    it('lists nothing after a write that broke off, and leaves nothing behind', async () => {
+      await expect(
+        service.saveProjectFile(testUser, testSlug, 'img-1.png', diskFillsUp() as never)
+      ).rejects.toThrow('disk full');
+
+      expect(await service.listProjectFiles(testUser, testSlug)).toEqual([]);
+      expect(await fs.readdir(service.getProjectPath(testUser, testSlug))).toEqual([]);
+    });
+
+    it('keeps the file it has when the next version cannot be written', async () => {
+      await service.saveProjectFile(testUser, testSlug, 'img-1.png', 'whole');
+
+      await expect(
+        service.saveProjectFile(testUser, testSlug, 'img-1.png', diskFillsUp() as never)
+      ).rejects.toThrow('disk full');
+
+      const content = await service.readProjectFile(testUser, testSlug, 'img-1.png');
+      expect(content.toString()).toBe('whole');
+      expect(await fs.readdir(service.getProjectPath(testUser, testSlug))).toEqual(['img-1.png']);
+    });
+
+    it('stores a file whose name is as long as a disk allows', async () => {
+      const longest = `${'a'.repeat(251)}.png`;
+      await service.saveProjectFile(testUser, testSlug, longest, 'whole');
+      const content = await service.readProjectFile(testUser, testSlug, longest);
+      expect(content.toString()).toBe('whole');
     });
   });
 
@@ -149,13 +209,8 @@ describe('FileStorageService', () => {
     });
 
     it('does not let a failed write hold the name', async () => {
-      function* failsPartWay() {
-        yield Buffer.from('half a file');
-        throw Object.assign(new Error('disk full'), { code: 'ENOSPC' });
-      }
-
       await expect(
-        service.createProjectFile(testUser, testSlug, 'a.txt', failsPartWay() as never)
+        service.createProjectFile(testUser, testSlug, 'a.txt', diskFillsUp() as never)
       ).rejects.toThrow('disk full');
 
       expect(await service.projectFileExists(testUser, testSlug, 'a.txt')).toBe(false);
@@ -288,6 +343,16 @@ describe('FileStorageService', () => {
       expect(Buffer.compare(result, avatarData)).toBe(0);
     });
 
+    it('keeps the avatar when a new one cannot be written', async () => {
+      await service.saveUserAvatar(testUser, Buffer.from('old'));
+
+      await expect(service.saveUserAvatar(testUser, diskFillsUp() as never)).rejects.toThrow(
+        'disk full'
+      );
+
+      expect((await service.getUserAvatar(testUser)).toString()).toBe('old');
+    });
+
     it('getUserAvatarPath should return correct path', () => {
       const avatarPath = service.getUserAvatarPath(testUser);
       expect(avatarPath).toBe(path.join(config.dataPath, 'avatars', `${testUser}.png`));
@@ -340,6 +405,34 @@ describe('FileStorageService', () => {
       const filenames = files.map((f) => f.filename);
       expect(filenames).not.toContain('.hidden');
       expect(filenames).toContain('visible.txt');
+    });
+
+    it('lists the others when one is deleted at that moment', async () => {
+      await service.saveProjectFile(testUser, testSlug, 'a.png', 'a');
+      await service.saveProjectFile(testUser, testSlug, 'b.png', 'b');
+      const stat = spyOn(fs, 'stat').mockRejectedValueOnce(
+        Object.assign(new Error('no such file'), { code: 'ENOENT' })
+      );
+      try {
+        expect(await service.listProjectFiles(testUser, testSlug)).toHaveLength(1);
+      } finally {
+        stat.mockRestore();
+      }
+    });
+
+    it('does not pass off a directory it cannot read as an empty one', async () => {
+      await service.saveProjectFile(testUser, testSlug, 'a.png', 'a');
+      const failure = Object.assign(new Error('input/output error'), { code: 'EIO' });
+      for (const method of ['readdir', 'stat'] as const) {
+        const spy = spyOn(fs, method).mockRejectedValueOnce(failure);
+        try {
+          await expect(service.listProjectFiles(testUser, testSlug)).rejects.toThrow(
+            'input/output error'
+          );
+        } finally {
+          spy.mockRestore();
+        }
+      }
     });
 
     it('should return empty array for non-existing directory', async () => {

@@ -15,6 +15,7 @@ import {
   minLength,
   pattern,
   required,
+  validate,
 } from '@angular/forms/signals';
 import { MatButtonModule } from '@angular/material/button';
 import { MatCardModule } from '@angular/material/card';
@@ -38,7 +39,7 @@ import { slugify } from '@utils/string-utils';
 
 import { ProjectActivationService } from '../../services/local/project-activation.service';
 import { UnifiedProjectService } from '../../services/local/unified-project.service';
-import { ProjectServiceError } from '../../services/project/project.service';
+import { ProjectServiceError } from '../../services/project/project-service-error';
 import {
   type ProjectTemplateCatalog,
   type ProjectTemplateInfo,
@@ -139,6 +140,12 @@ export class CreateProjectComponent implements OnInit {
   private readonly slugPatternMessage = translateSignal(
     'validation.lowercaseHyphens'
   );
+  private readonly slugTakenMessage = translateSignal(
+    'home.createProjectPage.slugTaken'
+  );
+
+  /** Addresses that were refused since the page was opened. */
+  private readonly takenSlugs = signal<readonly string[]>([]);
 
   readonly projectForm = form(this.model, schemaPath => {
     required(schemaPath.title, { message: () => this.titleRequiredMessage() });
@@ -150,6 +157,11 @@ export class CreateProjectComponent implements OnInit {
     pattern(schemaPath.slug, SLUG_PATTERN, {
       message: () => this.slugPatternMessage(),
     });
+    validate(schemaPath.slug, ({ value }) =>
+      this.takenSlugs().includes(value())
+        ? { kind: 'slugTaken', message: this.slugTakenMessage() }
+        : null
+    );
   });
 
   readonly projectUrl = signal('');
@@ -222,6 +234,7 @@ export class CreateProjectComponent implements OnInit {
       description: '',
     });
     this.projectUrl.set('');
+    this.takenSlugs.set([]);
   }
 
   generateSlug = (title: string): string => slugify(title);
@@ -317,8 +330,8 @@ export class CreateProjectComponent implements OnInit {
     }
 
     this.isSaving.set(true);
+    const projectData: Partial<Project> = this.model();
     try {
-      const projectData: Partial<Project> = this.model();
       const templateId = this.selectedTemplateId();
       const response = await this.unifiedProjectService.createProject(
         projectData,
@@ -350,21 +363,38 @@ export class CreateProjectComponent implements OnInit {
         void this.router.navigate(['/']);
       }
     } catch (error) {
-      const quotaFull =
-        error instanceof ProjectServiceError && error.code === 'QUOTA_EXCEEDED';
-      if (quotaFull) {
-        void this.storageUsage.load();
-      }
-      this.snackBar.open(
-        this.transloco.translate(
-          quotaFull ? 'settings.storage.projectCreateRefused' : 'errors.unknown'
-        ),
-        this.transloco.translate('close'),
-        { duration: quotaFull ? 8000 : 3000 }
-      );
-      console.error('Failed to create project:', error);
+      this.reportFailure(error, projectData.slug ?? '');
     } finally {
       this.isSaving.set(false);
     }
+  }
+
+  /** Say why the project wasn't created. */
+  private reportFailure(error: unknown, slug: string): void {
+    const code = error instanceof ProjectServiceError ? error.code : undefined;
+    if (code === 'SLUG_TAKEN') {
+      this.refuseSlug(slug);
+      return;
+    }
+    const quotaFull = code === 'QUOTA_EXCEEDED';
+    if (quotaFull) {
+      void this.storageUsage.load();
+    }
+    this.snackBar.open(
+      this.transloco.translate(
+        quotaFull ? 'settings.storage.projectCreateRefused' : 'errors.unknown'
+      ),
+      this.transloco.translate('close'),
+      { duration: quotaFull ? 8000 : 3000 }
+    );
+    console.error('Failed to create project:', error);
+  }
+
+  /** Say at the address field that another project has this address. */
+  private refuseSlug(slug: string): void {
+    this.takenSlugs.update(slugs => [...slugs, slug]);
+    const field = this.projectForm.slug();
+    field.markAsTouched();
+    field.focusBoundControl();
   }
 }

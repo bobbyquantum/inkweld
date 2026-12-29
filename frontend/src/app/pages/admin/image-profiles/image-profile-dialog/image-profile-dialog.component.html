@@ -149,52 +149,14 @@
             'admin.imageProfile.modelSearchHint' | transloco
           }}</mat-hint>
         </mat-form-field>
-      } @else if (isComfyUiProvider()) {
-        <mat-form-field appearance="outline" class="full-width">
-          <mat-label>{{
-            'admin.imageProfile.checkpointLabel' | transloco
-          }}</mat-label>
-          <input
-            matInput
-            [formField]="form.modelId"
-            id="image-profile-model-id-input"
-            data-testid="profile-model-id-input"
-            [placeholder]="
-              'admin.imageProfile.checkpointPlaceholder' | transloco
-            " />
-          <mat-hint>{{
-            'admin.imageProfile.checkpointHint' | transloco
-          }}</mat-hint>
-          @if (form.modelId().touched() && form.modelId().invalid()) {
-            <mat-error>{{ form.modelId().errors()[0]?.message }}</mat-error>
-          }
-        </mat-form-field>
       }
     </div>
 
     @if (isComfyUiProvider()) {
-      <mat-form-field appearance="outline" class="full-width">
-        <mat-label>{{
-          'admin.imageProfile.workflowLabel' | transloco
-        }}</mat-label>
-        <textarea
-          matInput
-          [formField]="form.workflowJson"
-          rows="6"
-          id="image-profile-workflow-input"
-          data-testid="profile-workflow-input"
-          [attr.aria-label]="
-            'admin.imageProfile.workflowAria' | transloco
-          "></textarea>
-        @if (form.workflowJson().touched() && form.workflowJson().invalid()) {
-          <mat-error data-testid="workflow-error">{{
-            form.workflowJson().errors()[0]?.message
-          }}</mat-error>
-        }
-      </mat-form-field>
-      <p class="workflow-hint">
-        {{ 'admin.imageProfile.workflowHint' | transloco }}
-      </p>
+      <app-comfy-workflow-editor
+        [(workflow)]="workflow"
+        [(nodes)]="nodes"
+        data-testid="profile-workflow-editor" />
     }
 
     @if (listProblem(); as problem) {
@@ -211,15 +173,18 @@
         {{ 'admin.imageProfile.enabledToggle' | transloco }}
       </mat-slide-toggle>
 
-      <mat-slide-toggle
-        [formField]="form.supportsImageInput"
-        data-testid="profile-image-input-toggle"
-        [matTooltip]="'admin.imageProfile.imageInputTooltip' | transloco">
-        {{ 'admin.imageProfile.supportsImageInput' | transloco }}
-      </mat-slide-toggle>
+      <!-- A ComfyUI workflow says so itself -->
+      @if (!isComfyUiProvider()) {
+        <mat-slide-toggle
+          [formField]="form.supportsImageInput"
+          data-testid="profile-image-input-toggle"
+          [matTooltip]="'admin.imageProfile.imageInputTooltip' | transloco">
+          {{ 'admin.imageProfile.supportsImageInput' | transloco }}
+        </mat-slide-toggle>
+      }
 
       <!-- Hide these options for OpenRouter - all OpenRouter models use aspect ratio only -->
-      @if (!isOpenRouterProvider()) {
+      @if (listsSizes()) {
         <mat-slide-toggle
           [formField]="form.supportsCustomResolutions"
           data-testid="profile-custom-resolutions-toggle"
@@ -239,7 +204,7 @@
     </div>
 
     <!-- Hide sizes section for OpenRouter - they use fixed aspect ratios -->
-    @if (!isOpenRouterProvider()) {
+    @if (listsSizes()) {
       <div class="sizes-section">
         <div class="sizes-header">
           <span class="label">{{
@@ -318,7 +283,7 @@
           </mat-form-field>
         }
       </div>
-    } @else {
+    } @else if (isOpenRouterProvider()) {
       <!-- OpenRouter info notice -->
       <div class="notice">
         <mat-icon>info</mat-icon>
@@ -339,41 +304,49 @@
       <mat-hint>{{ 'admin.imageProfile.sortOrderHint' | transloco }}</mat-hint>
     </mat-form-field>
 
-    <div class="model-config-section">
-      <button mat-button type="button" (click)="toggleModelConfig()">
-        <mat-icon>{{
-          showModelConfig() ? 'expand_less' : 'expand_more'
-        }}</mat-icon>
-        {{ 'admin.imageProfile.advancedConfig' | transloco }}
-      </button>
+    <!-- A ComfyUI workflow has its options in it: any here would do nothing -->
+    @if (!isComfyUiProvider()) {
+      <div class="model-config-section">
+        <button
+          mat-button
+          type="button"
+          data-testid="toggle-model-config"
+          (click)="toggleModelConfig()">
+          <mat-icon>{{
+            showModelConfig() ? 'expand_less' : 'expand_more'
+          }}</mat-icon>
+          {{ 'admin.imageProfile.advancedConfig' | transloco }}
+        </button>
 
-      @if (showModelConfig()) {
-        <mat-form-field appearance="outline" class="full-width">
-          <mat-label>{{
-            'admin.imageProfile.modelConfigLabel' | transloco
-          }}</mat-label>
-          <textarea
-            matInput
-            [formField]="form.modelConfigJson"
-            rows="6"
-            placeholder='{"quality": "medium"}'
-            id="image-profile-model-config-input"
-            [attr.aria-label]="
-              'admin.imageProfile.modelConfigAria' | transloco
-            "></textarea>
-          <mat-hint>{{
-            'admin.imageProfile.modelConfigHint' | transloco
-          }}</mat-hint>
-          @if (
-            form.modelConfigJson().touched() && form.modelConfigJson().invalid()
-          ) {
-            <mat-error data-testid="model-config-error">{{
-              form.modelConfigJson().errors()[0]?.message
-            }}</mat-error>
-          }
-        </mat-form-field>
-      }
-    </div>
+        @if (showModelConfig()) {
+          <mat-form-field appearance="outline" class="full-width">
+            <mat-label>{{
+              'admin.imageProfile.modelConfigLabel' | transloco
+            }}</mat-label>
+            <textarea
+              matInput
+              [formField]="form.modelConfigJson"
+              rows="6"
+              placeholder='{"quality": "medium"}'
+              id="image-profile-model-config-input"
+              [attr.aria-label]="
+                'admin.imageProfile.modelConfigAria' | transloco
+              "></textarea>
+            <mat-hint>{{
+              'admin.imageProfile.modelConfigHint' | transloco
+            }}</mat-hint>
+            @if (
+              form.modelConfigJson().touched() &&
+              form.modelConfigJson().invalid()
+            ) {
+              <mat-error data-testid="model-config-error">{{
+                form.modelConfigJson().errors()[0]?.message
+              }}</mat-error>
+            }
+          </mat-form-field>
+        }
+      </div>
+    }
   </div>
 </mat-dialog-content>
 
@@ -384,7 +357,7 @@
   <button
     mat-raised-button
     color="primary"
-    [disabled]="form().invalid()"
+    [disabled]="!canSubmit()"
     (click)="onSubmit()"
     data-testid="profile-dialog-submit">
     @if (isEditMode) {

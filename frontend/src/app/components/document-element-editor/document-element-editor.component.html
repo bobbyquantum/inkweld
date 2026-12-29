@@ -1,6 +1,10 @@
+@if (isUnreadable()) {
+  <app-unreadable-notice what="document" />
+}
+
 <!-- Built anew for each editor: ngx-editor puts the one it starts with on the
      page and never another, and the toolbar listens to that one only -->
-@for (current of editor ? [editor] : []; track current) {
+@for (current of editor && !isUnreadable() ? [editor] : []; track current) {
   <div class="editor-layout">
     <!-- Main editor section -->
     <div class="editor-section" [class.no-tabs]="tabsDisabled">
@@ -30,8 +34,16 @@
         [class.comments-hidden]="!projectState.showComments()"
         [class.zen-mode-container]="zenMode"
         [class.conversation-script]="isConversationDoc() && scriptView()">
+        @if (!editorReady()) {
+          <p class="editor-loading">
+            {{ 'project.documentTab.loadingDocument' | transloco }}
+          </p>
+        }
         <div class="scaled-content">
-          <div class="editor-wrapper" data-testid="document-editor">
+          <div
+            class="editor-wrapper"
+            [attr.inert]="editorReady() ? null : ''"
+            data-testid="document-editor">
             <ngx-editor
               [editor]="editor"
               [placeholder]="

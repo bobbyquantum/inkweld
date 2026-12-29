@@ -177,6 +177,60 @@ If you clear your browser's site data, **you will lose unsynced changes**, and w
 1. Make sure nothing is waiting to sync (no Offline bar, and **Connected** on a Server profile)
 2. Or [export your project](./import-export) as a backup
 
+### When the Browser Deletes by Itself
+
+A browser can also delete what a website has stored without anybody asking for it:
+
+| Browser                                        | When                                                                                                 |
+| ---------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| Safari, and every browser on an iPhone or iPad | You have used the browser on 30 days without opening Inkweld (7 days in Safari 17 and older)         |
+| Chrome, Edge and Firefox                       | The disk is nearly full. The websites that you haven't opened for the longest time are deleted first |
+| A private or incognito window of any browser   | You close it                                                                                         |
+| A browser set to delete site data on closing   | You close the browser                                                                                |
+
+With a Cloud Sync or Server profile you only lose what wasn't synced yet. The projects of a Browser profile exist nowhere else, so they are gone for good.
+
+That is why Inkweld asks the browser to keep them when you open a project in a Browser profile. Firefox passes the question on to you once: choose **Allow**. Chrome and Edge decide by themselves, and are more likely to agree when you use Inkweld often or have [installed it](../getting-started/install-app). Safari doesn't agree in a tab. There the bookshelf says **This browser can delete your projects**, and the message comes back a month after you close it.
+
+Any of these keeps your projects safe:
+
+- Choose **Connect to sync** in the user menu, so that they are also in your cloud storage or on a server.
+- [Export](./import-export#exporting-a-project) every project from time to time, and keep the files somewhere else.
+- Open Inkweld in that browser at least once a month, and click or type something.
+- On an iPhone, an iPad or a Mac, [install the app](../getting-started/install-app#iphone-and-ipad). Safari never deletes what an installed app has stored, but the app starts empty, so take your projects along.
+
+### When the Browser Doesn't Save
+
+Sometimes a browser refuses to store what a website gives it. Mostly the disk is nearly full: Chrome and Edge store nothing more once less than about 1 GB of it is free. On an iPhone or iPad it can also happen for a moment when you come back to the app. Inkweld then keeps your changes in the open page and tries again, so you won't notice a short refusal.
+
+If it lasts, a red bar at the top says **This browser isn't saving your changes**. Until it goes away, your latest changes exist only in that page:
+
+1. **Keep the page open.** Don't reload it.
+2. **Free some disk space.** Inkweld keeps trying, and the bar goes away as soon as everything is stored.
+3. If the bar stays, [export the project](./import-export#exporting-a-project) and keep the file somewhere else. The export has the changes that aren't stored too. Then reload the page, because some versions of Safari only store again after that. If something is missing afterwards, [import](./import-export#importing-a-project) the file.
+
+With a Server profile the bar only comes while the server can't be reached either. As long as you're connected, the server has your changes.
+
+A bar that says **Another window renamed or removed this project** is about something else: you deleted or renamed the project in another window or tab, or removed its copy from this device. This page still shows the project, but keeps nothing you write from then on. Copy what you wrote since, and go back to the **Bookshelf**.
+
+### When Something Can't Be Opened
+
+If the browser can't read what it has stored, Inkweld says **This browser can't open this project right now** (or this document, or this entry) instead of showing it empty. Nothing has been deleted. Close other Inkweld windows, free some disk space or restart the browser, and choose **Try Again**. With a Server profile it also opens once you're connected.
+
+### When the Browser Blocks Storage
+
+Every browser has a setting that lets websites store nothing. Inkweld can't work like that, and says **Inkweld can't store anything in this browser** instead of showing your projects. Change the setting for all websites, or only for your Inkweld address, and reload the page:
+
+| Browser                | Where the setting is                                                                                                                                                                                                        |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Chrome                 | **Settings > Privacy and security > Site settings > Additional content settings > On-device site data**: choose **Allow sites to save data on your device**, or add your address to **Allowed to save data on your device** |
+| Edge                   | **Settings > Privacy, search, and services > Cookies**: switch on **Allow sites to save and read cookie data**, or add your address to **Allowed to save cookies**                                                          |
+| Firefox                | **Settings > Privacy & Security > Enhanced Tracking Protection**: choose **Standard**, or **Custom** without blocking all cookies                                                                                           |
+| Safari on a Mac        | **Safari > Settings > Advanced**: switch off **Block all cookies**                                                                                                                                                          |
+| Safari on iPhone, iPad | **Settings > Apps > Safari > Advanced**: switch off **Block All Cookies**                                                                                                                                                   |
+
+On a computer that belongs to a school or a company, the administrator may have made this choice for you.
+
 ### If the App Gets Stuck
 
 If Inkweld won't load or keeps misbehaving after a reload, you can wipe its local data and start fresh from the **Clear All Data** page at `/reset` on your Inkweld address (for example `https://your-inkweld-address/reset`). Click **Proceed and Clear Data** to confirm.

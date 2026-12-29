@@ -5,10 +5,15 @@
  * work correctly in pure local mode without any server connection.
  *
  * One test of the create-project form, as its steps share visits to
- * /create-project. Opening a project from the grid is in launch.spec.ts.
+ * /create-project, and one with two tabs. Opening a project from the grid is in
+ * launch.spec.ts.
  */
 import { type Page } from '@playwright/test';
 
+import {
+  createProjectWithTwoSteps,
+  openProjectFromGrid,
+} from '../common/test-helpers';
 import { expect, test } from './fixtures';
 /**
  * Navigate to /create-project and advance past the template-selection step
@@ -80,5 +85,28 @@ test.describe('Local Project Workflows', () => {
       await page.getByLabel('Back').click();
       await expect(page).toHaveURL('/');
     });
+  });
+
+  test('two tabs keep the books of each other', async ({
+    localPageWithProject: page,
+  }) => {
+    const card = (tab: Page, title: string) =>
+      tab.getByTestId('project-card').filter({ hasText: title }).first();
+    const other = await page.context().newPage();
+    await other.goto('/');
+    await expect(card(other, 'Test Project')).toBeVisible();
+
+    await createProjectWithTwoSteps(page, 'Night Train', 'night-train');
+    await expect(card(other, 'Night Train')).toBeVisible();
+
+    await openProjectFromGrid(other, card(other, 'Test Project'));
+    await other.getByTestId('project-cover-edit').click();
+    await other.getByTestId('edit-project-title-input').fill('Day Train');
+    await other.getByTestId('edit-project-save').click();
+    await expect(other.getByTestId('edit-project-dialog')).toBeHidden();
+
+    await page.goto('/');
+    await expect(card(page, 'Day Train')).toBeVisible();
+    await expect(card(page, 'Night Train')).toBeVisible();
   });
 });

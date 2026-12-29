@@ -42,7 +42,12 @@ import {
   type AppTab,
   ProjectStateService,
 } from '@services/project/project-state.service';
-import { projectUrlSegments, tabRouteCommands } from '@utils/tab-route';
+import {
+  isUrlOfProject,
+  projectUrlSegments,
+  tabRouteCommands,
+} from '@utils/tab-route';
+import { isReservedUsername } from '@utils/username-rules';
 import { filter, Subject, type Subscription, takeUntil } from 'rxjs';
 
 import { DialogGatewayService } from '../../../services/core/dialog-gateway.service';
@@ -254,10 +259,7 @@ export class TabInterfaceComponent implements OnInit, OnDestroy, AfterViewInit {
         project
       ) {
         // Verify the project matches the current URL before syncing
-        const urlUsername = urlParts[0];
-        const urlSlug = urlParts[1];
-
-        if (urlUsername === project.username && urlSlug === project.slug) {
+        if (isUrlOfProject(currentUrl, project)) {
           this.syncInitialTab(project);
           this.initialSyncDone = true;
           setTimeout(() => this.scrollToActiveTab(), 0);
@@ -266,38 +268,10 @@ export class TabInterfaceComponent implements OnInit, OnDestroy, AfterViewInit {
     });
   }
 
-  // Reserved paths that are not project routes (first URL segment)
-  // Must match RESERVED_USERNAMES in backend/src/schemas/auth.schemas.ts
-  private readonly reservedPaths = new Set([
-    'admin',
-    'setup',
-    'reset',
-    'create-project',
-    'welcome',
-    'register',
-    'approval-pending',
-    'unavailable',
-    'forgot-password',
-    'reset-password',
-    'recover-passkey',
-    'about',
-    'share',
-    'settings',
-    'messages',
-    'oauth',
-    'api',
-    'assets',
-    'static',
-    '_next',
-    'health',
-    'ws',
-    '',
-  ]);
-
-  /** Check if a URL path is a project route (not a reserved path) */
+  /** Check if a URL path is a project route (not a page of the app) */
   private isProjectRoute(url: string): boolean {
-    const firstSegment = projectUrlSegments(url)[0] ?? '';
-    return !this.reservedPaths.has(firstSegment);
+    const username = projectUrlSegments(url)[0];
+    return !!username && !isReservedUsername(username);
   }
 
   ngOnInit(): void {
@@ -340,28 +314,24 @@ export class TabInterfaceComponent implements OnInit, OnDestroy, AfterViewInit {
         takeUntil(this.destroy$)
       )
       .subscribe(event => {
-        // Skip non-project routes (admin, setup, etc.)
-        if (!this.isProjectRoute(event.url)) {
+        const currentProject = this.projectState.project();
+        const isOpenProject =
+          !!currentProject && isUrlOfProject(event.url, currentProject);
+
+        // Skip non-project routes (admin, setup, etc.). In a Browser profile
+        // the writer themselves can be called "admin".
+        if (!isOpenProject && !this.isProjectRoute(event.url)) {
           return;
         }
 
         // Extract project info from URL to detect project changes
-        const urlParts = projectUrlSegments(event.url);
-        const urlUsername = urlParts[0];
-        const urlSlug = urlParts[1];
-        const currentProject = this.projectState.project();
+        const [urlUsername, urlSlug] = projectUrlSegments(event.url);
         const isLoading = this.projectState.isLoading();
 
         // Reset sync flag if project is loading OR URL doesn't match current project
         if (isLoading) {
           this.initialSyncDone = false;
-        } else if (
-          currentProject &&
-          urlUsername &&
-          urlSlug &&
-          (urlUsername !== currentProject.username ||
-            urlSlug !== currentProject.slug)
-        ) {
+        } else if (currentProject && !isOpenProject && urlSlug) {
           console.warn(
             '[TabInterface] URL/Project mismatch - forcing reload',
             `URL: ${urlUsername}/${urlSlug}`,

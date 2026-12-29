@@ -1,8 +1,13 @@
 // Main layout structure
-.main-container {
+.main-container,
+.unreadable-project {
   height: var(--app-height);
   position: fixed;
   inset: var(--app-bar-height, 0px) 0 0;
+}
+
+.unreadable-project {
+  background: var(--sys-surface);
 }
 
 // Loading indicator

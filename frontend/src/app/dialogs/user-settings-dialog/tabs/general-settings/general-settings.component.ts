@@ -20,6 +20,11 @@ import { SystemConfigService } from '@services/core/system-config.service';
 import { TutorialService } from '@services/core/tutorial.service';
 import { firstValueFrom } from 'rxjs';
 
+import {
+  APPLE_INSTALL_GUIDE_PATH,
+  docsUrl,
+} from '../../../../config/docs-links';
+
 /**
  * App-wide preferences that belong to no single screen: the way back from the
  * "Don't show tutorials" opt-out on the first tour card, installing the app
@@ -46,6 +51,7 @@ export class GeneralSettingsComponent implements OnInit {
   private readonly systemConfig = inject(SystemConfigService);
   private readonly oauthService = inject(OAuthService);
   protected readonly pwaInstall = inject(PwaInstallService);
+  protected readonly installGuideUrl = docsUrl(APPLE_INSTALL_GUIDE_PATH);
 
   /** Asks for the tab with the connected apps. */
   readonly showApps = output<void>();

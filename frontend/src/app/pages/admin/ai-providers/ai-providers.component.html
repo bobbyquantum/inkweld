@@ -48,11 +48,25 @@
           <mat-card-content>
             <p class="provider-description">{{ provider.description }}</p>
 
+            @let missing = missingHint(provider);
             <div class="toggles">
               @for (use of provider.uses; track use.name) {
                 @let text = useTexts[use.name];
                 <div class="toggle-row">
-                  <span class="toggle-label">{{ text.label | transloco }}</span>
+                  <div class="toggle-text">
+                    <span class="toggle-label">{{
+                      text.label | transloco
+                    }}</span>
+                    @if (text.hint && !missing) {
+                      <span
+                        class="toggle-hint"
+                        [id]="
+                          'ai-provider-' + text.testId + '-hint-' + provider.id
+                        "
+                        >{{ text.hint | transloco }}</span
+                      >
+                    }
+                  </div>
                   <mat-slide-toggle
                     [checked]="use.isOn"
                     [aria-label]="
@@ -69,12 +83,20 @@
                       provider.isSaving ||
                       (!!provider.missing?.length && !use.isOn)
                     "
-                    [matTooltip]="switchHint(provider, use) | transloco"
+                    [aria-describedby]="hintId(provider, use)"
                     [attr.data-testid]="
                       'ai-provider-' + text.testId + '-' + provider.id
                     ">
                   </mat-slide-toggle>
                 </div>
+              }
+              @if (missing) {
+                <span
+                  class="toggle-hint"
+                  [id]="'ai-provider-missing-' + provider.id"
+                  [attr.data-testid]="'ai-provider-missing-' + provider.id"
+                  >{{ missing | transloco }}</span
+                >
               }
             </div>
 
@@ -111,6 +133,33 @@
                 }
               </div>
             }
+
+            <output
+              [attr.data-testid]="'ai-provider-connection-' + provider.id">
+              @if (provider.connection; as connection) {
+                @let problem = connectionProblem(provider);
+                <span class="status-row connection">
+                  <span class="status-label">{{
+                    'admin.aiProviders.connectionStatus' | transloco
+                  }}</span>
+                  @if (connection === 'testing') {
+                    <span class="status-value">{{
+                      'admin.aiProviders.connectionTesting' | transloco
+                    }}</span>
+                  } @else if (problem) {
+                    <span class="status-value problem">
+                      <mat-icon>error</mat-icon>
+                      <span class="status-text">{{ problem }}</span>
+                    </span>
+                  } @else {
+                    <span class="status-value configured">
+                      <mat-icon>check_circle</mat-icon>
+                      {{ 'admin.aiProviders.connectionWorks' | transloco }}
+                    </span>
+                  }
+                </span>
+              }
+            </output>
 
             @for (setting of provider.settings; track setting.name) {
               @if (setting.typed !== undefined) {
@@ -223,6 +272,19 @@
                   </button>
                 }
               }
+            }
+
+            @if (canTest(provider)) {
+              <button
+                mat-button
+                (click)="testConnection(provider.id)"
+                [disabled]="
+                  provider.isSaving || provider.connection === 'testing'
+                "
+                [attr.data-testid]="'ai-provider-test-' + provider.id">
+                <mat-icon>network_check</mat-icon>
+                {{ 'admin.aiProviders.testConnection' | transloco }}
+              </button>
             }
           </mat-card-actions>
         </mat-card>

@@ -12,6 +12,18 @@
           {{ 'home.installBanner.title' | transloco }}
         </h3>
         <p class="install-body">{{ 'home.installBanner.body' | transloco }}</p>
+        @if (pwaInstall.ownStorageKey(); as key) {
+          <p class="install-storage" data-testid="install-app-storage-hint">
+            {{ key | transloco }}
+            <a
+              [href]="guideUrl"
+              target="_blank"
+              rel="noopener"
+              data-testid="install-app-guide"
+              >{{ 'home.installBanner.guide' | transloco }}</a
+            >
+          </p>
+        }
         @if (pwaInstall.mode() === 'ios') {
           <p class="install-ios" data-testid="install-app-ios-hint">
             {{ 'home.installBanner.iosBefore' | transloco }}

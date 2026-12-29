@@ -44,6 +44,7 @@ interface ServiceInternals {
     }
   >;
   pendingSinceCompact: Map<string, number>;
+  damagedStores: Map<string, unknown>;
 }
 
 function internalsOf(service: YjsService): ServiceInternals {
@@ -127,10 +128,15 @@ async function countUpdateRows(documentId: string): Promise<number> {
  * compaction attempts have finished — i.e. the queues behind the service's
  * fire-and-forget persist path have fully drained.
  */
-async function awaitWriteSettled(probe: FlushProbe, timeoutMs = 8000): Promise<void> {
+function awaitWriteSettled(probe: FlushProbe): Promise<void> {
+  return until(() => probe.inFlightStores() === 0 && probe.inFlightFlushes() === 0);
+}
+
+/** Look every 20 ms whether `isTrue`. */
+async function until(isTrue: () => boolean, timeoutMs = 8000): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
-    if (probe.inFlightStores() === 0 && probe.inFlightFlushes() === 0) return;
+    if (isTrue()) return;
     await new Promise((resolve) => setTimeout(resolve, 20));
   }
   throw new Error('Timed out waiting for persistence writes to settle');
@@ -437,121 +443,43 @@ describe('YjsService.closeUserSockets', () => {
   });
 });
 
-describe('YjsService persist failure tracking', () => {
-  const settle = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
-  /** Replace the project's persistence with one whose storeUpdate can be made to fail. */
-  function installFailingStore(service: YjsService, projectKey: string) {
-    const internals = internalsOf(service);
-    const real = internals.persistences.get(projectKey);
-    if (!real) throw new Error(`No persistence installed for ${projectKey}`);
-    const state = { failing: false, calls: 0 };
-    internals.persistences.set(projectKey, {
-      getYDoc: (name: string) => real.getYDoc(name),
-      storeUpdate: async (name: string, update: Uint8Array) => {
-        state.calls++;
-        if (state.failing) throw new Error('simulated LevelDB write failure');
-        return real.storeUpdate(name, update);
-      },
-      flushDocument: (name: string) => real.flushDocument(name),
-      _transact: (f) => real._transact(f),
-      destroy: () => real.destroy(),
-    });
-    return state;
-  }
-
-  function failures(service: YjsService): Map<string, number> {
-    return (service as unknown as { persistFailures: Map<string, number> }).persistFailures;
-  }
-
-  it('counts consecutive write failures per document and clears on recovery', async () => {
+describe('YjsService while a store refuses writes', () => {
+  // The renewal of the store is in test/yjs-store-renewal.test.ts.
+  it('calls the documents of that project unsaved, and keeps broadcasting', async () => {
     const service = new YjsService();
     const documentId = `${USERNAME}:${SLUG}:elements/`;
-    const shared = await service.getDocument(documentId);
-    const store = installFailingStore(service, PROJECT_KEY);
-
-    store.failing = true;
-    for (let i = 0; i < 3; i++) shared.doc.getMap('scratch').set(`k${i}`, i);
-    await settle(50);
-    expect(failures(service).get(documentId)).toBe(3);
-
-    // Another document in the same project is tracked independently.
-    const other = await service.getDocument(`${USERNAME}:${SLUG}:doc-1`);
-    other.doc.getMap('scratch').set('k', 1);
-    await settle(50);
-    expect(failures(service).get(`${USERNAME}:${SLUG}:doc-1`)).toBe(1);
-    expect(failures(service).get(documentId)).toBe(3);
-
-    // The next successful write clears only the recovered document.
-    store.failing = false;
-    shared.doc.getMap('scratch').set('recovered', true);
-    await settle(50);
-    expect(failures(service).has(documentId)).toBe(false);
-    expect(failures(service).get(`${USERNAME}:${SLUG}:doc-1`)).toBe(1);
-
-    await service.cleanup();
-  }, 20000);
-
-  it('calls documents unsaved after a failed write until the store is opened again', async () => {
-    const service = new YjsService();
-    const documentId = `${USERNAME}:${SLUG}:elements/`;
-    const shared = await service.getDocument(documentId);
-    const other = await service.getDocument(`${USERNAME}:${SLUG}:doc-1`);
+    const received: unknown[] = [];
+    const peer = { send: (m: unknown) => received.push(m), close: () => {} };
+    const shared = await service.handleConnection(peer, documentId);
+    await service.getDocument(`${USERNAME}:${SLUG}:doc-1`);
     const elsewhere = await service.getDocument(`${USERNAME}:other:elements/`);
-    const store = installFailingStore(service, PROJECT_KEY);
     expect(await service.getUnsavedDocuments(USERNAME, SLUG)).toEqual([]);
 
-    store.failing = true;
+    const internals = internalsOf(service);
+    const real = internals.persistences.get(PROJECT_KEY);
+    if (!real) throw new Error('persistence not installed');
+    internals.persistences.set(PROJECT_KEY, {
+      ...real,
+      _transact: (f) => real._transact(f),
+      storeUpdate: () => Promise.reject(new Error('simulated LevelDB write failure')),
+      destroy: () => real.destroy(),
+    });
+    const before = received.length;
     shared.doc.getMap('scratch').set('k', 1);
     elsewhere.doc.getMap('scratch').set('k', 1);
-    const unsaved = [`${USERNAME}:${SLUG}:elements`, `${USERNAME}:${SLUG}:doc-1`];
-    expect(await service.getUnsavedDocuments(USERNAME, SLUG)).toEqual(unsaved);
-    expect(await service.getUnsavedDocuments(USERNAME, 'other')).toEqual([]);
 
-    // The store can still lose what it takes now.
-    store.failing = false;
-    other.doc.getMap('scratch').set('k', 1);
-    expect(await service.getUnsavedDocuments(USERNAME, SLUG)).toEqual(unsaved);
+    expect(await service.getUnsavedDocuments(USERNAME, SLUG)).toEqual([
+      `${USERNAME}:${SLUG}:elements`,
+      `${USERNAME}:${SLUG}:doc-1`,
+    ]);
+    expect(await service.getUnsavedDocuments(USERNAME, 'other')).toEqual([]);
+    expect(received.length).toBeGreaterThan(before);
 
     await service.cleanup();
     await service.getDocument(documentId);
     expect(await service.getUnsavedDocuments(USERNAME, SLUG)).toEqual([]);
     await service.cleanup();
   }, 20000);
-
-  it('keeps broadcasting to peers while persistence is failing', async () => {
-    const service = new YjsService();
-    const documentId = `${USERNAME}:${SLUG}:elements/`;
-    const received: unknown[] = [];
-    const peer = { send: (m: unknown) => received.push(m), close: () => {} };
-    const shared = await service.handleConnection(peer, documentId);
-    const store = installFailingStore(service, PROJECT_KEY);
-    const before = received.length;
-
-    store.failing = true;
-    shared.doc.getMap('scratch').set('live', 1);
-    await settle(50);
-
-    // Persistence failed but the peer still got the update frame.
-    expect(failures(service).get(documentId)).toBe(1);
-    expect(received.length).toBeGreaterThan(before);
-    await service.cleanup();
-  }, 20000);
-
-  it('drops failure state when the project is torn down', async () => {
-    const service = new YjsService();
-    const documentId = `${USERNAME}:${SLUG}:elements/`;
-    const shared = await service.getDocument(documentId);
-    const store = installFailingStore(service, PROJECT_KEY);
-    store.failing = true;
-    shared.doc.getMap('scratch').set('k', 1);
-    await settle(50);
-    expect(failures(service).size).toBe(1);
-
-    await service.renameProject(USERNAME, SLUG, 'renamed');
-    expect(failures(service).size).toBe(0);
-    await service.cleanup();
-  });
 });
 
 describe('YjsService.destroyProject', () => {
@@ -763,25 +691,22 @@ describe('YjsService live-path LevelDB compaction', () => {
     expect(internalsOf(service).pendingSinceCompact.size).toBe(0);
   }, 20000);
 
-  it('defers compaction to the next batch after a failed flush and never blocks persistence', async () => {
-    const service = new YjsService();
+  it('tries one compaction per batch, and makes up for a failed one with the next change', async () => {
+    const service = new YjsService(DEFAULT_IDLE_CLEANUP_MS, 5);
     const documentId = `${USERNAME}:${SLUG}:elements/`;
     await service.getDocument(documentId);
-    let failFlushes = true;
-    const probe = installFlushProbe(service, PROJECT_KEY, { failFlushes: () => failFlushes });
+    const probe = installFlushProbe(service, PROJECT_KEY, { failFlushes: () => true });
 
-    // Cross the threshold while flushes are failing — persistence itself must
-    // keep succeeding (never blocks the write path).
     await applyUpdates(service, documentId, LEVELDB_COMPACT_THRESHOLD);
     await awaitWriteSettled(probe);
-    // Optimistic reset: exactly ONE attempt per threshold crossing, even
-    // though every update past the crossing still fires storeUpdates.
+    // Optimistic reset: exactly ONE attempt per threshold crossing.
     expect(probe.attemptedFlushes()).toBe(1);
 
-    // Stop failing; the next batch converges to one row.
-    failFlushes = false;
-    await applyUpdates(service, documentId, LEVELDB_COMPACT_THRESHOLD);
-    await awaitWriteSettled(probe);
+    // A failed compaction can have damaged the store, so it is opened again.
+    const { persistences, damagedStores } = internalsOf(service);
+    await until(() => persistences.get(PROJECT_KEY) !== probe.wrapped && damagedStores.size === 0);
+    const { doc } = await service.getDocument(documentId);
+    doc.getMap('scratch').set('next', true);
 
     await service.cleanup();
     expect(await countUpdateRows(documentId)).toBe(1);
@@ -809,6 +734,10 @@ describe('YjsService live-path LevelDB compaction', () => {
 });
 
 describe('YjsService.getDocumentRevisions', () => {
+  /** The number a token begins with, which counts the updates */
+  const clockOf = (revision: string | null | undefined): number =>
+    Number(revision?.split('.')[0] ?? Number.NaN);
+
   it('returns null for documents that were never persisted', async () => {
     const service = new YjsService();
     const entries = await service.getDocumentRevisions(USERNAME, SLUG, [
@@ -818,7 +747,7 @@ describe('YjsService.getDocumentRevisions', () => {
     await service.cleanup();
   });
 
-  it('returns a monotonic clock token per document', async () => {
+  it('returns a token per document that counts its updates', async () => {
     const service = new YjsService();
     const documentId = `${USERNAME}:${SLUG}:doc-1`;
     await applyUpdates(service, documentId, 3);
@@ -831,7 +760,7 @@ describe('YjsService.getDocumentRevisions', () => {
     const second = await service.getDocumentRevisions(USERNAME, SLUG, [documentId]);
 
     // The token must strictly advance with new local updates.
-    expect(Number(second[0].revision)).toBeGreaterThan(Number(first[0].revision));
+    expect(clockOf(second[0].revision)).toBeGreaterThan(clockOf(first[0].revision));
     await service.cleanup();
   }, 20000);
 
@@ -870,7 +799,42 @@ describe('YjsService.getDocumentRevisions', () => {
 
     expect(byId.get(a)).not.toBeNull();
     expect(byId.get(b)).not.toBeNull();
-    expect(Number(byId.get(a))).toBeGreaterThan(Number(byId.get(b)));
+    expect(clockOf(byId.get(a))).toBeGreaterThan(clockOf(byId.get(b)));
     await service.cleanup();
   }, 20000);
+
+  it('gives other text another token when a lost store counts from the start again', async () => {
+    const documentId = `${USERNAME}:${SLUG}:doc-lost`;
+    const revisionAfterWriting = async (text: string) => {
+      const service = new YjsService();
+      const { doc } = await service.getDocument(`${documentId}/`);
+      doc.getText('prosemirror').insert(0, text);
+      const [entry] = await service.getDocumentRevisions(USERNAME, SLUG, [documentId]);
+      await service.cleanup();
+      return entry.revision;
+    };
+
+    const before = await revisionAfterWriting('The first text');
+    await fs.rm(path.join(fileStorageService.getProjectPath(USERNAME, SLUG), '.yjs'), {
+      recursive: true,
+    });
+    const after = await revisionAfterWriting('The older text of another device');
+
+    expect(clockOf(after)).toBe(clockOf(before));
+    expect(after).not.toBe(before);
+  }, 20000);
+
+  it('says that it does not know when the store cannot be read', async () => {
+    const service = new YjsService();
+    const documentId = `${USERNAME}:${SLUG}:doc-1`;
+    await service.getDocument(documentId);
+    // y-leveldb logs what goes wrong in a transaction and resolves null.
+    internalsOf(service).persistences.get(PROJECT_KEY)!._transact = () =>
+      Promise.resolve(null as never);
+
+    const entries = await service.getDocumentRevisions(USERNAME, SLUG, [documentId]);
+
+    expect(entries).toEqual([{ documentId, revision: null, unknown: true }]);
+    await service.cleanup();
+  });
 });

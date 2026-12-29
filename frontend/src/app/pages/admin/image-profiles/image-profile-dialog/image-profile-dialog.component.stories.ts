@@ -12,6 +12,7 @@ import {
 import { type Meta, type StoryObj } from '@storybook/angular-vite';
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test';
 
+import { TEXT_TO_IMAGE_WORKFLOW } from '../../../../../testing/comfy-workflows';
 import { apiError } from '../../../../../testing/stories/story-api';
 import { storyApp } from '../../../../../testing/stories/story-app';
 import { dialogStory } from '../../../../../testing/stories/story-dialog';
@@ -36,6 +37,7 @@ const COVERS: AdminImageModelProfile = {
   modelId: 'fal-ai/flux-pro/v1.1',
   enabled: true,
   supportsImageInput: false,
+  supportsNegativePrompt: false,
   supportsCustomResolutions: true,
   usesAspectRatioOnly: false,
   supportedSizes: ['1024x1536', '1024x1024', '832x1248'],
@@ -172,6 +174,10 @@ const meta: Meta = {
       user: { isAdmin: true },
       api: {
         'GET /api/v1/ai/providers/falai/models': FAL_MODELS,
+        'POST /api/v1/admin/image-profiles/comfyui/inspect': {
+          choices: [],
+          unknownNodes: [],
+        },
         'GET /api/v1/ai/providers/falai/models/*/metadata': FAL_METADATA,
         'GET /api/v1/ai/providers/openai/image-models': () => openAi,
         'GET /api/v1/ai/providers/openrouter/image-models': apiError(
@@ -265,16 +271,20 @@ export const OpenWebUi: Story = {
   },
 };
 
-/** ComfyUI: a checkpoint, or a workflow of the administrator's own. */
+/** ComfyUI: a workflow, and the inputs Inkweld found in it. */
 export const ComfyUi: Story = {
   ...create,
   play: async () => {
     await chooseProvider('ComfyUI');
-    const workflow = await screen.findByTestId('profile-workflow-input');
-    await userEvent.click(workflow);
-    await userEvent.paste('{"nodes": [], "links": []}');
-    await userEvent.tab();
-    await expect(await screen.findByTestId('workflow-error')).toBeVisible();
+    await userEvent.upload(
+      await screen.findByTestId('workflow-file-input'),
+      new File([JSON.stringify(TEXT_TO_IMAGE_WORKFLOW)], 'workflow.json', {
+        type: 'application/json',
+      })
+    );
+    await expect(
+      await screen.findByTestId('workflow-node-count')
+    ).toBeVisible();
   },
 };
 

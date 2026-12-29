@@ -1,0 +1,19 @@
+@use '../../../themes/app-bar';
+
+:host {
+  display: none;
+}
+
+:host(.app-bar) {
+  @include app-bar.row;
+
+  background: var(--sys-error-container);
+
+  a {
+    flex-shrink: 0;
+    margin-left: 8px;
+
+    --mat-button-text-label-text-color: var(--sys-on-error-container);
+    --mat-button-text-state-layer-color: var(--sys-on-error-container);
+  }
+}

@@ -105,10 +105,21 @@
     justify-content: space-between;
     gap: 16px;
 
+    .toggle-text {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+    }
+
     .toggle-label {
       font-weight: 500;
       color: var(--sys-on-surface);
     }
+  }
+
+  .toggle-hint {
+    font-size: 0.75rem;
+    color: var(--sys-on-surface-variant);
   }
 
   .status-row {
@@ -150,7 +161,21 @@
       &.not-configured {
         color: var(--sys-on-surface-variant);
       }
+
+      &.problem {
+        align-items: flex-start;
+        color: var(--sys-error);
+      }
     }
+
+    // What is wrong takes several lines.
+    &.connection {
+      align-items: flex-start;
+    }
+  }
+
+  output {
+    display: block;
   }
 
   .edit-section {

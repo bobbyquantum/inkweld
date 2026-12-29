@@ -44,6 +44,15 @@ readers. Pure helpers live in `epub-utils.ts`. Rules that are easy to break:
 - Element references are written with an `inkweld-element:` sentinel href and
   rewritten to the target chapter file (or unlinked) in `resolveElementRefs`.
 
+## Images
+
+A photo carries what the camera wrote in it, such as where it was taken, and an
+AI image often its prompt. New ones are stored without the camera's notes, but
+older projects still have them. So every image that leaves the project goes
+through `publish-image.ts`: `imageForReaders` for a file of its own,
+`imageForEmbedding` or `dataUrlForEmbedding` for one inside a page (they also
+scale it down). Never write a blob from `LocalStorageService` as it is.
+
 ## Covers
 
 Every generator gets the cover from `BookCoverService`: a live cover drawn

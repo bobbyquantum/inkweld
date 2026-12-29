@@ -1,9 +1,10 @@
-import { effect, inject, Injectable, signal } from '@angular/core';
+import { DestroyRef, effect, inject, Injectable, signal } from '@angular/core';
 import { type Project } from '@inkweld/index';
 import { slugify } from '@utils/string-utils';
 
 import { SetupService } from '../core/setup.service';
 import { StorageContextService } from '../core/storage-context.service';
+import { slugTakenError } from '../project/project-service-error';
 import { LocalProjectElementsService } from './local-project-elements.service';
 import { ProjectSyncService } from './project-sync.service';
 
@@ -49,6 +50,17 @@ export class LocalProjectService {
       this.loadLocalProjects();
       this.loadMigratedProjects();
     });
+
+    // Another tab changed a list of this profile. Only the others are told.
+    const onStorage = ({ key }: StorageEvent): void => {
+      if (key === this.storageKey || key === this.migratedStorageKey) {
+        this.reloadProjects();
+      }
+    };
+    globalThis.addEventListener('storage', onStorage);
+    inject(DestroyRef).onDestroy(() =>
+      globalThis.removeEventListener('storage', onStorage)
+    );
   }
 
   /**
@@ -317,20 +329,17 @@ export class LocalProjectService {
     };
 
     try {
-      const projects = this.projects();
-
-      // Check for duplicate slug
-      if (
-        projects.some(
-          p => p.slug === project.slug && p.username === project.username
-        )
-      ) {
-        throw new Error('A project with this slug already exists');
-      }
-
-      const updatedProjects = [...projects, project];
-      this.projects.set(updatedProjects);
-      this.saveProjects(updatedProjects);
+      this.changeProjects(projects => {
+        // Check for duplicate slug
+        if (
+          projects.some(
+            p => p.slug === project.slug && p.username === project.username
+          )
+        ) {
+          throw slugTakenError();
+        }
+        return [...projects, project];
+      });
 
       return project;
     } finally {
@@ -349,39 +358,19 @@ export class LocalProjectService {
     this.isLoading.set(true);
 
     try {
-      let projects = this.projects();
-      let projectIndex = projects.findIndex(
-        p => p.username === username && p.slug === slug
-      );
-
-      if (projectIndex === -1) {
-        // Self-heal: the in-memory list can lag localStorage (another tab
-        // wrote to it, or it was loaded under a stale context prefix).
-        // Re-read once before declaring the project missing.
-        this.loadLocalProjects();
-        projects = this.projects();
-        projectIndex = projects.findIndex(
-          p => p.username === username && p.slug === slug
+      const isThisProject = (project: Project): boolean =>
+        project.username === username && project.slug === slug;
+      const projects = this.changeProjects(current => {
+        if (!current.some(isThisProject)) throw new Error('Project not found');
+        const updatedDate = new Date().toISOString();
+        return current.map(project =>
+          isThisProject(project)
+            ? { ...project, ...updates, updatedDate }
+            : project
         );
-      }
+      });
 
-      if (projectIndex === -1) {
-        throw new Error('Project not found');
-      }
-
-      const updatedProject: Project = {
-        ...projects[projectIndex],
-        ...updates,
-        updatedDate: new Date().toISOString(),
-      };
-
-      const updatedProjects = [...projects];
-      updatedProjects[projectIndex] = updatedProject;
-
-      this.projects.set(updatedProjects);
-      this.saveProjects(updatedProjects);
-
-      return updatedProject;
+      return projects.find(isThisProject)!;
     } finally {
       this.isLoading.set(false);
     }
@@ -405,22 +394,9 @@ export class LocalProjectService {
 
     try {
       const projectKey = `${username}/${slug}`;
-      let projects = this.projects();
-
-      if (!projects.some(p => p.username === username && p.slug === slug)) {
-        // Self-heal: same staleness as updateProject — re-read once so a
-        // stale in-memory list can't turn the delete into a silent no-op, or
-        // worse, persist the stale list over data written by another tab.
-        this.loadLocalProjects();
-        projects = this.projects();
-      }
-
-      const updatedProjects = projects.filter(
-        p => !(p.username === username && p.slug === slug)
+      this.changeProjects(projects =>
+        projects.filter(p => !(p.username === username && p.slug === slug))
       );
-
-      this.projects.set(updatedProjects);
-      this.saveProjects(updatedProjects);
 
       // Create a tombstone to prevent this project from being re-uploaded
       // from other offline devices (unless we're deleting due to an existing tombstone)
@@ -443,11 +419,6 @@ export class LocalProjectService {
    * Import projects from an export
    */
   importProjects(importedProjects: Project[]): void {
-    // Merge against a fresh read — merging into a stale in-memory list and
-    // saving the result would clobber projects written by another tab or
-    // under a previous context prefix.
-    this.loadLocalProjects();
-    const currentProjects = this.projects();
     const userProfile = this.setupService.getLocalUserProfile();
 
     if (!userProfile) {
@@ -463,41 +434,56 @@ export class LocalProjectService {
     }));
 
     // Merge with existing projects, avoiding duplicates
-    const mergedProjects = [...currentProjects];
-    for (const importedProject of updatedImports) {
-      const existingIndex = mergedProjects.findIndex(
-        p =>
-          p.slug === importedProject.slug &&
-          p.username === importedProject.username
-      );
+    this.changeProjects(projects => {
+      const mergedProjects = [...projects];
+      for (const importedProject of updatedImports) {
+        const existingIndex = mergedProjects.findIndex(
+          p =>
+            p.slug === importedProject.slug &&
+            p.username === importedProject.username
+        );
 
-      if (existingIndex >= 0) {
-        // Update existing project
-        mergedProjects[existingIndex] = importedProject;
-      } else {
-        // Add new project
-        mergedProjects.push(importedProject);
+        if (existingIndex >= 0) {
+          // Update existing project
+          mergedProjects[existingIndex] = importedProject;
+        } else {
+          // Add new project
+          mergedProjects.push(importedProject);
+        }
       }
-    }
-
-    this.projects.set(mergedProjects);
-    this.saveProjects(mergedProjects);
+      return mergedProjects;
+    });
   }
 
   private loadLocalProjects(): void {
-    const projects = this.getStoredProjects();
-    this.projects.set(projects);
+    this.projects.set(this.getStoredProjects() ?? []);
     this.initialized.set(true);
   }
 
-  private getStoredProjects(): Project[] {
+  /** The list as it is stored now, or null if it can't be read. */
+  private getStoredProjects(): Project[] | null {
     try {
       const stored = localStorage.getItem(this.storageKey);
       return stored ? (JSON.parse(stored) as Project[]) : [];
     } catch (error) {
       console.error('Failed to load local projects:', error);
-      return [];
+      return null;
     }
+  }
+
+  /**
+   * Change the list and save it. Always starts from what is stored: the copy
+   * of this tab may lack a project that another tab has made since, and saving
+   * it would take that project off the bookshelf for good. So nothing here may
+   * wait between reading and saving.
+   */
+  private changeProjects(
+    change: (projects: Project[]) => Project[]
+  ): Project[] {
+    const projects = change(this.getStoredProjects() ?? this.projects());
+    this.saveProjects(projects);
+    this.projects.set(projects);
+    return projects;
   }
 
   private saveProjects(projects: Project[]): void {

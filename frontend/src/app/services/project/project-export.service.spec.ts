@@ -236,6 +236,7 @@ describe('ProjectExportService', () => {
     documentService.getDocumentContent.mockResolvedValue(null);
     worldbuildingService.getWorldbuildingData.mockResolvedValue(null);
     worldbuildingService.getIdentityData.mockResolvedValue({});
+    worldbuildingService.isContentKnown.mockResolvedValue(true);
 
     // Mock DOM methods to capture the generated blob
     vi.spyOn(URL, 'createObjectURL').mockImplementation(
@@ -542,8 +543,11 @@ describe('ProjectExportService', () => {
       ).toMatchObject({ homePage: { id: 'mine' } });
     });
 
-    it('makes no archive of lists that could not be read or are of another project', async () => {
-      localElements.loadElements.mockResolvedValue(false);
+    it.each([
+      ['are of another project', () => Promise.resolve(false)],
+      ['could not be read', () => Promise.reject(new Error('Storage error'))],
+    ])('makes no archive of lists that %s', async (_what, load) => {
+      localElements.loadElements.mockImplementation(load);
 
       await expect(service.exportProject()).rejects.toMatchObject({
         type: ProjectArchiveErrorType.StorageError,
@@ -553,7 +557,7 @@ describe('ProjectExportService', () => {
     });
 
     it('should set error on failure', async () => {
-      localElements.loadElements.mockRejectedValue(new Error('Storage error'));
+      localStorage.listMedia.mockRejectedValue(new Error('Storage error'));
 
       await expect(service.exportProject()).rejects.toThrow();
 
@@ -957,8 +961,11 @@ describe('ProjectExportService', () => {
       expect(await fileExistsInZip('snapshots.json')).toBe(false);
     });
 
-    it('names an entry that Cloud Sync has not brought yet', async () => {
-      syncFactory.isCloudMode.mockReturnValue(true);
+    it.each([
+      ['Cloud Sync has not brought yet', true],
+      ['this browser cannot read', false],
+    ])('names an entry that %s', async (_what, isCloudMode) => {
+      syncFactory.isCloudMode.mockReturnValue(isCloudMode);
       worldbuildingService.openElementDocument.mockResolvedValue({
         ydoc: new Y.Doc(),
         provider: null,

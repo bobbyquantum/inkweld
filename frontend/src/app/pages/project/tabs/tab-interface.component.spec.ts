@@ -991,6 +991,92 @@ describe('TabInterfaceComponent', () => {
   // Route Parsing & Tab Creation (extracted methods)
   // ─────────────────────────────────────────────────────────────────────────
 
+  describe('the username in the address', () => {
+    const home: AppTab = {
+      id: 'home',
+      name: 'Home',
+      type: 'system',
+      systemType: 'home',
+    };
+
+    /** The project of a writer is open, at `url`. */
+    function open(username: string, url: string): void {
+      projectStateService.loadProject = vi.fn();
+      (projectStateService.project as any).set({
+        ...mockProject,
+        username,
+      });
+      (projectStateService.openTabs as any).set([home, ...mockTabs]);
+      (projectStateService.selectedTabIndex as any).set(1);
+      (router as any).url = url;
+      fixture.detectChanges();
+      vi.mocked(projectStateService.selectTab!).mockClear();
+    }
+
+    /** Back, or a link, has led to `url`. */
+    function arriveAt(url: string): void {
+      (router as any).url = url;
+      routerEvents.next(new NavigationEnd(2, url, url));
+    }
+
+    it.each([
+      ['Anna Lee', '/Anna%20Lee'],
+      ['müller', '/m%C3%BCller'],
+      ['小明', '/%E5%B0%8F%E6%98%8E'],
+    ])('keeps the project of %j open', (username, start) => {
+      open(username, `${start}/test-project/document/doc1`);
+
+      arriveAt(`${start}/test-project/settings`);
+
+      expect(projectStateService.loadProject).not.toHaveBeenCalled();
+      expect(projectStateService.openSystemTab).toHaveBeenCalledWith(
+        'settings'
+      );
+    });
+
+    it('selects the first tab of a project whose address is encoded', () => {
+      (component as any).initialSyncDone = false;
+      (projectStateService.isLoading as any).set(true);
+      open('Anna Lee', '/Anna%20Lee/test-project/activity');
+
+      (projectStateService.isLoading as any).set(false);
+      fixture.detectChanges();
+
+      expect(projectStateService.openSystemTab).toHaveBeenCalledWith(
+        'activity'
+      );
+    });
+
+    it('goes back to Home for a writer who is called like a page of the app', () => {
+      open('admin', '/admin/test-project/document/doc1');
+
+      arriveAt('/admin/test-project');
+
+      expect(projectStateService.selectTab).toHaveBeenCalledWith(0);
+    });
+
+    it('loads the project of another address, by its own name', () => {
+      open('testuser', '/testuser/test-project');
+
+      arriveAt('/Anna%20Lee/my-novel');
+
+      expect(projectStateService.loadProject).toHaveBeenCalledExactlyOnceWith(
+        'Anna Lee',
+        'my-novel'
+      );
+    });
+
+    it('loads nothing for a page of the app', () => {
+      open('testuser', '/testuser/test-project');
+
+      arriveAt('/admin/users');
+      arriveAt('/');
+
+      expect(projectStateService.loadProject).not.toHaveBeenCalled();
+      expect(projectStateService.selectTab).not.toHaveBeenCalled();
+    });
+  });
+
   describe('initial tab after a project loads', () => {
     const homeTab: AppTab = {
       id: 'home',

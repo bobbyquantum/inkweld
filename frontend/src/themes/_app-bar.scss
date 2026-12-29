@@ -1,0 +1,23 @@
+/// A row above the page, for what concerns the whole app. It has to be a child
+/// of `app-root` with the class `app-bar`: then the pages that are fixed to the
+/// window start below it, see `--app-bar-height` in theme.scss.
+@mixin row {
+  position: sticky;
+  top: 0;
+  z-index: 900;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  box-sizing: border-box;
+  padding: 0 16px;
+  height: 48px;
+  color: var(--sys-on-error-container);
+  font-size: 14px;
+  line-height: 1.2;
+  white-space: normal;
+
+  // The longest message takes three lines there.
+  @media (max-width: 599px) {
+    font-size: 13px;
+  }
+}

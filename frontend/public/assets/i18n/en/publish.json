@@ -264,6 +264,9 @@
     "savedLocallyTitle": "Saved on this device only",
     "uploadFailed": "The file was generated and saved on this device, but uploading it to the server failed ({{reason}}). It isn't published or shareable yet.",
     "retryUpload": "Retry upload",
+    "notKeptTitle": "Download this file now",
+    "notKept": "This browser couldn't save a copy, for example because the disk is full. Download the file before you close this window: it won't be under Previous versions.",
+    "notKeptAnywhere": "This browser couldn't save a copy, for example because the disk is full, and uploading the file to the server failed ({{reason}}). Download it before you close this window, or try the upload again.",
     "contentMissing": "This file's content is no longer on this device, so it can't be uploaded. Generate it again to share it.",
     "quotaRefused": "Your sync capacity is full, so this file was saved on this device only and can't be shared yet. Free up space and publish again to share it."
   }

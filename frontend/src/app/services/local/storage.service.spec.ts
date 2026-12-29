@@ -4,7 +4,12 @@ import { provideZonelessChangeDetection } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import {
+  closeLikeSystem,
+  refuseWrites,
+} from '../../../testing/document-database';
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
+import { isStorageFull } from '../../utils/storage-full';
 import { StorageService } from './storage.service';
 
 // Polyfill structuredClone for test environment
@@ -63,6 +68,7 @@ describe('StorageService', () => {
     let db: IDBDatabase;
     const STORE_NAME = 'testStore';
     const TEST_KEY = 'testKey';
+    const KEYED = 'keyedStore';
     const TEST_VALUE = { data: 'test' };
 
     beforeEach(async () => {
@@ -71,6 +77,7 @@ describe('StorageService', () => {
         version: 1,
         stores: {
           [STORE_NAME]: null,
+          [KEYED]: 'id',
         },
       });
     });
@@ -81,28 +88,33 @@ describe('StorageService', () => {
       expect(result).toEqual(TEST_VALUE);
     });
 
-    it('should fail when the browser takes the write back', async () => {
-      // As with a full storage: the request succeeds, the commit doesn't.
-      const put = IDBObjectStore.prototype.put;
-      const spy = vi
-        .spyOn(IDBObjectStore.prototype, 'put')
-        .mockImplementation(function (
-          this: IDBObjectStore,
-          ...args: Parameters<IDBObjectStore['put']>
-        ) {
-          const request = put.apply(this, args);
-          request.addEventListener('success', () => this.transaction.abort());
-          return request;
-        });
+    it.each([
+      ['put', () => service.put(db, STORE_NAME, 'new', TEST_KEY)],
+      ['update', () => service.update(db, KEYED, 'a', () => ({ id: 'a' }))],
+      ['delete', () => service.delete(db, STORE_NAME, TEST_KEY)],
+      ['clear', () => service.clear(db, STORE_NAME)],
+    ])('should fail when a full disk undoes a %s', async (_, write) => {
+      await service.put(db, STORE_NAME, 'old', TEST_KEY);
+      const full = refuseWrites();
 
-      try {
-        await expect(
-          service.put(db, STORE_NAME, TEST_VALUE, TEST_KEY)
-        ).rejects.toThrow();
-      } finally {
-        spy.mockRestore();
-      }
-      expect(await service.get(db, STORE_NAME, TEST_KEY)).toBeUndefined();
+      const error: unknown = await write().catch((reason: unknown) => reason);
+
+      full.mockRestore();
+      expect(isStorageFull(error)).toBe(true);
+      expect(await service.getAll(db, STORE_NAME)).toEqual(['old']);
+      expect(await service.getAll(db, KEYED)).toEqual([]);
+    });
+
+    it('should change a value on what is stored', async () => {
+      const count = (stored?: { id: string; n: number }) => ({
+        id: 'a',
+        n: (stored?.n ?? 0) + 1,
+      });
+      await Promise.all([
+        service.update(db, KEYED, 'a', count),
+        service.update(db, KEYED, 'a', count),
+      ]);
+      expect(await service.get(db, KEYED, 'a')).toEqual({ id: 'a', n: 2 });
     });
 
     it('should delete data', async () => {
@@ -131,6 +143,14 @@ describe('StorageService', () => {
       expect(results.map(r => r.data).sort()).toEqual(['one', 'three', 'two']);
     });
 
+    it('should get the values in a range of keys', async () => {
+      await service.put(db, STORE_NAME, 'one', 'a:1');
+      await service.put(db, STORE_NAME, 'two', 'b:1');
+
+      const range = IDBKeyRange.bound('a:', 'a:\uffff');
+      expect(await service.getAll(db, STORE_NAME, range)).toEqual(['one']);
+    });
+
     it('should return empty array when store has no values', async () => {
       const results = await service.getAll(db, STORE_NAME);
       expect(results).toEqual([]);
@@ -154,6 +174,51 @@ describe('StorageService', () => {
           stores: { testStore: null },
         })
       ).rejects.toThrow('IndexedDB is not available in this environment');
+    });
+  });
+
+  describe('a browser that fails for a moment', () => {
+    const config = {
+      dbName: TEST_DB,
+      version: 1,
+      stores: { testStore: null },
+    };
+
+    it('opens a database again that the system has closed', async () => {
+      const closed = await service.initializeDatabase(config);
+      await service.put(closed, 'testStore', 'text', 'key');
+      closeLikeSystem(closed);
+
+      const db = await service.initializeDatabase(config);
+
+      expect(await service.get(db, 'testStore', 'key')).toBe('text');
+      expect(await service.initializeDatabase(config)).toBe(db);
+    });
+
+    it('keeps the newer connection when an older one closes late', async () => {
+      const older = await service.initializeDatabase(config);
+      service.closeDatabase(TEST_DB);
+      const newer = await service.initializeDatabase(config);
+
+      closeLikeSystem(older);
+
+      expect(await service.initializeDatabase(config)).toBe(newer);
+    });
+
+    it('tries again after it could not open a database', async () => {
+      const reason = new DOMException('Internal error', 'UnknownError');
+      vi.spyOn(indexedDB, 'open').mockImplementationOnce(() => {
+        const request = { error: reason } as IDBOpenDBRequest;
+        queueMicrotask(() => request.onerror!(new Event('error')));
+        return request;
+      });
+
+      await expect(service.initializeDatabase(config)).rejects.toMatchObject({
+        name: 'StorageError',
+        message: 'Failed to open database: Internal error',
+        cause: reason,
+      });
+      await expect(service.initializeDatabase(config)).resolves.toBeDefined();
     });
   });
 

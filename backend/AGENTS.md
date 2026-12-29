@@ -61,7 +61,14 @@ LevelDB per project for Yjs documents (Durable Objects on Workers). The root
   handle up and storing a new one: a client opens many documents at once, and
   a second handle can't take the LevelDB lock, so y-leveldb drops every write
   through it with only a console warning. Close handles with
-  `releasePersistence()`, which waits for the lock before a reopen.
+  `releasePersistence()`, which waits for the lock before a reopen. A store
+  that can't be opened (another server on the same folder, a full disk) rejects
+  there with LevelDB's reason in the log and isn't kept: the next load tries
+  again.
+  After a write that failed, as on a full disk, a store loses what it takes next
+  as soon as it is opened again. So `noteFailedWrite()` stops writing to it,
+  the project's documents stay in memory, and `renewStore()` opens it again and
+  writes each of them whole once the disk has room.
 - **MCP canvas tools** (`mcp/tools/canvas.tools.ts`) only do the storage; what
   they accept and return is in `@inkweld/canvas`, shared with WebMCP. An edit
   must also mirror the canvas onto its element's `canvasConfig` metadata, which
@@ -104,6 +111,11 @@ LevelDB per project for Yjs documents (Durable Objects on Workers). The root
   `createProjectFile` only stores a file that isn't there; checking first is not
   enough. A tool's links for its caller use `ctx.requestOrigin`, not BASE_URL,
   which can be out of date. Details: `docs/site/docs/developer/mcp-oauth.md`.
+- **Files on disk** (`services/file-storage.service.ts`) go through
+  `writeWhole`: into a dot file beside their place, then renamed. Written
+  straight to its name, a file is empty or cut off when the disk is full, and
+  devices take that for a newer version of their own whole picture. When one
+  file replaces another, delete the old one last.
 - **Serializing a document to XML**: use `yjsFragmentToXml` / `yjsNodeToXml`
   (`utils/xml-utils.ts`), never `Y.XmlFragment.toString()`. Yjs writes mark
   attributes unescaped, so a comment preview with a `"` and a `<` breaks the
@@ -353,13 +365,18 @@ Docs: `docs/site/docs/developer/mcp-oauth.md`.
   (SITE_URL is the frontend on split deployments). `share` is a reserved
   username. Details: `frontend/src/app/services/publish/AGENTS.md`.
 - **Sync manifest** (`GET /projects/:u/:s/docs/sync-manifest`,
-  `services/document-revision.service.ts`) returns an opaque revision token per
-  document. On Bun it is the document's LevelDB update clock
+  `services/document-revision.service.ts`) returns an opaque revision token for
+  every document of a project (`listProjectDocuments`: the tree, chapters and
+  worldbuilding entries, the Trash included). The app takes what isn't listed
+  for lost and sends it again, so list a new kind of document there too. On Bun
+  the token is the clock and a hash of the document's newest update
   (`yjsService.getDocumentRevisions`), read under **both** `<id>/` (how
-  WebSocket-edited docs are stored) and `<id>` (MCP/backend writers) — a single
-  clock when one exists, `slash/bare` when both do. Workers tokens come from
-  the Durable Object (`src/durable-objects/AGENTS.md`). `revision: null` means
-  "never persisted"; `unknown: true` means "could not read, sync it".
+  WebSocket-edited docs are stored) and `<id>` (MCP/backend writers), joined
+  with `/` when both exist. **The clock alone is no token**: a store that was
+  lost or replaced by a backup counts on from where it is, and a device then
+  takes other text for its own. Workers tokens come from the Durable Object
+  (`src/durable-objects/AGENTS.md`). `revision: null` means "never persisted";
+  `unknown: true` means "could not read, sync it".
 - **Mirrored lists**: `src/utils/schema-hash.ts` must stay byte-equivalent to
   `frontend/src/app/utils/schema-hash.ts` (both specs assert the same golden
   hash), `BACKGROUND_PRESET_IDS` in `services/appearance.service.ts` must

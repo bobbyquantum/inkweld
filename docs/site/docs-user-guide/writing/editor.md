@@ -48,6 +48,7 @@ Your work saves automatically:
   - **Syncing…**: A save is in progress
   - **Offline - changes saved locally**: Your edits are stored on this device and will sync when you reconnect
   - **Unable to connect to server**: The server could not be reached; your edits are still kept on this device
+- If the browser can't store your changes, for example because the disk is full, a [red bar at the top](../organizing/local-first-design#when-the-browser-doesnt-save) says so
 
 ## The Toolbar
 
@@ -120,6 +121,10 @@ If you have read-only access to the project, the toolbar shows only these docume
 ## Images
 
 Click **Insert image** to upload a JPEG or PNG, pick an image from your [media library](../media/library) or, if AI is available, generate one. An uploaded image can be cropped before you click **Insert**. You can also paste or drop an image straight into the text. Images added any of these ways are kept in the media library.
+
+The window shows how large the image will be. One that is wider than 2048 pixels, as most phone photos are, is made smaller, which is still sharp on a printed page and keeps your books and backups small. Tick **Keep the full size** if you need every pixel. An image from the library that you don't crop is never changed.
+
+A photo also carries notes from the camera, such as where and when it was taken. Images are saved without them, however you add them. See [Notes in photos](../media/library#notes-in-photos).
 
 To resize an image, click it and drag one of the corner handles.
 

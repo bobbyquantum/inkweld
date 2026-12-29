@@ -32,6 +32,7 @@ import { type Mock, vi } from 'vitest';
 import * as Y from 'yjs';
 
 import { closedDialog } from '../../../../../testing/closed-dialog';
+import { photoBytes, photoFile } from '../../../../../testing/photo';
 import { translocoTestProvider } from '../../../../../testing/transloco-test-provider';
 import { DocumentSyncState } from '../../../../models/document-sync-state';
 import { FileSizePipe } from '../../../../pipes/file-size.pipe';
@@ -754,6 +755,36 @@ describe('MediaTabComponent', () => {
       );
     });
 
+    it.each([
+      ['offers a cross on each tag to writers', true, 2],
+      ['offers no cross to somebody who can only read', false, 0],
+    ])('%s', async (_, canWrite, crosses) => {
+      const project = TestBed.inject(ProjectStateService);
+      vi.spyOn(project, 'canWrite').mockReturnValue(canWrite);
+      vi.mocked(mediaTagService.getElementsForMedia!).mockImplementation(id =>
+        id === 'img-abc123' ? ['el-1'] : []
+      );
+      vi.mocked(mediaProjectTagService.getTagsForMedia!).mockImplementation(
+        id => (id === 'img-abc123' ? ['tag-1'] : [])
+      );
+      vi.spyOn(TestBed.inject(TagService), 'allTags').mockReturnValue([
+        { id: 'tag-1', name: 'Mood board', icon: 'mood', color: '#123456' },
+      ]);
+
+      fixture.detectChanges();
+      await component.loadMedia();
+      fixture.detectChanges();
+
+      const root = fixture.nativeElement as HTMLElement;
+      expect(root.querySelectorAll('mat-chip')).toHaveLength(2);
+      expect(root.querySelectorAll('[matChipRemove]')).toHaveLength(crosses);
+
+      component.removeMediaProjectTag('img-abc123', 'tag-1');
+      expect(mediaProjectTagService.removeTag).toHaveBeenCalledTimes(
+        crosses / 2
+      );
+    });
+
     it('should remove a media project tag', () => {
       component.removeMediaProjectTag('media-1', 'tag-1');
       expect(mediaProjectTagService.removeTag).toHaveBeenCalledWith(
@@ -874,6 +905,31 @@ describe('MediaTabComponent', () => {
 
       expect(open).toHaveBeenCalledTimes(1);
       expect(open.mock.calls[0][0]).toBe(FileUploadComponent);
+    });
+
+    const upload = async (file: File): Promise<Blob> => {
+      mockAiStatus('hidden');
+      vi.spyOn(TestBed.inject(MatDialog), 'open').mockReturnValue({
+        afterClosed: () => of(file),
+      } as never);
+      await component.openAddMedia();
+      const { saveMedia } = TestBed.inject(LocalStorageService);
+      return vi.mocked(saveMedia).mock.calls[0][2];
+    };
+
+    it('should store a photo without what the camera wrote in it', async () => {
+      const photo = photoFile('IMG_1.JPG', { orientation: 1, after: 'film' });
+
+      const stored = await upload(photo);
+      expect([...new Uint8Array(await stored.arrayBuffer())]).toEqual(
+        photoBytes()
+      );
+    });
+
+    it('should store any other file as it is', async () => {
+      const film = new File(['film'], 'harbour.mp4', { type: 'video/mp4' });
+
+      expect(await upload(film)).toBe(film);
     });
 
     it('should offer the upload/generate chooser when AI generation is available', async () => {

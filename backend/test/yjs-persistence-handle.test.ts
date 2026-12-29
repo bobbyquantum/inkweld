@@ -14,6 +14,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import * as fs from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import * as path from 'node:path';
+import { Level } from 'level';
 
 import { config } from '../src/config/env';
 import { fileStorageService } from '../src/services/file-storage.service';
@@ -127,5 +128,50 @@ describe('YjsService LevelDB errors', () => {
     persistence.getYDoc = async () => null;
 
     await expect(service.getDocument(docId('second'))).rejects.toThrow('LevelDB read failed');
+  });
+
+  it('opens the store anew after a load that failed when nobody else uses it', async () => {
+    const first = await service.getDocument(docId('first'));
+    first.doc.getText('prosemirror').insert(0, 'text first');
+    await service.cleanup();
+    const { persistences, getPersistenceForProject } = service as unknown as {
+      persistences: Map<string, { getYDoc: () => Promise<unknown> }>;
+      getPersistenceForProject: (
+        username: string,
+        slug: string
+      ) => Promise<{ getYDoc: () => Promise<unknown> }>;
+    };
+    const persistence = await getPersistenceForProject.call(service, USERNAME, SLUG);
+    persistence.getYDoc = async () => null;
+
+    await expect(service.getDocument(docId('first'))).rejects.toThrow('LevelDB read failed');
+    expect(persistences.size).toBe(0);
+    const again = await service.getDocument(docId('first'));
+    expect(again.doc.getText('prosemirror').toString()).toBe('text first');
+  });
+
+  it('says why a store can not be opened, and opens it as soon as it can be', async () => {
+    const first = await service.getDocument(docId('first'));
+    first.doc.getText('prosemirror').insert(0, 'text first');
+    await service.cleanup();
+    // As a second server on the same folder, or a backup program
+    const dbPath = path.join(tempRoot, USERNAME, SLUG, '.yjs');
+    const holder = new Level(dbPath);
+    await holder.open();
+
+    const loads = await Promise.allSettled([
+      service.getDocument(docId('first')),
+      service.getDocument(docId('second')),
+      service.getDocumentRevisions(USERNAME, SLUG, [docId('first')]),
+    ]);
+    for (const load of loads) {
+      const { reason } = load as PromiseRejectedResult;
+      expect(reason.message).toBe(`The store of ${USERNAME}:${SLUG} could not be opened`);
+      expect(String(reason.cause)).toContain(`${dbPath}/LOCK`);
+    }
+
+    await holder.close();
+    const again = await service.getDocument(docId('first'));
+    expect(again.doc.getText('prosemirror').toString()).toBe('text first');
   });
 });

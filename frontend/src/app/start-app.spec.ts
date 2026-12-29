@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AppComponent } from './app.component';
+import { StorageBlockedComponent } from './components/storage-blocked/storage-blocked.component';
 import { PROTOCOL_MARKER_KEY } from './services/core/protocol-marker';
 import { LAST_SAVES_MS, startApp } from './start-app';
 
@@ -11,6 +12,7 @@ const mocks = {
 
 describe('startApp', () => {
   const setInput = vi.fn();
+  const bootstrap = vi.fn(() => ({ setInput }));
   const app = {
     injector: { get: () => ({ getTranslation: () => ({ title: 'x' }) }) },
     destroy: vi.fn(),
@@ -20,17 +22,32 @@ describe('startApp', () => {
     vi.clearAllMocks();
     localStorage.removeItem(PROTOCOL_MARKER_KEY);
     mocks.bootstrapApplication.mockResolvedValue(app);
-    mocks.createApplication.mockResolvedValue({
-      bootstrap: () => ({ setInput }),
-    });
+    mocks.createApplication.mockResolvedValue({ bootstrap });
   });
 
   afterEach(() => {
     vi.useRealTimers();
     localStorage.removeItem(PROTOCOL_MARKER_KEY);
-    for (const host of document.querySelectorAll('app-outdated-window')) {
+    for (const host of document.querySelectorAll(
+      'app-outdated-window, app-storage-blocked'
+    )) {
       host.remove();
     }
+  });
+
+  it('starts nothing but a notice when the browser blocks its storage', async () => {
+    const storage = vi
+      .spyOn(globalThis, 'localStorage', 'get')
+      .mockImplementation(() => {
+        throw new DOMException('Access is denied', 'SecurityError');
+      });
+    await startApp(mocks);
+    storage.mockRestore();
+    expect(mocks.bootstrapApplication).not.toHaveBeenCalled();
+    expect(bootstrap).toHaveBeenCalledWith(
+      StorageBlockedComponent,
+      document.querySelector('app-storage-blocked')
+    );
   });
 
   it('starts nothing but the notice when a newer build has run', async () => {

@@ -6,6 +6,7 @@ import { CoverSourceService } from '@services/project/cover-source.service';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createCoverSourceMock } from '../../../testing/cover-source.mock';
+import { photoDataUrl, photoFile } from '../../../testing/photo';
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
 import {
   BackmatterType,
@@ -1684,20 +1685,24 @@ describe('HtmlGeneratorService', () => {
           }
         }
       );
-      vi.stubGlobal(
-        'fetch',
-        vi.fn().mockResolvedValue({
-          blob: () =>
-            Promise.resolve(
-              new Blob([new Uint8Array(600 * 1024)], { type: 'image/png' })
-            ),
-        })
-      );
       const dataUrl = 'data:image/png;base64,' + 'A'.repeat(800 * 1024);
 
       const href = await service.resolveImageHref(dataUrl);
 
       expect(href).toBe('data:image/jpeg;base64,anBn');
+    });
+
+    it('leaves out what a camera wrote in a photo', async () => {
+      const photo = { orientation: 1, after: 'film' };
+      localStorageMock.getMedia.mockResolvedValue(
+        photoFile('IMG_1.JPG', photo)
+      );
+      const sources = ['media:img-1', photoDataUrl(photo)];
+
+      const text = await render(
+        sources.map(src => ({ type: 'image', attrs: { src } }))
+      );
+      expect(text.split(`src="${photoDataUrl()}"`)).toHaveLength(3);
     });
 
     it('passes a small data URL image through unchanged', async () => {

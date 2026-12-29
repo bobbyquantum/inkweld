@@ -113,6 +113,21 @@ test.describe('Prose and canvas tabs', () => {
       await expect(prose(page)).toContainText(SECOND_TEXT);
     });
 
+    await test.step('another window shows what is being written', async () => {
+      const other = await page.context().newPage();
+      await other.goto(page.url());
+      await other.getByTestId(`nav-${proseKey}`).click();
+      await expect(prose(other)).toHaveText(SECOND_TEXT);
+
+      await page.keyboard.type(' Or');
+      await expect(prose(other)).toHaveText(`${SECOND_TEXT} Or`);
+      await prose(other).click();
+      await other.keyboard.press('End');
+      for (let i = 0; i < 3; i++) await other.keyboard.press('Backspace');
+      await expect(prose(page)).toHaveText(SECOND_TEXT);
+      await other.close();
+    });
+
     await test.step('both are there after a reload', async () => {
       // Each key pressed is stored on its own, and a reload drops the rest.
       const [, username, slug, , elementId] = new URL(

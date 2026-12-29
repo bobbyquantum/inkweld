@@ -5,6 +5,7 @@ import * as awarenessProtocol from 'y-protocols/awareness';
 import * as encoding from 'lib0/encoding';
 import * as decoding from 'lib0/decoding';
 import { fileStorageService } from './file-storage.service';
+import { createHash } from 'node:crypto';
 import * as path from 'node:path';
 import { type Element, type ElementType } from '../types/element.types';
 import { logger } from './logger.service';
@@ -58,26 +59,36 @@ interface LeveldbPersistence {
   destroy(): Promise<void>;
   /**
    * Run `f` inside y-leveldb's serialized transaction, handing it the raw
-   * LevelDB handle. Used to read a document's update clock without loading the
-   * whole document (see {@link YjsService.getDocumentRevision}).
+   * LevelDB handle. Used to read a document's newest update without loading
+   * the whole document (see {@link YjsService.getDocumentRevisions}).
    */
   _transact<T>(f: (db: unknown) => Promise<T>): Promise<T>;
 }
 
-/**
- * Read a document's latest update clock straight from LevelDB. Exported by
- * `y-leveldb` as `getCurrentUpdateClock`; a reverse scan with `limit: 1`, so it
- * is O(1) and never loads the document's update history.
- */
-type GetCurrentUpdateClock = (db: unknown, docName: string) => Promise<number>;
+/** A stored update. Its key is `['v1', docName, 'update', clock]`. */
+interface StoredUpdate {
+  key: [string, string, string, number];
+  value: Uint8Array;
+}
 
 /**
- * Lazily-loaded pieces of `y-leveldb`. Kept as a pair so the clock reader
- * travels with the constructor through the same deferred import.
+ * Read a document's stored updates straight from LevelDB. Asked for the newest
+ * one only: a reverse scan with `limit: 1`, so it is O(1) and never loads the
+ * document's update history.
+ */
+type GetLevelUpdatesEntries = (
+  db: unknown,
+  docName: string,
+  opts: { reverse: true; limit: 1 }
+) => Promise<StoredUpdate[]>;
+
+/**
+ * Lazily-loaded pieces of `y-leveldb`. Kept as a pair so the reader travels
+ * with the constructor through the same deferred import.
  */
 interface LeveldbModule {
   LeveldbPersistence: new (location: string) => LeveldbPersistence;
-  getCurrentUpdateClock: GetCurrentUpdateClock;
+  getLevelUpdatesEntries: GetLevelUpdatesEntries;
 }
 
 /**
@@ -99,27 +110,14 @@ function stripTrailingSlashes(documentId: string): string {
 }
 
 /**
- * Build a manifest entry from the update clocks read under a document's
- * `<id>/` and `<id>` names. Each clock is `-1` (never persisted), `null`
- * (read failed) or the latest clock.
+ * The revision token of a stored document: the clock of its newest update and
+ * a hash of that update. The clock alone can come back: a store that was lost,
+ * or replaced by an older backup, counts on from where it is, and then other
+ * text gets the number that a device has noted for its own.
  */
-function revisionEntryFromClocks(
-  documentId: string,
-  slashClock: number | null,
-  bareClock: number | null
-): DocumentRevisionEntry {
-  // A failed read is "couldn't tell, so sync it" — never "nothing to pull".
-  if (slashClock === null || bareClock === null) {
-    return { documentId, revision: null, unknown: true };
-  }
-  // Never persisted under either name: nothing to pull.
-  if (slashClock === -1 && bareClock === -1) return { documentId, revision: null };
-  // Clocks under different names are independent counters, so a max could
-  // hide an update to the lower one; combine them instead when both exist,
-  // and keep the plain clock when only one does.
-  if (bareClock === -1) return { documentId, revision: String(slashClock) };
-  if (slashClock === -1) return { documentId, revision: String(bareClock) };
-  return { documentId, revision: `${slashClock}/${bareClock}` };
+function revisionOf({ key, value }: StoredUpdate): string {
+  const hash = createHash('sha256').update(value).digest('base64url').slice(0, 11);
+  return `${key[3]}.${hash}`;
 }
 
 function loadLeveldbModule(): Promise<LeveldbModule> {
@@ -142,6 +140,15 @@ const messageAwareness = 1;
  * module into the Bun bundle (see `loadLeveldbPersistence`).
  */
 export const LEVELDB_COMPACT_THRESHOLD = 50;
+
+/** How long after a failed write a project's store is renewed first (see {@link StoreDamage}). */
+export const DEFAULT_RENEWAL_PAUSE_MS = 1000;
+
+/** The longest pause between two tries to renew a store. */
+const MAX_RENEWAL_PAUSE_MS = 30_000;
+
+/** What opening a store can write: LevelDB makes a table of its log, which holds up to 4 MB. */
+const LEVELDB_LOG_BYTES = 4 * 1024 * 1024;
 
 /** Convert a non-null value to a string without producing '[object Object]'. */
 export function coerceToString(value: NonNullable<unknown>): string {
@@ -191,11 +198,33 @@ interface WSSharedDoc {
   elementSnapshot?: ElementsSnapshot;
 }
 
+/**
+ * A project whose LevelDB store refused a write. A write that breaks off
+ * half-way, as on a full disk, leaves a broken record in the store's log, and
+ * the next time the store is opened, what was written behind that record is
+ * gone, whichever document it belongs to. So the store takes nothing more
+ * until it is renewed (`YjsService.renewStore`), however good later writes
+ * would look, and the project's documents stay in memory until then.
+ */
+interface StoreDamage {
+  /** Changes stay in memory for now: every document is written whole later. */
+  isWaiting: boolean;
+  /** Tries to renew the store so far. The pause before the next one grows with them. */
+  tries: number;
+  /** Starts the next try. */
+  timer?: ReturnType<typeof setTimeout>;
+  /** The try that is running. */
+  renewal?: Promise<void>;
+}
+
 /** How long an idle document (no sockets) stays in memory before eviction. */
 export const DEFAULT_IDLE_CLEANUP_MS = 60_000;
 
 export class YjsService {
-  constructor(private readonly idleCleanupMs: number = DEFAULT_IDLE_CLEANUP_MS) {}
+  constructor(
+    private readonly idleCleanupMs: number = DEFAULT_IDLE_CLEANUP_MS,
+    private readonly renewalPauseMs: number = DEFAULT_RENEWAL_PAUSE_MS
+  ) {}
 
   private readonly docs = new Map<string, WSSharedDoc>();
   /**
@@ -217,19 +246,16 @@ export class YjsService {
   private readonly pendingLoads = new Map<string, Promise<WSSharedDoc>>();
   // Map by project key (username:projectSlug) instead of documentId
   private readonly persistences = new Map<string, LeveldbPersistence>();
+  /** The opening of each store this service made. Who asks for a store waits for it. */
+  private readonly openings = new WeakMap<LeveldbPersistence, Promise<void>>();
   /**
    * Handles taken out of `persistences` that are still closing, by project
    * key. Each settles once the LevelDB lock is released; a new handle for the
    * same project waits for it (see `getPersistenceForProject`).
    */
   private readonly closingPersistences = new Map<string, Promise<void>>();
-  private readonly persistFailures = new Map<string, number>();
-  /**
-   * Projects (`username:projectSlug`) with a failed write since their LevelDB
-   * was opened. It can lose what is written after that as well, so a later
-   * good write doesn't end this: only opening the store again does.
-   */
-  private readonly damagedStores = new Set<string>();
+  /** Projects (`username:projectSlug`) with a failed write since their store was opened. */
+  private readonly damagedStores = new Map<string, StoreDamage>();
   /**
    * Per-document count of incremental updates persisted since the last
    * LevelDB compaction. When a document reaches `LEVELDB_COMPACT_THRESHOLD`
@@ -249,6 +275,20 @@ export class YjsService {
   private projectKeyOf(documentId: string): string | null {
     const parsed = parseDocumentId(documentId);
     return parsed ? documentProjectKey(parsed) : null;
+  }
+
+  /** The project's documents that are in memory. */
+  private documentsOf(projectKey: string): WSSharedDoc[] {
+    return Array.from(this.docs.values()).filter(
+      (doc) => this.projectKeyOf(doc.name) === projectKey
+    );
+  }
+
+  /** The loads of the project's documents that are under way. */
+  private loadsOf(projectKey: string): Promise<WSSharedDoc>[] {
+    return Array.from(this.pendingLoads)
+      .filter(([documentId]) => this.projectKeyOf(documentId) === projectKey)
+      .map(([, load]) => load);
   }
 
   /**
@@ -277,12 +317,18 @@ export class YjsService {
     const inFlight = this.pendingLoads.get(documentId);
     if (inFlight) return inFlight;
 
-    const load = this.createDocument(documentId);
+    const load = this.createDocument(documentId).finally(() => {
+      this.pendingLoads.delete(documentId);
+    });
     this.pendingLoads.set(documentId, load);
     try {
       return await load;
-    } finally {
-      this.pendingLoads.delete(documentId);
+    } catch (error) {
+      // No idle document will ever close the store for a load that failed, and
+      // the next load does better with one that is opened anew.
+      const projectKey = this.projectKeyOf(documentId);
+      if (projectKey) await this.closePersistenceIfUnused(projectKey);
+      throw error;
     }
   }
 
@@ -298,9 +344,8 @@ export class YjsService {
     this.cancelIdleCleanup(doc.name);
     const timer = setTimeout(() => {
       this.idleTimers.delete(doc.name);
-      if (this.docs.get(doc.name) !== doc || doc.conns.size > 0) return;
       // Nothing awaits a timer, so a rejection here would go unhandled.
-      void this.evictIdleDocument(doc).catch((error: unknown) => {
+      void this.evictStoredDocument(doc).catch((error: unknown) => {
         yjsLog.error(`Failed to evict idle document ${doc.name}`, error);
       });
     }, this.idleCleanupMs);
@@ -315,6 +360,23 @@ export class YjsService {
     }
   }
 
+  /**
+   * Evict an idle doc unless it may hold what the project's store does not:
+   * then the copy in memory is the only one the server has.
+   */
+  private async evictStoredDocument(doc: WSSharedDoc): Promise<void> {
+    const isIdle = () => this.docs.get(doc.name) === doc && doc.conns.size === 0;
+    const projectKey = this.projectKeyOf(doc.name);
+    if (!isIdle() || !projectKey) return;
+    await this.earlierWritesDone(projectKey);
+    if (!isIdle()) return;
+    if (this.damagedStores.has(projectKey)) {
+      this.scheduleIdleCleanup(doc);
+      return;
+    }
+    await this.evictIdleDocument(doc);
+  }
+
   /** Destroy an idle doc and, if it was the project's last one, close the LevelDB handle. */
   private async evictIdleDocument(doc: WSSharedDoc): Promise<void> {
     if (doc.awarenessChangeListener) {
@@ -324,7 +386,6 @@ export class YjsService {
     doc.awareness.destroy();
     doc.doc.destroy();
     this.docs.delete(doc.name);
-    this.persistFailures.delete(doc.name);
     this.pendingSinceCompact.delete(doc.name);
     yjsLog.debug(`Document ${doc.name} cleaned up after inactivity`);
 
@@ -442,7 +503,7 @@ export class YjsService {
       // Broadcast runs first (synchronous, always safe — the update is already
       // applied to the in-memory Y.Doc) so live collaboration continues even
       // during a LevelDB outage.
-      ydoc.on('update', async (update: Uint8Array, origin: unknown) => {
+      ydoc.on('update', (update: Uint8Array, origin: unknown) => {
         const sharedDoc = this.docs.get(documentId);
         if (sharedDoc && sharedDoc.conns.size > 0) {
           const encoder = encoding.createEncoder();
@@ -451,59 +512,180 @@ export class YjsService {
           const message = encoding.toUint8Array(encoder);
           this.broadcastMessage(sharedDoc, message, origin);
         }
-
-        try {
-          const currentPersistence = this.persistences.get(projectKey);
-          if (currentPersistence) {
-            await writePersisted(currentPersistence, documentId, update);
-            const prevFailures = this.persistFailures.get(documentId);
-            if (prevFailures) {
-              yjsLog.info(
-                `LevelDB persistence recovered for ${documentId} after ${prevFailures} failures`
-              );
-              this.persistFailures.delete(documentId);
-            }
-            // Fire-and-forget compaction: merge the accumulated incremental
-            // rows into one so on-disk size tracks content, not edit history.
-            // The counter resets before firing (optimistic, like the DO path)
-            // so a burst triggers exactly one flush; y-leveldb's transaction
-            // chain serializes it against concurrent storeUpdates, and a
-            // rejection only defers compaction to the next batch.
-            const pending = (this.pendingSinceCompact.get(documentId) ?? 0) + 1;
-            if (pending >= LEVELDB_COMPACT_THRESHOLD) {
-              this.pendingSinceCompact.set(documentId, 0);
-              void currentPersistence.flushDocument(documentId).then(
-                () => yjsLog.debug(`Compacted LevelDB updates for ${documentId}`),
-                (error: unknown) => {
-                  yjsLog.warn(
-                    `LevelDB compaction failed for ${documentId} — deferring to the next batch`,
-                    { error: String(error) }
-                  );
-                }
-              );
-            } else {
-              this.pendingSinceCompact.set(documentId, pending);
-            }
-          } else {
-            this.damagedStores.add(projectKey);
-            yjsLog.warn(`No persistence available for project ${projectKey}, update not saved`);
-          }
-        } catch (error) {
-          this.damagedStores.add(projectKey);
-          const count = (this.persistFailures.get(documentId) ?? 0) + 1;
-          this.persistFailures.set(documentId, count);
-          if (count === 1 || count % 10 === 0) {
-            yjsLog.error(
-              `LevelDB persist failure #${count} for ${documentId} — updates are in-memory only and will be lost on restart`,
-              error
-            );
-          }
-        }
+        void this.storeChange(projectKey, documentId, update);
       });
     } catch (error) {
       yjsLog.error('Error loading persisted state', error);
       throw error;
     }
+  }
+
+  /**
+   * Store one change of a document. Never rejects: a change that can't be
+   * stored stays in memory until the store is renewed.
+   */
+  private async storeChange(
+    projectKey: string,
+    documentId: string,
+    update: Uint8Array
+  ): Promise<void> {
+    if (this.damagedStores.get(projectKey)?.isWaiting) return;
+    try {
+      const persistence = this.persistences.get(projectKey);
+      if (!persistence) throw new Error(`No persistence available for project ${projectKey}`);
+      await writePersisted(persistence, documentId, update);
+      this.compactWhenDue(projectKey, documentId, persistence);
+    } catch (error) {
+      this.noteFailedWrite(projectKey, documentId, error);
+    }
+  }
+
+  /**
+   * Fire-and-forget compaction: merge the accumulated incremental rows into
+   * one so on-disk size tracks content, not edit history. The counter resets
+   * before firing (optimistic, like the DO path) so a burst triggers exactly
+   * one flush; y-leveldb's transaction chain serializes it against concurrent
+   * storeUpdates, and a rejection only defers compaction to the next batch.
+   */
+  private compactWhenDue(
+    projectKey: string,
+    documentId: string,
+    persistence: LeveldbPersistence
+  ): void {
+    const pending = (this.pendingSinceCompact.get(documentId) ?? 0) + 1;
+    if (pending < LEVELDB_COMPACT_THRESHOLD) {
+      this.pendingSinceCompact.set(documentId, pending);
+      return;
+    }
+    this.pendingSinceCompact.set(documentId, 0);
+    void compactPersisted(persistence, documentId).then(
+      () => yjsLog.debug(`Compacted LevelDB updates for ${documentId}`),
+      // Compacting writes too, and can break off half-way like any write.
+      (error: unknown) => this.noteFailedWrite(projectKey, documentId, error)
+    );
+  }
+
+  /** Remember that a write failed, and see to it that the project's store is renewed. */
+  private noteFailedWrite(projectKey: string, documentId: string, error: unknown): void {
+    const damage = this.damagedStores.get(projectKey);
+    if (damage) {
+      damage.isWaiting = true;
+      return;
+    }
+    yjsLog.error(
+      `Could not store a change of ${documentId}. The changes of ${projectKey} are kept in memory until its store takes them again, and are lost if the server stops before that`,
+      error
+    );
+    const found: StoreDamage = { isWaiting: true, tries: 0 };
+    this.damagedStores.set(projectKey, found);
+    this.scheduleRenewal(projectKey, found);
+  }
+
+  private scheduleRenewal(projectKey: string, damage: StoreDamage): void {
+    const pause = Math.min(this.renewalPauseMs * 2 ** damage.tries, MAX_RENEWAL_PAUSE_MS);
+    damage.timer = setTimeout(() => void this.tryRenewal(projectKey, damage), pause);
+  }
+
+  /** Renew a damaged store now, or join the try that is running. Never rejects. */
+  private tryRenewal(projectKey: string, damage: StoreDamage): Promise<void> {
+    clearTimeout(damage.timer);
+    damage.renewal ??= this.runRenewal(projectKey, damage).finally(() => {
+      damage.renewal = undefined;
+    });
+    return damage.renewal;
+  }
+
+  private async runRenewal(projectKey: string, damage: StoreDamage): Promise<void> {
+    damage.tries++;
+    try {
+      await this.renewStore(projectKey, damage);
+      yjsLog.info(`The store of ${projectKey} takes changes again, and has all that were waiting`);
+      this.damagedStores.delete(projectKey);
+    } catch (error) {
+      // Not when the project was renamed or deleted in the meantime.
+      if (this.damagedStores.get(projectKey) !== damage) return;
+      if (damage.tries === 1 || damage.tries % 10 === 0) {
+        yjsLog.warn(`The store of ${projectKey} takes no changes yet (try ${damage.tries})`, {
+          error: String(error),
+        });
+      }
+      this.scheduleRenewal(projectKey, damage);
+    }
+  }
+
+  /**
+   * Open a damaged store again and write every document of the project that is
+   * in memory, whole: not only those whose writes failed, because the store
+   * loses what was written behind the broken record too. Rejects if not
+   * everything is stored.
+   */
+  private async renewStore(projectKey: string, damage: StoreDamage): Promise<void> {
+    const [username, slug] = projectKey.split(':');
+    const wholeState = (doc: WSSharedDoc) => Y.encodeStateAsUpdate(doc.doc);
+
+    // Opening a store writes, so on a full disk it fails, and then the
+    // project's other documents could not even be read any more.
+    const bytes = this.documentsOf(projectKey).reduce(
+      (sum, doc) => sum + wholeState(doc).length,
+      0
+    );
+    await fileStorageService.assertProjectWritable(username, slug, LEVELDB_LOG_BYTES + 2 * bytes);
+
+    // Documents that are being loaded read from the open store. The last look
+    // for them and the closing are one step, so none can start in between.
+    const loading = this.loadsOf(projectKey);
+    if (loading.length > 0) {
+      await Promise.allSettled(loading);
+      return this.renewStore(projectKey, damage);
+    }
+    this.assertRenewalWanted(projectKey, damage);
+    await this.releasePersistence(projectKey);
+    this.assertRenewalWanted(projectKey, damage);
+    const persistence = await this.getPersistenceForProject(username, slug);
+
+    // From here on changes go into the new store. What came before is in the
+    // whole states, one at a time: y-leveldb runs its transactions in order.
+    damage.isWaiting = false;
+    await forEachSequential(this.documentsOf(projectKey), async (doc) => {
+      await writePersisted(persistence, doc.name, wholeState(doc));
+      // The next change merges all that is stored of it into one row.
+      this.pendingSinceCompact.set(doc.name, LEVELDB_COMPACT_THRESHOLD);
+    }).catch((error: unknown) => {
+      damage.isWaiting = true;
+      throw error;
+    });
+    await this.earlierWritesDone(projectKey);
+    this.assertRenewalWanted(projectKey, damage);
+    if (damage.isWaiting) throw new Error('A write failed again');
+  }
+
+  /** Throws if the project was renamed or deleted since its store was damaged. */
+  private assertRenewalWanted(projectKey: string, damage: StoreDamage): void {
+    if (this.damagedStores.get(projectKey) !== damage) throw new Error('No longer needed');
+  }
+
+  /**
+   * Renew a damaged store at once, for a caller that is about to close the
+   * project's documents. Rejects if there are still changes that only the
+   * memory holds.
+   */
+  private async storeEverything(projectKey: string): Promise<void> {
+    await this.earlierWritesDone(projectKey);
+    const damage = this.damagedStores.get(projectKey);
+    if (damage) await this.tryRenewal(projectKey, damage);
+    if (this.damagedStores.has(projectKey)) {
+      throw new Error(`Changes of ${projectKey} could not be stored yet`);
+    }
+  }
+
+  /** Give up renewing a store, because the project's documents leave the memory. */
+  private async abandonRenewal(projectKey: string): Promise<void> {
+    const damage = this.damagedStores.get(projectKey);
+    if (!damage) return;
+    clearTimeout(damage.timer);
+    this.damagedStores.delete(projectKey);
+    // A try that is running opens no store any more after this. Wait for its end.
+    await damage.renewal;
   }
 
   /**
@@ -526,11 +708,12 @@ export class YjsService {
    * Read the current revision token for a set of documents in one pass.
    *
    * Opens (or reuses) the project's LevelDB handle and reads each document's
-   * latest update clock with a single reverse key scan — no document is loaded
-   * and no update history is replayed, so this is cheap enough to call on
-   * every bulk sync. A document that has never been persisted returns
-   * `revision: null` (nothing to pull); a read failure is reported as
-   * `unknown` so the client falls back to syncing it rather than skipping it.
+   * newest update with a single reverse scan — no document is loaded and no
+   * update history is replayed, so this is cheap enough to call on every bulk
+   * sync and whenever a project is opened. A document that has never been
+   * persisted returns `revision: null` (nothing to pull); a read failure is
+   * reported as `unknown` so the client falls back to syncing it rather than
+   * skipping it.
    *
    * The handle is only opened for the duration of the call when this project
    * had no live document (an idle project would otherwise hold a LevelDB
@@ -546,16 +729,17 @@ export class YjsService {
     const projectKey = `${username}:${projectSlug}`;
     const openedHere = !this.persistences.has(projectKey);
     const persistence = await this.getPersistenceForProject(username, projectSlug);
-    const { getCurrentUpdateClock } = await loadLeveldbModule();
+    const { getLevelUpdatesEntries } = await loadLeveldbModule();
 
     try {
-      const readClock = async (docName: string): Promise<number | null> => {
-        // `_transact` swallows a thrown callback error and resolves `null`,
-        // so validate the shape rather than trusting `>= 0` (null >= 0 is
-        // true and would mint a bogus "null" revision).
-        const clock = await persistence._transact((db) => getCurrentUpdateClock(db, docName));
-        if (clock === -1) return -1;
-        return typeof clock === 'number' && Number.isFinite(clock) && clock >= 0 ? clock : null;
+      const readRevision = async (docName: string): Promise<string[]> => {
+        const newest = await persistence._transact((db) =>
+          getLevelUpdatesEntries(db, docName, { reverse: true, limit: 1 })
+        );
+        // `_transact` swallows a thrown callback error and resolves `null`.
+        // That is "couldn't tell, so sync it", never "nothing to pull".
+        if (!Array.isArray(newest)) throw new TypeError(`Could not read the updates of ${docName}`);
+        return newest.map(revisionOf);
       };
 
       const entries: DocumentRevisionEntry[] = [];
@@ -565,14 +749,15 @@ export class YjsService {
           // Browser clients join y-websocket with an empty room name, so a
           // document edited over the WebSocket is persisted as `<id>/` (see
           // "Yjs Document ID Trailing Slash" in AGENTS.md), while MCP and other
-          // backend writers may use the bare `<id>`. Read both and report a
-          // token that moves when either one does.
+          // backend writers may use the bare `<id>`. The two count on their
+          // own, so the token holds both and moves when either one does.
           const bareName = stripTrailingSlashes(documentId);
-          const [slashClock, bareClock] = await Promise.all([
-            readClock(`${bareName}/`),
-            readClock(bareName),
+          const [slashed, bare] = await Promise.all([
+            readRevision(`${bareName}/`),
+            readRevision(bareName),
           ]);
-          entries.push(revisionEntryFromClocks(documentId, slashClock, bareClock));
+          // Null when it was never persisted under either name.
+          entries.push({ documentId, revision: [...slashed, ...bare].join('/') || null });
         } catch (error) {
           yjsLog.warn(`Failed to read revision for ${documentId}`, {
             error: String(error),
@@ -596,12 +781,19 @@ export class YjsService {
    */
   async getUnsavedDocuments(username: string, projectSlug: string): Promise<string[]> {
     const projectKey = `${username}:${projectSlug}`;
-    // Transactions run in order: after this one, all earlier writes are done.
-    await this.persistences.get(projectKey)?._transact(() => Promise.resolve(null));
+    await this.earlierWritesDone(projectKey);
     if (!this.damagedStores.has(projectKey)) return [];
-    return Array.from(this.docs.keys())
-      .filter((documentId) => this.projectKeyOf(documentId) === projectKey)
-      .map(stripTrailingSlashes);
+    return this.documentsOf(projectKey).map((doc) => stripTrailingSlashes(doc.name));
+  }
+
+  /**
+   * Resolves when the writes so far are done, and a failed one is noted.
+   * y-leveldb runs its transactions in order, so this one is after them.
+   */
+  private async earlierWritesDone(projectKey: string): Promise<void> {
+    await this.persistences
+      .get(projectKey)
+      ?._transact(() => new Promise<void>((done) => setImmediate(done)));
   }
 
   /**
@@ -632,8 +824,36 @@ export class YjsService {
       const dbPath = path.join(fileStorageService.getProjectPath(username, projectSlug), '.yjs');
       persistence = new LeveldbPersistenceCtor(dbPath);
       this.persistences.set(projectKey, persistence);
+      this.openings.set(persistence, this.openPersistence(projectKey, persistence, dbPath));
     }
+    await this.openings.get(persistence);
     return persistence;
+  }
+
+  /**
+   * Open a new store. y-leveldb does that by itself, but when it fails only
+   * says later that it can't read from it, and never why: another server that
+   * uses the same folder, files of another user, a full disk. A store that did
+   * not open is not kept, so the next caller tries again.
+   */
+  private async openPersistence(
+    projectKey: string,
+    persistence: LeveldbPersistence,
+    dbPath: string
+  ): Promise<void> {
+    const failure = await persistence._transact(async (db) => {
+      try {
+        await (db as { open(): Promise<void> }).open();
+        return null;
+      } catch (error) {
+        return { reason: error instanceof Error && error.cause ? error.cause : error };
+      }
+    });
+    if (!failure) return;
+    const { reason } = failure;
+    if (this.persistences.get(projectKey) === persistence) this.persistences.delete(projectKey);
+    yjsLog.error(`Could not open the LevelDB store at ${dbPath}`, reason);
+    throw new Error(`The store of ${projectKey} could not be opened`, { cause: reason });
   }
 
   /**
@@ -646,7 +866,6 @@ export class YjsService {
     const persistence = this.persistences.get(projectKey);
     if (!persistence) return Promise.resolve();
     this.persistences.delete(projectKey);
-    this.damagedStores.delete(projectKey);
     const closed = persistence.destroy();
     const released: Promise<void> = closed
       .catch(() => undefined)
@@ -671,11 +890,8 @@ export class YjsService {
    * handle here would break that load.
    */
   private async closePersistenceIfUnused(projectKey: string): Promise<void> {
-    const belongsToProject = (documentId: string) => this.projectKeyOf(documentId) === projectKey;
-    const hasLiveDocs =
-      Array.from(this.docs.keys()).some(belongsToProject) ||
-      Array.from(this.pendingLoads.keys()).some(belongsToProject);
-    if (hasLiveDocs || !this.persistences.has(projectKey)) return;
+    const isUsed = this.documentsOf(projectKey).length > 0 || this.loadsOf(projectKey).length > 0;
+    if (isUsed || !this.persistences.has(projectKey)) return;
     try {
       await this.releasePersistence(projectKey);
       yjsLog.debug(`Closed LevelDB persistence for project ${projectKey}`);
@@ -1015,11 +1231,23 @@ export class YjsService {
   }
 
   /**
-   * Close all connections and cleanup
+   * Store what is only in memory, close all connections and cleanup
    */
   async cleanup() {
     for (const timer of this.idleTimers.values()) clearTimeout(timer);
     this.idleTimers.clear();
+    // What only the memory holds is stored now or never.
+    const projectKeys = new Set([...this.persistences.keys(), ...this.damagedStores.keys()]);
+    await Promise.all(
+      Array.from(projectKeys, async (projectKey) => {
+        try {
+          await this.storeEverything(projectKey);
+        } catch (error) {
+          yjsLog.error(`Closing ${projectKey} loses what could not be stored`, error);
+          await this.abandonRenewal(projectKey);
+        }
+      })
+    );
     // Close all WebSocket connections
     this.docs.forEach((doc) => {
       doc.conns.forEach((_, ws) => {
@@ -1051,8 +1279,9 @@ export class YjsService {
 
     this.docs.clear();
     this.persistences.clear();
-    this.persistFailures.clear();
     this.pendingSinceCompact.clear();
+    for (const damage of this.damagedStores.values()) clearTimeout(damage.timer);
+    this.damagedStores.clear();
   }
 
   /**
@@ -1066,6 +1295,7 @@ export class YjsService {
     const newProjectKey = `${username}:${newSlug}`;
 
     yjsLog.info(`Renaming project: ${oldProjectKey} -> ${newProjectKey}`);
+    await this.storeEverything(oldProjectKey);
     await this.teardownProject(oldProjectKey, 'Project renamed');
     yjsLog.info(`Project rename complete: ${oldProjectKey} -> ${newProjectKey}`);
   }
@@ -1193,9 +1423,9 @@ export class YjsService {
     for (const docId of docsToRemove) {
       this.cancelIdleCleanup(docId);
       this.docs.delete(docId);
-      this.persistFailures.delete(docId);
       this.pendingSinceCompact.delete(docId);
     }
+    await this.abandonRenewal(projectKey);
 
     // Close the LevelDB handle last, after no doc can write to it any more,
     // and wait for one an idle eviction was already closing: the caller moves
@@ -1209,6 +1439,8 @@ export class YjsService {
       }
     }
     await this.closingPersistences.get(projectKey);
+    // Writes that failed while the store was closing
+    await this.abandonRenewal(projectKey);
   }
 }
 
@@ -1241,4 +1473,10 @@ async function writePersisted(
   if (clock === null || clock === undefined) {
     throw new Error(`LevelDB write failed for ${docName}`);
   }
+}
+
+/** `persistence.flushDocument`, but throwing on a LevelDB error (see above). */
+async function compactPersisted(persistence: LeveldbPersistence, docName: string): Promise<void> {
+  const failed = (await persistence.flushDocument(docName)) as unknown;
+  if (failed === null) throw new Error(`LevelDB compaction failed for ${docName}`);
 }

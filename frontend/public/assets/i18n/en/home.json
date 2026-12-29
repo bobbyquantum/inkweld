@@ -123,6 +123,7 @@
     "slugLabel": "URL Name",
     "slugHint": "Used in the project link. Lowercase letters, numbers and hyphens.",
     "slugMinLength": "The URL name needs at least 3 characters",
+    "slugTaken": "Another project already uses this URL name. Choose a different one.",
     "descriptionLabel": "Project Description",
     "projectUrl": "Project URL:",
     "submit": "Create Project",
@@ -184,6 +185,12 @@
       }
     }
   },
+  "storageWarning": {
+    "title": "This browser can delete your projects",
+    "bodySync": "They exist only here, and this browser may delete them when you don't open Inkweld for a few weeks. Connect to sync, or export them from time to time, so that there is always a second copy.",
+    "bodyExport": "They exist only here, and this browser may delete them when you don't open Inkweld for a few weeks. Export them from time to time, so that there is always a second copy.",
+    "guide": "How to keep them safe"
+  },
   "movedBanner": {
     "oldTitle": "This isn't your current bookshelf",
     "oldBody": "These projects were copied to {{name}} on {{date}}. What was written there since isn't here, and what you write here isn't synced.",
@@ -199,6 +206,10 @@
     "install": "Install",
     "notNow": "Not now",
     "iosBefore": "Tap",
-    "iosAfter": "Share, then Add to Home Screen."
+    "iosAfter": "Share, then Add to Home Screen.",
+    "ownStorageBrowser": "The app has its own storage and starts empty, so install it before you start writing. To take along projects from this browser, export them here and import them in the app, or connect this profile to sync.",
+    "ownStorageCloud": "The app has its own storage and starts empty. Let this browser finish syncing, then connect the app to the same cloud storage.",
+    "ownStorageServer": "The app has its own storage. Let this browser finish syncing, then sign in again in the app.",
+    "guide": "How to take your projects along"
   }
 }

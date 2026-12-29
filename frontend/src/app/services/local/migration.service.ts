@@ -11,8 +11,8 @@ import {
 import { TranslocoService } from '@jsverse/transloco';
 import { type PublishedFile } from '@models/published-file';
 import { elementsIncludingTrash } from '@models/trash';
+import { isStorageFull } from '@utils/storage-full';
 import { firstValueFrom } from 'rxjs';
-import { IndexeddbPersistence } from 'y-indexeddb';
 import * as Y from 'yjs';
 
 import { AuthTokenService } from '../auth/auth-token.service';
@@ -21,12 +21,12 @@ import { CloudSyncStateService } from '../cloud-sync/cloud-sync-state.service';
 import { LoggerService } from '../core/logger.service';
 import {
   cloneDatabase,
-  openExistingDatabase,
   StorageContextService,
 } from '../core/storage-context.service';
 import { ProjectUploadService } from '../sync/project-upload.service';
 import { writersOf } from '../sync/server-copy';
 import { UserService } from '../user/user.service';
+import { DocumentStorageService } from './document-storage.service';
 import { LocalProjectService } from './local-project.service';
 import { LocalSnapshotService } from './local-snapshot.service';
 import { LocalStorageService } from './local-storage.service';
@@ -125,6 +125,7 @@ export class ServerApprovalRequiredError extends Error {
 })
 export class MigrationService {
   private readonly storageContextService = inject(StorageContextService);
+  private readonly documentStorage = inject(DocumentStorageService);
   private readonly localProjectService = inject(LocalProjectService);
   private readonly localStorage = inject(LocalStorageService);
   private readonly localSnapshots = inject(LocalSnapshotService);
@@ -331,12 +332,10 @@ export class MigrationService {
    * have some in common, two documents of the same name have none.
    */
   private async readWriters(database: string): Promise<number[]> {
-    if (!(await this.isStored(database))) return [];
-    const doc = new Y.Doc();
-    const stored = new IndexeddbPersistence(database, doc);
-    await stored.whenSynced;
-    await stored.destroy();
-    return writersOf(doc);
+    if (!(await this.documentStorage.isStored(database))) return [];
+    return this.documentStorage.use(database, new Y.Doc(), ({ doc }) =>
+      writersOf(doc)
+    );
   }
 
   /** The projects that have been copied since the move began */
@@ -684,10 +683,7 @@ export class MigrationService {
 
   /** What went wrong, for the writer */
   private describeCopyError(error: unknown): string {
-    const names = [error, (error as Error).cause].map(
-      e => (e as Error | undefined)?.name
-    );
-    if (names.includes('QuotaExceededError')) {
+    if (isStorageFull(error)) {
       return this.transloco.translate('dialogs.profileManager.storageFull');
     }
     return error instanceof Error ? error.message : String(error);
@@ -811,12 +807,11 @@ export class MigrationService {
 
     // Those in the Trash count too: their documents must move with the
     // project so they can still be restored.
-    const sourceDoc = new Y.Doc();
-    const sourceProvider = new IndexeddbPersistence(sourceDocId, sourceDoc);
-    await sourceProvider.whenSynced;
-    const elements = elementsIncludingTrash(sourceDoc);
-    await sourceProvider.destroy();
-    sourceDoc.destroy();
+    const elements = await this.documentStorage.use(
+      sourceDocId,
+      new Y.Doc(),
+      ({ doc }) => elementsIncludingTrash(doc)
+    );
 
     this.logger.debug(
       'MigrationService',
@@ -889,7 +884,10 @@ export class MigrationService {
     targetKey: string
   ): Promise<void> {
     try {
-      if (!(await this.isStored(sourceKey))) {
+      await this.documentStorage.storeHeld(sourceKey);
+      // A chapter that was never opened has no database, or one without
+      // stores. A copy of that would keep the chapter from being saved.
+      if (!(await this.documentStorage.isStored(sourceKey))) {
         this.logger.debug(
           'MigrationService',
           `Skipping empty document: ${sourceKey}`
@@ -913,17 +911,6 @@ export class MigrationService {
         cause: error,
       });
     }
-  }
-
-  /**
-   * A chapter that was never opened has no database, or one without stores. A
-   * copy of that would keep the chapter from being saved.
-   */
-  private async isStored(database: string): Promise<boolean> {
-    const db = await openExistingDatabase(database);
-    const isStored = !!db?.objectStoreNames.length;
-    db?.close();
-    return isStored;
   }
 
   /**

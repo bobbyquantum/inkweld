@@ -2,6 +2,7 @@
  * Zod/OpenAPI schemas for the AI provider routes.
  */
 import { z } from '@hono/zod-openapi';
+import { CONNECTION_PROBLEMS } from '../services/ai-connection-test';
 import { PROVIDER_NEEDS } from '../services/ai-provider-definitions';
 
 const ProviderSettingSourceSchema = z
@@ -101,6 +102,21 @@ export const SuccessResponseSchema = z
     success: z.boolean().openapi({ description: 'Whether the operation succeeded' }),
   })
   .openapi('ProviderSuccessResponse');
+
+export const ProviderConnectionTestSchema = z
+  .object({
+    ok: z.boolean().openapi({ description: 'Whether the provider answered as it should' }),
+    problem: z
+      .enum(CONNECTION_PROBLEMS)
+      .optional()
+      .openapi({ description: 'What is wrong, when it did not' }),
+    status: z
+      .number()
+      .int()
+      .optional()
+      .openapi({ description: 'The HTTP status it answered with, when it refused' }),
+  })
+  .openapi('ProviderConnectionTest');
 
 export const ErrorSchema = z
   .object({

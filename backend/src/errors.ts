@@ -32,6 +32,17 @@ export class BadRequestError extends Error {
   }
 }
 
+/**
+ * The author already has a project at the address of a new or renamed one.
+ * Answered with `code: 'SLUG_TAKEN'`, so that the app can say so at the field.
+ */
+export class SlugTakenError extends BadRequestError {
+  constructor(message = 'Project with this slug already exists') {
+    super(message);
+    this.name = 'SlugTakenError';
+  }
+}
+
 export class InternalError extends Error {
   constructor(message = 'Internal server error') {
     super(message);

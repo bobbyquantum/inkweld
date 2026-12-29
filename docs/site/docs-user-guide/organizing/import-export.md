@@ -93,7 +93,7 @@ The new project appears on your Bookshelf. Elements keep their original internal
 
 ### Backups
 
-Export regularly and store the archive in cloud storage or on an external drive. With a Browser profile this matters most: projects live only in your browser's storage, and clearing site data removes them. Cloud Sync keeps a continuous mirror in your own storage, but an archive is still the portable copy.
+Export regularly and store the archive in cloud storage or on an external drive. With a Browser profile this matters most: projects live only in your browser's storage, and clearing site data removes them. Some browsers even [delete them by themselves](./local-first-design#when-the-browser-deletes-by-itself). Cloud Sync keeps a continuous mirror in your own storage, but an archive is still the portable copy.
 
 ### Moving between instances
 

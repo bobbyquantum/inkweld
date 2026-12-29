@@ -1,5 +1,6 @@
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
+import { StorageContextService } from '@services/core/storage-context.service';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
@@ -107,6 +108,21 @@ describe('ResetComponent', () => {
       expect(component.isClearing()).toBe(true);
 
       await clearPromise;
+    });
+
+    it('has the documents that are open not stored again', async () => {
+      const removed = vi.fn();
+      TestBed.inject(StorageContextService).databaseRemoval$.subscribe(removed);
+      vi.mocked(indexedDB.databases).mockResolvedValue([
+        { name: 'local:a:novel:elements', version: 1 },
+      ]);
+
+      await component.clearAllData();
+
+      expect(removed).toHaveBeenCalledExactlyOnceWith({ prefix: '' });
+      expect(removed).toHaveBeenCalledBefore(
+        vi.mocked(indexedDB.deleteDatabase)
+      );
     });
 
     it('should navigate to /setup after clearing', async () => {

@@ -23,7 +23,7 @@ import {
 
 describe('PublishCompleteDialogComponent', () => {
   let component: PublishCompleteDialogComponent;
-  let mockDialogRef: { close: Mock };
+  let mockDialogRef: { close: Mock; disableClose?: boolean };
   let mockSnackBar: { open: Mock };
   let mockPublishedFilesService: {
     getShareUrl: Mock;
@@ -32,6 +32,7 @@ describe('PublishCompleteDialogComponent', () => {
     lastUploadError: ReturnType<typeof signal<string | null>>;
     retryUpload: Mock;
     getFileBlob: Mock;
+    isKept: Mock;
     isDeviceOnly: Mock;
   };
   let isOwner: ReturnType<typeof signal<boolean>>;
@@ -86,6 +87,7 @@ describe('PublishCompleteDialogComponent', () => {
       lastUploadError: signal<string | null>(null),
       retryUpload: vi.fn(),
       getFileBlob: vi.fn().mockResolvedValue(null),
+      isKept: vi.fn().mockReturnValue(true),
       isDeviceOnly: vi.fn().mockReturnValue(false),
     };
     isOwner = signal(true);
@@ -149,10 +151,56 @@ describe('PublishCompleteDialogComponent', () => {
       return {
         root: fixture.nativeElement as HTMLElement,
         component: fixture.componentInstance,
+        fixture,
       };
     };
     const find = (root: HTMLElement, id: string) =>
       root.querySelector(`[data-testid="${id}"]`);
+
+    it('stays open until a file that the browser did not store is downloaded', async () => {
+      mockPublishedFilesService.isKept.mockReturnValue(false);
+      const { root, component: dialog } = render({});
+
+      expect(
+        find(root, 'publish-complete-dialog-title')?.textContent
+      ).toContain('Download this file now');
+      expect(find(root, 'publish-not-kept')?.textContent).toContain(
+        "couldn't save a copy"
+      );
+      expect(find(root, 'publish-retry-upload')).toBeNull();
+      expect(find(root, 'done-button')).toBeNull();
+      expect(find(root, 'close-button')).toBeTruthy();
+      expect(mockDialogRef.disableClose).toBe(true);
+
+      await dialog.download();
+      expect(mockDialogRef.disableClose).toBe(false);
+    });
+
+    it('uploads a file once more that neither side has stored', async () => {
+      mockPublishedFilesService.isKept.mockImplementation(
+        (_projectKey: string, file: PublishedFile) => file.id === 'on-server'
+      );
+      mockPublishedFilesService.isDeviceOnly.mockReturnValue(true);
+      mockPublishedFilesService.lastUploadRefusedForQuota.set(true);
+      mockPublishedFilesService.lastUploadError.set('403 No room left');
+      mockPublishedFilesService.retryUpload.mockResolvedValue({
+        ...mockFile,
+        id: 'on-server',
+      });
+      const { root, component: dialog, fixture } = render({});
+
+      expect(find(root, 'publish-not-kept')?.textContent).toContain(
+        'to the server failed (403 No room left)'
+      );
+      expect(find(root, 'publish-quota-refused')).toBeNull();
+
+      mockPublishedFilesService.isDeviceOnly.mockReturnValue(false);
+      await dialog.retryUpload();
+      fixture.detectChanges();
+      expect(find(root, 'publish-not-kept')).toBeNull();
+      expect(find(root, 'done-button')).toBeTruthy();
+      expect(mockDialogRef.disableClose).toBe(false);
+    });
 
     it('lists what was left out of the output', () => {
       const { root } = render({ warnings: ['“Glossary” has no text'] });

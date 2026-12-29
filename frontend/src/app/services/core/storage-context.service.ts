@@ -4,6 +4,7 @@ import { appUrl } from '@utils/app-base';
 import { djb2Hex } from '@utils/schema-hash';
 import { serverAddress } from '@utils/server-address';
 import { stripTrailingSlashes } from '@utils/string-utils';
+import { Subject } from 'rxjs';
 
 import { environment } from '../../../environments/environment';
 
@@ -316,7 +317,7 @@ function createStores(db: IDBDatabase, shapes: StoreShape[]): void {
  * their original keys.
  *
  * If the target already exists it is merged into, never overwritten:
- * records of out-of-line autoIncrement stores (y-indexeddb's `updates` log)
+ * records of out-of-line autoIncrement stores (the `updates` of a document)
  * are appended under fresh keys, which is lossless for Yjs updates, and in
  * every other store a record is only added when its key is not taken.
  *
@@ -497,8 +498,10 @@ async function rekeyProjectRecords(
 }
 
 /** The records of a project in a database keyed like the one above. */
-function recordsOf(projectKey: string): IDBKeyRange {
-  return IDBKeyRange.bound(`${projectKey}:`, `${projectKey}:\uffff`);
+function recordsOf(projectKey: string): IDBKeyRange[] {
+  return [`${projectKey}:`, `${projectKey}/`].map(start =>
+    IDBKeyRange.bound(start, `${start}\uffff`)
+  );
 }
 
 async function hasProjectRecords(
@@ -509,12 +512,11 @@ async function hasProjectRecords(
   if (!db) return false;
   try {
     const counts = await Promise.all(
-      Array.from(db.objectStoreNames, name =>
-        requestToPromise(
-          db
-            .transaction(name, 'readonly')
-            .objectStore(name)
-            .count(recordsOf(projectKey))
+      Array.from(db.objectStoreNames).flatMap(name =>
+        recordsOf(projectKey).map(records =>
+          requestToPromise(
+            db.transaction(name, 'readonly').objectStore(name).count(records)
+          )
         )
       )
     );
@@ -537,7 +539,9 @@ async function deleteProjectRecords(
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(storeNames, 'readwrite');
       for (const name of storeNames) {
-        tx.objectStore(name).delete(recordsOf(projectKey));
+        for (const records of recordsOf(projectKey)) {
+          tx.objectStore(name).delete(records);
+        }
       }
       const fail = () =>
         reject(tx.error ?? new Error('IndexedDB delete failed'));
@@ -748,6 +752,26 @@ function deleteDatabase(name: string): Promise<void> {
   });
 }
 
+/** What the names of a project's document databases begin with */
+function documentPrefixes(
+  prefix: string,
+  username: string,
+  slug: string
+): string[] {
+  return [
+    `${prefix}${username}:${slug}:`,
+    `${prefix}worldbuilding:${username}:${slug}:`,
+  ];
+}
+
+/** Databases that go, or move to other names */
+export interface DatabaseRemoval {
+  /** What the names of all of them begin with */
+  prefix: string;
+  /** What takes its place, when they move */
+  newPrefix?: string;
+}
+
 /** Databases with files and snapshots of all of a profile's projects */
 const PROJECT_CONTENT_DATABASES = ['inkweld-media', 'inkweld-snapshots'];
 
@@ -909,6 +933,9 @@ export class StorageContextService implements OnDestroy {
    * written here after the copy was made doesn't reach the new profile.
    */
   readonly movedMeanwhile = signal<MigrationRecord | null>(null);
+
+  /** Emits before this window deletes or renames databases with documents. */
+  readonly databaseRemoval$ = new Subject<DatabaseRemoval>();
 
   private readonly onStorage = (event: StorageEvent): void => {
     if (event.key === APP_CONFIG_STORAGE_KEY) this.followOtherWindow();
@@ -2004,12 +2031,14 @@ export class StorageContextService implements OnDestroy {
 
     // 1. Yjs document databases: <prefix><user>:<slug>:... and the
     //    worldbuilding variant <prefix>worldbuilding:<user>:<slug>:...
-    const docMarkers = (slug: string): string[] => [
-      `${prefix}${username}:${slug}:`,
-      `${prefix}worldbuilding:${username}:${slug}:`,
-    ];
-    const oldMarkers = docMarkers(oldSlug);
-    const newMarkers = docMarkers(newSlug);
+    const oldMarkers = documentPrefixes(prefix, username, oldSlug);
+    const newMarkers = documentPrefixes(prefix, username, newSlug);
+    oldMarkers.forEach((marker, index) =>
+      this.databaseRemoval$.next({
+        prefix: marker,
+        newPrefix: newMarkers[index],
+      })
+    );
     // Sequential: each database is copied and then removed before the next,
     // so a failure leaves at most one database half moved.
     await forEachSequential(await this.listAllDatabaseNames(), async name => {
@@ -2080,8 +2109,8 @@ export class StorageContextService implements OnDestroy {
 
   /**
    * Remove what a profile stores of a project's content: its documents, files,
-   * snapshots and the list of its published files. The project list isn't
-   * changed.
+   * snapshots and what {@link forgetProjectInContext} removes. The project list
+   * isn't changed.
    */
   async removeProjectInContext(
     configId: string,
@@ -2090,20 +2119,47 @@ export class StorageContextService implements OnDestroy {
   ): Promise<void> {
     const prefix = this.getPrefixForConfig(configId);
     const projectKey = `${username}/${slug}`;
-    // Sequential: one database deletion at a time.
-    await forEachSequential(
-      await this.listProjectDatabases(configId, username, slug),
-      name => deleteDatabase(name)
-    );
+    await this.deleteProjectDatabases(configId, username, slug);
     await forEachSequential(PROJECT_CONTENT_DATABASES, base =>
       deleteProjectRecords(`${prefix}${base}`, projectKey)
     );
-    localStorage.removeItem(`${prefix}${projectKey}:published-files`);
+    await this.forgetProjectInContext(configId, username, slug);
+  }
+
+  /** Delete the databases with a project's tree, chapters and entries. */
+  async deleteProjectDatabases(
+    configId: string,
+    username: string,
+    slug: string
+  ): Promise<void> {
+    const names = await this.listProjectDatabases(configId, username, slug);
+    const storagePrefix = this.getPrefixForConfig(configId);
+    for (const prefix of documentPrefixes(storagePrefix, username, slug)) {
+      this.databaseRemoval$.next({ prefix });
+    }
+    await Promise.all(names.map(name => deleteDatabase(name)));
   }
 
   /**
-   * Whether a profile stores any of what {@link removeProjectInContext}
-   * removes. Rejects when that can't be found out.
+   * Remove what a profile keeps about a project next to its content: the list
+   * of its published files, its open tabs and the state of its tree.
+   */
+  async forgetProjectInContext(
+    configId: string,
+    username: string,
+    slug: string
+  ): Promise<void> {
+    const prefix = this.getPrefixForConfig(configId);
+    const projectKey = `${username}/${slug}`;
+    localStorage.removeItem(`${prefix}${projectKey}:published-files`);
+    localStorage.removeItem(prefix + projectTreeStateKey(username, slug));
+    await deleteProjectRecords(`${prefix}documentCache`, projectKey);
+  }
+
+  /**
+   * Whether a profile stores any of a project's content, which
+   * {@link removeProjectInContext} removes. Rejects when that can't be found
+   * out.
    */
   async hasProjectInContext(
     configId: string,
@@ -2134,10 +2190,7 @@ export class StorageContextService implements OnDestroy {
     slug: string
   ): Promise<string[]> {
     const prefix = this.getPrefixForConfig(configId);
-    const markers = [
-      `${prefix}${username}:${slug}:`,
-      `${prefix}worldbuilding:${username}:${slug}:`,
-    ];
+    const markers = documentPrefixes(prefix, username, slug);
     return (await this.listDatabasesForContext(configId)).filter(name =>
       markers.some(marker => name.startsWith(marker))
     );
@@ -2196,6 +2249,7 @@ export class StorageContextService implements OnDestroy {
 
   /** Delete all IndexedDB databases and localStorage keys under a prefix */
   async clearPrefixedData(prefix: string): Promise<void> {
+    this.databaseRemoval$.next({ prefix });
     // Sequential: one database deletion at a time.
     await forEachSequential(
       (await this.listAllDatabaseNames()).filter(name =>

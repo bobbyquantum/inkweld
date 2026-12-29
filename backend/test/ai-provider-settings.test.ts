@@ -40,6 +40,8 @@ const KEYS = [
   'AI_SD_API_KEY',
   'AI_SD_ENDPOINT',
   'AI_IMAGE_SD_ENABLED',
+  'AI_COMFYUI_API_KEY',
+  'AI_COMFYUI_ENDPOINT',
   'AI_WORKERSAI_API_TOKEN',
   'AI_WORKERSAI_ACCOUNT_ID',
   'AI_IMAGE_WORKERSAI_ENABLED',
@@ -157,6 +159,45 @@ describe('AI provider settings', () => {
     expect(await send('DELETE', 'openai/key')).toBe(200);
     expect(await stored('AI_OPENAI_API_KEY')).toBe(0);
     expect(await status('openai')).toMatchObject({ hasApiKey: true, apiKeySource: 'environment' });
+  });
+
+  describe('testing the connection', () => {
+    const test = async (id: string, client = admin) => {
+      const { response, json } = await client.request(`/api/v1/ai/providers/${id}/test`, {
+        method: 'POST',
+      });
+      return { status: response.status, body: (await json()) as object };
+    };
+
+    it('asks the saved address with the saved key', async () => {
+      const server = Bun.serve({
+        port: 0,
+        hostname: '127.0.0.1',
+        fetch: ({ headers }) =>
+          headers.get('authorization') === `Bearer ${TEST_API_KEYS.OPENAI}`
+            ? Response.json({ data: [] })
+            : new Response('', { status: 401 }),
+      });
+      try {
+        await send('PUT', 'openai/endpoint', { endpoint: `http://127.0.0.1:${server.port}/v1` });
+        await send('PUT', 'openai/key', { apiKey: TEST_API_KEYS.OPENAI });
+        expect(await test('openai')).toEqual({ status: 200, body: { ok: true } });
+
+        await send('PUT', 'openai/key', { apiKey: 'another' });
+        expect(await test('openai')).toEqual({
+          status: 200,
+          body: { ok: false, problem: 'keyRefused', status: 401 },
+        });
+      } finally {
+        await server.stop(true);
+      }
+    });
+
+    it('is refused for a provider that is not there or not set up, and for others', async () => {
+      expect((await test('nobody')).status).toBe(400);
+      expect((await test('comfyui')).status).toBe(400);
+      expect((await test('comfyui', writer)).status).toBe(403);
+    });
   });
 
   it('leaves nothing of a deleted key when the environment has none', async () => {

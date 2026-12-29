@@ -418,6 +418,75 @@ describe('PublishedFilesService', () => {
       expect(localStorageService.saveMedia).toHaveBeenCalled();
     });
 
+    it('hands out the file of a browser that has no room for it', async () => {
+      localStorageService.saveMedia.mockRejectedValue(
+        new DOMException('Full', 'QuotaExceededError')
+      );
+
+      const file = await service.savePublishedFile(
+        mockProjectKey,
+        mockBlob,
+        newBook
+      );
+
+      expect(file.filename).toBe('a.epub');
+      expect(service.isKept(mockProjectKey, file)).toBe(false);
+      // Nothing is listed that can't be downloaded.
+      expect(await service.loadFiles(mockProjectKey)).toEqual([]);
+    });
+
+    it('keeps the file on the server when the browser has no room', async () => {
+      setupService.getMode.mockReturnValue('server');
+      localStorageService.saveMedia.mockRejectedValue(
+        new DOMException('Full', 'QuotaExceededError')
+      );
+      vi.stubGlobal(
+        'fetch',
+        vi
+          .fn()
+          .mockResolvedValue(
+            Response.json({ ...mockFile, id: 'server-uuid', projectId: 'p-1' })
+          )
+      );
+
+      const file = await service.savePublishedFile(
+        mockProjectKey,
+        mockBlob,
+        newBook
+      );
+
+      expect(file.id).toBe('server-uuid');
+      expect(service.isKept(mockProjectKey, file)).toBe(true);
+      expect(
+        (await firstValueFrom(service.files$)).map(({ id }) => id)
+      ).toEqual(['server-uuid']);
+    });
+
+    it('lists an uploaded file once when the list was loaded meanwhile', async () => {
+      setupService.getMode.mockReturnValue('server');
+      localStorageService.saveMedia.mockResolvedValue(undefined);
+      const onServer = { ...mockFile, id: 'server-uuid', projectId: 'p-1' };
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (_url: string, init?: RequestInit) => {
+          if (init?.method !== 'POST') return Response.json([onServer]);
+          await service.loadFiles(mockProjectKey);
+          return Response.json(onServer);
+        })
+      );
+
+      const file = await service.savePublishedFile(
+        mockProjectKey,
+        mockBlob,
+        newBook
+      );
+
+      expect(file.id).toBe('server-uuid');
+      expect(
+        (await firstValueFrom(service.files$)).map(({ id }) => id)
+      ).toEqual(['server-uuid']);
+    });
+
     it('should generate unique ID for new files', async () => {
       localStorageService.saveMedia.mockResolvedValue(undefined);
 

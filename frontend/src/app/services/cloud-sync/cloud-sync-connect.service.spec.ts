@@ -1107,6 +1107,11 @@ describe('CloudSyncConnectService', () => {
       expect(suggestUsername('', 'ab@x.y')).toBe('writer');
     });
 
+    it('leaves names out that are reserved', () => {
+      expect(suggestUsername('Admin', 'jane@x.y')).toBe('jane');
+      expect(suggestUsername('Admin', 'settings@x.y')).toBe('writer');
+    });
+
     it('caps the length', () => {
       expect(suggestUsername('a'.repeat(50), 'x@y.z')).toHaveLength(32);
     });

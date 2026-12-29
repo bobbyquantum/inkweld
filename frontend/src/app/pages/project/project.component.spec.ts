@@ -27,6 +27,7 @@ import { PROJECT_COMMAND_CONTEXT } from '@services/core/quick-open.service';
 import { SettingsService } from '@services/core/settings.service';
 import { StorageContextService } from '@services/core/storage-context.service';
 import { TutorialService } from '@services/core/tutorial.service';
+import { DocumentStorageService } from '@services/local/document-storage.service';
 import { ProjectActivationService } from '@services/local/project-activation.service';
 import { UnifiedProjectService } from '@services/local/unified-project.service';
 import { AutoSnapshotService } from '@services/project/auto-snapshot.service';
@@ -181,6 +182,7 @@ describe('ProjectComponent', () => {
   const syncStateSignal = signal<DocumentSyncState>(DocumentSyncState.Synced);
   const coverSourceSignal = signal<CoverSource | undefined>(undefined);
   const isOwnerSignal = signal(true);
+  const isUnreadableSignal = signal(false);
   const startLiveCover = vi.fn();
   let routerUrl = '/testuser/test-project';
   let routerEvents: Subject<NavigationEnd>;
@@ -200,6 +202,7 @@ describe('ProjectComponent', () => {
     visibleElementsSignal.set([]);
     syncStateSignal.set(DocumentSyncState.Synced);
     coverSourceSignal.set(undefined);
+    isUnreadableSignal.set(false);
     isOwnerSignal.set(true);
     startLiveCover.mockClear();
     routerUrl = '/testuser/test-project';
@@ -222,6 +225,7 @@ describe('ProjectComponent', () => {
       isLoading: isLoadingSignal,
       restoredTabsProjectKey: restoredTabsProjectKeySignal,
       error: errorSignal,
+      isUnreadable: isUnreadableSignal,
       openDocuments: openDocumentsSignal,
       visibleElements: visibleElementsSignal,
       getSyncState: syncStateSignal,
@@ -351,6 +355,7 @@ describe('ProjectComponent', () => {
             isCloudMode: cloudMode,
             prefixDbName: vi.fn((name: string) => name),
             getActiveConfig: vi.fn(() => ({ id: 'test-config' })),
+            databaseRemoval$: new Subject(),
           },
         },
         { provide: AutoSnapshotService, useValue: autoSnapshotService },
@@ -409,6 +414,32 @@ describe('ProjectComponent', () => {
       component.ngOnDestroy();
       expect(registry.isInContext(PROJECT_COMMAND_CONTEXT)).toBe(false);
       expect(registry.get('project.toggleZenMode')).toBeUndefined();
+    });
+  });
+
+  describe('when the browser cannot read the project', () => {
+    const query = (selector: string) =>
+      (fixture.nativeElement as HTMLElement).querySelector<HTMLElement>(
+        selector
+      );
+
+    it('says so, and shows no empty project', () => {
+      expect(query('.main-container')).not.toBeNull();
+      expect(query('[data-testid="unreadable-project"]')).toBeNull();
+
+      isUnreadableSignal.set(true);
+      fixture.detectChanges();
+
+      expect(query('.main-container')).toBeNull();
+      expect(query('[data-testid="unreadable-project"]')).not.toBeNull();
+    });
+
+    it('leads back to the bookshelf', () => {
+      isUnreadableSignal.set(true);
+      fixture.detectChanges();
+      query('[data-testid="unreadable-exit"]')?.click();
+
+      expect(router.navigate).toHaveBeenCalledWith(['/']);
     });
   });
 
@@ -591,6 +622,21 @@ describe('ProjectComponent', () => {
 
         expect(router.navigate).toHaveBeenCalledWith(
           ['/', 'testuser', 'test-project', 'document', 'elem-1'],
+          { replaceUrl: true }
+        );
+      });
+
+      it('routes to the restored tab of a writer whose name an address encodes', () => {
+        component.isMobile.set(true);
+        projectSignal.set({ ...mockProject, username: 'Anna Lee' });
+        routerUrl = '/Anna%20Lee/test-project';
+        openTabsSignal.set([homeTab, docTab]);
+        selectedTabIndexSignal.set(1);
+        restoredTabsProjectKeySignal.set('Anna Lee/test-project');
+        TestBed.tick();
+
+        expect(router.navigate).toHaveBeenCalledWith(
+          ['/', 'Anna Lee', 'test-project', 'document', 'elem-1'],
           { replaceUrl: true }
         );
       });
@@ -953,15 +999,20 @@ describe('ProjectComponent', () => {
       ).mockResolvedValue({ success: true, slug: 'imported-project' });
 
       component.onImportClicked();
-      expect(dialogGateway.openImportProjectDialog).toHaveBeenCalledWith(
-        'testuser'
-      );
+      expect(dialogGateway.openImportProjectDialog).toHaveBeenCalled();
     });
 
     it('should show snackbar on successful import', async () => {
       (
         dialogGateway.openImportProjectDialog as ReturnType<typeof vi.fn>
-      ).mockResolvedValue({ success: true, slug: 'imported-project' });
+      ).mockResolvedValue({
+        success: true,
+        username: 'importer',
+        slug: 'imported-project',
+      });
+      vi.mocked(snackBar.open!).mockReturnValue({
+        onAction: () => of(undefined),
+      } as ReturnType<MatSnackBar['open']>);
 
       component.onImportClicked();
       // Wait for the promise to resolve
@@ -972,6 +1023,12 @@ describe('ProjectComponent', () => {
         'View',
         { duration: 5000 }
       );
+      // Not to a project of the owner of the one that is open
+      expect(router.navigate).toHaveBeenCalledWith([
+        '/',
+        'importer',
+        'imported-project',
+      ]);
     });
   });
 
@@ -1223,6 +1280,23 @@ describe('ProjectComponent', () => {
       );
     });
 
+    it('does not say that changes are saved while they are not', async () => {
+      TestBed.inject(DocumentStorageService).hold('alice:novel:chapter', {
+        text: new Uint8Array(),
+        isWhole: true,
+        isSent: false,
+      });
+      syncStateSignal.set(DocumentSyncState.Local);
+
+      await component.onRetrySyncConnection();
+
+      expect(snackBar.open).toHaveBeenLastCalledWith(
+        'Failed to reconnect to server',
+        'Close',
+        { duration: 5000 }
+      );
+    });
+
     it('should surface a reconnect failure', async () => {
       const consoleSpy = vi
         .spyOn(console, 'error')
@@ -1351,6 +1425,24 @@ describe('ProjectComponent', () => {
         expect(projectStateService.loadProject).toHaveBeenCalledWith(
           'testuser',
           'active-project'
+        );
+      });
+      expect(router.navigate).not.toHaveBeenCalledWith(['/']);
+    });
+
+    it('should load a project when the browser cannot tell', async () => {
+      const activationService = TestBed.inject(ProjectActivationService);
+      vi.mocked(activationService.initialize).mockRejectedValueOnce(
+        new Error('no answer')
+      );
+      vi.mocked(activationService.isActivated).mockReturnValue(false);
+
+      paramsSubject.next({ username: 'testuser', slug: 'some-project' });
+
+      await vi.waitFor(() => {
+        expect(projectStateService.loadProject).toHaveBeenCalledWith(
+          'testuser',
+          'some-project'
         );
       });
       expect(router.navigate).not.toHaveBeenCalledWith(['/']);

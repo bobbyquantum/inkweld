@@ -23,6 +23,7 @@ import type {
 import { canvasSizeFrame } from '@models/canvas.model';
 import { CanvasService } from '@services/canvas/canvas.service';
 import { DialogGatewayService } from '@services/core/dialog-gateway.service';
+import { InsertImageService } from '@services/core/insert-image.service';
 import { LocalStorageService } from '@services/local/local-storage.service';
 import { ProjectStateService } from '@services/project/project-state.service';
 import { RelationshipService } from '@services/relationship/relationship.service';
@@ -32,6 +33,12 @@ import {
   createPinRelationship,
   removePinRelationship,
 } from '../../pages/project/tabs/canvas/canvas-pin-helpers';
+
+/** Pixels an image is saved with at most: a map stays sharp when zoomed in. */
+const SAVED_IMAGE_SIZE = { width: 4096, height: 4096 };
+
+/** Room a new image takes at most: beside a larger one, pins would be tiny. */
+const NEW_IMAGE_ROOM = { width: 1024, height: Infinity };
 
 /**
  * Callback bag the placement service uses to read transient component state
@@ -69,6 +76,7 @@ export class CanvasPlacementService {
   private readonly canvasService = inject(CanvasService);
   private readonly dialog = inject(MatDialog);
   private readonly dialogGateway = inject(DialogGatewayService);
+  private readonly insertImage = inject(InsertImageService);
   private readonly localStorageService = inject(LocalStorageService);
   private readonly projectState = inject(ProjectStateService);
   private readonly relationshipService = inject(RelationshipService);
@@ -321,7 +329,7 @@ export class CanvasPlacementService {
   /**
    * Open the insert-image dialog, store the blob, and place the image.
    * Resolves with the created object once it has been added (or null when the
-   * dialog was cancelled or the image failed to decode).
+   * dialog was cancelled, the browser refused the image or it failed to decode).
    */
   async addImage(
     handlers: PlacementHandlers,
@@ -333,18 +341,20 @@ export class CanvasPlacementService {
     const result = await this.dialogGateway.openInsertImageDialog({
       username: project.username,
       slug: project.slug,
+      maxSize: SAVED_IMAGE_SIZE,
     });
     if (!result?.mediaId || !result?.imageBlob) return null;
 
     const projectKey = `${project.username}/${project.slug}`;
 
     if (!result.reused) {
-      await this.localStorageService.saveMedia(
+      const isStored = await this.insertImage.store(
         projectKey,
         result.mediaId,
         result.imageBlob,
         result.filename
       );
+      if (!isStored) return null;
 
       this.localStorageService.preCacheMediaUrl(
         projectKey,
@@ -366,13 +376,16 @@ export class CanvasPlacementService {
         }
         // An image larger than the page (canvas-size frame) is scaled down
         // to fit it, so a cover photo dropped onto a cover canvas lands
-        // inside the frame instead of spilling past its edges.
+        // inside the frame instead of spilling past its edges. One from the
+        // library otherwise keeps its size, so that scans of a map fit
+        // together.
         const page = canvasSizeFrame(this.canvasService.activeConfig()?.frames);
-        const scale = page
+        const room = page ?? (result.reused ? null : NEW_IMAGE_ROOM);
+        const scale = room
           ? Math.min(
               1,
-              page.width / img.naturalWidth,
-              page.height / img.naturalHeight
+              room.width / img.naturalWidth,
+              room.height / img.naturalHeight
             )
           : 1;
         const imageObj: CanvasImage = {

@@ -35,10 +35,7 @@ import type {
   ImageViewerDialogData,
   ImageViewerDialogResult,
 } from '../../dialogs/image-viewer-dialog/image-viewer-dialog.component';
-import type {
-  ImportProjectDialogData,
-  ImportProjectDialogResult,
-} from '../../dialogs/import-project-dialog/import-project-dialog.component';
+import type { ImportProjectDialogResult } from '../../dialogs/import-project-dialog/import-project-dialog.component';
 import type {
   InsertImageDialogData,
   InsertImageDialogResult,
@@ -436,18 +433,16 @@ export class DialogGatewayService {
     return firstValueFrom(dialogRef.afterClosed());
   }
 
-  async openImportProjectDialog(
-    username?: string
-  ): Promise<ImportProjectDialogResult | undefined> {
+  async openImportProjectDialog(): Promise<
+    ImportProjectDialogResult | undefined
+  > {
     const { ImportProjectDialogComponent } =
       await import('../../dialogs/import-project-dialog/import-project-dialog.component');
-    const data: ImportProjectDialogData = { username };
     const dialogRef = this.dialog.open<
       InstanceType<typeof ImportProjectDialogComponent>,
-      ImportProjectDialogData,
+      unknown,
       ImportProjectDialogResult
     >(ImportProjectDialogComponent, {
-      data,
       disableClose: true,
       width: '500px',
       maxWidth: '95vw',

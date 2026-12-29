@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { extension, lookup } from 'mime-types';
@@ -7,6 +8,11 @@ import { isStorageSegment } from '../utils/storage-segment';
 import { logger } from './logger.service';
 import type { SlotNamespace } from './storage.service';
 import { firstResultSequential } from '@inkweld/async';
+
+/** Whether an operation failed because the file or directory isn't there. */
+function isMissing(error: unknown): boolean {
+  return (error as NodeJS.ErrnoException).code === 'ENOENT';
+}
 
 export class FileStorageService {
   private readonly basePath: string;
@@ -56,6 +62,24 @@ export class FileStorageService {
     await fs.mkdir(projectPath, { recursive: true });
   }
 
+  /** Rejects if the project's directory can't take `bytes` more at the moment. */
+  async assertProjectWritable(username: string, projectSlug: string, bytes: number): Promise<void> {
+    await this.ensureProjectDirectory(username, projectSlug);
+    const projectPath = this.getProjectPath(username, projectSlug);
+    const { blocks, bavail, bsize } = await fs.statfs(projectPath);
+    // Some network drives report no sizes at all.
+    if (blocks > 0 && bavail * bsize < bytes) {
+      throw new Error(`Only ${bavail * bsize} bytes are free on the disk, ${bytes} are needed`);
+    }
+    // There can be room and still no way to write: a quota, a disk that turned read-only.
+    const trialPath = path.join(projectPath, `.${randomUUID()}.tmp`);
+    try {
+      await fs.writeFile(trialPath, new Uint8Array(4096));
+    } finally {
+      await fs.rm(trialPath, { force: true });
+    }
+  }
+
   /**
    * Save a file to a project directory
    */
@@ -66,8 +90,32 @@ export class FileStorageService {
     data: Buffer | string
   ): Promise<string> {
     const filePath = await this.prepareProjectFilePath(username, projectSlug, filename);
-    await fs.writeFile(filePath, data);
+    await this.writeWhole(filePath, data);
     return filePath;
+  }
+
+  /**
+   * Write a file under another name beside its place, and move it there once it
+   * is on the disk. A write that breaks off, as on a full disk, leaves what the
+   * name held before: never half a file or an empty one, which devices would
+   * take for a newer version of their own whole copy.
+   */
+  private async writeWhole(filePath: string, data: Buffer | string): Promise<void> {
+    // The dot keeps it out of the lists of the project's files.
+    const partPath = path.join(path.dirname(filePath), `.${randomUUID()}.tmp`);
+    try {
+      const file = await fs.open(partPath, 'w');
+      try {
+        await file.writeFile(data);
+        await file.sync();
+      } finally {
+        await file.close();
+      }
+      await fs.rename(partPath, filePath);
+    } catch (error) {
+      await fs.rm(partPath, { force: true });
+      throw error;
+    }
   }
 
   /**
@@ -259,8 +307,7 @@ export class FileStorageService {
   async saveUserAvatar(username: string, data: Buffer): Promise<void> {
     const avatarDir = path.join(this.basePath, 'avatars');
     await fs.mkdir(avatarDir, { recursive: true });
-    const avatarPath = this.getUserAvatarPath(username);
-    await fs.writeFile(avatarPath, data);
+    await this.writeWhole(this.getUserAvatarPath(username), data);
   }
 
   /**
@@ -300,45 +347,51 @@ export class FileStorageService {
     prefix?: string
   ): Promise<Array<{ filename: string; size: number; mimeType?: string; uploadedAt?: Date }>> {
     const projectPath = this.getProjectPath(username, projectSlug);
-    const results: Array<{ filename: string; size: number; mimeType?: string; uploadedAt?: Date }> =
-      [];
 
+    let entries;
     try {
-      const entries = await fs.readdir(projectPath, { withFileTypes: true });
-
-      // Skip non-media files and internal files, and apply the prefix filter
-      const files = entries.filter(
-        (entry) =>
-          entry.isFile() &&
-          !entry.name.startsWith('.') &&
-          !entry.name.endsWith('.level') &&
-          (!prefix || entry.name.startsWith(prefix))
-      );
-
-      // Each stat is independent; Promise.all keeps the directory order.
-      const listed = await Promise.all(
-        files.map(async (entry) => {
-          const filePath = path.join(projectPath, entry.name);
-          const stats = await fs.stat(filePath);
-
-          // Determine mime type from extension
-          const mimeType = lookup(entry.name) || undefined;
-
-          return {
-            filename: entry.name,
-            size: stats.size,
-            mimeType: typeof mimeType === 'string' ? mimeType : undefined,
-            uploadedAt: stats.mtime,
-          };
-        })
-      );
-      results.push(...listed);
-    } catch {
-      // Directory might not exist yet, return empty array
-      return [];
+      entries = await fs.readdir(projectPath, { withFileTypes: true });
+    } catch (error) {
+      // A project has no directory before its first file.
+      if (isMissing(error)) return [];
+      throw error;
     }
 
-    return results;
+    // Skip non-media files and internal files, and apply the prefix filter
+    const files = entries.filter(
+      (entry) =>
+        entry.isFile() &&
+        !entry.name.startsWith('.') &&
+        !entry.name.endsWith('.level') &&
+        (!prefix || entry.name.startsWith(prefix))
+    );
+
+    // Each stat is independent; Promise.all keeps the directory order.
+    const listed = await Promise.all(
+      files.map(async (entry) => {
+        const filePath = path.join(projectPath, entry.name);
+        let stats;
+        try {
+          stats = await fs.stat(filePath);
+        } catch (error) {
+          // Deleted since the directory was read. The others are still there,
+          // and a device that is told otherwise uploads all of them again.
+          if (isMissing(error)) return null;
+          throw error;
+        }
+
+        // Determine mime type from extension
+        const mimeType = lookup(entry.name) || undefined;
+
+        return {
+          filename: entry.name,
+          size: stats.size,
+          mimeType: typeof mimeType === 'string' ? mimeType : undefined,
+          uploadedAt: stats.mtime,
+        };
+      })
+    );
+    return listed.filter((file) => file !== null);
   }
 
   // ───────────────────────────────────────────────────────────────────────────
@@ -382,8 +435,9 @@ export class FileStorageService {
   }
 
   /**
-   * Write a single-slot image, removing any previously stored variant so a
-   * format change (png → webp) does not leave two files fighting to be found.
+   * Write a single-slot image, then remove any variant stored before, so a
+   * format change (png → webp) does not leave two files fighting to be found
+   * and a failed write leaves the previous image.
    */
   async saveSlotImage(
     namespace: SlotNamespace,
@@ -392,9 +446,40 @@ export class FileStorageService {
     contentType: string
   ): Promise<void> {
     const ext = this.extensionForContentType(contentType);
-    await fs.mkdir(this.slotDir(namespace), { recursive: true });
-    await this.deleteSlotImage(namespace, key);
-    await fs.writeFile(this.slotPath(namespace, key, ext), data);
+    const slotPath = this.slotPath(namespace, key, ext);
+    await this.inSlotOrder(namespace, key, async () => {
+      await fs.mkdir(this.slotDir(namespace), { recursive: true });
+      await this.writeWhole(slotPath, data);
+      await this.deleteSlotVariants(
+        namespace,
+        key,
+        FileStorageService.SLOT_EXTENSIONS.filter((variant) => variant !== ext)
+      );
+    });
+  }
+
+  /** The last change of each slot that is under way, for all instances of this service. */
+  private static readonly slotChanges = new Map<string, Promise<void>>();
+
+  /**
+   * Change a slot once the changes before it are done. Of two at the same time,
+   * each would otherwise take the other's image for the previous one.
+   */
+  private async inSlotOrder(
+    namespace: SlotNamespace,
+    key: string,
+    change: () => Promise<void>
+  ): Promise<void> {
+    const { slotChanges } = FileStorageService;
+    const slot = path.join(this.slotDir(namespace), key);
+    const changed = (slotChanges.get(slot) ?? Promise.resolve()).then(change);
+    const done = changed.catch(() => undefined);
+    slotChanges.set(slot, done);
+    try {
+      await changed;
+    } finally {
+      if (slotChanges.get(slot) === done) slotChanges.delete(slot);
+    }
   }
 
   /**
@@ -416,9 +501,7 @@ export class FileStorageService {
           contentType: typeof mimeType === 'string' ? mimeType : 'application/octet-stream',
         };
       } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
-          throw error;
-        }
+        if (!isMissing(error)) throw error;
         return undefined;
       }
     });
@@ -441,15 +524,23 @@ export class FileStorageService {
 
   /** Delete every stored variant for a slot. Missing files are not an error. */
   async deleteSlotImage(namespace: SlotNamespace, key: string): Promise<void> {
+    await this.inSlotOrder(namespace, key, () =>
+      this.deleteSlotVariants(namespace, key, FileStorageService.SLOT_EXTENSIONS)
+    );
+  }
+
+  private async deleteSlotVariants(
+    namespace: SlotNamespace,
+    key: string,
+    extensions: readonly string[]
+  ): Promise<void> {
     // Each variant is a separate file, so they can be removed concurrently.
     await Promise.all(
-      FileStorageService.SLOT_EXTENSIONS.map(async (ext) => {
+      extensions.map(async (ext) => {
         try {
           await fs.unlink(this.slotPath(namespace, key, ext));
         } catch (error) {
-          if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
-            throw error;
-          }
+          if (!isMissing(error)) throw error;
         }
       })
     );

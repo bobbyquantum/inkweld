@@ -227,16 +227,19 @@ describe('LocalProjectService', () => {
         updatedDate: new Date().toISOString(),
       };
 
-      service.projects.set([existingProject]);
+      mockLocalStorage.getItem.mockReturnValue(
+        JSON.stringify([existingProject])
+      );
 
       const projectData = {
         title: 'Test Project',
         slug: 'test-project',
       };
 
-      await expect(service.createProject(projectData)).rejects.toThrow(
-        'A project with this slug already exists'
-      );
+      await expect(service.createProject(projectData)).rejects.toMatchObject({
+        code: 'SLUG_TAKEN',
+        message: 'A project with this slug already exists',
+      });
     });
 
     it('should handle missing user profile', async () => {
@@ -357,20 +360,6 @@ describe('LocalProjectService', () => {
       ).toThrow('Project not found');
     });
 
-    it('self-heals a stale in-memory list by re-reading localStorage before failing', () => {
-      // Simulate the in-memory signal lagging behind localStorage (another
-      // tab wrote to it, or the list was loaded under a stale context
-      // prefix). The lookup must re-read once instead of throwing
-      // "Project not found" for a project that exists.
-      service.projects.set([]);
-
-      const result = service.updateProject('testuser', 'test-project', {
-        title: 'Healed Title',
-      });
-
-      expect(result.title).toBe('Healed Title');
-    });
-
     it('reloads the project list when the storage-context prefix changes', () => {
       const serverProjects: Project[] = [
         {
@@ -442,24 +431,6 @@ describe('LocalProjectService', () => {
       expect(service.projects()).toHaveLength(originalCount);
     });
 
-    it('self-heals a stale in-memory list before deleting', () => {
-      // The signal lags behind localStorage (another tab wrote to it, or it
-      // was loaded under a stale context prefix). Without the re-read the
-      // filter is a silent no-op AND saveProjects would persist the stale
-      // list over the real one.
-      service.projects.set([]);
-
-      service.deleteProject('testuser', 'project-1');
-
-      const remaining = service.projects();
-      expect(remaining).toHaveLength(1);
-      expect(remaining[0].slug).toBe('project-2');
-      expect(mockLocalStorage.setItem).toHaveBeenCalledWith(
-        'local:inkweld-local-projects',
-        JSON.stringify(remaining)
-      );
-    });
-
     it('should create a tombstone when deleting a project', () => {
       service.deleteProject('testuser', 'project-1');
 
@@ -474,6 +445,107 @@ describe('LocalProjectService', () => {
       });
 
       expect(mockProjectSyncService.createTombstone).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('while another tab changes the same list', () => {
+    const project = (slug: string): Project => ({
+      id: slug,
+      title: slug,
+      slug,
+      username: 'testuser',
+      createdDate: '2023-01-01T00:00:00.000Z',
+      updatedDate: '2023-01-01T00:00:00.000Z',
+    });
+    let stored: string;
+
+    const store = (...slugs: string[]) => {
+      stored = JSON.stringify(slugs.map(project));
+    };
+    const slugs = (list: Project[]) => list.map(({ slug }) => slug);
+    const storedSlugs = () => slugs(JSON.parse(stored) as Project[]);
+
+    beforeEach(() => {
+      mockLocalStorage.getItem.mockImplementation((key: string) =>
+        key === PREFIXED_PROJECTS_KEY ? stored : null
+      );
+      mockLocalStorage.setItem.mockImplementation(
+        (_key: string, value: string) => {
+          stored = value;
+        }
+      );
+      store('first');
+      service.reloadProjects();
+      // The other tab makes a book, of which nothing tells this one yet.
+      store('first', 'made-elsewhere');
+    });
+
+    it.each([
+      [
+        'a new book',
+        () => void service.createProject({ title: 'Third', slug: 'third' }),
+        ['first', 'made-elsewhere', 'third'],
+      ],
+      [
+        'a new title',
+        () => service.updateProject('testuser', 'first', { title: 'Renamed' }),
+        ['first', 'made-elsewhere'],
+      ],
+      [
+        'a deletion',
+        () => service.deleteProject('testuser', 'first'),
+        ['made-elsewhere'],
+      ],
+      [
+        'an import',
+        () => service.importProjects([project('imported')]),
+        ['first', 'made-elsewhere', 'imported'],
+      ],
+    ])('keeps its book with %s', (_change, change: () => void, expected) => {
+      change();
+
+      expect(storedSlugs()).toEqual(expected);
+      expect(slugs(service.projects())).toEqual(expected);
+    });
+
+    it('does not bring back a book that was deleted there', () => {
+      store('made-elsewhere');
+
+      expect(() =>
+        service.updateProject('testuser', 'first', { title: 'Renamed' })
+      ).toThrow('Project not found');
+      expect(storedSlugs()).toEqual(['made-elsewhere']);
+    });
+
+    it('shows its book as soon as the browser tells', () => {
+      window.dispatchEvent(new StorageEvent('storage', { key: 'other' }));
+      expect(slugs(service.projects())).toEqual(['first']);
+
+      window.dispatchEvent(
+        new StorageEvent('storage', { key: PREFIXED_PROJECTS_KEY })
+      );
+      expect(slugs(service.projects())).toEqual(['first', 'made-elsewhere']);
+    });
+
+    it('goes on with its own list when the stored one cannot be read', () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      stored = '[{';
+
+      service.deleteProject('testuser', 'unknown');
+
+      expect(storedSlugs()).toEqual(['first']);
+    });
+
+    it('keeps its list as it is when nothing can be saved', async () => {
+      mockLocalStorage.setItem.mockImplementation(() => {
+        throw new Error('Storage quota exceeded');
+      });
+
+      await expect(service.createProject({ title: 'Third' })).rejects.toThrow(
+        'Storage quota exceeded'
+      );
+
+      expect(slugs(service.projects())).toEqual(['first']);
     });
   });
 
