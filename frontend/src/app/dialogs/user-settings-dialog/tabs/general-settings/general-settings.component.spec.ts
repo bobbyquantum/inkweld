@@ -24,6 +24,7 @@ describe('GeneralSettingsComponent', () => {
   const aiAllowed = signal(false);
   const installMode = signal<InstallMode>('none');
   const installed = signal(false);
+  const ownStorageKey = signal<string | null>(null);
   const install = vi.fn().mockResolvedValue(true);
   const isServerMode = signal(true);
   const isMcpEnabled = signal(true);
@@ -40,6 +41,7 @@ describe('GeneralSettingsComponent', () => {
     aiAllowed.set(false);
     installMode.set('none');
     installed.set(false);
+    ownStorageKey.set(null);
     install.mockClear();
 
     await TestBed.configureTestingModule({
@@ -49,7 +51,7 @@ describe('GeneralSettingsComponent', () => {
         provideRouter([]),
         {
           provide: PwaInstallService,
-          useValue: { mode: installMode, installed, install },
+          useValue: { mode: installMode, installed, ownStorageKey, install },
         },
         { provide: StorageContextService, useValue: { isServerMode } },
         {
@@ -271,6 +273,17 @@ describe('GeneralSettingsComponent', () => {
       expect(query('settings-install-app-button')).toBeNull();
       expect(query('settings-install-app-ios')?.textContent).toContain(
         'Add to Home Screen'
+      );
+      expect(query('settings-install-app-storage')).toBeNull();
+    });
+
+    it('says when the projects do not come along', async () => {
+      installMode.set('ios');
+      ownStorageKey.set('home.installBanner.ownStorageBrowser');
+      await settle();
+
+      expect(query('settings-install-app-storage')?.textContent).toContain(
+        'starts empty'
       );
     });
 

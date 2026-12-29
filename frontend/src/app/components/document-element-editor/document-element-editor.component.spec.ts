@@ -24,6 +24,8 @@ import { InsertLinkService } from '@services/core/insert-link.service';
 import { SettingsService } from '@services/core/settings.service';
 import { SystemConfigService } from '@services/core/system-config.service';
 import { AutoReviewApiService } from '@services/lint/auto-review.service';
+import { UnreadableDocumentError } from '@services/local/document-persistence';
+import { DocumentStorageService } from '@services/local/document-storage.service';
 import { CommentService } from '@services/project/comment.service';
 import { ConversationService } from '@services/project/conversation.service';
 import { DocumentService } from '@services/project/document.service';
@@ -508,6 +510,19 @@ describe('DocumentElementEditorComponent', () => {
       expect(component.syncTooltip()).toBe('Offline - changes saved locally');
     });
 
+    it('says when the browser does not store the changes', () => {
+      syncStatusSignal.set(DocumentSyncState.Local);
+      TestBed.inject(DocumentStorageService).hold('alice:novel:chapter', {
+        text: new Uint8Array(),
+        isWhole: true,
+        isSent: false,
+      });
+
+      expect(component.syncTooltip()).toBe(
+        "This browser isn't saving your changes"
+      );
+    });
+
     it('should return unavailable tooltip for unavailable state', () => {
       syncStatusSignal.set(DocumentSyncState.Unavailable);
       fixture.detectChanges();
@@ -813,6 +828,90 @@ describe('DocumentElementEditorComponent', () => {
 
       first.destroy();
       second.destroy();
+    });
+
+    describe('while the text is on its way', () => {
+      const query = (testId: string) =>
+        (fixture.nativeElement as HTMLElement).querySelector(
+          `[data-testid="${testId}"]`
+        );
+      let finish: () => void;
+      let fail: (reason: Error) => void;
+      let setup: ReturnType<typeof vi.fn>;
+
+      async function open(documentId: string): Promise<void> {
+        const calls = setup.mock.calls.length;
+        fixture.componentRef.setInput('documentId', documentId);
+        fixture.detectChanges();
+        await vi.waitFor(() =>
+          expect(setup.mock.calls.length).toBeGreaterThan(calls)
+        );
+      }
+
+      beforeEach(async () => {
+        setup = vi.fn(
+          () =>
+            new Promise<void>((resolve, reject) => {
+              finish = resolve;
+              fail = reject;
+            })
+        );
+        documentServiceMock.setupCollaboration = setup as never;
+        component['createEditor'] = () => {
+          const view = new ProseMirrorView(null, {
+            state: EditorState.create({ schema: extendedSchema }),
+          });
+          return {
+            view,
+            update: new Subject(),
+            destroy: () => view.destroy(),
+          } as unknown as Editor;
+        };
+        await open('testuser:test-project:doc-1');
+      });
+
+      it('lets nobody type into an editor that has no text yet', async () => {
+        const isInert = () => query('document-editor')?.hasAttribute('inert');
+        expect(isInert()).toBe(true);
+        expect(fixture.nativeElement.textContent).toContain(
+          'Loading document...'
+        );
+
+        finish();
+        await vi.waitFor(() => expect(component['editorReady']()).toBe(true));
+        fixture.detectChanges();
+
+        expect(isInert()).toBe(false);
+        expect(fixture.nativeElement.textContent).not.toContain(
+          'Loading document...'
+        );
+      });
+
+      it('says when this browser cannot read it, and shows no editor', async () => {
+        vi.spyOn(console, 'error').mockImplementation(() => {});
+        fail(new UnreadableDocumentError('doc-1', new Error('gone')));
+        await vi.waitFor(() => {
+          fixture.detectChanges();
+          expect(query('unreadable-document')).not.toBeNull();
+        });
+        expect(query('document-editor')).toBeNull();
+        // Trying again and again would change nothing
+        expect(setup).toHaveBeenCalledTimes(1);
+
+        await open('testuser:test-project:doc-2');
+        expect(query('unreadable-document')).toBeNull();
+        expect(query('document-editor')).not.toBeNull();
+      });
+
+      it('tries again after any other failure', async () => {
+        vi.spyOn(console, 'error').mockImplementation(() => {});
+        fail(new Error('Not synced yet'));
+        await vi.waitFor(() => {
+          component.ngAfterViewChecked();
+          expect(setup).toHaveBeenCalledTimes(2);
+        });
+        expect(query('unreadable-document')).toBeNull();
+      });
     });
   });
 

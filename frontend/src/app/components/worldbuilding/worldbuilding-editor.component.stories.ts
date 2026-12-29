@@ -12,7 +12,7 @@ import { ElementSyncProviderFactory } from '@services/sync/element-sync-provider
 import { WorldbuildingService } from '@services/worldbuilding/worldbuilding.service';
 import { type Meta, type StoryObj } from '@storybook/angular-vite';
 import { writeProseTabs } from '@utils/prose-tabs';
-import { expect, userEvent } from 'storybook/test';
+import { expect, userEvent, waitFor } from 'storybook/test';
 
 import {
   projectTab,
@@ -187,7 +187,8 @@ export const ProseTab: Story = {
   args: { elementId: HARBOUR },
   play: async ({ canvas }) => {
     await userEvent.click(await canvas.findByTestId('nav-history'));
-    await expect(await canvas.findByText(/first pier was built/)).toBeVisible();
+    const text = await canvas.findByText(/first pier was built/);
+    await waitFor(() => expect(text).toBeVisible());
   },
 };
 
@@ -217,6 +218,7 @@ export const ProseTabPhone: Story = {
   args: { elementId: HARBOUR },
   play: async ({ canvas }) => {
     await userEvent.click(await canvas.findByText('History'));
-    await expect(await canvas.findByText(/first pier was built/)).toBeVisible();
+    const text = await canvas.findByText(/first pier was built/);
+    await waitFor(() => expect(text).toBeVisible());
   },
 };

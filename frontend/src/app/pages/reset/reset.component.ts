@@ -11,6 +11,7 @@ import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { Router, RouterLink } from '@angular/router';
 import { forEachSequential } from '@inkweld/async';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
+import { StorageContextService } from '@services/core/storage-context.service';
 
 /**
  * Component for resetting all browser storage and logging the user out.
@@ -32,6 +33,7 @@ import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 })
 export class ResetComponent {
   private readonly router = inject(Router);
+  private readonly storageContext = inject(StorageContextService);
   private readonly transloco = inject(TranslocoService);
 
   readonly isClearing = signal(false);
@@ -70,6 +72,9 @@ export class ResetComponent {
    * Delete all IndexedDB databases
    */
   private async clearIndexedDB(): Promise<void> {
+    // Or a document that is open would be stored again
+    this.storageContext.databaseRemoval$.next({ prefix: '' });
+
     // Known database names used by Inkweld
     const knownDatabases = ['inkweld-media', 'inkweld-sync'];
 

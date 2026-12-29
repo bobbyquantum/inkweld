@@ -32,6 +32,7 @@ import { MovedProjectsBannerComponent } from '@components/moved-projects-banner/
 import { ProjectCardComponent } from '@components/project-card/project-card.component';
 import { ServerInfoBubbleComponent } from '@components/server-info-bubble/server-info-bubble.component';
 import { StorageMeterComponent } from '@components/storage-meter/storage-meter.component';
+import { StorageWarningBannerComponent } from '@components/storage-warning-banner/storage-warning-banner.component';
 import { ThemeToggleComponent } from '@components/theme-toggle/theme-toggle.component';
 import { UserMenuComponent } from '@components/user-menu/user-menu.component';
 import {
@@ -59,6 +60,7 @@ import {
   isLocalOrCloudMode,
   StorageContextService,
 } from '@services/core/storage-context.service';
+import { StoragePersistenceService } from '@services/core/storage-persistence.service';
 import { TutorialService } from '@services/core/tutorial.service';
 import { LocalProjectDataService } from '@services/local/local-project-data.service';
 import { ProjectActivationService } from '@services/local/project-activation.service';
@@ -119,6 +121,7 @@ const VISIBLE_REFRESH_MIN_INTERVAL_MS = 60_000;
     ServerInfoBubbleComponent,
     UserMenuComponent,
     StorageMeterComponent,
+    StorageWarningBannerComponent,
     ThemeToggleComponent,
     PullToRefreshDirective,
   ],
@@ -143,6 +146,7 @@ export class HomeComponent implements OnInit, OnDestroy {
   readonly syncQueueService = inject(SyncQueueService);
   private readonly coverSyncService = inject(CoverSyncService);
   private readonly storageContext = inject(StorageContextService);
+  private readonly storagePersistence = inject(StoragePersistenceService);
   private readonly projectsService = inject(ProjectsService);
   readonly activationService = inject(ProjectActivationService);
   private readonly localProjectData = inject(LocalProjectDataService);
@@ -192,6 +196,11 @@ export class HomeComponent implements OnInit, OnDestroy {
       this.projectService.isLoading() &&
       !this.projectService.hasProjects() &&
       this.collaboratedProjects().length === 0
+  );
+
+  /** The browser deletes the projects on this shelf if nobody opens them */
+  protected readonly showStorageWarning = computed(
+    () => this.projectService.hasProjects() && this.storagePersistence.warns()
   );
 
   /** Sync All is re-reading the project list before it starts syncing. */
@@ -427,6 +436,7 @@ export class HomeComponent implements OnInit, OnDestroy {
     void this.loadProjects().then(() => this.openRequestedLogin());
     this.setupBreakpointObserver();
     this.activationService.initialize().catch(() => {});
+    void this.storagePersistence.shelfOpened();
   }
 
   /** `/?showLogin=true`, where account recovery sends people to sign in. */
@@ -1066,28 +1076,24 @@ export class HomeComponent implements OnInit, OnDestroy {
   }
 
   importProject(): void {
-    const user = this.userService.currentUser();
-    void this.dialogGateway
-      .openImportProjectDialog(user?.username)
-      .then(result => {
-        if (result?.success && result.slug) {
-          this.snackBar
-            .open(
-              this.transloco.translate('home.snackbar.projectImported'),
-              this.transloco.translate('home.snackbar.view'),
-              {
-                duration: 5000,
-              }
-            )
-            .onAction()
-            .subscribe(() => {
-              const username = user?.username ?? 'offline';
-              void this.router.navigate(['/', username, result.slug]);
-            });
-          // Reload project list
-          void this.loadProjects();
-        }
-      });
+    void this.dialogGateway.openImportProjectDialog().then(result => {
+      if (result?.success && result.slug) {
+        this.snackBar
+          .open(
+            this.transloco.translate('home.snackbar.projectImported'),
+            this.transloco.translate('home.snackbar.view'),
+            {
+              duration: 5000,
+            }
+          )
+          .onAction()
+          .subscribe(() => {
+            void this.router.navigate(['/', result.username, result.slug]);
+          });
+        // Reload project list
+        void this.loadProjects();
+      }
+    });
   }
 
   openLoginDialog(): void {

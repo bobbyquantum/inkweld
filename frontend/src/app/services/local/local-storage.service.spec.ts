@@ -9,6 +9,7 @@ import { provideZonelessChangeDetection } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { closeLikeSystem } from '../../../testing/document-database';
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
 import { PublicProjectContextService } from '../core/public-project-context.service';
 import { StorageContextService } from '../core/storage-context.service';
@@ -69,6 +70,22 @@ describe('LocalStorageService', () => {
     it('should return null for non-existent media', async () => {
       const result = await service.getMedia(TEST_PROJECT_KEY, 'nonexistent');
       expect(result).toBeNull();
+    });
+
+    it('goes on after the system has closed the database', async () => {
+      await service.saveMedia(TEST_PROJECT_KEY, 'cover', createTestBlob());
+      const context = TestBed.inject(StorageContextService);
+      closeLikeSystem(
+        await storageService.initializeDatabase({
+          dbName: context.prefixDbName('inkweld-media'),
+          version: 1,
+          stores: {},
+        })
+      );
+
+      await service.saveMedia(TEST_PROJECT_KEY, 'img-1', createTestBlob());
+
+      expect(await service.listMedia(TEST_PROJECT_KEY)).toHaveLength(2);
     });
 
     it('should overwrite existing media', async () => {

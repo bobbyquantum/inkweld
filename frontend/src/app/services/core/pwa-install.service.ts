@@ -2,6 +2,7 @@ import { computed, inject, Injectable, signal } from '@angular/core';
 import { isHomeAssistantIngress } from '@utils/app-base';
 
 import { LoggerService } from './logger.service';
+import { StorageContextService } from './storage-context.service';
 
 /**
  * Chromium's install event (not in the TypeScript DOM lib). Calling
@@ -66,6 +67,15 @@ export function isAppleMobile(nav: Navigator | undefined): boolean {
   return /Macintosh/.test(ua) && (nav.maxTouchPoints ?? 0) > 1;
 }
 
+/** Safari's engine, which every browser on an iPhone or iPad uses too. */
+export function isWebKit(nav: Navigator | undefined): boolean {
+  if (isAppleMobile(nav)) return true;
+  const ua = nav?.userAgent ?? '';
+  return (
+    /Macintosh.*Version\/.*Safari\//.test(ua) && !/Chrom(?:e|ium)\//.test(ua)
+  );
+}
+
 /** True when the page already runs as an installed app. */
 export function isRunningStandalone(win: Window | undefined): boolean {
   if (!win) return false;
@@ -88,6 +98,7 @@ export function isRunningStandalone(win: Window | undefined): boolean {
 @Injectable({ providedIn: 'root' })
 export class PwaInstallService {
   private readonly logger = inject(LoggerService);
+  private readonly storageContext = inject(StorageContextService);
   private readonly win: Window | undefined = globalThis.window;
 
   private deferredPrompt: BeforeInstallPromptEvent | null = null;
@@ -106,6 +117,30 @@ export class PwaInstallService {
     if (this.promptAvailable()) return 'prompt';
     if (this.appleMobile()) return 'ios';
     return 'none';
+  });
+
+  /**
+   * An installed app that can't see what the browser beside it has stored.
+   * WebKit gives every installed app a storage of its own.
+   */
+  readonly runsApart = computed(
+    () => this.installed() && isWebKit(this.win?.navigator)
+  );
+
+  /**
+   * Translation key of what to do with the active profile before installing, or
+   * null when the app opens the same storage as this browser.
+   */
+  readonly ownStorageKey = computed(() => {
+    if (this.mode() !== 'ios') return null;
+    switch (this.storageContext.activeConfig()?.type) {
+      case 'server':
+        return 'home.installBanner.ownStorageServer';
+      case 'cloud':
+        return 'home.installBanner.ownStorageCloud';
+      default:
+        return 'home.installBanner.ownStorageBrowser';
+    }
   });
 
   /** Whether the home screen should show the install banner */

@@ -3,8 +3,13 @@ import 'fake-indexeddb/auto';
 import { provideZonelessChangeDetection } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { StorageContextService } from '@services/core/storage-context.service';
+import { StorageService } from '@services/local/storage.service';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import {
+  closeLikeSystem,
+  refuseWrites,
+} from '../../../testing/document-database';
 import {
   type DocumentSyncRecord,
   DocumentSyncStateService,
@@ -57,6 +62,29 @@ describe('DocumentSyncStateService', () => {
     expect(await service.get('u:p:d')).toBeNull();
   });
 
+  it('goes on after the system has closed the database', async () => {
+    await service.set(record('u:p:d'));
+    closeLikeSystem(
+      await TestBed.inject(StorageService).initializeDatabase({
+        dbName: `${prefix}inkweld-document-sync-state`,
+        version: 1,
+        stores: {},
+      })
+    );
+
+    expect(await service.get('u:p:d')).toEqual(record('u:p:d'));
+  });
+
+  it('fails when a full disk undoes what it wrote', async () => {
+    const full = refuseWrites();
+
+    await expect(service.set(record('u:p:a'))).rejects.toThrow('No room');
+    await expect(service.setMany([record('u:p:b')])).rejects.toThrow('No room');
+
+    full.mockRestore();
+    expect((await service.getMany(['u:p:a', 'u:p:b'])).size).toBe(0);
+  });
+
   it('reads many records in one call and omits missing keys', async () => {
     await service.setMany([record('u:p:a'), record('u:p:b')]);
 
@@ -76,6 +104,55 @@ describe('DocumentSyncStateService', () => {
     expect((await service.get('u:p:empty'))?.serverRevision).toBeNull();
   });
 
+  describe('noteEdit', () => {
+    const before = '2026-09-06T23:59:59.000Z';
+    const after = '2026-09-07T00:00:01.000Z';
+    const held = { ...record('u:p:d'), projectId: 'id-1' };
+
+    it('notes the edit of a document that was never synced', async () => {
+      await service.noteEdit('u:p:d', after);
+
+      expect(await service.get('u:p:d')).toEqual({
+        documentId: 'u:p:d',
+        serverRevision: null,
+        stateDigest: '',
+        syncedAt: '',
+        editedAt: after,
+      });
+    });
+
+    it('adds the edit to what is known of the document', async () => {
+      await service.set(held);
+      await service.noteEdit('u:p:d', after);
+      expect(await service.get('u:p:d')).toEqual({ ...held, editedAt: after });
+    });
+
+    it('passes over an edit that the server was seen to hold', async () => {
+      await service.set(held);
+      await service.noteEdit('u:p:d', before);
+      expect(await service.get('u:p:d')).toEqual(held);
+    });
+
+    it('is settled by a later sync that asked the server', async () => {
+      await service.noteEdit('u:p:d', before);
+      await service.setMany([held]);
+      expect(await service.get('u:p:d')).toEqual(held);
+    });
+
+    it.each([
+      ['a sync that began before the edit', held, after],
+      [
+        'a sync that did not ask what the server holds',
+        record('u:p:d'),
+        before,
+      ],
+    ])('stays through %s', async (_, synced, editedAt) => {
+      await service.noteEdit('u:p:d', editedAt);
+      await service.setMany([synced]);
+      expect(await service.get('u:p:d')).toEqual({ ...synced, editedAt });
+    });
+  });
+
   it('keeps each account context in its own database', async () => {
     const accountA = prefix;
     await service.set(record('u:p:d', 'rA'));
@@ -93,14 +170,12 @@ describe('DocumentSyncStateService', () => {
     await service.set(record('u:p:d', 'rA'));
     const accountB = `${accountA}b:`;
 
-    // A new instance has no open connection, so account A's read starts an
-    // open that is still pending when the context switches to account B.
-    const fresh = TestBed.runInInjectionContext(
-      () => new DocumentSyncStateService()
-    );
-    const readA = fresh.get('u:p:d');
+    // Without a connection, account A's read starts an open that is still
+    // pending when the context switches to account B.
+    TestBed.inject(StorageService).closeAll();
+    const readA = service.get('u:p:d');
     prefix = accountB;
-    const readB = fresh.get('u:p:d');
+    const readB = service.get('u:p:d');
 
     expect((await readA)?.serverRevision).toBe('rA');
     expect(await readB).toBeNull();

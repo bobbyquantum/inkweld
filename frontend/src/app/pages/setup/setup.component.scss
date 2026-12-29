@@ -261,6 +261,11 @@
   mat-icon {
     flex-shrink: 0;
   }
+
+  a {
+    color: var(--sys-primary);
+    font-weight: 500;
+  }
 }
 
 .setup-footnote {

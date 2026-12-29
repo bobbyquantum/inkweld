@@ -3,8 +3,13 @@ import 'fake-indexeddb/auto';
 import { provideZonelessChangeDetection } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { StorageContextService } from '@services/core/storage-context.service';
+import { StorageService } from '@services/local/storage.service';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import {
+  closeLikeSystem,
+  refuseWrites,
+} from '../../../testing/document-database';
 import {
   type CloudFileRecord,
   CloudSyncStateService,
@@ -54,6 +59,32 @@ describe('CloudSyncStateService', () => {
 
     await service.delete('/projects/b/n/elements.yjs');
     expect(await service.get('/projects/b/n/elements.yjs')).toBeNull();
+  });
+
+  it('goes on after the system has closed the database', async () => {
+    await service.set(record('/projects/b/n/elements.yjs'));
+    closeLikeSystem(
+      await TestBed.inject(StorageService).initializeDatabase({
+        dbName: `${prefix}inkweld-cloud-sync`,
+        version: 1,
+        stores: {},
+      })
+    );
+
+    expect(await service.get('/projects/b/n/elements.yjs')).not.toBeNull();
+  });
+
+  it('fails when a full disk undoes what it wrote', async () => {
+    await service.set(record('/projects/b/n/elements.yjs'));
+    const full = refuseWrites();
+
+    await expect(
+      service.set(record('/projects/b/n/elements.yjs', 'v2'))
+    ).rejects.toThrow('No room');
+
+    full.mockRestore();
+    const stored = await service.get('/projects/b/n/elements.yjs');
+    expect(stored?.remoteVersion).toBe('v1');
   });
 
   it('lists and deletes by prefix without touching neighbours', async () => {

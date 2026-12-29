@@ -1,5 +1,6 @@
 import { provideZonelessChangeDetection } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { forEachSequential } from '@inkweld/async';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type DeepMockProxy, mockDeep } from 'vitest-mock-extended';
 
@@ -393,55 +394,35 @@ describe('LocalSnapshotService', () => {
 
   describe('deleteAllForProject', () => {
     it('should delete all snapshots for a project', async () => {
-      const snapshots: StoredSnapshot[] = [
-        { ...mockSnapshot, id: 'testuser/test-project:doc-1:snap-1' },
-        { ...mockSnapshot, id: 'testuser/test-project:doc-2:snap-2' },
-        { ...mockSnapshot, id: 'other/project:doc-1:snap-3' },
+      const real = new StorageService();
+      const db = await real.initializeDatabase({
+        dbName: 'snapshots-of-two-projects',
+        version: 1,
+        stores: { snapshots: 'id' },
+      });
+      const ids = [
+        'testuser/test-project:doc-1:snap-1',
+        'testuser/test-project:doc-2:snap-2',
+        'testuser/test-project-2:doc-1:snap-3',
+        'other/project:doc-1:snap-4',
       ];
-
-      const deleteRequests: { onsuccess: (() => void) | null }[] = [];
-      const mockRequest = {
-        onsuccess: null as ((ev: Event) => void) | null,
-        onerror: null as ((ev: Event) => void) | null,
-        result: snapshots,
-      };
-      const mockStore = {
-        getAll: vi.fn(() => mockRequest),
-        delete: vi.fn(() => {
-          const req = { onsuccess: null as (() => void) | null, onerror: null };
-          deleteRequests.push(req);
-          return req;
-        }),
-      };
-      const mockTransaction = {
-        objectStore: vi.fn(() => mockStore),
-        onerror: null as ((ev: Event) => void) | null,
-      };
-      (mockDb.transaction as ReturnType<typeof vi.fn>).mockReturnValue(
-        mockTransaction
+      // Sequential: the same database for each
+      await forEachSequential(ids, id =>
+        real.put(db, 'snapshots', { ...mockSnapshot, id })
+      );
+      storageService.initializeDatabase.mockResolvedValue(db);
+      storageService.delete.mockImplementation((...args) =>
+        real.delete(...args)
       );
 
-      const promise = service.deleteAllForProject('testuser/test-project');
+      await service.deleteAllForProject('testuser/test-project');
 
-      setTimeout(() => {
-        if (mockRequest.onsuccess) {
-          mockRequest.onsuccess({} as Event);
-        }
-        // Trigger delete success for each
-        setTimeout(() => {
-          deleteRequests.forEach(req => {
-            if (req.onsuccess) req.onsuccess();
-          });
-        }, 0);
-      }, 0);
-
-      await promise;
-
-      expect(mockStore.delete).toHaveBeenCalledTimes(2);
-      expect(logger.debug).toHaveBeenCalledWith(
-        'LocalSnapshot',
-        'Deleted 2 snapshots for testuser/test-project'
-      );
+      const left = await real.getAll<StoredSnapshot>(db, 'snapshots');
+      expect(left.map(({ id }) => id).sort()).toEqual([
+        'other/project:doc-1:snap-4',
+        'testuser/test-project-2:doc-1:snap-3',
+      ]);
+      real.closeAll();
     });
   });
 

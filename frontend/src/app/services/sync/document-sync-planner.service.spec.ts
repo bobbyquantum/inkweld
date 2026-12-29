@@ -3,18 +3,33 @@ import { TestBed } from '@angular/core/testing';
 import { LoggerService } from '@services/core/logger.service';
 import { DocumentService } from '@services/project/document.service';
 import { yjsStateDigest } from '@utils/yjs-state-digest';
-import { beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  type Mock,
+  vi,
+} from 'vitest';
 import * as Y from 'yjs';
 
 import {
   type DocumentSyncManifest,
   DocumentSyncManifestService,
 } from './document-sync-manifest.service';
-import { DocumentSyncPlannerService } from './document-sync-planner.service';
+import {
+  type DocumentSyncPlan,
+  DocumentSyncPlannerService,
+  type ServerProject,
+} from './document-sync-planner.service';
 import {
   type DocumentSyncRecord,
   DocumentSyncStateService,
 } from './document-sync-state.service';
+
+/** When a sync began that is noted later */
+const BEGAN_AT = '2026-09-08T00:00:00.000Z';
 
 describe('DocumentSyncPlannerService', () => {
   let service: DocumentSyncPlannerService;
@@ -42,6 +57,43 @@ describe('DocumentSyncPlannerService', () => {
     stateDigest: digest,
     syncedAt: '2026-09-07T00:00:00.000Z',
   });
+
+  /** A plan that was made some time ago, as far as noting it is concerned */
+  const planned = (
+    before: DocumentSyncPlan['before']
+  ): Pick<DocumentSyncPlan, 'before' | 'plannedAt'> => ({
+    before,
+    plannedAt: BEGAN_AT,
+  });
+
+  /** What a server answers that lists the tree, entries and Trash as well */
+  const server = (
+    ...entries: Array<[string, string | null]>
+  ): ServerProject => ({
+    projectId: 'id-1',
+    manifest: manifest([['u:p:elements', 't1'], ...entries]),
+  });
+
+  /** What a server answers that lists only chapters outside the Trash */
+  const olderServer = (
+    ...entries: Array<[string, string | null]>
+  ): ServerProject => ({ projectId: 'id-1', manifest: manifest(entries) });
+
+  /** Note what the server held of a document when this device last asked. */
+  const noteHeld = (
+    documentId: string,
+    digest: string,
+    heldRevision: string,
+    projectId = 'id-1'
+  ) =>
+    syncState.getMany.mockResolvedValue(
+      new Map([
+        [
+          documentId,
+          { ...record(documentId, null, digest), projectId, heldRevision },
+        ],
+      ])
+    );
 
   beforeEach(() => {
     manifestService = { getManifest: vi.fn() };
@@ -248,7 +300,7 @@ describe('DocumentSyncPlannerService', () => {
       await service.record(
         'u',
         'p',
-        before,
+        planned(before),
         new Map([...before.keys()].map(id => [id, `d-${id}`]))
       );
 
@@ -265,7 +317,9 @@ describe('DocumentSyncPlannerService', () => {
         service.record(
           'u',
           'p',
-          new Map([['u:p:a', { documentId: 'u:p:a', revision: 'r1' }]]),
+          planned(
+            new Map([['u:p:a', { documentId: 'u:p:a', revision: 'r1' }]])
+          ),
           new Map([['u:p:a', 'd-a']])
         )
       ).resolves.toBeUndefined();
@@ -287,7 +341,7 @@ describe('DocumentSyncPlannerService', () => {
       await service.record(
         'u',
         'p',
-        before,
+        planned(before),
         new Map([
           ['u:p:a', 'd-a'],
           ['u:p:b', 'd-b'],
@@ -314,7 +368,7 @@ describe('DocumentSyncPlannerService', () => {
       await service.record(
         'u',
         'p',
-        new Map([['u:p:a', entry]]),
+        planned(new Map([['u:p:a', entry]])),
         new Map([['u:p:a', 'd-a']]),
         'id-1'
       );
@@ -323,7 +377,12 @@ describe('DocumentSyncPlannerService', () => {
     });
 
     it('does nothing when checkpointing is disabled (null before)', async () => {
-      await service.record('u', 'p', null, new Map([['u:p:a', 'd-a']]));
+      await service.record(
+        'u',
+        'p',
+        planned(null),
+        new Map([['u:p:a', 'd-a']])
+      );
       expect(manifestService.getManifest).not.toHaveBeenCalled();
       expect(syncState.setMany).not.toHaveBeenCalled();
     });
@@ -332,7 +391,7 @@ describe('DocumentSyncPlannerService', () => {
       await service.record(
         'u',
         'p',
-        new Map([['u:p:a', { documentId: 'u:p:a', revision: 'r1' }]]),
+        planned(new Map([['u:p:a', { documentId: 'u:p:a', revision: 'r1' }]])),
         new Map()
       );
       expect(syncState.setMany).not.toHaveBeenCalled();
@@ -344,7 +403,7 @@ describe('DocumentSyncPlannerService', () => {
       await service.record(
         'u',
         'p',
-        new Map([['u:p:a', { documentId: 'u:p:a', revision: 'r1' }]]),
+        planned(new Map([['u:p:a', { documentId: 'u:p:a', revision: 'r1' }]])),
         new Map([['u:p:a', 'd-a']])
       );
 
@@ -353,30 +412,84 @@ describe('DocumentSyncPlannerService', () => {
   });
 
   describe('findUnconfirmed', () => {
-    const held = (documentId: string, digest: string, projectId = 'id-1') =>
-      syncState.getMany.mockResolvedValue(
-        new Map([
-          [documentId, { ...record(documentId, null, digest), projectId }],
-        ])
-      );
-
-    it('leaves out what the server was seen to hold as it is here', async () => {
-      held('u:p:a', 'd1');
+    it('leaves out what the server still holds as it is here', async () => {
+      noteHeld('u:p:a', 'd1', 'r1');
       documentService.getLocalStateDigest.mockResolvedValue('d1');
 
-      await expect(service.findUnconfirmed(['u:p:a'], 'id-1')).resolves.toEqual(
-        []
-      );
+      await expect(
+        service.findUnconfirmed(['u:p:a'], server(['u:p:a', 'r1']))
+      ).resolves.toEqual([]);
       expect(manifestService.getManifest).not.toHaveBeenCalled();
     });
 
     it('finds what was written since', async () => {
-      held('u:p:a', 'd1');
+      noteHeld('u:p:a', 'd1', 'r1');
       documentService.getLocalStateDigest.mockResolvedValue('d2');
 
-      await expect(service.findUnconfirmed(['u:p:a'], 'id-1')).resolves.toEqual(
-        ['u:p:a']
+      await expect(
+        service.findUnconfirmed(['u:p:a'], server(['u:p:a', 'r1']))
+      ).resolves.toEqual(['u:p:a']);
+    });
+
+    it.each<[string, ServerProject]>([
+      ['has lost', server()],
+      ['has lost what was in', server(['u:p:a', null])],
+      ['has another state of', server(['u:p:a', 'r2'])],
+      [
+        'cannot read',
+        {
+          projectId: 'id-1',
+          manifest: {
+            documents: [
+              { documentId: 'u:p:elements', revision: 't1' },
+              { documentId: 'u:p:a', revision: null, unknown: true },
+            ],
+          },
+        },
+      ],
+    ])('finds a document that the server %s', async (_, now) => {
+      noteHeld('u:p:a', 'd1', 'r1');
+      documentService.getLocalStateDigest.mockResolvedValue('d1');
+
+      await expect(service.findUnconfirmed(['u:p:a'], now)).resolves.toEqual([
+        'u:p:a',
+      ]);
+    });
+
+    it('knows an entry by the name the server has for it', async () => {
+      const hero = 'worldbuilding:u:p:hero';
+      noteHeld(hero, 'd1', 'r1');
+      documentService.getLocalStateDigest.mockResolvedValue('d1');
+
+      await expect(
+        service.findUnconfirmed([hero], server(['u:p:hero', 'r1']))
+      ).resolves.toEqual([]);
+      await expect(service.findUnconfirmed([hero], server())).resolves.toEqual([
+        hero,
+      ]);
+    });
+
+    it('takes the revision of a bulk sync for what the server held', async () => {
+      syncState.getMany.mockResolvedValue(
+        new Map([
+          ['u:p:a', { ...record('u:p:a', 'r1', 'd1'), projectId: 'id-1' }],
+        ])
       );
+      documentService.getLocalStateDigest.mockResolvedValue('d1');
+
+      await expect(
+        service.findUnconfirmed(['u:p:a'], server(['u:p:a', 'r1']))
+      ).resolves.toEqual([]);
+    });
+
+    it('goes by the records for what an older server does not list', async () => {
+      const hero = 'worldbuilding:u:p:hero';
+      noteHeld(hero, 'd1', 'r1');
+      documentService.getLocalStateDigest.mockResolvedValue('d1');
+
+      await expect(
+        service.findUnconfirmed([hero], olderServer(['u:p:a', 'r1']))
+      ).resolves.toEqual([]);
     });
 
     it("doesn't trust a record made without asking the server", async () => {
@@ -385,25 +498,25 @@ describe('DocumentSyncPlannerService', () => {
       );
       documentService.getLocalStateDigest.mockResolvedValue('d1');
 
-      await expect(service.findUnconfirmed(['u:p:a'], 'id-1')).resolves.toEqual(
-        ['u:p:a']
-      );
+      await expect(
+        service.findUnconfirmed(['u:p:a'], server(['u:p:a', 'r1']))
+      ).resolves.toEqual(['u:p:a']);
       await expect(service.findUnconfirmed(['u:p:a'])).resolves.toEqual([
         'u:p:a',
       ]);
     });
 
     it("doesn't trust the record of an earlier project at the address", async () => {
-      held('u:p:a', 'd1', 'deleted-project');
+      noteHeld('u:p:a', 'd1', 'r1', 'deleted-project');
       documentService.getLocalStateDigest.mockResolvedValue('d1');
 
-      await expect(service.findUnconfirmed(['u:p:a'], 'id-1')).resolves.toEqual(
-        ['u:p:a']
-      );
+      await expect(
+        service.findUnconfirmed(['u:p:a'], server(['u:p:a', 'r1']))
+      ).resolves.toEqual(['u:p:a']);
     });
 
     it('goes by the records alone when the server is out of reach', async () => {
-      held('u:p:a', 'd1');
+      noteHeld('u:p:a', 'd1', 'r1');
       documentService.getLocalStateDigest.mockResolvedValue('d1');
 
       await expect(service.findUnconfirmed(['u:p:a'])).resolves.toEqual([]);
@@ -415,8 +528,18 @@ describe('DocumentSyncPlannerService', () => {
       );
 
       await expect(
-        service.findUnconfirmed(['u:p:a', 'u:p:b'], 'id-1')
+        service.findUnconfirmed(['u:p:a', 'u:p:b'], server(['u:p:a', 'r1']))
       ).resolves.toEqual(['u:p:a', 'u:p:b']);
+    });
+
+    it('puts the tree and what was edited here first', async () => {
+      const edited = { ...record('u:p:b', null, ''), editedAt: BEGAN_AT };
+      syncState.getMany.mockResolvedValue(new Map([['u:p:b', edited]]));
+      documentService.getLocalStateDigest.mockResolvedValue('d1');
+
+      await expect(
+        service.findUnconfirmed(['u:p:elements', 'u:p:a', 'u:p:b'], server())
+      ).resolves.toEqual(['u:p:elements', 'u:p:b', 'u:p:a']);
     });
 
     it('leaves out a document in which nothing was written', async () => {
@@ -424,9 +547,93 @@ describe('DocumentSyncPlannerService', () => {
         yjsStateDigest(new Y.Doc())
       );
 
-      await expect(service.findUnconfirmed(['u:p:a'], 'id-1')).resolves.toEqual(
+      await expect(
+        service.findUnconfirmed(['u:p:a'], server())
+      ).resolves.toEqual([]);
+    });
+  });
+
+  describe('findDoubtful', () => {
+    afterEach(() => {
+      expect(documentService.getLocalStateDigest).not.toHaveBeenCalled();
+    });
+
+    it('finds what the server has nothing of, whether or not it was noted', async () => {
+      const hero = 'worldbuilding:u:p:hero';
+      noteHeld('u:p:a', 'd1', 'r1');
+
+      await expect(
+        service.findDoubtful(
+          ['u:p:a', 'u:p:b', 'u:p:c', hero],
+          server(['u:p:b', null], ['u:p:c', 'r1'])
+        )
+      ).resolves.toEqual(['u:p:a', 'u:p:b', hero]);
+    });
+
+    it('finds what the server has in another state than it was noted with', async () => {
+      noteHeld('u:p:a', 'd1', 'r1');
+
+      await expect(
+        service.findDoubtful(['u:p:a', 'u:p:b'], server(['u:p:a', 'r0']))
+      ).resolves.toEqual(['u:p:a', 'u:p:b']);
+      await expect(
+        service.findDoubtful(['u:p:a'], server(['u:p:a', 'r1']))
+      ).resolves.toEqual([]);
+    });
+
+    it('finds what was edited here since the server was asked', async () => {
+      syncState.getMany.mockResolvedValue(
+        new Map([
+          [
+            'u:p:a',
+            {
+              ...record('u:p:a', 'r1', 'd1'),
+              projectId: 'id-1',
+              editedAt: '2026-09-08T00:00:00.000Z',
+            },
+          ],
+        ])
+      );
+
+      await expect(
+        service.findDoubtful(
+          ['u:p:a', 'u:p:b'],
+          server(['u:p:a', 'r1'], ['u:p:b', 'r1'])
+        )
+      ).resolves.toEqual(['u:p:a']);
+    });
+
+    it("leaves out others' documents that this device never compared", async () => {
+      await expect(
+        service.findDoubtful(['u:p:a'], server(['u:p:a', 'r1']))
+      ).resolves.toEqual([]);
+    });
+
+    it('leaves out what the server cannot read at the moment', async () => {
+      noteHeld('u:p:a', 'd1', 'r1');
+      const now = server(['u:p:a', null]);
+      now.manifest.documents[1].unknown = true;
+
+      await expect(service.findDoubtful(['u:p:a'], now)).resolves.toEqual([]);
+    });
+
+    it('leaves out what an earlier project at the address held', async () => {
+      noteHeld('u:p:a', 'd1', 'r1', 'deleted-project');
+
+      await expect(service.findDoubtful(['u:p:a'], server())).resolves.toEqual(
         []
       );
+    });
+
+    it('asks an older server only about what it lists', async () => {
+      noteHeld('u:p:a', 'd1', 'r1');
+
+      await expect(
+        service.findDoubtful(
+          ['u:p:a', 'u:p:b', 'worldbuilding:u:p:hero'],
+          olderServer(['u:p:a', null], ['u:p:b', 'r1'])
+        )
+      ).resolves.toEqual(['u:p:a']);
     });
   });
 
@@ -444,17 +651,32 @@ describe('DocumentSyncPlannerService', () => {
   });
 
   describe('confirm', () => {
-    it('keeps which project holds which state', async () => {
-      await service.confirm('id-1', new Map([['u:p:a', 'd1']]));
+    it('keeps which project holds which state, and its revision there', async () => {
+      const hero = 'worldbuilding:u:p:hero';
+      const digests = new Map([
+        ['u:p:a', 'd1'],
+        [hero, 'd2'],
+      ]);
 
+      await service.confirm(
+        server(['u:p:a', 'r1'], ['u:p:hero', 'r2']),
+        digests,
+        BEGAN_AT
+      );
+
+      const noted = {
+        serverRevision: null,
+        syncedAt: BEGAN_AT,
+        projectId: 'id-1',
+      };
       expect(syncState.setMany).toHaveBeenCalledWith([
         {
           documentId: 'u:p:a',
-          serverRevision: null,
           stateDigest: 'd1',
-          syncedAt: expect.any(String),
-          projectId: 'id-1',
+          heldRevision: 'r1',
+          ...noted,
         },
+        { documentId: hero, stateDigest: 'd2', heldRevision: 'r2', ...noted },
       ]);
     });
 
@@ -462,7 +684,11 @@ describe('DocumentSyncPlannerService', () => {
       syncState.setMany.mockRejectedValue(new Error('QuotaExceededError'));
 
       await expect(
-        service.confirm('id-1', new Map([['u:p:a', 'd1']]))
+        service.confirm(
+          server(['u:p:a', 'r1']),
+          new Map([['u:p:a', 'd1']]),
+          BEGAN_AT
+        )
       ).resolves.toBeUndefined();
     });
   });

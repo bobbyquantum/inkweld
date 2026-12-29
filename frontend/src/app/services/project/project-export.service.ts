@@ -435,7 +435,10 @@ export class ProjectExportService {
     if (!this.syncFactory.isLocalMode()) return this.readListsFromProvider();
 
     const local = this.localElements;
-    if (!(await local.loadElements(username, slug))) {
+    const isLoaded = await local
+      .loadElements(username, slug)
+      .catch(() => false);
+    if (!isLoaded) {
       throw new ProjectArchiveError(
         ProjectArchiveErrorType.StorageError,
         'The project could not be read, or another one was opened meanwhile'
@@ -584,7 +587,7 @@ export class ProjectExportService {
       );
 
       try {
-        if (await this.isEntryElsewhere(elem.id, username, slug)) {
+        if (await this.isEntryOutOfReach(elem.id, username, slug)) {
           missing.push(elem.name);
           return;
         }
@@ -646,17 +649,14 @@ export class ProjectExportService {
   }
 
   /**
-   * Whether an entry's content is not on this device, and could not be fetched.
-   * A Browser profile has everything there is.
+   * Whether an entry's content is not on this device and could not be fetched,
+   * or this browser can't read its copy.
    */
-  private async isEntryElsewhere(
+  private async isEntryOutOfReach(
     elementId: string,
     username: string,
     slug: string
   ): Promise<boolean> {
-    if (this.syncFactory.isLocalMode() && !this.syncFactory.isCloudMode()) {
-      return false;
-    }
     const entry = await this.worldbuildingService.openElementDocument(
       elementId,
       username,

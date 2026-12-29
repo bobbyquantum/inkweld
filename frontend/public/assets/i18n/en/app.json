@@ -32,7 +32,29 @@
     "stay": "Stay, only to copy text"
   },
   "notSaved": {
-    "image": "This browser couldn't store the image, so it wasn't added."
+    "refused": "This browser isn't saving your changes. Keep this page open, and free some disk space.",
+    "offline": "This browser isn't saving your changes. Keep this page open until you're connected again.",
+    "removed": "Another window renamed or removed this project. This window no longer saves it.",
+    "status": "This browser isn't saving your changes",
+    "image": "This browser couldn't store the image, so it wasn't added.",
+    "help": "Help",
+    "bookshelf": "Bookshelf"
+  },
+  "unreadable": {
+    "projectTitle": "This browser can't open this project right now",
+    "documentTitle": "This browser can't open this document right now",
+    "entryTitle": "This browser can't open this entry right now",
+    "message": "It couldn't read what is stored on this device. Inkweld hasn't deleted anything: your writing should be back as soon as the browser can read it again.",
+    "hint": "Close other Inkweld windows, free some disk space or restart the browser. Then try again.",
+    "serverHint": "It also opens once you're connected to the server. If you are, close other Inkweld windows, free some disk space or restart the browser. Then try again.",
+    "tryAgain": "Try Again"
+  },
+  "storageBlocked": {
+    "title": "Inkweld can't store anything in this browser",
+    "message": "Your projects, your sign-in and your settings are kept in the browser's storage. This browser doesn't let Inkweld use it, so the app can't start.",
+    "allow": "In the browser's settings, look for cookies and site data. Allow them for all websites or only for {{address}}, then reload this page.",
+    "reload": "Reload",
+    "guide": "Where to find the setting"
   },
   "whatsNew": {
     "updated": "Updated to Inkweld {{version}}",
@@ -80,7 +102,9 @@
     "subtitleProfile": "Set up your profile",
     "subtitleWho": "Who are you on {{ provider }}?",
     "subtitleClash": "Some project addresses are taken",
+    "separateApp": "This app can't use what a browser on this device has stored. If you wrote in one before, your projects are still there. Export them in that browser and import them here, or connect both to sync.",
     "browserDesc": "Your projects live only in this browser. Nothing leaves your device and there is nothing to sign up for. Ideal for trying Inkweld or writing on a single machine.",
+    "browserDeletes": "This browser can delete projects when you don't open Inkweld for a few weeks, so export them from time to time.",
     "browserAction": "Start in Browser",
     "cloudDesc": "Keep writing across your devices using your own cloud storage. Inkweld saves into a folder in your account. There is no Inkweld server and no Inkweld account involved.",
     "cloudAction": "Connect Cloud Storage",

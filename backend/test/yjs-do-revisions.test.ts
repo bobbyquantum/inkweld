@@ -3,7 +3,7 @@ import * as Y from 'yjs';
 
 /**
  * GET /api/revisions on the Yjs Durable Object: the bulk-sync manifest. It
- * enumerates the project's ITEM elements and reports one revision token per
+ * enumerates the project's documents and reports one revision token per
  * document from storage alone. Same cloudflare:workers stub approach as
  * yjs-do-destroy.test.ts, with an in-memory storage that supports the
  * reverse `list` the revision read relies on.
@@ -130,12 +130,15 @@ describe('YjsProject DO GET /api/revisions', () => {
     );
   }
 
-  it('reports one token per ITEM element and ignores folders', async () => {
+  it('reports one token per document and ignores folders', async () => {
     const entries = storageWithElements([
       { id: 'folder-1', type: 'FOLDER', name: 'Folder' },
       { id: 'doc-a', type: 'ITEM', name: 'A' },
       { id: 'doc-b', type: 'ITEM', name: 'B' },
+      { id: 'hero', type: 'WORLDBUILDING', name: 'Mira' },
     ]);
+    entries.set('doc:alice:proj:elements:revision', new TextEncoder().encode('snapshot:tree'));
+    entries.set('doc:alice:proj:hero:update:3000:00000000:cc', new Uint8Array([0, 2, 0]));
     entries.set('doc:alice:proj:doc-a:update:1000:00000000:aa', new Uint8Array([0, 2, 0]));
     entries.set('doc:alice:proj:doc-a:update:2000:00000000:bb', new Uint8Array([0, 2, 0]));
 
@@ -145,12 +148,17 @@ describe('YjsProject DO GET /api/revisions', () => {
     const body = (await response.json()) as { documents: unknown[]; unsaved: string[] };
     expect(body.unsaved).toEqual([]);
     expect(body.documents).toEqual([
+      { documentId: 'alice:proj:elements', revision: 'snapshot:tree' },
       {
         documentId: 'alice:proj:doc-a',
         revision: 'doc:alice:proj:doc-a:update:2000:00000000:bb',
       },
       // Never persisted: nothing to pull.
       { documentId: 'alice:proj:doc-b', revision: null },
+      {
+        documentId: 'alice:proj:hero',
+        revision: 'doc:alice:proj:hero:update:3000:00000000:cc',
+      },
     ]);
   });
 
@@ -163,10 +171,9 @@ describe('YjsProject DO GET /api/revisions', () => {
     const body = (await response.json()) as {
       documents: Array<{ documentId: string; revision: string | null; unknown?: boolean }>;
     };
-    expect(body.documents).toHaveLength(1);
-    expect(body.documents[0].documentId).toBe('alice:proj:doc-a');
-    expect(body.documents[0].revision).toMatch(/^snapshot:/);
-    expect(body.documents[0].unknown).toBeUndefined();
+    const entry = body.documents.find(({ documentId }) => documentId === 'alice:proj:doc-a');
+    expect(entry?.revision).toMatch(/^snapshot:/);
+    expect(entry?.unknown).toBeUndefined();
     expect(entries.has('doc:alice:proj:doc-a:revision')).toBe(true);
   });
 

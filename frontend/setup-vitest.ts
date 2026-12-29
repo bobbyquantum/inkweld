@@ -184,6 +184,9 @@ afterEach(async () => {
   // This prevents cross-test contamination with isolate: false
   vi.unstubAllGlobals();
 
+  // The next test starts in a browser that has stored nothing
+  globalThis.indexedDB = new IDBFactory();
+
   // Undo window.location replacements made with Object.defineProperty
   if (globalThis.location !== baselineLocation) {
     Object.defineProperty(globalThis, 'location', {
@@ -233,62 +236,6 @@ vi.mock('nanoid', () => {
 
 // Only mock the side-effect packages (network/storage), not pure logic libraries
 // Yjs core, ProseMirror, and y-prosemirror are pure JS/TS and work fine in tests
-
-// Mock y-indexeddb with complete interface for non-isolated test mode
-vi.mock('y-indexeddb', () => {
-  return {
-    IndexeddbPersistence: class IndexeddbPersistence {
-      whenSynced = Promise.resolve();
-      synced = true;
-      private readonly _custom = new Map<string, unknown>();
-      private readonly _listeners = new Map<
-        string,
-        Set<(...args: any[]) => void>
-      >();
-
-      constructor(
-        readonly name: string,
-        readonly doc: unknown
-      ) {}
-
-      get _db(): Promise<unknown> {
-        return Promise.resolve({});
-      }
-
-      on(event: string, callback: (...args: any[]) => void): void {
-        if (!this._listeners.has(event)) {
-          this._listeners.set(event, new Set());
-        }
-        this._listeners.get(event)!.add(callback);
-        // If already synced, immediately call synced handler
-        if (event === 'synced' && this.synced) {
-          queueMicrotask(() => callback());
-        }
-      }
-
-      off(event: string, callback: (...args: any[]) => void): void {
-        this._listeners.get(event)?.delete(callback);
-      }
-
-      get(key: string): Promise<unknown> {
-        return Promise.resolve(this._custom.get(key));
-      }
-
-      set(key: string, value: unknown): Promise<unknown> {
-        this._custom.set(key, value);
-        return Promise.resolve(value);
-      }
-
-      destroy() {
-        this._listeners.clear();
-        return Promise.resolve();
-      }
-    },
-    storeState: () => Promise.resolve(),
-    fetchUpdates: () => Promise.resolve(),
-    clearDocument: () => Promise.resolve(),
-  };
-});
 
 // Mock y-websocket with complete interface for non-isolated test mode
 vi.mock('y-websocket', () => {

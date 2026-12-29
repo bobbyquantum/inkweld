@@ -62,6 +62,8 @@ import {
   AutoReviewApiService,
   type AutoReviewClickEvent,
 } from '@services/lint/auto-review.service';
+import { UnreadableDocumentError } from '@services/local/document-persistence';
+import { DocumentStorageService } from '@services/local/document-storage.service';
 import { CommentService } from '@services/project/comment.service';
 import { ConversationService } from '@services/project/conversation.service';
 import { DocumentService } from '@services/project/document.service';
@@ -121,6 +123,7 @@ import {
 } from '../element-ref';
 import { FindInDocumentComponent } from '../find-in-document';
 import { createMediaUrl } from '../image-paste';
+import { UnreadableNoticeComponent } from '../unreadable-notice/unreadable-notice.component';
 import { setWritingModes } from '../writing-modes';
 import { ZenStatusOverlayComponent } from '../zen-status-overlay/zen-status-overlay.component';
 
@@ -147,6 +150,7 @@ import { ZenStatusOverlayComponent } from '../zen-status-overlay/zen-status-over
     ConversationBarComponent,
     SpeakerPickerComponent,
     TranslocoModule,
+    UnreadableNoticeComponent,
     ZenStatusOverlayComponent,
   ],
   // The user's editor appearance (font, size, spacing, column width), as CSS
@@ -276,8 +280,14 @@ export class DocumentElementEditorComponent
   autoReviewPopoverAttrs = signal<AutoReviewMarkAttrs | null>(null);
   autoReviewPopoverPosition = signal<{ x: number; y: number }>({ x: 0, y: 0 });
 
-  /** True once the document's plugins (including conversations) are installed. */
+  /**
+   * True once the editor has the document's text and plugins (including
+   * conversations). Until then it is not shown: it is empty, and what somebody
+   * typed into it would be gone when the text arrives.
+   */
   protected readonly editorReady = signal(false);
+  /** This browser can't read its copy, and there is no other to be had. */
+  protected readonly isUnreadable = signal(false);
   /** Bumped on every editor update so the conversation bar re-reads state. */
   readonly editorVersion = signal(0);
   /** Conversation shown as a screenplay page rather than bubbles. */
@@ -291,6 +301,7 @@ export class DocumentElementEditorComponent
 
   private readonly docStatsService = inject(DocStatsService);
   private readonly storageContext = inject(StorageContextService);
+  private readonly documentStorage = inject(DocumentStorageService);
   private readonly transloco = inject(TranslocoService);
   private readonly zenModeService = inject(ZenModeService);
   private readonly environmentInjector = inject(EnvironmentInjector);
@@ -329,7 +340,11 @@ export class DocumentElementEditorComponent
         base = this.transloco.translate('editor.document.syncSyncing');
         break;
       case DocumentSyncState.Local:
-        base = this.transloco.translate('editor.document.syncLocal');
+        base = this.transloco.translate(
+          this.documentStorage.isNotSaving()
+            ? 'app.notSaved.status'
+            : 'editor.document.syncLocal'
+        );
         break;
       default:
         base = this.transloco.translate('editor.document.syncUnavailable');
@@ -739,11 +754,14 @@ export class DocumentElementEditorComponent
               `[DocumentEditor] Failed to setup collaboration for ${documentId}:`,
               error
             );
-            // Reset flag on error to allow retry, unless a newer document's
-            // setup has taken over.
-            if (this.editor === editor) {
-              this.collaborationSetup = false;
+            // A newer document's setup has taken over
+            if (this.editor !== editor) return;
+            if (error instanceof UnreadableDocumentError) {
+              this.isUnreadable.set(true);
+              return;
             }
+            // Reset flag on error to allow retry
+            this.collaborationSetup = false;
           });
       });
     }
@@ -768,6 +786,7 @@ export class DocumentElementEditorComponent
       }
 
       this.editorReady.set(false);
+      this.isUnreadable.set(false);
       // A new document starts a new zen session count, with nothing open.
       this.zenStartWords.set(null);
       this.speakerPicker.set(null);
@@ -852,8 +871,16 @@ export class DocumentElementEditorComponent
   private takeOverFromTab(): void {
     this.zenModeService.editorOpen.set(true);
     if (!this.projectState.canWrite()) return;
+    const { view } = this.editor;
     const tab = this.documentService.otherEditor(this.documentId, this.editor);
-    focusAt(this.editor.view, (tab ?? this.editor).view.state.selection);
+    const { selection } = (tab?.view ?? view).state;
+    // Only a text that is shown can take the focus
+    afterNextRender(
+      () => {
+        if (!view.isDestroyed) focusAt(view, selection);
+      },
+      { injector: this.environmentInjector }
+    );
   }
 
   /** Zen mode closes: go on in the tab, where the cursor was here. */

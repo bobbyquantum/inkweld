@@ -157,6 +157,10 @@ server side (revision tokens on Bun and Workers) is in `backend/AGENTS.md` and
   means "could not read, sync it". Do not collapse these two.
 - Revision tokens are opaque and **not comparable across runtimes**; a client
   only ever compares a token to one from the same server.
+- The manifest lists the tree, chapters and entries, the Trash included, under
+  the server's names for them (`serverDocumentId`: no `worldbuilding:` in
+  front). Older servers list only the chapters outside the Trash. The planner
+  tells the two apart by whether the tree is in the list.
 
 The planner is deliberately conservative: a bug can only cause extra syncs,
 never a missed edit. Keep it that way. The priority document is always
@@ -190,8 +194,32 @@ Design: `docs/site/docs/developer/architecture.md` → "Sending a Whole Project"
   the document. Never replace it with the address: a project deleted and made
   again at the same address holds nothing yet. Checkpoints of older versions
   have none and count as not confirmed.
+- A checkpoint says what the server held when it was asked, and an older backup
+  may have taken its place since. So `findUnconfirmed` also compares
+  `heldRevision` with the manifest of now. That revision can include changes of
+  others which this device doesn't have: it says what is safe on the server,
+  never what the bulk sync can skip (that is `serverRevision`).
 - **Every button that deletes the copy on this device** gives the confirmation
   dialog a `check` from `LocalCopyCheckService`. The answer may need typing but
   must stay possible: the server may be gone for good.
 - Both services bring `DocumentService` and the whole editor with them, so the
   app shell loads them with `import()` only (as `BackgroundSyncService` does).
+
+## What couldn't be sent at once
+
+Chapters and entries have a connection only while they are open. What is
+written in one that is closed before the connection returns goes out like this:
+
+- `UnsentEditsService` follows the open project and notes edits as `editedAt` in
+  the checkpoints, at most every 10 s for a document. It listens to the
+  `localEdit$` streams, so code that writes to a document without an editor has
+  to report it there (`DocumentAccess` does).
+- `setMany` keeps `editedAt` unless the server was asked (`projectId`) in a sync
+  that began after the edit. Therefore `syncedAt` is the time when a sync began.
+- 5 s after the project has connected, `ProjectUploadService.sendChanges()`
+  sends what is noted, and also what the manifest lacks or has in another state
+  than the checkpoint says: the server may have lost it. It goes by the manifest
+  and the checkpoints alone, so a project without changes takes two requests.
+  The tree and open chapters are left to their own connections.
+- An edit without a connection also sets `contentPending`, so the project is
+  sent when the app starts or the connection returns, even if nobody opens it.

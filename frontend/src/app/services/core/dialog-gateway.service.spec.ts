@@ -452,14 +452,13 @@ describe('DialogGatewayService', () => {
     expect(dialogResult).toEqual(result);
   });
 
-  it('should open import project dialog with username', async () => {
+  it('should open import project dialog', async () => {
     const result = { projectId: 'imported-123' };
     (dialogRefMock.afterClosed as Mock).mockReturnValue(of(result));
 
-    const dialogResult = await service.openImportProjectDialog('testuser');
+    const dialogResult = await service.openImportProjectDialog();
 
     expect(dialogMock.open).toHaveBeenCalledWith(ImportProjectDialogComponent, {
-      data: { username: 'testuser' },
       disableClose: true,
       width: '500px',
       maxWidth: '95vw',

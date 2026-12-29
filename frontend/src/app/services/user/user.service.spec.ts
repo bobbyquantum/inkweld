@@ -69,7 +69,7 @@ describe('UserService', () => {
     getPrefix: Mock;
   };
 
-  beforeEach(async () => {
+  beforeEach(() => {
     // Reset IndexedDB before each test to ensure clean state
     indexedDB = new IDBFactory();
 
@@ -145,12 +145,6 @@ describe('UserService', () => {
     service = TestBed.inject(UserService);
     storageService = TestBed.inject(StorageService);
     httpTestingController = TestBed.inject(HttpTestingController);
-
-    // Wait for the IndexedDB initialization to complete before running tests
-    // This prevents race conditions during cold starts
-    await service['db'].catch(() => {
-      // Ignore initialization errors in tests - they're expected in some scenarios
-    });
   });
 
   afterEach(() => {
@@ -664,6 +658,16 @@ describe('UserService', () => {
       await expect(service.setCurrentUser(TEST_USER)).resolves.not.toThrow();
       expect(service.currentUser()).toEqual(TEST_USER);
     });
+
+    it('should try the cache again after it could not be opened', async () => {
+      await service.setCurrentUser(TEST_USER);
+      vi.spyOn(storageService, 'initializeDatabase').mockRejectedValueOnce(
+        new Error('no answer')
+      );
+
+      expect(await service.hasCachedUser()).toBe(false);
+      expect(await service.hasCachedUser()).toBe(true);
+    });
   });
 
   describe('updateProfile', () => {
@@ -1085,10 +1089,7 @@ describe('UserService', () => {
         enabled: false,
       });
       // The cached profile must be gone too, or the next load would restore it
-      const db = (await service['db'])!;
-      await expect(
-        storageService.get(db, 'users', 'currentUser')
-      ).resolves.toBeUndefined();
+      expect(await service.hasCachedUser()).toBe(false);
       expect(routerMock.navigate).toHaveBeenCalledWith(['/']);
     });
 

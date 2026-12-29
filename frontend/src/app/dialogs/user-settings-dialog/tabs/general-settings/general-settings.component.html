@@ -40,6 +40,16 @@
         {{ 'settings.generalTab.installIos' | transloco }}
         {{ 'settings.generalTab.installHint' | transloco }}
       </p>
+      @if (pwaInstall.ownStorageKey(); as key) {
+        <p
+          class="settings-section-hint"
+          data-testid="settings-install-app-storage">
+          {{ key | transloco }}
+          <a [href]="installGuideUrl" target="_blank" rel="noopener">{{
+            'home.installBanner.guide' | transloco
+          }}</a>
+        </p>
+      }
     }
   </section>
 }

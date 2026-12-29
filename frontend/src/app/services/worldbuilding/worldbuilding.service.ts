@@ -13,7 +13,6 @@ import { waitAtMost } from '@utils/wait-at-most';
 import { isWorldbuildingType } from '@utils/worldbuilding.utils';
 import { nanoid } from 'nanoid';
 import { Subject, type Subscription } from 'rxjs';
-import { IndexeddbPersistence } from 'y-indexeddb';
 import { type WebsocketProvider } from 'y-websocket';
 import * as Y from 'yjs';
 
@@ -25,11 +24,14 @@ import { PublicProjectContextService } from '../core/public-project-context.serv
 import { SetupService } from '../core/setup.service';
 import { StorageContextService } from '../core/storage-context.service';
 import { VersionCompatibilityService } from '../core/version-compatibility.service';
+import { type DocumentPersistence } from '../local/document-persistence';
+import { DocumentStorageService } from '../local/document-storage.service';
 import {
   createAuthenticatedWebsocketProvider,
   setupReauthentication,
   waitForWebSocketSync,
 } from '../sync/authenticated-websocket-provider';
+import { BroadcastSyncProvider } from '../sync/broadcast-sync.provider';
 import { ElementSyncProviderFactory } from '../sync/element-sync-provider.factory';
 import { type IElementSyncProvider } from '../sync/element-sync-provider.interface';
 import {
@@ -47,7 +49,6 @@ import {
   noteReplaced,
   openGroup,
   PREPARED_ORIGIN,
-  readingIsOver,
   SCHEMA_BASE_HASH_KEY,
   SCHEMA_BASE_ID_KEY,
   SCHEMA_SNAPSHOT_KEY,
@@ -82,7 +83,7 @@ interface WorldbuildingConnection {
   /** The element's own copy of its schema plus drift bookkeeping. */
   schemaMap: Y.Map<unknown>;
   provider?: WebsocketProvider;
-  indexeddbProvider: IndexeddbPersistence | null;
+  indexeddbProvider: DocumentPersistence | null;
   /** The server has no content for it, or somebody wanted an empty sheet. */
   mayOpenEmpty?: boolean;
   /** Rejects when the server refuses the socket or can't be reached. */
@@ -199,8 +200,10 @@ export class WorldbuildingService {
     }
     await Promise.allSettled(
       own.map(async ([, { provider, indexeddbProvider, ydoc }]) => {
+        // Before the socket goes, which tells whether the server has everything
+        const closing = indexeddbProvider?.close();
         provider?.destroy();
-        await indexeddbProvider?.destroy();
+        await closing;
         ydoc.destroy();
       })
     );
@@ -212,6 +215,7 @@ export class WorldbuildingService {
   private readonly versionCompatibility = inject(VersionCompatibilityService);
   private readonly logger = inject(LoggerService);
   private readonly storageContext = inject(StorageContextService);
+  private readonly documentStorage = inject(DocumentStorageService);
   private readonly destroyRef = inject(DestroyRef);
 
   /** @internal Wrapped for testability — esbuild inlines local modules, so vi.mock can't intercept them */
@@ -315,6 +319,17 @@ export class WorldbuildingService {
     return `${this.publicContext.active() ? 'public:' : ''}${username}:${slug}:${elementId}`;
   }
 
+  /** Where this browser stores the document of an element. */
+  private databaseName(
+    elementId: string,
+    username: string,
+    slug: string
+  ): string {
+    return this.storageContext.prefixDocumentId(
+      `worldbuilding:${username}:${slug}:${elementId}`
+    );
+  }
+
   /**
    * Return all schemas currently loaded for the active project.
    * Useful for populating filter dropdowns, schema pickers, etc.
@@ -410,27 +425,36 @@ export class WorldbuildingService {
     // named after the project (no cross-project collisions) under the active
     // profile's prefix (no cross-profile sharing); the WebSocket doc id is
     // unprefixed.
-    const dbKey = this.storageContext.prefixDocumentId(
-      `worldbuilding:${username}:${slug}:${elementId}`
-    );
-    const indexeddbProvider = publicView
-      ? null
-      : new IndexeddbPersistence(dbKey, ydoc);
-
-    const storedCopy = this.readStoredCopy(indexeddbProvider);
-    await this.waitForLocalData(elementId, storedCopy);
-
+    const dbKey = this.databaseName(elementId, username, slug);
     const wsUrl = this.setupService.getWebSocketUrl();
     const connection: WorldbuildingConnection = {
       ydoc,
       dataMap,
       identityMap,
       schemaMap,
-      indexeddbProvider,
+      indexeddbProvider: null,
       openSocket: () =>
         this.tryCreateWebSocketProvider(wsUrl, elementId, username, slug, ydoc),
       providerListeners: new Set(),
     };
+    const indexeddbProvider = publicView
+      ? null
+      : this.documentStorage.open(dbKey, ydoc, {
+          isSent: () => !!connection.provider?.synced,
+        });
+    connection.indexeddbProvider = indexeddbProvider;
+
+    const storedCopy = this.readStoredCopy(indexeddbProvider);
+    // One that takes long may join later: the server may have the content
+    await waitAtMost(storedCopy, INDEXEDDB_SYNC_TIMEOUT);
+
+    // Links the windows of this browser, as DocumentService does for chapters.
+    // Without a server nothing else does: each would go on from the copy it has
+    // read, and of two changes to one field Yjs keeps one. Opened once that
+    // copy is there, to offer it to the others. Closes with the document.
+    const otherWindows = publicView
+      ? null
+      : new BroadcastSyncProvider(dbKey, ydoc);
 
     if (publicView) {
       await this.connectPublicView(connection, generation);
@@ -448,13 +472,15 @@ export class WorldbuildingService {
     // Track local edits for auto-snapshots (same pattern as DocumentService)
     ydoc.on('update', (_update: Uint8Array, origin: unknown) => {
       // Skip updates from IndexedDB (loading persisted state), from the
-      // WebSocket provider (remote edits) or from Cloud Sync (another
-      // device's edit, already in the cloud), and what the app filled in by
-      // itself. Everything else is a local edit.
+      // WebSocket provider (remote edits), from another window (which counts
+      // them itself) or from Cloud Sync (another device's edit, already in the
+      // cloud), and what the app filled in by itself. Everything else is a
+      // local edit.
       if (
         !publicView &&
         origin !== indexeddbProvider &&
         origin !== connection.provider &&
+        origin !== otherWindows &&
         origin !== CLOUD_SYNC_ORIGIN &&
         origin !== PREPARED_ORIGIN
       ) {
@@ -478,53 +504,20 @@ export class WorldbuildingService {
   }
 
   /**
-   * Resolves once the element's stored copy has been read, however long that
-   * takes, or when it can't be read.
+   * Resolves once the element's stored copy has been read, or when the browser
+   * can't read it.
    */
   private async readStoredCopy(
-    indexeddbProvider: IndexeddbPersistence | null
+    indexeddbProvider: DocumentPersistence | null
   ): Promise<void> {
-    if (!indexeddbProvider) return;
     try {
-      // `whenSynced` never settles when the database can't be opened or read.
-      await isKnownEmpty(indexeddbProvider);
-      await Promise.race([
-        indexeddbProvider.whenSynced,
-        readingIsOver(indexeddbProvider),
-      ]);
+      await indexeddbProvider?.whenSynced;
     } catch (error) {
       this.logger.warn(
         'WorldbuildingService',
-        `Could not read ${indexeddbProvider.name}`,
+        `Could not read ${indexeddbProvider?.name}`,
         error
       );
-    }
-  }
-
-  /** Resolves once the element's stored copy has loaded, or after a while. */
-  private async waitForLocalData(
-    elementId: string,
-    storedCopy: Promise<void>
-  ): Promise<void> {
-    const timeoutPromise = new Promise<never>((_, reject) =>
-      setTimeout(
-        () => reject(new Error('IndexedDB sync timeout')),
-        INDEXEDDB_SYNC_TIMEOUT
-      )
-    );
-
-    try {
-      await Promise.race([storedCopy, timeoutPromise]);
-      this.logger.debug(
-        'WorldbuildingService',
-        `IndexedDB synced for ${elementId}`
-      );
-    } catch {
-      this.logger.debug(
-        'WorldbuildingService',
-        `IndexedDB timeout for ${elementId}`
-      );
-      // Continue anyway - the server may have the element's content
     }
   }
 
@@ -866,7 +859,21 @@ export class WorldbuildingService {
     const { indexeddbProvider } = connection;
     if (connection.mayOpenEmpty) return true;
     if (!indexeddbProvider) return false;
+    // In a Browser profile this device has all there is, if it can be read
+    if (this.setupService.getMode() === 'local') {
+      return indexeddbProvider.isLoaded();
+    }
     return isKnownEmpty(indexeddbProvider).catch(() => false);
+  }
+
+  /**
+   * Whether an open element is empty because this browser can't read its copy.
+   * It is read again and again, see {@link contentArrivals}.
+   */
+  isUnreadable(elementId: string, username: string, slug: string): boolean {
+    return this.documentStorage.isUnreadable(
+      this.databaseName(elementId, username, slug)
+    );
   }
 
   /**

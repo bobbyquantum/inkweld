@@ -10,7 +10,9 @@ import { controlServer, expect, getApiBaseUrl, test } from './fixtures';
 /**
  * Starting the app while the server is unreachable used to leave a project
  * offline for good: the first WebSocket handshake failed before any reconnect
- * handling was installed, so only Retry or a reload brought it back.
+ * handling was installed, so only Retry or a reload brought it back. And what
+ * was written in a chapter that was closed again stayed on the device until
+ * somebody opened that chapter there.
  *
  * The page can't load with the whole network down, so the server is made
  * unreachable for the reload instead: its HTTP API aborted and its Yjs
@@ -41,6 +43,27 @@ async function createProjectAndOpenReadme(
 
   await page.getByTestId('element-README').click();
   await expect(page.getByTestId('document-editor')).toBeVisible();
+}
+
+/** The text of the open chapter. */
+function openProse(page: Page) {
+  return page.getByTestId('document-editor').locator('.ProseMirror');
+}
+
+/** Add text at the end of the open chapter. */
+async function write(page: Page, text: string): Promise<void> {
+  const prose = openProse(page);
+  await prose.click();
+  await page.keyboard.press('End');
+  await page.keyboard.insertText(` ${text}`);
+  await expect(prose).toContainText(text);
+}
+
+/** Write in the README and wait until this device has stored it, too. */
+async function writeOnline(page: Page, documentId: string): Promise<void> {
+  await write(page, 'Written online.');
+  const readmeDb = await documentDbName(page, documentId);
+  await waitForIndexedDBPersisted(page, readmeDb, ['Written online.']);
 }
 
 /** Read an unsigned LEB128 varint (lib0's encoding) at `at`. */
@@ -125,34 +148,21 @@ test.describe('Reconnect after an offline start', () => {
   }) => {
     const server = await controlServer(page);
     const slug = `offline-start-${Date.now()}`;
+    const documentId = `${page.testCredentials.username}:${slug}:readme-001`;
     await createProjectAndOpenReadme(page, slug);
-    const editor = page.getByTestId('document-editor');
-    const prose = editor.locator('.ProseMirror');
-
-    await prose.click();
-    await page.keyboard.press('End');
-    await page.keyboard.insertText(' Written online.');
-    await expect(prose).toContainText('Written online.');
-    const readmeDb = await documentDbName(
-      page,
-      `${page.testCredentials.username}:${slug}:readme-001`
-    );
     // Saved locally before the reload, so the offline start has it.
-    await waitForIndexedDBPersisted(page, readmeDb, ['Written online.']);
+    await writeOnline(page, documentId);
 
     await test.step('start with the server unreachable', async () => {
       await server.takeDown();
       await page.reload({ waitUntil: 'domcontentloaded' });
-      await expect(prose).toContainText('Written online.');
+      await expect(openProse(page)).toContainText('Written online.');
       await expect(offlineStrap(page)).toBeVisible();
     });
 
     await test.step('edit while offline', async () => {
       await page.context().setOffline(true);
-      await prose.click();
-      await page.keyboard.press('End');
-      await page.keyboard.insertText(' Written offline.');
-      await expect(prose).toContainText('Written offline.');
+      await write(page, 'Written offline.');
     });
 
     await test.step('come back online without pressing Retry', async () => {
@@ -162,7 +172,6 @@ test.describe('Reconnect after an offline start', () => {
     });
 
     await test.step('the offline edit reached the server', async () => {
-      const documentId = `${page.testCredentials.username}:${slug}:readme-001`;
       await expect
         .poll(() => serverDocumentText(page, documentId), {
           // Spaced past the Workers backend's 5 s reconnect cooldown.
@@ -231,6 +240,45 @@ test.describe('Reconnect after an offline start', () => {
     await test.step('characters, and only the first takes a moment', async () => {
       await openCharacter('Mira', 10_000);
       await openCharacter('Tom', 2500);
+    });
+  });
+
+  test('sends a chapter that was closed before the connection returned', async ({
+    authenticatedPage: page,
+  }) => {
+    const server = await controlServer(page);
+    const slug = `offline-closed-${Date.now()}`;
+    const documentId = `${page.testCredentials.username}:${slug}:readme-001`;
+    await createProjectAndOpenReadme(page, slug);
+    await writeOnline(page, documentId);
+
+    await test.step('write with the server unreachable', async () => {
+      await server.takeDown();
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await expect(offlineStrap(page)).toBeVisible();
+      await write(page, 'Written on the train.');
+      await page.getByTestId('toolbar-home-button').click();
+      // The home page's code has to arrive before the network is taken away
+      await expect(page).toHaveURL(new RegExp(`/${slug}$`));
+      await expect(openProse(page)).toHaveCount(0);
+    });
+
+    await test.step('come back online with the chapter closed', async () => {
+      await page.context().setOffline(true);
+      await server.bringUp();
+      await page.context().setOffline(false);
+      await expect(offlineStrap(page)).toHaveCount(0, { timeout: 30_000 });
+    });
+
+    await test.step('the server gets it while the chapter stays closed', async () => {
+      await expect
+        .poll(() => serverDocumentText(page, documentId), {
+          // Spaced past the Workers backend's 5 s reconnect cooldown.
+          intervals: [1_000, 6_000],
+          timeout: 45_000,
+        })
+        .toContain('Written on the train.');
+      await expect(openProse(page)).toHaveCount(0);
     });
   });
 });

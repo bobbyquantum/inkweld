@@ -142,6 +142,27 @@ describe('AppearancePanelComponent', () => {
     });
   });
 
+  it('leaves the background when the browser cannot store the image', async () => {
+    fixture.detectChanges();
+    dialogGateway.openMediaSelectorDialog.mockResolvedValue({
+      selected: {
+        mediaId: 'bg',
+        mimeType: 'image/png',
+        size: 1024,
+        createdAt: new Date().toISOString(),
+        filename: 'bg.png',
+      },
+      blob: new Blob(),
+    });
+    localStorageService.saveMedia.mockRejectedValue(
+      new Error('The disk is full')
+    );
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    await component['onImagePicker']('menu', 'value');
+    expect(component.appearance()).toEqual({});
+  });
+
   it('should not change appearance when the media picker is dismissed', async () => {
     fixture.detectChanges();
     dialogGateway.openMediaSelectorDialog.mockResolvedValue(undefined);

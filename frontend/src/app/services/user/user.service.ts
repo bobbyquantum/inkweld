@@ -131,18 +131,10 @@ export class UserService {
   );
   readonly initialized = signal(false);
 
-  private readonly db: Promise<IDBDatabase | null> = this.storage
-    .initializeDatabase(this.userCacheConfig)
-    .catch(error => {
-      this.logger.error(
-        'UserService',
-        'User cache initialization failed',
-        error
-      );
-      // Don't throw - just return null to indicate cache is unavailable
-      // This prevents unhandled rejections in test environments
-      return null;
-    });
+  /** The active profile's cache. StorageService keeps the connection. */
+  private userCache(): Promise<IDBDatabase> {
+    return this.storage.initializeDatabase(this.userCacheConfig);
+  }
 
   async openSettingsDialog(): Promise<void> {
     this.isLoading.set(true);
@@ -376,10 +368,8 @@ export class UserService {
     }
     if (this.storage.isAvailable()) {
       try {
-        const db = await this.db;
-        if (db) {
-          await this.storage.put(db, 'users', user, CACHE_KEY);
-        }
+        const db = await this.userCache();
+        await this.storage.put(db, 'users', user, CACHE_KEY);
       } catch (error) {
         this.logger.warn('UserService', 'Failed to cache user', error);
       }
@@ -546,10 +536,8 @@ export class UserService {
 
     if (this.storage.isAvailable()) {
       try {
-        const db = await this.db;
-        if (db) {
-          await this.storage.delete(db, 'users', CACHE_KEY);
-        }
+        const db = await this.userCache();
+        await this.storage.delete(db, 'users', CACHE_KEY);
       } catch (error) {
         this.logger.warn('UserService', 'Failed to clear cached user', error);
       }
@@ -730,10 +718,7 @@ export class UserService {
 
   private async getCachedUser(): Promise<User | undefined> {
     try {
-      const db = await this.db;
-      if (!db) {
-        return undefined;
-      }
+      const db = await this.userCache();
       return await this.storage.get<User>(db, 'users', CACHE_KEY);
     } catch (error) {
       this.logger.warn('UserService', 'Failed to get cached user', error);

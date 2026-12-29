@@ -36,6 +36,7 @@ import { ConnectionStatusComponent } from '@components/connection-status/connect
 import { ElementTreeMenuComponent } from '@components/element-tree-menu/element-tree-menu.component';
 import { PresenceIndicatorComponent } from '@components/presence-indicator/presence-indicator.component';
 import { ProjectTreeComponent } from '@components/project-tree/project-tree.component';
+import { UnreadableNoticeComponent } from '@components/unreadable-notice/unreadable-notice.component';
 import { UserMenuComponent } from '@components/user-menu/user-menu.component';
 import { TooltipAriaLabelDirective } from '@directives/tooltip-aria-label.directive';
 import { type Element, ElementType } from '@inkweld/index';
@@ -45,6 +46,7 @@ import { PopoutService } from '@services/core/popout.service';
 import { PublicProjectContextService } from '@services/core/public-project-context.service';
 import { SettingsService } from '@services/core/settings.service';
 import { TutorialService } from '@services/core/tutorial.service';
+import { DocumentStorageService } from '@services/local/document-storage.service';
 import { ProjectActivationService } from '@services/local/project-activation.service';
 import { UnifiedProjectService } from '@services/local/unified-project.service';
 import { AutoSnapshotService } from '@services/project/auto-snapshot.service';
@@ -122,6 +124,7 @@ const ELEMENT_TAB_PATHS = new Set([
     RouterOutlet,
     TabInterfaceComponent,
     ElementTreeMenuComponent,
+    UnreadableNoticeComponent,
   ],
 })
 export class ProjectComponent implements OnInit, OnDestroy, AfterViewInit {
@@ -142,6 +145,7 @@ export class ProjectComponent implements OnInit, OnDestroy, AfterViewInit {
   private readonly commandRegistry = inject(CommandRegistryService);
   private readonly findInDocument = inject(FindInDocumentService);
   private readonly storageContext = inject(StorageContextService);
+  private readonly documentStorage = inject(DocumentStorageService);
   private readonly cloudSync = inject(CloudSyncEngineService);
   private readonly autoSnapshotService = inject(AutoSnapshotService);
   private readonly mediaAutoSync = inject(MediaAutoSyncService);
@@ -509,10 +513,7 @@ export class ProjectComponent implements OnInit, OnDestroy, AfterViewInit {
       await this.projectState.loadProject(username, slug);
       return;
     }
-    // Ensure activation state is loaded from IndexedDB (needed after full page reloads)
-    await this.activationService.initialize();
-
-    if (!this.activationService.isActivated(`${username}/${slug}`)) {
+    if (!(await this.isOnThisDevice(`${username}/${slug}`))) {
       // Tell the user WHY they were bounced — a silent redirect here reads
       // as the app mysteriously "going back to the main screen" (e.g. after
       // clearing browser data, activations are per-device and gone).
@@ -544,6 +545,20 @@ export class ProjectComponent implements OnInit, OnDestroy, AfterViewInit {
     // No selectTab(0) here: loadProject already resets the selection, and
     // selectTab saves the (now empty) tab list over the cached tabs before
     // they can be restored. Tab selection comes from the restore and the URL.
+  }
+
+  /**
+   * Whether the project was downloaded to this device. When the browser can't
+   * tell, the project is opened, and the page says what it finds.
+   */
+  private async isOnThisDevice(projectKey: string): Promise<boolean> {
+    try {
+      // After a page load the list has to be read first
+      await this.activationService.initialize();
+    } catch {
+      return true;
+    }
+    return this.activationService.isActivated(projectKey);
   }
 
   ngOnInit() {
@@ -815,25 +830,21 @@ export class ProjectComponent implements OnInit, OnDestroy, AfterViewInit {
   }
 
   onImportClicked = (): void => {
-    const project = this.projectState.project();
-    void this.dialogGateway
-      .openImportProjectDialog(project?.username)
-      .then(result => {
-        if (result?.success && result.slug) {
-          this.snackBar
-            .open(
-              this.transloco.translate('project.snackbar.projectImported'),
-              this.transloco.translate('project.snackbar.view'),
-              { duration: 5000 }
-            )
-            .onAction()
-            .subscribe(() => {
-              // Navigate to the imported project
-              const username = project?.username ?? 'offline';
-              void this.router.navigate(['/', username, result.slug]);
-            });
-        }
-      });
+    void this.dialogGateway.openImportProjectDialog().then(result => {
+      if (result?.success && result.slug) {
+        this.snackBar
+          .open(
+            this.transloco.translate('project.snackbar.projectImported'),
+            this.transloco.translate('project.snackbar.view'),
+            { duration: 5000 }
+          )
+          .onAction()
+          .subscribe(() => {
+            // Navigate to the imported project
+            void this.router.navigate(['/', result.username, result.slug]);
+          });
+      }
+    });
   };
 
   exitProject() {
@@ -1100,7 +1111,11 @@ export class ProjectComponent implements OnInit, OnDestroy, AfterViewInit {
         );
       } else {
         this.snackBar.open(
-          this.transloco.translate('project.snackbar.stillOffline'),
+          this.transloco.translate(
+            this.documentStorage.isNotSaving()
+              ? 'project.snackbar.reconnectFailed'
+              : 'project.snackbar.stillOffline'
+          ),
           this.transloco.translate('close'),
           { duration: 5000 }
         );

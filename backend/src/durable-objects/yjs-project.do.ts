@@ -72,6 +72,7 @@ import {
   PUBLIC_VIEWER_ID,
   PUBLIC_VIEW_TOKEN,
 } from '../utils/yjs-document-utils';
+import { listProjectDocuments } from '../utils/project-documents';
 import { documentProjectKey, parseDocumentId } from '../utils/yjs-document-id';
 import { MAX_YJS_JSON_DEPTH, isYjsMessageWithinLimits } from '../utils/yjs-message-limits';
 import { YjsDocStorage, COMPACT_THRESHOLD, snapshotKey } from './yjs-do-storage';
@@ -1175,43 +1176,28 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
   /**
    * GET /api/revisions - Per-document revision tokens for this project.
    *
-   * Enumerates the project's `ITEM` elements (the caller passes the `elements`
+   * Enumerates the project's documents (the caller passes the `elements`
    * documentId so this DO can read the shared tree) and reports one revision
    * token per document via {@link YjsDocStorage.readRevision} — a single bounded
    * reverse `list` per document, no document loaded and no history replayed.
    *
    * Used by the bulk-sync manifest so a client can skip opening a WebSocket for
-   * documents whose server revision it has already synced. A document never
-   * persisted reports `revision: null`; a read failure reports `unknown: true`
-   * so the client syncs rather than skips.
+   * documents whose server revision it has already synced, and can tell what
+   * this object still has. A document never persisted reports `revision: null`;
+   * a read failure reports `unknown: true` so the client syncs rather than skips.
    */
   private async handleGetRevisions(documentId: string): Promise<Response> {
     // The elements doc id is `username:slug:elements`; the project key is its
-    // first two segments. Item ids are built without a trailing slash, matching
-    // the stripped ids documents are persisted under.
+    // first two segments. Document ids are built without a trailing slash,
+    // matching the stripped ids documents are persisted under.
     const [username, slug] = documentId.split(':');
     if (!username || !slug) {
       return jsonResponse({ error: 'Invalid documentId' }, 400);
     }
 
-    const elementsDoc = await this.getOrCreateDocument(`${username}:${slug}:elements`);
-    const elementsArray = elementsDoc.getArray('elements');
-
-    const documentIds: string[] = [];
-    elementsArray.forEach((value) => {
-      if (value && typeof value === 'object') {
-        const json = this.yValueToJson(value);
-        if (
-          json &&
-          typeof json === 'object' &&
-          !Array.isArray(json) &&
-          (json as { type?: unknown }).type === 'ITEM' &&
-          typeof (json as { id?: unknown }).id === 'string'
-        ) {
-          documentIds.push(`${username}:${slug}:${(json as { id: string }).id}`);
-        }
-      }
-    });
+    const projectKey = `${username}:${slug}`;
+    const elementsDoc = await this.getOrCreateDocument(`${projectKey}:elements`);
+    const documentIds = listProjectDocuments(projectKey, elementsDoc);
 
     const documents: DocumentRevisionEntry[] = [];
     // Sequential: keeps storage reads bounded for projects with many documents.

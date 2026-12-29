@@ -54,7 +54,6 @@ function importProject(app: StoryAppOptions = {}): Story {
   return dialogStory(
     ImportProjectDialogComponent,
     {
-      data: { username: STORY_USER.username },
       disableClose: true,
       width: '500px',
       maxWidth: '95vw',

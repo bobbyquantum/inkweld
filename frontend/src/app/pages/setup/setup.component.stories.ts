@@ -1,4 +1,4 @@
-import { DestroyRef, inject } from '@angular/core';
+import { DestroyRef, inject, signal } from '@angular/core';
 import { SystemFeaturesAppMode } from '@inkweld/index';
 import {
   CloudSyncConnectService,
@@ -8,6 +8,7 @@ import {
   setProfileUpgradeSource,
   takeProfileUpgradeSource,
 } from '@services/core/profile-manager.service';
+import { PwaInstallService } from '@services/core/pwa-install.service';
 import { StorageContextService } from '@services/core/storage-context.service';
 import { type Meta, type StoryObj } from '@storybook/angular-vite';
 import { expect, userEvent, within } from 'storybook/test';
@@ -80,6 +81,25 @@ export const FirstVisit: Story = {
 export const FirstVisitPhone: Story = {
   ...FirstVisit,
   globals: { viewport: { value: 'mobile2', isRotated: false } },
+};
+
+/**
+ * The first start of the app on an iPhone's home screen, which can't see what
+ * Safari has stored.
+ */
+export const FirstStartOnIphone: Story = {
+  globals: { viewport: { value: 'mobile2', isRotated: false } },
+  decorators: [
+    storyApp({
+      mode: 'none',
+      setup: () => {
+        // How the app was opened depends on the device
+        Object.defineProperty(inject(PwaInstallService), 'runsApart', {
+          value: signal(true),
+        });
+      },
+    }),
+  ],
 };
 
 /** Someone who already has a profile adds another, and can go back. */

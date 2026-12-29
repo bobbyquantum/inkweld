@@ -734,6 +734,10 @@ describe('YjsService live-path LevelDB compaction', () => {
 });
 
 describe('YjsService.getDocumentRevisions', () => {
+  /** The number a token begins with, which counts the updates */
+  const clockOf = (revision: string | null | undefined): number =>
+    Number(revision?.split('.')[0] ?? Number.NaN);
+
   it('returns null for documents that were never persisted', async () => {
     const service = new YjsService();
     const entries = await service.getDocumentRevisions(USERNAME, SLUG, [
@@ -743,7 +747,7 @@ describe('YjsService.getDocumentRevisions', () => {
     await service.cleanup();
   });
 
-  it('returns a monotonic clock token per document', async () => {
+  it('returns a token per document that counts its updates', async () => {
     const service = new YjsService();
     const documentId = `${USERNAME}:${SLUG}:doc-1`;
     await applyUpdates(service, documentId, 3);
@@ -756,7 +760,7 @@ describe('YjsService.getDocumentRevisions', () => {
     const second = await service.getDocumentRevisions(USERNAME, SLUG, [documentId]);
 
     // The token must strictly advance with new local updates.
-    expect(Number(second[0].revision)).toBeGreaterThan(Number(first[0].revision));
+    expect(clockOf(second[0].revision)).toBeGreaterThan(clockOf(first[0].revision));
     await service.cleanup();
   }, 20000);
 
@@ -795,7 +799,42 @@ describe('YjsService.getDocumentRevisions', () => {
 
     expect(byId.get(a)).not.toBeNull();
     expect(byId.get(b)).not.toBeNull();
-    expect(Number(byId.get(a))).toBeGreaterThan(Number(byId.get(b)));
+    expect(clockOf(byId.get(a))).toBeGreaterThan(clockOf(byId.get(b)));
     await service.cleanup();
   }, 20000);
+
+  it('gives other text another token when a lost store counts from the start again', async () => {
+    const documentId = `${USERNAME}:${SLUG}:doc-lost`;
+    const revisionAfterWriting = async (text: string) => {
+      const service = new YjsService();
+      const { doc } = await service.getDocument(`${documentId}/`);
+      doc.getText('prosemirror').insert(0, text);
+      const [entry] = await service.getDocumentRevisions(USERNAME, SLUG, [documentId]);
+      await service.cleanup();
+      return entry.revision;
+    };
+
+    const before = await revisionAfterWriting('The first text');
+    await fs.rm(path.join(fileStorageService.getProjectPath(USERNAME, SLUG), '.yjs'), {
+      recursive: true,
+    });
+    const after = await revisionAfterWriting('The older text of another device');
+
+    expect(clockOf(after)).toBe(clockOf(before));
+    expect(after).not.toBe(before);
+  }, 20000);
+
+  it('says that it does not know when the store cannot be read', async () => {
+    const service = new YjsService();
+    const documentId = `${USERNAME}:${SLUG}:doc-1`;
+    await service.getDocument(documentId);
+    // y-leveldb logs what goes wrong in a transaction and resolves null.
+    internalsOf(service).persistences.get(PROJECT_KEY)!._transact = () =>
+      Promise.resolve(null as never);
+
+    const entries = await service.getDocumentRevisions(USERNAME, SLUG, [documentId]);
+
+    expect(entries).toEqual([{ documentId, revision: null, unknown: true }]);
+    await service.cleanup();
+  });
 });
