@@ -161,7 +161,7 @@ test.describe('Pasting into a chapter', () => {
       .poll(() => imagesOf(chapter))
       .toEqual(['A red square: 60 px from blob:']);
     await page.getByTestId('sidebar-media-button').click();
-    await expect(page.locator('app-media-item-card')).toHaveCount(1);
+    await expect(page.getByTestId('media-item-card')).toHaveCount(1);
   });
 
   test('brings the images of a text into another project', async ({

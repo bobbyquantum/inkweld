@@ -2,7 +2,12 @@ import { createClipboardPlugin } from '@components/editor-clipboard/clipboard-pl
 import { createCopyPlugin } from '@components/editor-clipboard/copy-plugin';
 import { extendedSchema } from '@components/element-ref/extended-schema';
 import { type Node } from 'prosemirror-model';
-import { AllSelection, EditorState, Selection } from 'prosemirror-state';
+import {
+  AllSelection,
+  EditorState,
+  Selection,
+  TextSelection,
+} from 'prosemirror-state';
 import { EditorView } from 'prosemirror-view';
 import {
   afterEach,
@@ -252,7 +257,7 @@ describe('images in what is pasted', () => {
       'images/map.png',
       'blob:https://example.org/9f2c',
       'data:image/png;base64,%%%',
-    ].map(address => `<p>Text <img src="${address}"></p>`);
+    ].map(address => `<p>Text<img src="${address}"></p>`);
     vi.spyOn(console, 'warn').mockImplementation(() => {});
 
     await expect(paste({ html: html.join('') })).resolves.toBe(
@@ -376,7 +381,6 @@ describe('images in what is pasted', () => {
     ],
     ['closed', () => view.destroy()],
   ])('stay out of a chapter that is %s by then', async (_, change) => {
-    const { doc } = view.state;
     give('paste', { files: [file('map.png')] });
     give('paste', { html: `<p>Text<img src="${inside()}"></p>` });
     change();
@@ -385,7 +389,114 @@ describe('images in what is pasted', () => {
       interval: 1,
     });
     await new Promise(resolve => setTimeout(resolve, 5));
-    expect(view.state.doc.eq(doc)).toBe(true);
+    expect(textOf(view.state.doc)).toBe('Dusk. / Dawn.Text');
+  });
+
+  describe('while they are stored', () => {
+    let finish: (id: string | null) => void;
+
+    beforeEach(() => {
+      host.saveImage.mockReturnValueOnce(
+        new Promise(resolve => (finish = resolve))
+      );
+    });
+
+    const select = (from: number, to = from) =>
+      view.dispatch(
+        view.state.tr.setSelection(
+          TextSelection.create(view.state.doc, from, to)
+        )
+      );
+
+    /** What the text is once the image has been stored. */
+    async function finished(id: string | null = 'img-a'): Promise<string> {
+      finish(id);
+      await new Promise(resolve => setTimeout(resolve, 5));
+      return textOf(view.state.doc);
+    }
+
+    it('let the text arrive at once, without them', async () => {
+      give('paste', { html: `<p>A <img src="${inside()}"> map</p>` });
+      expect(textOf(view.state.doc)).toBe('Dusk. / Dawn.A  map');
+      await expect(finished()).resolves.toBe(
+        'Dusk. / Dawn.A [media:img-a] map'
+      );
+    });
+
+    it('come where they were dropped, not where the writer is by then', async () => {
+      await drop({ files: [file('a.png')] });
+      select(8, 13);
+
+      await expect(finished()).resolves.toBe('Dusk[media:img-a]. / Dawn.');
+      const { from, to } = view.state.selection;
+      expect(view.state.doc.textBetween(from, to)).toBe('Dawn.');
+    });
+
+    it('come before what is typed there and what is pasted later', async () => {
+      give('paste', { files: [file('a.png')] });
+      give('paste', { files: [file('b.png')] });
+      view.dispatch(view.state.tr.insertText('!'));
+
+      await expect(finished()).resolves.toBe(
+        'Dusk. / Dawn.[media:img-a][media:img-1]!'
+      );
+    });
+
+    it('replace what was selected, and nothing if they are refused', async () => {
+      select(1, 6);
+      give('paste', { files: [file('a.png')] });
+      give('paste', { html: `<img src="${inside()}">` });
+      select(13);
+
+      await expect(finished(null)).resolves.toBe('[media:img-1] / Dawn.');
+    });
+
+    it.each([
+      [
+        'in front of it',
+        'It is late.',
+        '',
+        'It is late. / Dusk[media:img-a]. / Dawn.',
+      ],
+      ['behind it', '', 'Night.', 'Dusk[media:img-a]. / Dawn. / Night.'],
+    ])(
+      'keep their place when a co-author writes %s',
+      async (_, before, behind, expected) => {
+        await drop({ files: [file('a.png')] });
+        // Yjs replaces the whole text by the new one.
+        const { doc, tr } = view.state;
+        const added = (text: string) =>
+          text
+            ? [
+                extendedSchema.node('paragraph', null, [
+                  extendedSchema.text(text),
+                ]),
+              ]
+            : [];
+        const paragraphs = [
+          ...added(before),
+          ...doc.children,
+          ...added(behind),
+        ];
+        view.dispatch(tr.replaceWith(0, doc.content.size, paragraphs));
+
+        await expect(finished()).resolves.toBe(expected);
+      }
+    );
+
+    it('keep a place in what a co-author has replaced', async () => {
+      await drop({ files: [file('a.png')] });
+      const { doc, tr } = view.state;
+      view.dispatch(
+        tr.replaceWith(0, doc.content.size, [
+          extendedSchema.node('paragraph', null, [
+            extendedSchema.text('Noon!'),
+          ]),
+          doc.child(1),
+        ])
+      );
+      await expect(finished()).resolves.toBe('[media:img-a]Noon! / Dawn.');
+    });
   });
 
   it('are left to the editor without a project', () => {
@@ -450,6 +561,33 @@ describe('images in what is pasted', () => {
         paste({ html: copyFrom('bob/atlas', 'media:img-7') })
       ).resolves.toBe('Dusk. / Dawn. / The map: ');
       expect(host.sayImagesLeftOut).toHaveBeenCalledWith(1);
+    });
+
+    it('are left out if nobody has copied them there', async () => {
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const forged =
+        '<p>Text<img src="media:cover" data-project="bob/atlas"></p>';
+      const otherImage = copyFrom('bob/atlas', 'media:img-7').replace(
+        'media:img-7',
+        'media:cover'
+      );
+
+      await expect(paste({ html: forged })).resolves.toBe('Dusk. / Dawn.Text');
+      await expect(paste({ html: otherImage })).resolves.toBe(
+        'Dusk. / Dawn.Text / The map: '
+      );
+      expect(host.copyImage).not.toHaveBeenCalled();
+      expect(host.sayImagesLeftOut.mock.calls).toEqual([[1], [1]]);
+    });
+
+    it('come along in a browser that stores nothing', async () => {
+      vi.spyOn(localStorage, 'setItem').mockImplementation(() => {
+        throw new DOMException('It is full', 'QuotaExceededError');
+      });
+      localStorage.clear();
+
+      await paste({ html: copyFrom('bob/atlas', 'media:img-7') });
+      expect(host.copyImage).toHaveBeenCalledTimes(1);
     });
 
     it('stay as they are if it is this one, or if they are on the web', async () => {

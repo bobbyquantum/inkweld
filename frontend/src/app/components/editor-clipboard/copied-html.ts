@@ -1,5 +1,9 @@
-import { isMediaUrl } from '@components/image-paste/media-url';
-import { PROJECT_ATTRIBUTE } from '@components/image-paste/pasted-images';
+import { rememberCopy } from '@components/image-paste/copied-images';
+import { extractMediaId } from '@components/image-paste/media-url';
+import {
+  COPY_ATTRIBUTE,
+  PROJECT_ATTRIBUTE,
+} from '@components/image-paste/pasted-images';
 import { DOMSerializer, type Fragment, type Schema } from 'prosemirror-model';
 
 import { type CopyHost, speakerCue } from './copied-text';
@@ -88,10 +92,18 @@ export class CopySerializer extends DOMSerializer {
   private nameProject(copy: ParentNode): void {
     const project = this.host.projectKey();
     if (!project) return;
-    for (const image of copy.querySelectorAll('img[src]')) {
-      if (isMediaUrl(image.getAttribute('src')!)) {
-        image.setAttribute(PROJECT_ATTRIBUTE, project);
-      }
+    const images = [...copy.querySelectorAll('img[src]')].flatMap(image => {
+      const mediaId = extractMediaId(image.getAttribute('src')!);
+      return mediaId ? [{ image, mediaId }] : [];
+    });
+    if (images.length === 0) return;
+    const key = rememberCopy(
+      project,
+      images.map(({ mediaId }) => mediaId)
+    );
+    for (const { image } of images) {
+      image.setAttribute(PROJECT_ATTRIBUTE, project);
+      image.setAttribute(COPY_ATTRIBUTE, key);
     }
   }
 }

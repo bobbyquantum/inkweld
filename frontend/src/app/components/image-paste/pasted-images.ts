@@ -1,11 +1,20 @@
-import { forEachSequential, mapSequential } from '@inkweld/async';
-import { Fragment, type Node, Slice } from 'prosemirror-model';
-import { type EditorView } from 'prosemirror-view';
+import { mapSequential } from '@inkweld/async';
+import { nanoid } from 'nanoid';
+import {
+  Fragment,
+  type Node,
+  type NodeType,
+  type Slice,
+} from 'prosemirror-model';
 
+import { wasCopied } from './copied-images';
 import { createMediaUrl, extractMediaId, isMediaUrl } from './media-url';
 
 /** Says on a copied image which project has its file. */
 export const PROJECT_ATTRIBUTE = 'data-project';
+
+/** The key of the copy that an image belongs to. */
+export const COPY_ATTRIBUTE = 'data-inkweld-copy';
 
 /** What the editor needs to add images to a project, and to say what it can't. */
 export interface ImagePasteHost {
@@ -33,13 +42,16 @@ export interface ImagePasteHost {
   sayTooLarge(byteLength: number, limit: number): void;
 }
 
-/** Where something is pasted. */
-export interface PastePlace {
-  view: EditorView;
-  /** The project that the text belongs to, as "username/slug". */
-  projectKey: string;
-  host: ImagePasteHost;
+/** An image of a pasted text that the project has to store first. */
+export interface NewImage {
+  address: string;
+  /** The project that it was copied from, and the key of that copy. */
+  project: string | null;
+  copyKey: string | null;
 }
+
+/** Stands for the address of a new image until it is stored. */
+const NEW_IMAGE = 'inkweld-new-image:';
 
 /** Addresses that every reader of the text can open. */
 const ON_THE_WEB = /^(?:https?:)?\/\//i;
@@ -65,66 +77,62 @@ export function imageFilesOf(data: DataTransfer, slice: Slice): File[] {
 }
 
 /** Whether a copied text has more than line breaks and images. */
-function holdsMore({ content }: Slice): boolean {
+export function holdsMore({ content }: Slice): boolean {
   const leafText = ({ type }: Node) => (type.name === 'elementRef' ? '@' : '');
   return /\S/.test(content.textBetween(0, content.size, '', leafText));
 }
 
-/** Paste image files in their order, at the cursor. */
-export async function pasteFiles(
-  { view, projectKey, host }: PastePlace,
+/** Store image files. Resolves with what to paste, in their order. */
+export async function storeFiles(
   files: File[],
-  slice: Slice
-): Promise<void> {
+  { content }: Slice,
+  type: NodeType,
+  projectKey: string,
+  host: ImagePasteHost
+): Promise<Node[]> {
   const ids = await mapSequential(files, file =>
     host.saveImage(projectKey, file, file.name)
   );
-  const { image } = view.state.schema.nodes;
   // The text beside a copied image has its description.
-  const described = imagesIn(slice);
-  const images = ids.flatMap((id, index) =>
+  const described = imagesIn(content);
+  return ids.flatMap((id, index) =>
     id === null
       ? []
-      : image.create({ ...described[index]?.attrs, src: createMediaUrl(id) })
-  );
-  if (images.length === 0 || !canEdit(view)) return;
-  view.dispatch(
-    view.state.tr
-      .replaceSelection(new Slice(Fragment.from(images), 0, 0))
-      .scrollIntoView()
+      : type.create({ ...described[index]?.attrs, src: createMediaUrl(id) })
   );
 }
 
 /**
- * How to paste HTML whose images the project has to store first. Returns null
- * if there are none: images on the web and in this project stay where they are.
+ * Mark the images that the project has to store first. Images on the web and
+ * in this project stay as they are. Returns the HTML, and the marked images by
+ * the addresses that they have in it.
  */
-export function pasteHtml(
-  place: PastePlace,
+export function markNewImages(
   html: string,
-  slice: Slice
-): (() => Promise<void>) | null {
-  if (imagesIn(slice).length === 0) return null;
+  projectKey: string
+): { html: string; images: Map<string, NewImage> } {
+  const images = new Map<string, NewImage>();
+  if (!html.includes('<')) return { html, images };
   const page = document.createElement('template');
   page.innerHTML = html;
-  const images = [...page.content.querySelectorAll('img[src]')].filter(
-    image => !isAtHand(image, place.projectKey)
-  );
-  if (images.length === 0) return null;
-
-  return async () => {
-    const leftOut = await storeImages(images, place);
-    if (leftOut > 0) place.host.sayImagesLeftOut(leftOut);
-    const isEmpty = !holdsMore(slice) && !page.content.querySelector('img');
-    if (isEmpty || !canEdit(place.view)) return;
-    // The other plugins get their turn. An event without a clipboard is
-    // nothing for this one.
-    const event = new Event('paste') as ClipboardEvent;
-    place.view.pasteHTML(page.innerHTML, event);
-  };
+  for (const image of page.content.querySelectorAll('img[src]')) {
+    const address = image.getAttribute('src')!;
+    const project = image.getAttribute(PROJECT_ATTRIBUTE);
+    if (isAtHand(address, project, projectKey)) continue;
+    const mark = `${NEW_IMAGE}${nanoid()}`;
+    const copyKey = image.getAttribute(COPY_ATTRIBUTE);
+    images.set(mark, { address, project, copyKey });
+    image.setAttribute('src', mark);
+  }
+  return { html: images.size > 0 ? page.innerHTML : html, images };
 }
 
-function imagesIn({ content }: Slice): Node[] {
+/** The address of an image, which may be the mark of a new one. */
+export function addressOf(image: Node): string {
+  return image.attrs['src'] as string;
+}
+
+export function imagesIn(content: Fragment): Node[] {
   const images: Node[] = [];
   content.descendants(node => {
     if (node.type.name === 'image') images.push(node);
@@ -132,62 +140,76 @@ function imagesIn({ content }: Slice): Node[] {
   return images;
 }
 
-function isAtHand(image: Element, projectKey: string): boolean {
-  const address = image.getAttribute('src')!;
+/** The same with other images, or without some of them. */
+export function withImages(
+  content: Fragment,
+  change: (image: Node) => Node | null
+): Fragment {
+  return Fragment.from(
+    content.content.flatMap(node => {
+      if (node.type.name === 'image') return change(node) ?? [];
+      return node.isLeaf ? node : node.copy(withImages(node.content, change));
+    })
+  );
+}
+
+function isAtHand(
+  address: string,
+  project: string | null,
+  projectKey: string
+): boolean {
   if (!isMediaUrl(address)) return ON_THE_WEB.test(address);
-  const project = image.getAttribute(PROJECT_ATTRIBUTE);
   return !project || project === projectKey;
 }
 
-/** The chapter may be closed or read-only by the time the images are stored. */
-function canEdit(view: EditorView): boolean {
-  return !view.isDestroyed && view.editable;
-}
-
 /**
- * Store images and put their new addresses in the text. An image that only the
- * other program can open is taken out. Resolves with the number of these.
+ * Stores the images of one pasted text, each one once: an ornament may stand
+ * between all scenes.
  */
-async function storeImages(
-  images: Element[],
-  place: PastePlace
-): Promise<number> {
-  /** New addresses by the old ones: an ornament may stand between all scenes. */
-  const stored = new Map<string, string | null>();
-  let leftOut = 0;
-  await forEachSequential(images, async image => {
-    const address = image.getAttribute('src')!;
+export class ImageStore {
+  private readonly ids = new Map<string, string | null>();
+
+  /** How many images only the other program can open. */
+  leftOut = 0;
+
+  constructor(
+    private readonly projectKey: string,
+    private readonly host: ImagePasteHost
+  ) {}
+
+  /** Resolves with the image's new address, or with null if there is none. */
+  async store(image: NewImage): Promise<string | null> {
+    const { address } = image;
     try {
-      if (!stored.has(address)) {
-        stored.set(address, await storeImage(image, address, place));
+      if (!this.ids.has(address)) {
+        this.ids.set(address, await this.storeImage(image));
       }
-      const mediaId = stored.get(address);
-      if (mediaId) image.setAttribute('src', createMediaUrl(mediaId));
-      else image.remove();
+      const mediaId = this.ids.get(address);
+      return mediaId ? createMediaUrl(mediaId) : null;
     } catch (error) {
       console.warn('[ImagePaste] An image was left out:', error);
-      image.remove();
-      leftOut++;
+      this.leftOut++;
+      return null;
     }
-  });
-  return leftOut;
-}
-
-/** Resolves with the image's id, or with null if there is nothing to show. */
-async function storeImage(
-  image: Element,
-  address: string,
-  { projectKey, host }: PastePlace
-): Promise<string | null> {
-  const project = image.getAttribute(PROJECT_ATTRIBUTE);
-  const mediaId = extractMediaId(address);
-  if (project && mediaId) return host.copyImage(projectKey, project, mediaId);
-  if (!COMES_ALONG.test(address)) {
-    throw new Error('Only the other program can open it');
   }
-  const response = await fetch(address);
-  const file = await response.blob();
-  if (file.size < EMPTY_IMAGE_BYTES) return null;
-  if (!file.type.startsWith('image/')) throw new Error(`It is ${file.type}`);
-  return host.saveImage(projectKey, file);
+
+  /** Resolves with the image's id, or with null if there is nothing to show. */
+  private async storeImage(image: NewImage): Promise<string | null> {
+    const { address, project, copyKey } = image;
+    const mediaId = extractMediaId(address);
+    if (project && mediaId) {
+      if (!wasCopied(copyKey, project, mediaId)) {
+        throw new Error(`Nobody has copied it in ${project}`);
+      }
+      return this.host.copyImage(this.projectKey, project, mediaId);
+    }
+    if (!COMES_ALONG.test(address)) {
+      throw new Error('Only the other program can open it');
+    }
+    const response = await fetch(address);
+    const file = await response.blob();
+    if (file.size < EMPTY_IMAGE_BYTES) return null;
+    if (!file.type.startsWith('image/')) throw new Error(`It is ${file.type}`);
+    return this.host.saveImage(this.projectKey, file);
+  }
 }
