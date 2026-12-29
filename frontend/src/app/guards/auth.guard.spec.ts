@@ -76,6 +76,17 @@ describe('authGuard', () => {
     expect(router.createUrlTree).toHaveBeenCalledWith(['/setup']);
   });
 
+  it('comes back to the page once a server was set up on a first visit', async () => {
+    (setupService.checkConfiguration as Mock).mockReturnValue(false);
+
+    await executeGuard(
+      {} as ActivatedRouteSnapshot,
+      { url: '/oauth/authorize?client_id=app' } as RouterStateSnapshot
+    );
+
+    expect(takeReturnUrl('ada')).toBe('/oauth/authorize?client_id=app');
+  });
+
   it('should allow access when user is authenticated in offline mode', async () => {
     (setupService.getMode as Mock).mockReturnValue('local');
     mockIsAuthenticated.set(true);

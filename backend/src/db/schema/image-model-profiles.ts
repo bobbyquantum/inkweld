@@ -24,7 +24,7 @@ export const imageModelProfiles = sqliteTable('image_model_profiles', {
   // Optional description for users
   description: text('description'),
 
-  // Provider type: 'openai' | 'openrouter' | 'falai' | 'stable-diffusion'
+  // Provider type: 'openai' | 'openrouter' | 'falai' | 'stable-diffusion' | 'comfyui' | 'workersai'
   provider: text('provider').notNull(),
 
   // Model identifier (provider-specific, e.g., 'gpt-image-1', 'fal-ai/flux-pro/v1.1')
@@ -59,6 +59,7 @@ export const imageModelProfiles = sqliteTable('image_model_profiles', {
   // This stores provider/model-specific settings like quality, style, steps, etc.
   // Example for OpenAI: { "quality": "hd", "style": "vivid" }
   // Example for Fal.ai: { "num_inference_steps": 28, "guidance_scale": 3.5 }
+  // Example for ComfyUI: { "workflow": { ...a workflow in API format } }
   modelConfig: text('model_config', { mode: 'json' }).$type<Record<string, unknown>>(),
 
   // Sort order for display (lower = first)
@@ -88,6 +89,7 @@ export const IMAGE_PROVIDERS = [
   'openrouter',
   'falai',
   'stable-diffusion',
+  'comfyui',
   'workersai',
 ] as const;
 export type ImageProvider = (typeof IMAGE_PROVIDERS)[number];

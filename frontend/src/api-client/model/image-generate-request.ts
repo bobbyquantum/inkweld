@@ -39,7 +39,7 @@ export interface ImageGenerateRequest {
    */
   style?: ImageGenerateRequestStyle;
   /**
-   * Negative prompt (for Stable Diffusion models)
+   * Negative prompt (for Stable Diffusion and ComfyUI)
    */
   negativePrompt?: string;
   /**

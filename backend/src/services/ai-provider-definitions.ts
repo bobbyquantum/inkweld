@@ -9,6 +9,7 @@ export interface ProviderDef {
   supportsImages: boolean;
   supportsText: boolean;
   apiKeyConfigKey: string;
+  apiKeyOptional?: boolean; // Works with an endpoint alone (self-hosted servers)
   endpointConfigKey?: string;
   accountIdConfigKey?: string; // Config key for account ID (e.g., Workers AI)
   imageEnabledConfigKey?: string; // Config key for image generation enabled state
@@ -19,7 +20,7 @@ export const PROVIDER_DEFINITIONS: ProviderDef[] = [
     id: 'openai',
     name: 'OpenAI Compatible',
     description:
-      'GPT models for text and image generation, or any OpenAI-compatible API (Ollama, LM Studio, etc.)',
+      'GPT models for text and image generation, or any OpenAI-compatible API (Ollama, LM Studio, Open WebUI, etc.)',
     supportsImages: true,
     supportsText: true,
     apiKeyConfigKey: 'AI_OPENAI_API_KEY',
@@ -46,12 +47,24 @@ export const PROVIDER_DEFINITIONS: ProviderDef[] = [
   {
     id: 'stable-diffusion',
     name: 'Stable Diffusion',
-    description: 'Self-hosted Stable Diffusion API (Automatic1111, ComfyUI)',
+    description: 'Self-hosted Stable Diffusion WebUI (AUTOMATIC1111 and compatible)',
     supportsImages: true,
     supportsText: false,
     apiKeyConfigKey: 'AI_SD_API_KEY',
+    apiKeyOptional: true,
     endpointConfigKey: 'AI_SD_ENDPOINT',
     imageEnabledConfigKey: 'AI_IMAGE_SD_ENABLED',
+  },
+  {
+    id: 'comfyui',
+    name: 'ComfyUI',
+    description: 'Self-hosted ComfyUI, with your own workflows',
+    supportsImages: true,
+    supportsText: false,
+    apiKeyConfigKey: 'AI_COMFYUI_API_KEY',
+    apiKeyOptional: true,
+    endpointConfigKey: 'AI_COMFYUI_ENDPOINT',
+    imageEnabledConfigKey: 'AI_IMAGE_COMFYUI_ENABLED',
   },
   {
     id: 'falai',

@@ -49,5 +49,6 @@ export enum CreateImageModelProfileRequestProvider {
   Openrouter = 'openrouter',
   Falai = 'falai',
   StableDiffusion = 'stable-diffusion',
+  Comfyui = 'comfyui',
   Workersai = 'workersai',
 }

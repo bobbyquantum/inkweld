@@ -13,6 +13,7 @@ import {
   apiError,
   type StoryRoutes,
 } from '../../../testing/stories/story-api';
+import { type StoryAppOptions } from '../../../testing/stories/story-app';
 import { dialogStory } from '../../../testing/stories/story-dialog';
 import {
   ImageGenerationDialogComponent,
@@ -86,10 +87,20 @@ const GENERATED: ImageGenerateResponse = {
   })),
 };
 
+/** A server without a text model. Admins and roles exist only on servers. */
+const NO_TEXT_AI: StoryAppOptions = {
+  mode: 'server',
+  aiAllowed: true,
+  features: { aiImagePrompt: false },
+  // Story projects need a local profile.
+  project: undefined,
+};
+
 /** The dialog in the demo world, on a server that answers with `api`. */
 function generation(
   api: StoryRoutes = {},
-  data: ImageGenerationDialogData = { prompt: PROMPT }
+  data: ImageGenerationDialogData = { prompt: PROMPT },
+  app: StoryAppOptions = {}
 ): Story {
   return dialogStory(
     ImageGenerationDialogComponent,
@@ -101,6 +112,7 @@ function generation(
     },
     {
       project: 'worldbuilding-demo',
+      ...app,
       api: {
         'GET /api/v1/ai/image/status': STATUS,
         'GET /api/v1/ai/image/custom-sizes': { sizes: [] },
@@ -205,15 +217,69 @@ export const Blocked: Story = {
   },
 };
 
-/** The server has no provider set up. */
-export const NotAvailable: Story = generation({
-  'GET /api/v1/ai/image/status': { available: false, providers: [] },
-});
+/** The server has no provider set up: the prompt can still be written. */
+export const NotAvailable: Story = {
+  ...generation({
+    'GET /api/v1/ai/image/status': { available: false, providers: [] },
+  }),
+  play: async () => {
+    await openPrompt();
+    await expect(
+      await screen.findByText('Image Generation Is Not Set Up')
+    ).toBeVisible();
+  },
+};
 
-/** A provider is set up, but no model has been added to choose. */
-export const NoProfiles: Story = generation({
-  'GET /api/v1/ai/image-profiles': [],
-});
+/** What the server offers could not be read. */
+export const StatusFailed: Story = {
+  ...generation({
+    'GET /api/v1/ai/image/status': apiError(500, 'The database is locked'),
+  }),
+  play: async () => {
+    await expect(
+      await screen.findByTestId('image-gen-status-failed')
+    ).toBeInTheDocument();
+  },
+};
+
+/** No model has been added to choose: the prompt can still be written. */
+export const NoProfiles: Story = {
+  ...generation({ 'GET /api/v1/ai/image-profiles': [] }),
+  play: async () => {
+    await openPrompt();
+    await expect(
+      await screen.findByTestId('image-gen-no-profile')
+    ).toBeVisible();
+    await expect(screen.getByTestId('image-gen-copy-button')).toBeEnabled();
+  },
+};
+
+/** With no profile and no text model, members are told whom to ask. */
+export const NothingSetUp: Story = {
+  ...generation({ 'GET /api/v1/ai/image-profiles': [] }, undefined, NO_TEXT_AI),
+  play: async () => {
+    await openPrompt();
+    await expect(
+      await screen.findByTestId('image-gen-no-text-ai')
+    ).toBeVisible();
+    await expect(screen.queryByTestId('image-gen-setup-text')).toBeNull();
+  },
+};
+
+/** Admins get links to the settings instead. */
+export const NothingSetUpAdmin: Story = {
+  ...generation({ 'GET /api/v1/ai/image-profiles': [] }, undefined, {
+    ...NO_TEXT_AI,
+    user: { isAdmin: true },
+  }),
+  play: async () => {
+    await openPrompt();
+    await expect(
+      await screen.findByTestId('image-gen-setup-profiles')
+    ).toBeVisible();
+    await expect(screen.getByTestId('image-gen-setup-text')).toBeVisible();
+  },
+};
 
 /** Choosing a result on a phone. */
 export const Phone: Story = {

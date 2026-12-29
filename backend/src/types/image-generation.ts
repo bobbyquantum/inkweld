@@ -6,7 +6,7 @@
  * Supported image generation provider types
  */
 export type ImageProviderType =
-  'openai' | 'openrouter' | 'stable-diffusion' | 'falai' | 'workersai';
+  'openai' | 'openrouter' | 'stable-diffusion' | 'comfyui' | 'falai' | 'workersai';
 
 /**
  * Image sizes supported across providers.
@@ -305,7 +305,7 @@ export interface ImageGenerateRequest {
   quality?: ImageQuality;
   /** Image style (overrides profile config) */
   style?: ImageStyle;
-  /** Negative prompt (for Stable Diffusion models) */
+  /** Negative prompt (for Stable Diffusion and ComfyUI) */
   negativePrompt?: string;
   /** Worldbuilding elements context - elements with role 'reference' will have images loaded server-side */
   worldbuildingContext?: WorldbuildingContext[];

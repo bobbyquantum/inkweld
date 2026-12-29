@@ -43,6 +43,32 @@
   }
 }
 
+.server-profiles {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin-top: 1rem;
+
+  button {
+    height: auto;
+    min-height: 56px;
+    padding: 0.5rem 1rem;
+    justify-content: flex-start;
+    text-align: left;
+  }
+
+  .profile-name,
+  .profile-subtitle {
+    display: block;
+    overflow-wrap: anywhere;
+  }
+
+  .profile-subtitle {
+    font-size: 0.75rem;
+    color: var(--sys-on-surface-variant);
+  }
+}
+
 .consent-card {
   display: flex;
   flex-direction: column;

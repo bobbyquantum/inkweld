@@ -504,18 +504,21 @@ describe('ImageGenerationService', () => {
       vi.restoreAllMocks();
     });
 
-    it('should use streaming path for openai provider', () => {
-      const jobId = service.startGeneration(
-        'user/project',
-        createMockRequest(),
-        { providerType: 'openai' }
-      );
+    it.each(['openai', 'comfyui'])(
+      'should use streaming path for %s provider',
+      providerType => {
+        const jobId = service.startGeneration(
+          'user/project',
+          createMockRequest(),
+          { providerType }
+        );
 
-      const job = service.getJob(jobId);
-      expect(job?.isStreaming).toBe(true);
-    });
+        const job = service.getJob(jobId);
+        expect(job?.isStreaming).toBe(true);
+      }
+    );
 
-    it('should NOT use streaming path for non-openai providers', () => {
+    it('should NOT use streaming path for other providers', () => {
       const jobId = service.startGeneration(
         'user/project',
         createMockRequest(),

@@ -2,6 +2,7 @@ import { provideLocationMocks } from '@angular/common/testing';
 import {
   CUSTOM_ELEMENTS_SCHEMA,
   provideZonelessChangeDetection,
+  signal,
 } from '@angular/core';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { MatSnackBar } from '@angular/material/snack-bar';
@@ -12,6 +13,12 @@ import {
   ConsentRequestGrantsInnerRole,
   OAuthService as OAuthApiService,
 } from '@inkweld/index';
+import {
+  type ProfileInfo,
+  ProfileManagerService,
+} from '@services/core/profile-manager.service';
+import { SetupService } from '@services/core/setup.service';
+import { takeReturnUrl } from '@utils/return-url';
 import { BehaviorSubject, of, throwError } from 'rxjs';
 import { type MockedObject, vi } from 'vitest';
 
@@ -25,6 +32,9 @@ describe('OAuthConsentComponent', () => {
   let snackBar: MockedObject<MatSnackBar>;
   let router: MockedObject<Router>;
   let queryParams$: BehaviorSubject<Record<string, string>>;
+  let isLocalMode: boolean;
+  const connections = signal<ProfileInfo[]>([]);
+  const switchTo = vi.fn();
 
   const mockAuthInfo: AuthorizationInfo = {
     client: {
@@ -53,6 +63,9 @@ describe('OAuthConsentComponent', () => {
 
   beforeEach(async () => {
     queryParams$ = new BehaviorSubject<Record<string, string>>({});
+    isLocalMode = false;
+    connections.set([]);
+    switchTo.mockReset();
 
     oauthService = {
       getAuthorizationInfo: vi.fn().mockReturnValue(of(mockAuthInfo)),
@@ -69,6 +82,7 @@ describe('OAuthConsentComponent', () => {
 
     router = {
       navigate: vi.fn(),
+      url: '/oauth/authorize?client_id=test-client-id',
     } as unknown as MockedObject<Router>;
 
     await TestBed.configureTestingModule({
@@ -84,12 +98,107 @@ describe('OAuthConsentComponent', () => {
         { provide: OAuthApiService, useValue: oauthService },
         { provide: MatSnackBar, useValue: snackBar },
         { provide: Router, useValue: router },
+        {
+          provide: SetupService,
+          useValue: {
+            isLocalMode: () => isLocalMode,
+            getMode: () => (isLocalMode ? 'local' : 'server'),
+            getServerUrl: () => null,
+          },
+        },
+        {
+          provide: ProfileManagerService,
+          useValue: { connections, switchTo },
+        },
       ],
       schemas: [CUSTOM_ELEMENTS_SCHEMA],
     }).compileComponents();
 
     fixture = TestBed.createComponent(OAuthConsentComponent);
     component = fixture.componentInstance;
+  });
+
+  describe('with a Browser or Cloud Sync profile active', () => {
+    const profile = (id: string, kind: ProfileInfo['kind']): ProfileInfo =>
+      ({ kind, name: id, subtitle: id, config: { id } }) as ProfileInfo;
+
+    const byTestId = (id: string): HTMLElement[] =>
+      Array.from(
+        (fixture.nativeElement as HTMLElement).querySelectorAll<HTMLElement>(
+          `[data-testid="${id}"]`
+        )
+      );
+
+    beforeEach(() => {
+      isLocalMode = true;
+      queryParams$.next(validQueryParams);
+    });
+
+    afterEach(() => {
+      vi.unstubAllGlobals();
+      sessionStorage.clear();
+    });
+
+    it('asks for a server profile instead of asking a server that is not there', async () => {
+      connections.set([profile('mine', 'local'), profile('work', 'server')]);
+      fixture.detectChanges();
+      await fixture.whenStable();
+
+      expect(oauthService.getAuthorizationInfo).not.toHaveBeenCalled();
+      expect(component.error()).toBeNull();
+      expect(byTestId('oauth-server-profile').map(b => b.textContent)).toEqual([
+        expect.stringContaining('work'),
+      ]);
+    });
+
+    it('loads the same request again in the chosen profile', async () => {
+      const reload = vi.fn();
+      vi.stubGlobal('location', { reload });
+      connections.set([profile('work', 'server')]);
+      fixture.detectChanges();
+      await fixture.whenStable();
+
+      byTestId('oauth-server-profile')[0].click();
+
+      expect(switchTo).toHaveBeenCalledWith('work');
+      expect(reload).toHaveBeenCalledOnce();
+    });
+
+    it('comes back to the request after a server was added', async () => {
+      fixture.detectChanges();
+      await fixture.whenStable();
+      expect(byTestId('oauth-server-profile')).toHaveLength(0);
+
+      byTestId('oauth-connect-server')[0].click();
+
+      expect(router.navigate).toHaveBeenCalledWith(['/setup'], {
+        queryParams: { mode: 'server' },
+      });
+      expect(takeReturnUrl('ada')).toBe(
+        '/oauth/authorize?client_id=test-client-id'
+      );
+    });
+  });
+
+  it('offers the other server profiles when this server refuses the request', async () => {
+    oauthService.getAuthorizationInfo = vi
+      .fn()
+      .mockReturnValue(
+        throwError(() => ({ error: { error_description: 'Client not found' } }))
+      );
+    connections.set([
+      { kind: 'server', name: 'here', isActive: true, config: { id: 'here' } },
+      { kind: 'server', name: 'there', config: { id: 'there' } },
+    ] as ProfileInfo[]);
+    queryParams$.next(validQueryParams);
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const buttons = (fixture.nativeElement as HTMLElement).querySelectorAll(
+      '[data-testid="oauth-server-profile"]'
+    );
+    expect(buttons).toHaveLength(1);
+    expect(buttons[0].textContent).toContain('there');
   });
 
   describe('initialization', () => {

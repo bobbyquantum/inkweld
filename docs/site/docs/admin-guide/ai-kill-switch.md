@@ -164,8 +164,8 @@ When Inkweld is running with a **Browser or Cloud Sync profile** (no Inkweld Ser
 
 Even with the kill switch disabled, you can maintain data privacy by using self-hosted AI providers:
 
-- **Stable Diffusion** with AUTOMATIC1111 WebUI for image generation
-- **Local LLM** endpoints for AI linting and Auto-Review: the **OpenAI Compatible** provider accepts a custom endpoint (`OPENAI_API_BASE`, or the endpoint field on **Admin → AI Providers**), so servers such as Ollama or LM Studio work
+- **ComfyUI**, or **Stable Diffusion** with AUTOMATIC1111 WebUI, for image generation
+- **Local LLM** endpoints for AI linting and Auto-Review: the **OpenAI Compatible** provider accepts a custom endpoint (`OPENAI_API_BASE`, or the endpoint field on **Admin → AI Providers**), so servers such as Ollama, LM Studio or Open WebUI work
 
 When using self-hosted providers, your data stays within your infrastructure.
 

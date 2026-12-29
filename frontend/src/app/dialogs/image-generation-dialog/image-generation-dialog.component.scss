@@ -44,11 +44,6 @@ h2[mat-dialog-title] {
     color: var(--sys-error);
   }
 
-  h3 {
-    margin: 8px 0;
-    color: var(--sys-on-surface);
-  }
-
   p {
     margin: 0;
     color: var(--sys-on-surface-variant);
@@ -107,6 +102,47 @@ h2[mat-dialog-title] {
 }
 
 // Single profile display (when only one profile exists)
+.no-profile-notice {
+  display: flex;
+  gap: 12px;
+  padding: 12px 16px;
+  margin-bottom: 16px;
+  background: var(--sys-surface-container);
+  color: var(--sys-on-surface);
+  border-radius: 8px;
+
+  mat-icon {
+    flex-shrink: 0;
+    color: var(--sys-primary);
+  }
+
+  p {
+    margin: 4px 0 0;
+    color: var(--sys-on-surface-variant);
+  }
+}
+
+.setup-hint {
+  margin: 4px 0 0;
+  font-size: 0.875rem;
+  color: var(--sys-on-surface-variant);
+}
+
+.no-profile-notice a,
+.setup-hint a {
+  color: var(--sys-primary);
+}
+
+.setup-link {
+  display: block;
+}
+
+.prompt-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
 .single-profile-info {
   display: flex;
   align-items: center;

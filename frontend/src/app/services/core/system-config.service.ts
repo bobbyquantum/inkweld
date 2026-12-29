@@ -161,10 +161,11 @@ export class SystemConfigService {
       this.settings.aiAllowed() &&
       (this.systemFeaturesSignal().aiAutoReview ?? false)
   );
-  public readonly isAiImageGenerationEnabled = computed(
+  /** Whether the server has a text model that can improve image prompts. */
+  public readonly isAiImagePromptEnabled = computed(
     () =>
       this.settings.aiAllowed() &&
-      (this.systemFeaturesSignal().aiImageGeneration ?? false)
+      (this.systemFeaturesSignal().aiImagePrompt ?? false)
   );
   public readonly isUserApprovalRequired = computed(
     () => this.systemFeaturesSignal().userApprovalRequired ?? true
@@ -397,13 +398,13 @@ export class SystemConfigService {
    * Logic:
    * 1. True local mode (user chose local) → hidden (AI features are never available)
    * 2. Config not loaded yet → disabled with "Loading..." tooltip
-   * 3. Config loaded successfully with AI enabled → enabled (HTTP API works)
-   * 4. Config loaded successfully with AI disabled → hidden
-   * 5. Config failed to load AND sync state is disconnected → disabled with tooltip
+   * 3. Config loaded successfully → hidden with the AI kill switch on or for a
+   *    user who chose no AI, enabled otherwise, even with no provider set up
+   * 4. Config failed to load AND sync state is disconnected → disabled with tooltip
    *
    * Note: We prioritize the config API response over WebSocket sync state because
    * AI image generation uses HTTP, not WebSocket. If the config loaded successfully
-   * with aiImageGeneration: true, the server is available for AI requests.
+   * with AI turned on, the server is available for AI requests.
    */
   public getAiImageGenerationStatus(
     syncState?: DocumentSyncState
@@ -422,18 +423,13 @@ export class SystemConfigService {
       };
     }
 
-    // Check 3: Did the config load successfully indicate AI is enabled?
-    // If so, enable the button - HTTP API is working, so AI will work too.
-    if (this.configLoadedSuccessfully() && this.isAiImageGenerationEnabled()) {
-      return { status: 'enabled' };
+    // Check 3: Config loaded. Nothing else has to be set up: the dialog also
+    // writes prompts, and says what is missing to generate images.
+    if (this.configLoadedSuccessfully()) {
+      return { status: this.isAiOffForUser() ? 'hidden' : 'enabled' };
     }
 
-    // Check 4: Config loaded successfully but AI is disabled on server
-    if (this.configLoadedSuccessfully() && !this.isAiImageGenerationEnabled()) {
-      return { status: 'hidden' };
-    }
-
-    // Check 5: Config failed to load (server unavailable)
+    // Check 4: Config failed to load (server unavailable)
     // Show disabled button if we're trying to connect (gives hope it might work)
     if (
       syncState !== undefined &&

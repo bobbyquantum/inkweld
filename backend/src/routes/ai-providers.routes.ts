@@ -108,11 +108,11 @@ aiProvidersRoutes.openapi(getStatusRoute, async (c) => {
           def.imageEnabledConfigKey as Parameters<typeof configService.get>[1]
         );
         imageEnabledExplicit = enabledConfig.isExplicitlySet;
-        // If explicitly set, use that value; otherwise auto-enable if API key (or endpoint for SD) is present
+        // If explicitly set, use that value; otherwise auto-enable if API key (or endpoint, where the key is optional) is present
         if (enabledConfig.isExplicitlySet) {
           imageEnabled = enabledConfig.value;
         } else {
-          imageEnabled = def.id === 'stable-diffusion' ? !!hasEndpoint : hasApiKey;
+          imageEnabled = def.apiKeyOptional ? !!hasEndpoint : hasApiKey;
         }
       }
 
@@ -120,6 +120,7 @@ aiProvidersRoutes.openapi(getStatusRoute, async (c) => {
         id: def.id,
         name: def.name,
         hasApiKey,
+        apiKeyOptional: def.apiKeyOptional,
         description: def.description,
         supportsImages: def.supportsImages,
         supportsText: def.supportsText,

@@ -252,6 +252,7 @@ class ConfigService {
       case 'AI_IMAGE_OPENROUTER_ENABLED':
         return 'false';
       case 'AI_IMAGE_SD_ENABLED':
+      case 'AI_IMAGE_COMFYUI_ENABLED':
         return 'false';
       case 'AI_IMAGE_FALAI_ENABLED':
         return 'false';

@@ -101,7 +101,7 @@
     "prosemirror-history": "1.5.3",
     "prosemirror-tables": "1.8.5",
     "prosemirror-transform": "1.13.1",
-    "prosemirror-view": "1.45.0",
+    "prosemirror-view": "1.46.0",
     "rxjs": "7.8.2",
     "tslib": "2.9.1",
     "y-indexeddb": "9.0.12",
@@ -127,7 +127,7 @@
     "@vitest/coverage-v8": "^5.0.0",
     "@vitest/eslint-plugin": "^1.6.5",
     "@vitest/ui": "^5.0.0",
-    "adm-zip": "^0.6.0",
+    "adm-zip": "^0.7.0",
     "angular-eslint": "^22.0.0",
     "cross-env": "10.1.0",
     "esbuild": "^0.28.0",
@@ -163,7 +163,7 @@
     "prosemirror-state": "1.4.4",
     "prosemirror-tables": "1.8.5",
     "prosemirror-transform": "1.13.1",
-    "prosemirror-view": "1.45.0"
+    "prosemirror-view": "1.46.0"
   },
   "packageManager": "bun@1.5.0"
 }
