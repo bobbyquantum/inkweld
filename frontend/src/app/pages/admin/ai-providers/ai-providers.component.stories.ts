@@ -15,7 +15,7 @@ const PROVIDERS: ProviderStatus[] = [
     id: 'openai',
     name: 'OpenAI Compatible',
     description:
-      'GPT models for text and image generation, or any OpenAI-compatible API (Ollama, LM Studio, etc.)',
+      'GPT models for text and image generation, or any OpenAI-compatible API (Ollama, Open WebUI, LM Studio, etc.)',
     supportsImages: true,
     supportsText: true,
     hasApiKey: false,
@@ -43,10 +43,23 @@ const PROVIDERS: ProviderStatus[] = [
   {
     id: 'stable-diffusion',
     name: 'Stable Diffusion',
-    description: 'Self-hosted Stable Diffusion API (Automatic1111, ComfyUI)',
+    description: 'Self-hosted Stable Diffusion (Automatic1111 API)',
     supportsImages: true,
     supportsText: false,
     hasApiKey: false,
+    apiKeyOptional: true,
+    requiresEndpoint: true,
+    hasEndpoint: false,
+    imageEnabled: false,
+  },
+  {
+    id: 'comfyui',
+    name: 'ComfyUI',
+    description: 'Self-hosted ComfyUI, with your own workflows',
+    supportsImages: true,
+    supportsText: false,
+    hasApiKey: false,
+    apiKeyOptional: true,
     requiresEndpoint: true,
     hasEndpoint: false,
     imageEnabled: false,
@@ -77,6 +90,8 @@ const PROVIDERS: ProviderStatus[] = [
 /** A few set up: one in use, one switched off, one missing its account ID. */
 const SOME_CONFIGURED = PROVIDERS.map((provider): ProviderStatus => {
   switch (provider.id) {
+    case 'comfyui':
+      return { ...provider, hasEndpoint: true, imageEnabled: true };
     case 'openrouter':
       return { ...provider, hasApiKey: true, imageEnabled: true };
     case 'falai':

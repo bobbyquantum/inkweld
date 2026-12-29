@@ -8,6 +8,10 @@ export const ProviderStatusSchema = z
     id: z.string().openapi({ description: 'Provider identifier' }),
     name: z.string().openapi({ description: 'Provider display name' }),
     hasApiKey: z.boolean().openapi({ description: 'Whether an API key is configured' }),
+    apiKeyOptional: z
+      .boolean()
+      .optional()
+      .openapi({ description: 'Whether the provider works with an endpoint and no API key' }),
     description: z.string().openapi({ description: 'Provider description' }),
     supportsImages: z
       .boolean()

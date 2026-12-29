@@ -15,6 +15,8 @@ export enum ImageProviderType {
 
   StableDiffusion = 'stable-diffusion',
 
+  Comfyui = 'comfyui',
+
   Falai = 'falai',
 
   Workersai = 'workersai',

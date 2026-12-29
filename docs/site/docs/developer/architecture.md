@@ -243,21 +243,21 @@ Entry points per runtime are `bun-app.ts` / `bun-runner.ts`, `node-app.ts` / `no
 
 #### Module map
 
-| Area                                      | Where to look                                                                                                                                                               |
-| ----------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Sync capacity (per-user storage quotas)   | `services/quota.service.ts`, `utils/sync-quota.ts`; guide: [Sync Capacity](../admin-guide/sync-capacity.md)                                                                 |
-| Legal documents and policy acceptance     | `services/legal.service.ts`, `/config/legal/*` routes                                                                                                                       |
-| Account deletion (self-service and admin) | `services/account-deletion.service.ts`                                                                                                                                      |
-| Content-Security-Policy                   | `utils/csp.ts` (kept in step with `frontend/public/_headers`)                                                                                                               |
-| Custom HTML injection, SPA serving        | `utils/spa-utils.ts`; guide: [Custom HTML](../admin-guide/custom-html.md)                                                                                                   |
-| AI image generation providers             | `services/image-providers/` (OpenAI, fal.ai, OpenRouter, Stable Diffusion, Workers AI), `image-generation.service.ts`, `image-profile.service.ts`, `image-audit.service.ts` |
-| Linting and auto-review                   | `services/openai-lint.service.ts`, `services/auto-review.service.ts`, `auto-review-rejection.service.ts`                                                                    |
-| Passkeys and recovery                     | `services/passkey.service.ts`, `passkey-recovery.service.ts`                                                                                                                |
-| GitHub and OpenID Connect sign-in         | `routes/github-auth.routes.ts`, `routes/oidc-auth.routes.ts`, `services/oidc-auth.service.ts`                                                                               |
-| Home Assistant ingress                    | `utils/ingress.ts`, `services/ingress-auth.service.ts`                                                                                                                      |
-| MCP and its OAuth server                  | `mcp/`, `services/mcp-oauth.service.ts`; guide: [MCP & OAuth](./mcp-oauth.md)                                                                                               |
-| Runtime configuration, email, appearance  | `services/config.service.ts`, `email.service.ts`, `appearance.service.ts`                                                                                                   |
-| Presence, activity, writing sessions      | `services/presence.service.ts`, `activity.service.ts`, `writing-session.service.ts`                                                                                         |
+| Area                                      | Where to look                                                                                                                                                                        |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Sync capacity (per-user storage quotas)   | `services/quota.service.ts`, `utils/sync-quota.ts`; guide: [Sync Capacity](../admin-guide/sync-capacity.md)                                                                          |
+| Legal documents and policy acceptance     | `services/legal.service.ts`, `/config/legal/*` routes                                                                                                                                |
+| Account deletion (self-service and admin) | `services/account-deletion.service.ts`                                                                                                                                               |
+| Content-Security-Policy                   | `utils/csp.ts` (kept in step with `frontend/public/_headers`)                                                                                                                        |
+| Custom HTML injection, SPA serving        | `utils/spa-utils.ts`; guide: [Custom HTML](../admin-guide/custom-html.md)                                                                                                            |
+| AI image generation providers             | `services/image-providers/` (OpenAI, fal.ai, OpenRouter, Stable Diffusion, ComfyUI, Workers AI), `image-generation.service.ts`, `image-profile.service.ts`, `image-audit.service.ts` |
+| Linting and auto-review                   | `services/openai-lint.service.ts`, `services/auto-review.service.ts`, `auto-review-rejection.service.ts`                                                                             |
+| Passkeys and recovery                     | `services/passkey.service.ts`, `passkey-recovery.service.ts`                                                                                                                         |
+| GitHub and OpenID Connect sign-in         | `routes/github-auth.routes.ts`, `routes/oidc-auth.routes.ts`, `services/oidc-auth.service.ts`                                                                                        |
+| Home Assistant ingress                    | `utils/ingress.ts`, `services/ingress-auth.service.ts`                                                                                                                               |
+| MCP and its OAuth server                  | `mcp/`, `services/mcp-oauth.service.ts`; guide: [MCP & OAuth](./mcp-oauth.md)                                                                                                        |
+| Runtime configuration, email, appearance  | `services/config.service.ts`, `email.service.ts`, `appearance.service.ts`                                                                                                            |
+| Presence, activity, writing sessions      | `services/presence.service.ts`, `activity.service.ts`, `writing-session.service.ts`                                                                                                  |
 
 ### Shared Packages
 

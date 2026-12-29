@@ -81,7 +81,8 @@ const TokenRequestSchema = z
     redirect_uri: z.string().optional(),
     code_verifier: z.string().optional(),
     refresh_token: z.string().optional(),
-    client_id: z.string(),
+    // Left out by clients that authenticate with the Authorization header alone
+    client_id: z.string().optional(),
     client_secret: z.string().optional(),
   })
   .openapi('TokenRequest');
@@ -444,6 +445,7 @@ const registerClientHandler = async (c: Context<AppContext>) => {
       policyUri: body.policy_uri,
       tosUri: body.tos_uri,
       clientType: body.token_endpoint_auth_method === 'none' ? 'public' : 'confidential',
+      tokenEndpointAuthMethod: body.token_endpoint_auth_method,
     });
 
     // Build response - only include optional URI fields if they were provided
@@ -755,13 +757,16 @@ const tokenRoute = createRoute({
   },
 });
 
+/** A token request whose client is known, from the body or the Basic header. */
+type TokenRequest = z.infer<typeof TokenRequestSchema> & { client_id: string };
+
 /**
  * Parse the token request body from form-urlencoded or JSON,
  * and apply RFC 6749 §2.3.1 Basic auth overrides if present.
  */
 async function parseTokenRequestBody(
   c: Context
-): Promise<z.infer<typeof TokenRequestSchema> | { error: string; error_description: string }> {
+): Promise<TokenRequest | { error: string; error_description: string }> {
   const contentType = c.req.header('content-type') || '';
 
   let body: z.infer<typeof TokenRequestSchema>;
@@ -773,7 +778,7 @@ async function parseTokenRequestBody(
       redirect_uri: formData.redirect_uri as string | undefined,
       code_verifier: formData.code_verifier as string | undefined,
       refresh_token: formData.refresh_token as string | undefined,
-      client_id: formData.client_id as string,
+      client_id: formData.client_id as string | undefined,
       client_secret: formData.client_secret as string | undefined,
     };
   } else {
@@ -795,7 +800,12 @@ async function parseTokenRequestBody(
     }
   }
 
-  return body;
+  const clientId = body.client_id;
+  if (!clientId) {
+    return { error: 'invalid_client', error_description: 'client_id is required' };
+  }
+
+  return { ...body, client_id: clientId };
 }
 
 // @ts-expect-error OpenAPI handler return type mismatch

@@ -20,7 +20,7 @@ import { IMAGE_PROVIDERS } from '../db/schema/image-model-profiles';
 // Types & Helpers
 // ============================================
 
-type ProviderType = 'openai' | 'openrouter' | 'falai' | 'stable-diffusion';
+type ProviderType = z.infer<typeof ProviderSchema>;
 
 /**
  * Format a profile for API response with proper provider typing
@@ -68,7 +68,7 @@ function formatAdminProfile(profile: {
 // ============================================
 
 const ProviderSchema = z
-  .enum(['openai', 'openrouter', 'falai', 'stable-diffusion', 'workersai'])
+  .enum(['openai', 'openrouter', 'falai', 'stable-diffusion', 'comfyui', 'workersai'])
   .openapi({
     description: 'Image generation provider',
   });
@@ -265,6 +265,7 @@ imageProfileAdminRoutes.openapi(listProvidersRoute, (c) => {
       openrouter: 'OpenRouter',
       falai: 'Fal.ai',
       'stable-diffusion': 'Stable Diffusion (Local)',
+      comfyui: 'ComfyUI (Local)',
       workersai: 'Cloudflare Workers AI',
     }[id],
   }));

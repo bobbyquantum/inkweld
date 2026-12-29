@@ -106,6 +106,7 @@ export const STORY_FEATURES: SystemFeatures = {
   aiKillSwitch: false,
   aiKillSwitchLockedByEnv: false,
   aiAutoReview: true,
+  aiImagePrompt: true,
   aiImageGeneration: true,
   appMode: SystemFeaturesAppMode.Both,
   userApprovalRequired: false,

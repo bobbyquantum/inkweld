@@ -730,6 +730,8 @@ export class MediaTabComponent implements OnInit, OnDestroy {
         return 'Fal.ai';
       case 'stable-diffusion':
         return 'Stable Diffusion';
+      case 'comfyui':
+        return 'ComfyUI';
       default:
         return provider;
     }

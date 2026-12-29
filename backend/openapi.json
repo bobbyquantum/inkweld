@@ -2033,6 +2033,11 @@
             "example": true,
             "description": "Whether AI-powered auto-review is available"
           },
+          "aiImagePrompt": {
+            "type": "boolean",
+            "example": true,
+            "description": "Whether a text model can improve image prompts"
+          },
           "aiImageGeneration": {
             "type": "boolean",
             "example": true,
@@ -2565,6 +2570,7 @@
           "openai",
           "openrouter",
           "stable-diffusion",
+          "comfyui",
           "falai",
           "workersai"
         ]
@@ -2776,7 +2782,7 @@
           },
           "negativePrompt": {
             "type": "string",
-            "description": "Negative prompt (for Stable Diffusion models)"
+            "description": "Negative prompt (for Stable Diffusion and ComfyUI)"
           },
           "worldbuildingContext": {
             "type": "array",
@@ -3278,6 +3284,10 @@
           "hasApiKey": {
             "type": "boolean",
             "description": "Whether an API key is configured"
+          },
+          "apiKeyOptional": {
+            "type": "boolean",
+            "description": "Whether the provider works with an endpoint and no API key"
           },
           "description": {
             "type": "string",
@@ -3818,6 +3828,7 @@
               "openrouter",
               "falai",
               "stable-diffusion",
+              "comfyui",
               "workersai"
             ],
             "description": "Image generation provider"
@@ -3925,6 +3936,7 @@
               "openrouter",
               "falai",
               "stable-diffusion",
+              "comfyui",
               "workersai"
             ],
             "description": "Image generation provider"
@@ -4004,6 +4016,7 @@
               "openrouter",
               "falai",
               "stable-diffusion",
+              "comfyui",
               "workersai"
             ],
             "description": "Image generation provider"
@@ -5282,8 +5295,7 @@
           }
         },
         "required": [
-          "grant_type",
-          "client_id"
+          "grant_type"
         ]
       },
       "PublicOAuthSession": {

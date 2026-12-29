@@ -41,7 +41,6 @@ describe('ResetPasswordComponent', () => {
     isAiKillSwitchEnabled: signal(true),
     isAiKillSwitchLockedByEnv: signal(false),
     isAiLintingEnabled: signal(false),
-    isAiImageGenerationEnabled: signal(false),
     isUserApprovalRequired: signal(true),
     isEmailEnabled: signal(false),
     isLocalMode: signal(false),

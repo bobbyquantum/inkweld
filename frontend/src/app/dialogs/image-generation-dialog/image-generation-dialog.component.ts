@@ -1,4 +1,6 @@
+import { Clipboard } from '@angular/cdk/clipboard';
 import { CommonModule } from '@angular/common';
+import { HttpErrorResponse } from '@angular/common/http';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -20,17 +22,20 @@ import {
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
+import { MatProgressBarModule } from '@angular/material/progress-bar';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatSelectModule } from '@angular/material/select';
 import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
 import { type MatStepper, MatStepperModule } from '@angular/material/stepper';
 import { MatTooltipModule } from '@angular/material/tooltip';
+import { RouterLink } from '@angular/router';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { LocalStorageService } from '@services/local/local-storage.service';
 import { formatWorldbuildingFields } from '@utils/worldbuilding.utils';
 import { firstValueFrom } from 'rxjs';
 
 import { AIImageGenerationService } from '../../../api-client/api/ai-image-generation.service';
+import { AITextGenerationService } from '../../../api-client/api/ai-text-generation.service';
 import { ImageProfilesService } from '../../../api-client/api/image-profiles.service';
 import {
   type CustomImageSize,
@@ -56,7 +61,9 @@ import {
   ImageGenerationService,
 } from '../../services/ai/image-generation.service';
 import { LoggerService } from '../../services/core/logger.service';
+import { SystemConfigService } from '../../services/core/system-config.service';
 import { ProjectStateService } from '../../services/project/project-state.service';
+import { UnifiedUserService } from '../../services/user/unified-user.service';
 import { AppearanceService } from '../../services/worldbuilding/appearance.service';
 import { WorldbuildingService } from '../../services/worldbuilding/worldbuilding.service';
 
@@ -84,6 +91,9 @@ export interface ImageGenerationDialogResult {
   response?: ImageGenerateResponse;
 }
 
+/** The most text the server takes when it improves a prompt. */
+const MAX_IMPROVE_LENGTH = 10_000;
+
 type DialogStage = 'select-elements' | 'edit-prompt' | 'generating';
 
 /**
@@ -98,6 +108,7 @@ const ASPECT_RATIO_SIZE_PATTERN =
   templateUrl: './image-generation-dialog.component.html',
   styleUrls: ['./image-generation-dialog.component.scss'],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { '(window:focus)': 'onWindowFocus()' },
   imports: [
     CommonModule,
     MatDialogModule,
@@ -107,10 +118,12 @@ const ASPECT_RATIO_SIZE_PATTERN =
     MatInputModule,
     MatSelectModule,
     MatIconModule,
+    MatProgressBarModule,
     MatProgressSpinnerModule,
     MatStepperModule,
     MatTooltipModule,
     MatSnackBarModule,
+    RouterLink,
     TranslocoModule,
     WorldbuildingElementSelectorComponent,
   ],
@@ -122,6 +135,10 @@ export class ImageGenerationDialogComponent implements OnInit, OnDestroy {
   protected readonly data = inject<ImageGenerationDialogData>(MAT_DIALOG_DATA);
   private readonly aiImageService = inject(AIImageGenerationService);
   private readonly imageProfilesService = inject(ImageProfilesService);
+  private readonly aiTextService = inject(AITextGenerationService);
+  private readonly systemConfig = inject(SystemConfigService);
+  private readonly userService = inject(UnifiedUserService);
+  private readonly clipboard = inject(Clipboard);
   private readonly generationService = inject(ImageGenerationService);
   private readonly projectState = inject(ProjectStateService);
   private readonly worldbuildingService = inject(WorldbuildingService);
@@ -188,6 +205,14 @@ export class ImageGenerationDialogComponent implements OnInit, OnDestroy {
   );
   readonly negativePrompt = signal<string>('');
 
+  readonly takesNegativePrompt = computed(() => {
+    const provider = this.selectedProfile()?.provider;
+    return (
+      provider === PublicImageModelProfileProvider.StableDiffusion ||
+      provider === PublicImageModelProfileProvider.Comfyui
+    );
+  });
+
   // Selected worldbuilding elements (from selector component)
   readonly selectedWorldbuildingElements = signal<
     WorldbuildingElementSelection[]
@@ -199,8 +224,38 @@ export class ImageGenerationDialogComponent implements OnInit, OnDestroy {
   // Auto-generated prompt based on selections
   readonly autoPrompt = computed(() => this.buildAutoPrompt());
 
-  // Stepper state - whether each step can be navigated to
-  readonly canNavigateToPrompt = computed(() => !!this.selectedProfile());
+  /** What this dialog last wrote into the prompt, and what it built on. */
+  private composedPrompt: { base: string; text: string } | null = null;
+
+  /** Whether the server has a text model that can rewrite the prompt. */
+  readonly canImprovePrompt = this.systemConfig.isAiImagePromptEnabled;
+  readonly isImprovingPrompt = signal(false);
+  /** Text AI is switched on, but the server can't use it as it is set up. */
+  private readonly improveUnavailable = signal(false);
+  readonly needsTextSetup = computed(
+    () => !this.canImprovePrompt() || this.improveUnavailable()
+  );
+
+  /** Admins get links to the settings, everyone else is told to ask one. */
+  readonly isAdmin = computed(
+    () => this.userService.currentUser()?.isAdmin === true
+  );
+  /** An admin has opened the settings, which may change what is offered. */
+  private setupOpened = false;
+
+  private readonly improvement = signal<{ from: string; to: string } | null>(
+    null
+  );
+  /** Undo is offered until the improved prompt is edited. */
+  readonly canUndoImprovement = computed(
+    () => this.improvement()?.to === this.prompt()
+  );
+
+  /**
+   * A prompt can be written, improved and copied without a model profile.
+   * Only generating the image here needs one.
+   */
+  readonly canGenerate = computed(() => !!this.selectedProfile());
   readonly canNavigateToGenerate = computed(
     () => this.stage() === 'generating'
   );
@@ -515,10 +570,29 @@ export class ImageGenerationDialogComponent implements OnInit, OnDestroy {
     this.stopPolling();
   }
 
-  /** Load enabled image model profiles */
-  private async loadProfiles(): Promise<void> {
+  /** The settings open in a new tab, so that the prompt isn't lost. */
+  onSetupOpened(): void {
+    this.setupOpened = true;
+  }
+
+  /** Back from the settings: offer what has been set up there. */
+  onWindowFocus(): void {
+    if (!this.setupOpened) return;
+    this.setupOpened = false;
+    this.improveUnavailable.set(false);
+    this.systemConfig.refreshSystemFeatures();
+    if (!this.canGenerate()) {
+      void this.loadStatus(true).then(() => this.loadProfiles(true));
+    }
+  }
+
+  /**
+   * Load enabled image model profiles. `quiet` leaves the steps on screen,
+   * which keeps the selected elements.
+   */
+  private async loadProfiles(quiet = false): Promise<void> {
     this.logger.debug('ImageGenDialog', 'loadProfiles() called');
-    this.isLoadingProfiles.set(true);
+    this.isLoadingProfiles.set(!quiet);
 
     try {
       this.logger.debug(
@@ -620,8 +694,8 @@ export class ImageGenerationDialogComponent implements OnInit, OnDestroy {
     }
   }
 
-  private async loadStatus(): Promise<void> {
-    this.isLoadingStatus.set(true);
+  private async loadStatus(quiet = false): Promise<void> {
+    this.isLoadingStatus.set(!quiet);
     this.error.set(null);
 
     try {
@@ -677,41 +751,103 @@ export class ImageGenerationDialogComponent implements OnInit, OnDestroy {
    * Navigate to the prompt editing stage
    */
   goToPromptStage(): void {
-    const profile = this.selectedProfile();
-    if (!profile) {
-      this.snackBar.open(
-        this.transloco.translate('media.imageGeneration.selectModelProfile'),
-        this.transloco.translate('close'),
-        {
-          duration: 3000,
-        }
+    this.composePrompt();
+    this.stage.set('edit-prompt');
+  }
+
+  /**
+   * Write the chosen elements into the prompt. A prompt that this dialog
+   * wrote follows the selection; one that the author has edited is kept.
+   */
+  private composePrompt(): void {
+    const current = this.prompt().trim();
+    const base =
+      this.composedPrompt?.text === current
+        ? this.composedPrompt.base
+        : current;
+    const elements = this.selectedWorldbuildingElements();
+    const autoPrompt = this.buildAutoPrompt();
+
+    let text = base;
+    if (!base) {
+      text = autoPrompt;
+    } else if (
+      this.data.forCover &&
+      elements.length > 0 &&
+      // Don't repeat what the cover prompt already describes
+      !elements.some(el => base.includes(el.name))
+    ) {
+      text = `${base}\n\n${autoPrompt}`;
+    }
+
+    this.composedPrompt = { base, text: text.trim() };
+    if (text !== current) this.prompt.set(text);
+  }
+
+  /** Copy the prompt, to use it in another image tool. */
+  copyPrompt(): void {
+    // The CDK's clipboard also works on servers reached over plain http,
+    // where browsers don't offer navigator.clipboard.
+    const copied = this.clipboard.copy(this.prompt());
+    this.snackBar.open(
+      this.transloco.translate(
+        copied
+          ? 'media.imageGeneration.promptCopied'
+          : 'media.imageGeneration.promptCopyFailed'
+      ),
+      this.transloco.translate('close'),
+      { duration: 3000 }
+    );
+  }
+
+  /** Have the server's text model rewrite the prompt for an image model. */
+  async improvePrompt(): Promise<void> {
+    const from = this.prompt();
+    if (!from.trim() || this.isImprovingPrompt()) return;
+
+    this.error.set(null);
+    if (from.length > MAX_IMPROVE_LENGTH) {
+      this.error.set(
+        this.transloco.translate('media.imageGeneration.promptTooLong', {
+          max: MAX_IMPROVE_LENGTH,
+        })
       );
       return;
     }
 
-    // Build the prompt based on current state
-    const currentPrompt = this.prompt().trim();
-    const autoPrompt = this.buildAutoPrompt();
-
-    if (!currentPrompt) {
-      // No existing prompt - use auto-generated one
-      this.prompt.set(autoPrompt);
-    } else if (this.data.forCover && autoPrompt) {
-      // For cover generation, append worldbuilding context to the cover prompt
-      // if user has selected worldbuilding elements
-      const elements = this.selectedWorldbuildingElements();
-      if (elements.length > 0) {
-        // Check if the prompt already contains worldbuilding info (avoid duplicating)
-        const hasWorldbuildingInfo = elements.some(el =>
-          currentPrompt.includes(el.name)
-        );
-        if (!hasWorldbuildingInfo) {
-          this.prompt.set(`${currentPrompt}\n\n${autoPrompt}`);
-        }
+    const elements = this.selectedWorldbuildingElements();
+    this.isImprovingPrompt.set(true);
+    try {
+      const { optimizedPrompt: to } = await firstValueFrom(
+        this.aiTextService.optimizeImagePrompt({ rawInput: from })
+      );
+      // An answer for a prompt or a selection that has changed since is dropped
+      if (
+        this.prompt() === from &&
+        this.selectedWorldbuildingElements() === elements
+      ) {
+        this.improvement.set({ from, to });
+        this.prompt.set(to);
       }
+    } catch (err) {
+      this.logger.error('ImageGenDialog', 'Failed to improve the prompt', err);
+      this.improveUnavailable.set(
+        err instanceof HttpErrorResponse && err.status === 503
+      );
+      this.error.set(
+        serverMessage(err) ??
+          this.transloco.translate('media.imageGeneration.improveFailed')
+      );
+    } finally {
+      this.isImprovingPrompt.set(false);
     }
+  }
 
-    this.stage.set('edit-prompt');
+  undoImprovement(): void {
+    const improvement = this.improvement();
+    if (!improvement) return;
+    this.prompt.set(improvement.from);
+    this.improvement.set(null);
   }
 
   /**
@@ -748,19 +884,7 @@ export class ImageGenerationDialogComponent implements OnInit, OnDestroy {
       // Always allow going back to step 1
       this.stage.set('select-elements');
     } else if (targetIndex === 1) {
-      // Only allow going to prompt stage if we have a profile selected
-      if (!this.canNavigateToPrompt()) {
-        this.resetStepperTo(currentIndex);
-        this.snackBar.open(
-          this.transloco.translate('media.imageGeneration.selectModelFirst'),
-          this.transloco.translate('close'),
-          {
-            duration: 3000,
-          }
-        );
-        return;
-      }
-      this.stage.set('edit-prompt');
+      this.goToPromptStage();
     } else if (targetIndex === 2) {
       // Can only go to generate step if already generating (via Generate button)
       if (!this.canNavigateToGenerate()) {
@@ -934,7 +1058,7 @@ export class ImageGenerationDialogComponent implements OnInit, OnDestroy {
       request.style = this.style();
     }
 
-    if (profile.provider === PublicImageModelProfileProvider.StableDiffusion) {
+    if (this.takesNegativePrompt()) {
       const negPrompt = this.negativePrompt().trim();
       if (negPrompt) {
         request.negativePrompt = negPrompt;
@@ -1144,6 +1268,8 @@ export class ImageGenerationDialogComponent implements OnInit, OnDestroy {
         return 'bolt';
       case 'stable-diffusion':
         return 'brush';
+      case 'comfyui':
+        return 'account_tree';
       default:
         return 'image';
     }
@@ -1160,6 +1286,8 @@ export class ImageGenerationDialogComponent implements OnInit, OnDestroy {
         return 'Fal.ai';
       case 'stable-diffusion':
         return 'Stable Diffusion';
+      case 'comfyui':
+        return 'ComfyUI';
       default:
         return providerStr;
     }
@@ -1198,6 +1326,13 @@ export class ImageGenerationDialogComponent implements OnInit, OnDestroy {
     if (prompt.length <= maxLength) return prompt;
     return prompt.substring(0, maxLength) + '...';
   }
+}
+
+/** What the server itself says went wrong, if it said anything. */
+function serverMessage(err: unknown): string | null {
+  if (!(err instanceof HttpErrorResponse)) return null;
+  const message = (err.error as { error?: unknown } | null)?.error;
+  return typeof message === 'string' && message ? message : null;
 }
 
 /** Read a blob into a data URL via FileReader. */

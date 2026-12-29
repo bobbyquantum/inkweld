@@ -961,7 +961,7 @@ AI_TEXT_ENABLED=true   # AI review and image prompt optimisation
 `OPENAI_API_BASE` points the OpenAI provider at an OpenAI-compatible endpoint
 (default `https://api.openai.com/v1`).
 
-Other providers (OpenRouter, Anthropic, Fal.ai, Stable Diffusion, Cloudflare
+Other providers (OpenRouter, Anthropic, Fal.ai, Stable Diffusion, ComfyUI, Cloudflare
 Workers AI) and the model lists are easiest to set up in **Admin → AI
 Providers**; their environment variables are listed in the
 [reference table](#environment-variable-reference) below. See the
@@ -1110,12 +1110,15 @@ wrangler secret put SESSION_SECRET --env production
 | `SD_API_KEY`                                                        | -                                   | Stable Diffusion API key, if required                                                                                                                       |
 | `WORKERSAI_ACCOUNT_ID`                                              | -                                   | Cloudflare account ID for Workers AI                                                                                                                        |
 | `WORKERSAI_API_TOKEN`                                               | -                                   | Cloudflare Workers AI API token                                                                                                                             |
+| `COMFYUI_API_ENDPOINT`                                              | -                                   | ComfyUI address, such as `http://localhost:8188`                                                                                                            |
+| `COMFYUI_API_KEY`                                                   | -                                   | Bearer token for a proxy in front of ComfyUI, if required                                                                                                   |
 | `AI_IMAGE_ENABLED`                                                  | `true` if `OPENAI_API_KEY` is set   | Enable AI image generation                                                                                                                                  |
-| `AI_IMAGE_DEFAULT_PROVIDER`                                         | `openai`                            | `openai`, `openrouter`, `stable-diffusion`, `falai` or `workersai`                                                                                          |
+| `AI_IMAGE_DEFAULT_PROVIDER`                                         | `openai`                            | `openai`, `openrouter`, `stable-diffusion`, `comfyui`, `falai` or `workersai`                                                                               |
 | `AI_IMAGE_OPENAI_ENABLED`                                           | `true` if `OPENAI_API_KEY` is set   | Enable the OpenAI image provider                                                                                                                            |
 | `AI_IMAGE_OPENROUTER_ENABLED`                                       | `true` if its key is set            | Enable the OpenRouter image provider                                                                                                                        |
 | `AI_IMAGE_FALAI_ENABLED`                                            | `true` if its key is set            | Enable the Fal.ai image provider                                                                                                                            |
 | `AI_IMAGE_SD_ENABLED`                                               | `true` if the endpoint is set       | Enable the Stable Diffusion image provider                                                                                                                  |
+| `AI_IMAGE_COMFYUI_ENABLED`                                          | `true` if the endpoint is set       | Enable the ComfyUI image provider                                                                                                                           |
 | `AI_IMAGE_WORKERSAI_ENABLED`                                        | `true` if both values above are set | Enable the Cloudflare Workers AI image provider                                                                                                             |
 | `AI_IMAGE_*_MODELS`                                                 | -                                   | JSON array of models offered per provider (empty = built-in list)                                                                                           |
 | `AI_IMAGE_CUSTOM_SIZES`                                             | -                                   | JSON array of custom image size profiles                                                                                                                    |

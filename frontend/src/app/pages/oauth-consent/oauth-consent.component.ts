@@ -29,6 +29,9 @@ import {
   OAuthService as OAuthApiService,
 } from '@inkweld/index';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
+import { ProfileManagerService } from '@services/core/profile-manager.service';
+import { SetupService } from '@services/core/setup.service';
+import { saveReturnUrl } from '@utils/return-url';
 import { isSafeNavigationUrl } from '@utils/safe-navigation-url';
 
 /** Grant with selection state for the UI */
@@ -70,6 +73,26 @@ export class OAuthConsentComponent implements OnInit {
   private readonly router = inject(Router);
   private readonly snackBar = inject(MatSnackBar);
   private readonly transloco = inject(TranslocoService);
+  private readonly setupService = inject(SetupService);
+  private readonly profileManager = inject(ProfileManagerService);
+
+  /**
+   * The active profile has no server (Browser or Cloud Sync), so there is
+   * nobody to ask about the application: a server profile has to be chosen
+   * first. Asking anyway would send the request to the site this app is
+   * served from, which answers with the app's own page.
+   */
+  readonly needsServerProfile = signal(false);
+
+  /** The active profile's server refused the request or didn't answer */
+  readonly loadFailed = signal(false);
+
+  /** Server profiles on this device to choose instead of the active one */
+  readonly serverProfiles = computed(() =>
+    this.profileManager
+      .connections()
+      .filter(c => c.kind === 'server' && !c.isActive)
+  );
 
   /** Authorization info from the backend */
   authInfo = signal<AuthorizationInfo | null>(null);
@@ -172,8 +195,30 @@ export class OAuthConsentComponent implements OnInit {
         state,
       });
 
+      if (this.setupService.isLocalMode()) {
+        this.needsServerProfile.set(true);
+        this.loading.set(false);
+        return;
+      }
+
       this.loadAuthorizationInfo();
     });
+  }
+
+  /**
+   * Continue with a server profile. A full load, because services hold
+   * handles into the previous profile's storage; if nobody is signed in to
+   * the profile, the route's guard asks for that and comes back here.
+   */
+  useServerProfile(configId: string): void {
+    this.profileManager.switchTo(configId);
+    globalThis.location.reload();
+  }
+
+  /** Add the server first; signing in to it comes back to this request. */
+  connectToServer(): void {
+    saveReturnUrl(this.router.url);
+    void this.router.navigate(['/setup'], { queryParams: { mode: 'server' } });
   }
 
   /** Load authorization info from the backend */
@@ -183,6 +228,7 @@ export class OAuthConsentComponent implements OnInit {
 
     this.loading.set(true);
     this.error.set(null);
+    this.loadFailed.set(false);
 
     this.oauthApiService
       .getAuthorizationInfo(
@@ -214,6 +260,7 @@ export class OAuthConsentComponent implements OnInit {
             err.error?.error ??
             this.transloco.translate('auth.oauthConsent.loadFailed');
           this.error.set(errorMessage);
+          this.loadFailed.set(true);
           this.loading.set(false);
         },
       });

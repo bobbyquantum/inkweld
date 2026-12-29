@@ -23,6 +23,7 @@ import {
   MCP_PROTOCOL_VERSION,
   META_KEYS,
   getRequestMeta,
+  toCacheableResult,
   toCompleteResult,
 } from './mcp.types';
 import { logger } from '../services/logger.service';
@@ -211,7 +212,7 @@ async function handleResourcesList(c: Context<AppContext>): Promise<Record<strin
   });
 
   mcpLog.info(`[resources/list] Done, total ${allResources.length} resources`);
-  return toCompleteResult({ resources: allResources });
+  return toCacheableResult({ resources: allResources });
 }
 
 /**
@@ -236,7 +237,7 @@ async function handleResourcesRead(
     return (await handler.readResource(mcpContext, db, uri)) || undefined;
   });
   if (content) {
-    return toCompleteResult({ contents: [content] });
+    return toCacheableResult({ contents: [content] });
   }
 
   throw new McpRpcError(JSON_RPC_ERRORS.RESOURCE_NOT_FOUND, `Resource not found: ${uri}`);
@@ -264,7 +265,7 @@ function handleToolsList(c: Context<AppContext>): Promise<Record<string, unknown
     }
   }
 
-  return Promise.resolve(toCompleteResult({ tools }));
+  return Promise.resolve(toCacheableResult({ tools }));
 }
 
 /**
@@ -549,11 +550,11 @@ async function dispatchMethod(
 
     case 'resources/templates/list':
       // Future work: implement resource templates
-      return toCompleteResult({ resourceTemplates: [] });
+      return toCacheableResult({ resourceTemplates: [] });
 
     case 'prompts/list':
       // No prompt templates are defined by this server yet.
-      return toCompleteResult({ prompts: [] });
+      return toCacheableResult({ prompts: [] });
 
     case 'prompts/get':
       // No prompt templates are defined by this server yet.

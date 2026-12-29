@@ -26,14 +26,10 @@
         [attr.aria-label]="'loading' | transloco"></mat-spinner>
       <p>{{ 'media.imageGeneration.loadingConfig' | transloco }}</p>
     </div>
-  } @else if (!status()?.available) {
-    <div class="disabled-notice">
+  } @else if (!status()) {
+    <div class="disabled-notice" data-testid="image-gen-status-failed">
       <mat-icon>warning</mat-icon>
-      <h3>{{ 'media.imageGeneration.disabledTitle' | transloco }}</h3>
-      <p>{{ 'media.imageGeneration.disabledMessage' | transloco }}</p>
-      <p>
-        {{ 'media.imageGeneration.disabledHint' | transloco }}
-      </p>
+      <p>{{ 'media.imageGeneration.configLoadFailed' | transloco }}</p>
     </div>
   } @else if (isLoadingProfiles()) {
     <div class="loading-container">
@@ -41,13 +37,6 @@
         diameter="40"
         [attr.aria-label]="'loading' | transloco"></mat-spinner>
       <p>{{ 'media.imageGeneration.loadingProfiles' | transloco }}</p>
-    </div>
-  } @else if (profiles().length === 0) {
-    <div class="disabled-notice">
-      <mat-icon>warning</mat-icon>
-      <h3>{{ 'media.imageGeneration.noProfilesTitle' | transloco }}</h3>
-      <p>{{ 'media.imageGeneration.noProfilesMessage' | transloco }}</p>
-      <p>{{ 'media.imageGeneration.noProfilesHint' | transloco }}</p>
     </div>
   } @else {
     <!-- Mat Stepper -->
@@ -149,6 +138,61 @@
             </div>
           }
 
+          @if (!canGenerate()) {
+            <div class="no-profile-notice" data-testid="image-gen-no-profile">
+              <mat-icon>info</mat-icon>
+              <div>
+                <strong>{{
+                  (status()?.available
+                    ? 'media.imageGeneration.noProfilesTitle'
+                    : 'media.imageGeneration.noProviderTitle'
+                  ) | transloco
+                }}</strong>
+                <p>
+                  {{
+                    (status()?.available
+                      ? 'media.imageGeneration.noProfilesMessage'
+                      : 'media.imageGeneration.noProviderMessage'
+                    ) | transloco
+                  }}
+                </p>
+                <p>
+                  @if (isAdmin()) {
+                    @if (!status()?.available) {
+                      <a
+                        class="setup-link"
+                        routerLink="/admin/ai-providers"
+                        target="_blank"
+                        rel="noopener"
+                        (click)="onSetupOpened()"
+                        data-testid="image-gen-setup-providers"
+                        >{{
+                          'media.imageGeneration.setUpProviders' | transloco
+                        }}</a
+                      >
+                    }
+                    <a
+                      class="setup-link"
+                      routerLink="/admin/ai"
+                      target="_blank"
+                      rel="noopener"
+                      (click)="onSetupOpened()"
+                      data-testid="image-gen-setup-profiles"
+                      >{{
+                        (status()?.available
+                          ? 'media.imageGeneration.setUpProfiles'
+                          : 'media.imageGeneration.setUpImages'
+                        ) | transloco
+                      }}</a
+                    >
+                  } @else {
+                    {{ 'media.imageGeneration.askForSetup' | transloco }}
+                  }
+                </p>
+              </div>
+            </div>
+          }
+
           <!-- Profile Selection (only show if multiple profiles) -->
           @if (profiles().length > 1) {
             <div class="form-section">
@@ -209,6 +253,7 @@
                 [value]="prompt()"
                 (input)="prompt.set($any($event.target).value)"
                 rows="6"
+                [readonly]="isImprovingPrompt()"
                 data-testid="image-gen-prompt-input"
                 [placeholder]="
                   'media.imageGeneration.promptPlaceholder' | transloco
@@ -221,10 +266,71 @@
                 'media.imageGeneration.promptHint' | transloco
               }}</mat-hint>
             </mat-form-field>
+            <div class="prompt-tools">
+              <button
+                mat-button
+                (click)="copyPrompt()"
+                [disabled]="!prompt().trim()"
+                data-testid="image-gen-copy-button">
+                <mat-icon>content_copy</mat-icon>
+                {{ 'media.imageGeneration.copyPrompt' | transloco }}
+              </button>
+              @if (canImprovePrompt()) {
+                <button
+                  mat-button
+                  (click)="improvePrompt()"
+                  [disabled]="!prompt().trim() || isImprovingPrompt()"
+                  [matTooltip]="
+                    'media.imageGeneration.improvePromptHint' | transloco
+                  "
+                  data-testid="image-gen-improve-button">
+                  <mat-icon>auto_fix_high</mat-icon>
+                  {{
+                    (isImprovingPrompt()
+                      ? 'media.imageGeneration.improvingPrompt'
+                      : 'media.imageGeneration.improvePrompt'
+                    ) | transloco
+                  }}
+                </button>
+                @if (canUndoImprovement()) {
+                  <button
+                    mat-button
+                    (click)="undoImprovement()"
+                    data-testid="image-gen-undo-improve-button">
+                    <mat-icon>undo</mat-icon>
+                    {{ 'media.imageGeneration.undoImprovement' | transloco }}
+                  </button>
+                }
+              }
+            </div>
+            @if (needsTextSetup()) {
+              <p class="setup-hint" data-testid="image-gen-no-text-ai">
+                @if (isAdmin()) {
+                  {{ 'media.imageGeneration.noTextAi' | transloco }}
+                  <a
+                    routerLink="/admin/ai-text"
+                    target="_blank"
+                    rel="noopener"
+                    (click)="onSetupOpened()"
+                    data-testid="image-gen-setup-text"
+                    >{{ 'media.imageGeneration.setUpTextAi' | transloco }}</a
+                  >
+                } @else {
+                  {{ 'media.imageGeneration.askForTextAi' | transloco }}
+                }
+              </p>
+            }
+            @if (isImprovingPrompt()) {
+              <mat-progress-bar
+                mode="indeterminate"
+                [attr.aria-label]="
+                  'media.imageGeneration.improvingPrompt' | transloco
+                " />
+            }
           </div>
 
-          <!-- Negative Prompt (Stable Diffusion only) -->
-          @if (selectedProvider() === ImageProviderType.StableDiffusion) {
+          <!-- Negative Prompt (Stable Diffusion and ComfyUI) -->
+          @if (takesNegativePrompt()) {
             <div class="form-section">
               <mat-form-field appearance="outline" class="full-width">
                 <mat-label>{{
@@ -251,39 +357,19 @@
           }
 
           <!-- Image Settings -->
-          <div class="form-section settings-row">
-            <mat-form-field appearance="outline">
-              <mat-label>{{
-                'media.imageGeneration.sizeLabel' | transloco
-              }}</mat-label>
-              <mat-select
-                [value]="selectedSize()"
-                (selectionChange)="selectedSize.set($event.value)">
-                <!-- Custom trigger to show SVG preview in closed state -->
-                <mat-select-trigger>
-                  @let selectedPreview = getAspectRatioPreview(selectedSize());
-                  <span class="size-option">
-                    <svg
-                      aria-hidden="true"
-                      class="aspect-ratio-preview"
-                      viewBox="0 0 20 20"
-                      width="20"
-                      height="20">
-                      <rect
-                        [attr.x]="(20 - selectedPreview.width) / 2"
-                        [attr.y]="(20 - selectedPreview.height) / 2"
-                        [attr.width]="selectedPreview.width"
-                        [attr.height]="selectedPreview.height"
-                        rx="1"
-                        fill="currentColor"
-                        opacity="0.7" />
-                    </svg>
-                    <span class="size-label">{{ getSelectedSizeLabel() }}</span>
-                  </span>
-                </mat-select-trigger>
-                @for (size of sizeOptions(); track size.value) {
-                  @let preview = getAspectRatioPreview(size.value);
-                  <mat-option [value]="size.value">
+          @if (canGenerate()) {
+            <div class="form-section settings-row">
+              <mat-form-field appearance="outline">
+                <mat-label>{{
+                  'media.imageGeneration.sizeLabel' | transloco
+                }}</mat-label>
+                <mat-select
+                  [value]="selectedSize()"
+                  (selectionChange)="selectedSize.set($event.value)">
+                  <!-- Custom trigger to show SVG preview in closed state -->
+                  <mat-select-trigger>
+                    @let selectedPreview =
+                      getAspectRatioPreview(selectedSize());
                     <span class="size-option">
                       <svg
                         aria-hidden="true"
@@ -292,46 +378,73 @@
                         width="20"
                         height="20">
                         <rect
-                          [attr.x]="(20 - preview.width) / 2"
-                          [attr.y]="(20 - preview.height) / 2"
-                          [attr.width]="preview.width"
-                          [attr.height]="preview.height"
+                          [attr.x]="(20 - selectedPreview.width) / 2"
+                          [attr.y]="(20 - selectedPreview.height) / 2"
+                          [attr.width]="selectedPreview.width"
+                          [attr.height]="selectedPreview.height"
                           rx="1"
                           fill="currentColor"
                           opacity="0.7" />
                       </svg>
-                      <span class="size-label">{{ size.label }}</span>
-                      @if (size.megapixels !== '-') {
-                        <span class="size-mp">({{ size.megapixels }} MP)</span>
-                      }
-                      @if (size.isCustom) {
-                        <mat-icon class="custom-size-icon">tune</mat-icon>
-                      }
+                      <span class="size-label">{{
+                        getSelectedSizeLabel()
+                      }}</span>
                     </span>
-                  </mat-option>
-                }
-              </mat-select>
-            </mat-form-field>
+                  </mat-select-trigger>
+                  @for (size of sizeOptions(); track size.value) {
+                    @let preview = getAspectRatioPreview(size.value);
+                    <mat-option [value]="size.value">
+                      <span class="size-option">
+                        <svg
+                          aria-hidden="true"
+                          class="aspect-ratio-preview"
+                          viewBox="0 0 20 20"
+                          width="20"
+                          height="20">
+                          <rect
+                            [attr.x]="(20 - preview.width) / 2"
+                            [attr.y]="(20 - preview.height) / 2"
+                            [attr.width]="preview.width"
+                            [attr.height]="preview.height"
+                            rx="1"
+                            fill="currentColor"
+                            opacity="0.7" />
+                        </svg>
+                        <span class="size-label">{{ size.label }}</span>
+                        @if (size.megapixels !== '-') {
+                          <span class="size-mp"
+                            >({{ size.megapixels }} MP)</span
+                          >
+                        }
+                        @if (size.isCustom) {
+                          <mat-icon class="custom-size-icon">tune</mat-icon>
+                        }
+                      </span>
+                    </mat-option>
+                  }
+                </mat-select>
+              </mat-form-field>
 
-            <mat-form-field appearance="outline">
-              <mat-label>{{
-                'media.imageGeneration.countLabel' | transloco
-              }}</mat-label>
-              <mat-select
-                [value]="imageCount()"
-                (selectionChange)="imageCount.set($event.value)">
-                <mat-option [value]="1">{{
-                  'media.imageGeneration.oneImage' | transloco
-                }}</mat-option>
-                <mat-option [value]="2">{{
-                  'media.imageGeneration.twoImages' | transloco
-                }}</mat-option>
-                <mat-option [value]="4">{{
-                  'media.imageGeneration.fourImages' | transloco
-                }}</mat-option>
-              </mat-select>
-            </mat-form-field>
-          </div>
+              <mat-form-field appearance="outline">
+                <mat-label>{{
+                  'media.imageGeneration.countLabel' | transloco
+                }}</mat-label>
+                <mat-select
+                  [value]="imageCount()"
+                  (selectionChange)="imageCount.set($event.value)">
+                  <mat-option [value]="1">{{
+                    'media.imageGeneration.oneImage' | transloco
+                  }}</mat-option>
+                  <mat-option [value]="2">{{
+                    'media.imageGeneration.twoImages' | transloco
+                  }}</mat-option>
+                  <mat-option [value]="4">{{
+                    'media.imageGeneration.fourImages' | transloco
+                  }}</mat-option>
+                </mat-select>
+              </mat-form-field>
+            </div>
+          }
 
           <!-- OpenAI-specific options -->
           @if (selectedProvider() === ImageProviderType.Openai) {
@@ -578,7 +691,6 @@
       mat-raised-button
       color="primary"
       (click)="goToPromptStage()"
-      [disabled]="!selectedProfile()"
       data-testid="image-gen-next-button">
       <mat-icon>arrow_forward</mat-icon>
       {{ 'media.imageGeneration.nextEditPrompt' | transloco }}
@@ -594,15 +706,17 @@
     <button mat-button (click)="cancel()" data-testid="image-gen-cancel-button">
       {{ 'cancel' | transloco }}
     </button>
-    <button
-      mat-raised-button
-      color="primary"
-      (click)="generate()"
-      [disabled]="!prompt().trim() || !selectedProfile()"
-      data-testid="image-gen-generate-button">
-      <mat-icon>auto_awesome</mat-icon>
-      {{ 'media.imageGeneration.generate' | transloco }}
-    </button>
+    @if (canGenerate()) {
+      <button
+        mat-raised-button
+        color="primary"
+        (click)="generate()"
+        [disabled]="!prompt().trim() || isImprovingPrompt()"
+        data-testid="image-gen-generate-button">
+        <mat-icon>auto_awesome</mat-icon>
+        {{ 'media.imageGeneration.generate' | transloco }}
+      </button>
+    }
   } @else {
     <button
       mat-button

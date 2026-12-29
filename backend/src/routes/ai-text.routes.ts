@@ -10,6 +10,8 @@ import { userRateLimit } from '../middleware/rate-limit';
 import { requireAiEnabled } from '../utils/ai-kill-switch';
 import { configService } from '../services/config.service';
 import { logger } from '../services/logger.service';
+import { resolveImagePromptModel } from '../services/image-prompt-model';
+import { stripTrailingSlashes } from '../utils/string-utils';
 import {
   DEFAULT_OPENAI_TEXT_MODELS,
   DEFAULT_OPENROUTER_TEXT_MODELS,
@@ -372,11 +374,9 @@ aiTextRoutes.openapi(optimizeImagePromptRoute, async (c) => {
   const db = c.get('db');
   const body = c.req.valid('json');
 
-  // Check if text generation is enabled
-  const textEnabledConfig = await configService.get(db, 'AI_TEXT_ENABLED');
-  if (textEnabledConfig.value !== 'true') {
-    return c.json({ error: 'Text generation is not enabled' }, 503);
-  }
+  const target = await resolveImagePromptModel(db);
+  if ('error' in target) return c.json({ error: target.error }, 503);
+  const { provider, model, apiKey, endpoint } = target;
 
   const appUrl =
     (c.env as Record<string, string>)?.FRONTEND_URL ||
@@ -385,57 +385,6 @@ aiTextRoutes.openapi(optimizeImagePromptRoute, async (c) => {
     process.env.BASE_URL ||
     'https://inkweld.app';
   const appName = (c.env as Record<string, string>)?.APP_NAME || process.env.APP_NAME || 'Inkweld';
-
-  // Get the configured image prompt model and provider
-  const configResults = await Promise.all([
-    configService.get(db, 'AI_TEXT_IMAGE_PROMPT_MODEL'),
-    configService.get(db, 'AI_TEXT_DEFAULT_PROVIDER'),
-    configService.get(db, 'AI_TEXT_IMAGE_PROMPT_TEMPLATE'),
-    configService.get(db, 'AI_OPENAI_API_KEY'),
-    configService.get(db, 'AI_OPENROUTER_API_KEY'),
-    configService.get(db, 'AI_ANTHROPIC_API_KEY'),
-  ]);
-
-  const [
-    imagePromptModel,
-    defaultProvider,
-    customTemplate,
-    openaiApiKey,
-    openrouterApiKey,
-    anthropicApiKey,
-  ] = configResults.map((r) => r.value);
-
-  // Determine which provider to use based on the model
-  let provider: TextProviderType = (defaultProvider as TextProviderType) || 'openai';
-  const model = imagePromptModel || 'gpt-4o-mini';
-
-  // Try to infer provider from model ID if not explicitly set
-  if (model.includes('/')) {
-    // OpenRouter models typically have a slash (including anthropic/ prefixed models)
-    provider = 'openrouter';
-  } else if (model.startsWith('claude')) {
-    provider = 'anthropic';
-  } else if (model.startsWith('gpt') || model.startsWith('o1')) {
-    provider = 'openai';
-  }
-
-  // Check if the provider is available
-  let apiKey: string | null = null;
-  switch (provider) {
-    case 'openai':
-      apiKey = openaiApiKey;
-      break;
-    case 'openrouter':
-      apiKey = openrouterApiKey;
-      break;
-    case 'anthropic':
-      apiKey = anthropicApiKey;
-      break;
-  }
-
-  if (!apiKey) {
-    return c.json({ error: `${provider} API key not configured` }, 503);
-  }
 
   // Build the system prompt
   const defaultTemplate = `You are an expert at creating prompts for AI image generation. Your task is to take raw input (which may include character descriptions, worldbuilding data, or other creative content) and transform it into an optimized image generation prompt.
@@ -453,14 +402,15 @@ ${body.targetStyle ? 'Target style: ' + body.targetStyle : ''}
 ${body.context ? 'Context: ' + body.context : ''}
 ${body.maxLength ? 'Maximum length: approximately ' + body.maxLength + ' characters' : ''}`;
 
-  const systemPrompt = customTemplate || defaultTemplate;
+  const customTemplate = await configService.get(db, 'AI_TEXT_IMAGE_PROMPT_TEMPLATE');
+  const systemPrompt = customTemplate.value || defaultTemplate;
 
   // Call the appropriate provider
   let optimizedPrompt: string;
   try {
     switch (provider) {
       case 'openai':
-        optimizedPrompt = await callOpenAI(apiKey, model, systemPrompt, body.rawInput);
+        optimizedPrompt = await callOpenAI(apiKey, model, systemPrompt, body.rawInput, endpoint);
         break;
       case 'openrouter':
         optimizedPrompt = await callOpenRouter(
@@ -486,9 +436,14 @@ ${body.maxLength ? 'Maximum length: approximately ' + body.maxLength + ' charact
     );
   }
 
+  optimizedPrompt = withoutThoughts(optimizedPrompt).trim();
+  if (!optimizedPrompt) {
+    return c.json({ error: `${model} answered without a prompt` }, 503);
+  }
+
   return c.json(
     {
-      optimizedPrompt: optimizedPrompt.trim(),
+      optimizedPrompt,
       // These could be enhanced with more AI analysis in the future
       negativePrompt: undefined,
       suggestedSize: undefined,
@@ -502,14 +457,28 @@ ${body.maxLength ? 'Maximum length: approximately ' + body.maxLength + ' charact
 // Provider API Helpers
 // ============================================================================
 
+/** A local server may load the model first. */
+const TEXT_TIMEOUT_MS = 3 * 60 * 1000;
+
+/** Local reasoning models think aloud before they answer. */
+function withoutThoughts(content: string): string {
+  const end = content.lastIndexOf('</think>');
+  const rest = end >= 0 ? content.slice(end + '</think>'.length) : content;
+  // Cut off while still thinking: there is no answer
+  return rest.trimStart().startsWith('<think>') ? '' : rest;
+}
+
 async function callOpenAI(
   apiKey: string,
   model: string,
   systemPrompt: string,
-  userInput: string
+  userInput: string,
+  endpoint: string | null
 ): Promise<string> {
-  const response = await fetch('https://api.openai.com/v1/chat/completions', {
+  const baseUrl = stripTrailingSlashes(endpoint || 'https://api.openai.com/v1');
+  const response = await fetch(`${baseUrl}/chat/completions`, {
     method: 'POST',
+    signal: AbortSignal.timeout(TEXT_TIMEOUT_MS),
     headers: {
       Authorization: `Bearer ${apiKey}`,
       'Content-Type': 'application/json',

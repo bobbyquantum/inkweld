@@ -10,7 +10,7 @@ import ThemedImage from '@site/src/components/ThemedImage';
 # AI Image Generation
 
 :::caution[Off by default]
-AI image generation is an **optional feature**. The **Generate with AI** option appears only when your server administrator has enabled and configured it, and you have chosen **Allow AI** in **Settings → General**. See [No AI or Allow AI](../ai-mcp/ai-preference).
+AI image generation is an **optional feature**. The **Generate with AI** option appears only when your server administrator has turned AI on, and you have chosen **Allow AI** in **Settings → General**. See [No AI or Allow AI](../ai-mcp/ai-preference).
 :::
 
 ## Opening the Generator
@@ -52,7 +52,18 @@ Configure your generation:
 | **Size**          | Image dimensions, from the sizes the model profile supports. If your administrator added custom sizes, a profile may refuse one it doesn't support |
 | **Count**         | How many images to generate (1, 2, or 4)                                                                                                           |
 
-Depending on the model profile, you may also see **Quality** and **Style** (OpenAI) or a **Negative Prompt** (Stable Diffusion).
+Depending on the model profile, you may also see **Quality** and **Style** (OpenAI) or a **Negative Prompt** (Stable Diffusion and ComfyUI).
+
+Below the prompt you can:
+
+- **Copy prompt** to use it in another image tool.
+- **Improve with AI** to have your server's text model rewrite it as an image prompt. Click **Undo** to get your own text back. The button appears only when AI text features are set up on your server.
+
+If image generation isn't set up yet, you can still write, improve and copy the prompt here. Only **Generate** is missing.
+
+Where an image provider, a model profile or the text model is missing, the dialog says so. Administrators get a link to the setting, which opens in a new tab; the dialog offers what they set up when they come back to it. Everyone else is told to ask their administrator.
+
+When you go back and select other elements, a prompt you haven't touched changes with them. One you have edited stays as it is.
 
 <ThemedImage
   src="/img/features/image-generation-prompt"
@@ -71,7 +82,7 @@ Active generation jobs appear at the top of the media tab, under **Generating Im
 
 ## If It's Not Working
 
-- **No Generate with AI option**: Check that you have chosen **Allow AI** in **Settings → General** and that you are using a server profile. If so, ask your administrator whether image generation is enabled.
+- **No Generate with AI option**: Check that you have chosen **Allow AI** in **Settings → General** and that you are using a server profile. If so, ask your administrator whether AI is turned on.
 - **Generation failed**: Check your connection, or the AI service may be temporarily unavailable.
 - **Poor results**: Be more specific in your prompt. Results vary each generation.
 
