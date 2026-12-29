@@ -235,6 +235,37 @@ describe('ImageGenerationDialogComponent', () => {
     expect(component.profiles()).toHaveLength(2);
   });
 
+  it.each([
+    [
+      'status',
+      () => aiImageService.getImageGenerationStatus as ReturnType<typeof vi.fn>,
+    ],
+    [
+      'profiles',
+      () => imageProfilesService.listImageProfiles as ReturnType<typeof vi.fn>,
+    ],
+  ])(
+    'should offer to try again when the %s could not be loaded',
+    async (_, request) => {
+      const window = fixture.nativeElement as HTMLElement;
+      request().mockReturnValueOnce(throwError(() => new Error('down')));
+      fixture.detectChanges();
+      await flushPromises();
+      fixture.detectChanges();
+      // And not "disabled" or "no profiles", which sends people to the admin
+      expect(window.querySelector('.disabled-notice')).toBeNull();
+
+      window
+        .querySelector<HTMLElement>('[data-testid="retry-notice-button"]')
+        ?.click();
+      await flushPromises();
+      fixture.detectChanges();
+
+      expect(window.querySelector('app-retry-notice')).toBeNull();
+      expect(component.profiles()).toHaveLength(2);
+    }
+  );
+
   it('should include image-to-image profiles (supportsImageInput=true) since they also support text-to-image', async () => {
     // Add an image-to-image profile to the mock data
     const profilesWithImageToImage: PublicImageModelProfile[] = [
@@ -643,6 +674,22 @@ describe('ImageGenerationDialogComponent', () => {
       expect(byTestId('image-gen-improve-button')).toBeTruthy();
       expect(byTestId('image-gen-no-profile')).toBeNull();
       expect(byTestId('image-gen-no-text-ai')).toBeNull();
+    });
+
+    it('keeps the prompt when the server does not answer on the way back', async () => {
+      await open([]);
+      component.prompt.set('A tower by the sea');
+      component.goToPromptStage();
+      component.onSetupOpened();
+      imageProfilesService.listImageProfiles.mockReturnValueOnce(
+        throwError(() => new Error('down')) as never
+      );
+
+      window.dispatchEvent(new Event('focus'));
+      await flushPromises();
+      fixture.detectChanges();
+
+      expect(byTestId('image-gen-prompt-input')).toBeTruthy();
     });
 
     it('does not reload when the settings were not opened', async () => {

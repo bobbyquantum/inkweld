@@ -237,9 +237,15 @@ export const StatusFailed: Story = {
   }),
   play: async () => {
     await expect(
-      await screen.findByTestId('image-gen-status-failed')
+      await screen.findByTestId('retry-notice-button')
     ).toBeInTheDocument();
   },
+};
+
+/** The models to choose from could not be read. */
+export const ProfilesFailed: Story = {
+  ...StatusFailed,
+  ...generation({ 'GET /api/v1/ai/image-profiles': apiError(503) }),
 };
 
 /** No model has been added to choose: the prompt can still be written. */

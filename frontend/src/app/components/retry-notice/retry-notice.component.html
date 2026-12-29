@@ -1,0 +1,9 @@
+<mat-icon aria-hidden="true">cloud_off</mat-icon>
+<p role="status">{{ message() }}</p>
+<button
+  mat-button
+  type="button"
+  data-testid="retry-notice-button"
+  (click)="retry.emit()">
+  {{ 'retry' | transloco }}
+</button>

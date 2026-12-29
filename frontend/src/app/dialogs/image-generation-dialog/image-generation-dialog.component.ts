@@ -29,6 +29,7 @@ import { MatSnackBar, MatSnackBarModule } from '@angular/material/snack-bar';
 import { type MatStepper, MatStepperModule } from '@angular/material/stepper';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { RouterLink } from '@angular/router';
+import { RetryNoticeComponent } from '@components/retry-notice/retry-notice.component';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { LocalStorageService } from '@services/local/local-storage.service';
 import { formatWorldbuildingFields } from '@utils/worldbuilding.utils';
@@ -132,6 +133,7 @@ const ASPECT_RATIO_SIZE_PATTERN =
     MatTooltipModule,
     MatSnackBarModule,
     RouterLink,
+    RetryNoticeComponent,
     TranslocoModule,
     WorldbuildingElementSelectorComponent,
   ],
@@ -182,6 +184,8 @@ export class ImageGenerationDialogComponent implements OnInit, OnDestroy {
   // Status & loading states
   readonly isLoadingStatus = signal(true);
   readonly isLoadingProfiles = signal(false);
+  /** The server didn't say what there is to make pictures with */
+  readonly isLoadFailed = signal(false);
   readonly error = signal<string | null>(null);
 
   // Image model profiles for simplified selection
@@ -528,8 +532,7 @@ export class ImageGenerationDialogComponent implements OnInit, OnDestroy {
   }
 
   ngOnInit(): void {
-    // Load status first, then profiles (profiles depend on status for filtering)
-    void this.loadStatus().then(() => void this.loadProfiles());
+    void this.loadConfiguration();
     void this.loadCustomSizes();
   }
 
@@ -548,16 +551,23 @@ export class ImageGenerationDialogComponent implements OnInit, OnDestroy {
     this.setupOpened = false;
     this.improveUnavailable.set(false);
     this.systemConfig.refreshSystemFeatures();
-    if (!this.canGenerate()) {
-      void this.loadStatus(true).then(() => this.loadProfiles(true));
-    }
+    if (!this.canGenerate()) void this.loadConfiguration(true);
   }
 
   /**
-   * Load enabled image model profiles. `quiet` leaves the steps on screen,
-   * which keeps the selected elements.
+   * Load what there is to make pictures with. `quiet` leaves the steps on
+   * screen, which keeps the selected elements.
    */
-  private async loadProfiles(quiet = false): Promise<void> {
+  async loadConfiguration(quiet = false): Promise<void> {
+    this.isLoadFailed.set(false);
+    // Profiles depend on the status for filtering
+    const isLoaded =
+      (await this.loadStatus(quiet)) && (await this.loadProfiles(quiet));
+    this.isLoadFailed.set(!isLoaded && !quiet);
+  }
+
+  /** Load enabled image model profiles; false when they didn't come. */
+  private async loadProfiles(quiet: boolean): Promise<boolean> {
     this.logger.debug('ImageGenDialog', 'loadProfiles() called');
     this.isLoadingProfiles.set(!quiet);
 
@@ -618,9 +628,10 @@ export class ImageGenerationDialogComponent implements OnInit, OnDestroy {
           'No profiles available after loading'
         );
       }
+      return true;
     } catch (err) {
       this.logger.error('ImageGenDialog', 'Failed to load image profiles', err);
-      this.profiles.set([]);
+      return false;
     } finally {
       this.isLoadingProfiles.set(false);
       this.logger.debug('ImageGenDialog', 'loadProfiles() completed');
@@ -661,20 +672,18 @@ export class ImageGenerationDialogComponent implements OnInit, OnDestroy {
     }
   }
 
-  private async loadStatus(quiet = false): Promise<void> {
+  private async loadStatus(quiet: boolean): Promise<boolean> {
     this.isLoadingStatus.set(!quiet);
-    this.error.set(null);
 
     try {
       const status = await firstValueFrom(
         this.aiImageService.getImageGenerationStatus()
       );
       this.status.set(status);
+      return true;
     } catch (err) {
       console.error('Failed to load image generation status:', err);
-      this.error.set(
-        this.transloco.translate('media.imageGeneration.configLoadFailed')
-      );
+      return false;
     } finally {
       this.isLoadingStatus.set(false);
     }

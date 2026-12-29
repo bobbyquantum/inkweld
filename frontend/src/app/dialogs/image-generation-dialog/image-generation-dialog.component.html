@@ -26,11 +26,10 @@
         [attr.aria-label]="'loading' | transloco"></mat-spinner>
       <p>{{ 'media.imageGeneration.loadingConfig' | transloco }}</p>
     </div>
-  } @else if (!status()) {
-    <div class="disabled-notice" data-testid="image-gen-status-failed">
-      <mat-icon>warning</mat-icon>
-      <p>{{ 'media.imageGeneration.configLoadFailed' | transloco }}</p>
-    </div>
+  } @else if (isLoadFailed()) {
+    <app-retry-notice
+      [message]="'media.imageGeneration.configLoadFailed' | transloco"
+      (retry)="loadConfiguration()" />
   } @else if (isLoadingProfiles()) {
     <div class="loading-container">
       <mat-spinner
