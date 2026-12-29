@@ -211,7 +211,7 @@ describe('create_time_system', () => {
       'already installed'
     );
     expect(textOf(await call('create_time_system', { template: 'nope' }))).toContain(
-      'no template "nope"'
+      'template must be one of "gregorian"'
     );
   });
 
@@ -308,10 +308,10 @@ describe('create_time_system', () => {
     [{ name: 'X', unitLabels: ['A'], parseSeparator: '----' }, 'parseSeparator is too long'],
     [{ name: 'X', unitLabels: ['A'], unitAliases: [{ one: 'x' }] }, 'keys must be unit values'],
     [{ name: 'X', unitLabels: ['A'], unitAliases: [{ '1': '' }] }, 'must be a non-empty string'],
-    [{ name: 'X', unitLabels: ['A'], unitAliases: 'x' }, 'one entry (an object or null) per unit'],
+    [{ name: 'X', unitLabels: ['A'], unitAliases: 'x' }, 'must be an array or null'],
     [{ name: 'X', unitLabels: ['A'], unitAliases: [[1]] }, 'must be an object or null'],
-    [{ name: 'X', unitLabels: ['A'], unitAllowZero: ['yes'] }, 'array of true/false'],
-    [{ name: 'X', unitLabels: ['A'], unitInputMode: ['list'] }, '"numeric" or "dropdown"'],
+    [{ name: 'X', unitLabels: ['A'], unitAllowZero: ['yes'] }, '[0] must be true or false'],
+    [{ name: 'X', unitLabels: ['A'], unitInputMode: ['list'] }, '"numeric", "dropdown"'],
     [
       {
         name: 'X',
@@ -541,8 +541,8 @@ describe('roll_generator', () => {
       textOf(await call('roll_generator', { generatorId: 'gen-dwarf', unique: 'yes' }, READ))
     ).toContain('unique must be true or false');
     expect(
-      textOf(await call('roll_generator', { generatorId: 'gen-dwarf', exclude: [1] }, READ))
-    ).toContain('exclude must be an array of strings');
+      textOf(await call('roll_generator', { generatorId: 'gen-dwarf', exclude: [true] }, READ))
+    ).toContain('exclude[0] must be a string');
   });
 });
 

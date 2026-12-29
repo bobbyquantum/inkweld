@@ -12,15 +12,11 @@ import { registerTool } from '../mcp.handler';
 import { MCP_PERMISSIONS } from '../mcp-permissions';
 import { logger } from '../../services/logger.service';
 import { loadProjectSchemas, summarizePermissions } from '../resources/projects.resource';
+import { jsonResult } from './library-store';
 import { parseProjectParam } from './search.tools';
 import { READ_ONLY_TOOL } from '../tool-annotations';
 
 const mcpProjectLog = logger.child('MCP-Projects');
-
-/** Wrap a JSON-serializable payload as a text tool result. */
-function textResult(payload: unknown): McpToolResult {
-  return { content: [{ type: 'text', text: JSON.stringify(payload, null, 2) }] };
-}
 
 /** Build an `isError` tool result with an `Error:`-prefixed message. */
 function errorResult(message: string): McpToolResult {
@@ -48,7 +44,7 @@ registerTool({
   execute(ctx: McpContext): Promise<McpToolResult> {
     const projects = getAllProjects(ctx);
     return Promise.resolve(
-      textResult({
+      jsonResult({
         totalProjects: projects.length,
         projects: projects.map((p) => ({
           username: p.username,
@@ -105,7 +101,7 @@ registerTool({
     const { username, slug } = parsed.project;
     const projectKey = `${username}/${slug}`;
     try {
-      return textResult(await loadProjectSchemas(ctx, username, slug));
+      return jsonResult(await loadProjectSchemas(ctx, username, slug));
     } catch (err) {
       mcpProjectLog.error(`get_project_schemas failed for ${projectKey}`, { error: err });
       return errorResult(`failed to read schemas for "${projectKey}"`);

@@ -64,6 +64,18 @@ const planetSchema = {
 
 const spies: Array<{ mockRestore: () => void }> = [];
 
+/** An entry of an earlier version, whose document has no nested maps. */
+const oldEntry = {
+  id: 'old',
+  name: 'Old',
+  type: 'WORLDBUILDING',
+  parentId: null,
+  level: 0,
+  order: 0,
+  version: 0,
+  metadata: {},
+};
+
 /** Back yjsService with in-memory docs, created on first use. */
 function seedProject() {
   const docs = new Map<string, Y.Doc>();
@@ -73,6 +85,7 @@ function seedProject() {
     return doc;
   };
   docFor('alice:novel:elements/').getArray('schemas').push([planetSchema]);
+  docFor('alice:novel:elements/').getArray('elements').push([oldEntry]);
   spies.push(
     spyOn(yjsService, 'getDocument').mockImplementation(((docId: string) =>
       Promise.resolve({ doc: docFor(docId) })) as never),
@@ -231,6 +244,85 @@ describe('nested worldbuilding fields on MCP-created elements', () => {
     expect(json.result?.isError).toBe(true);
     expect(json.result?.content?.[0].text).toContain('"description" holds a string value');
     expect(data.toJSON()).toEqual({ description: 'Legacy text' });
+  });
+
+  it.each([['Tidally locked'], [['Orbit', 'Moons']], [null]])(
+    'refuses %p for a whole group, names its fields and writes nothing',
+    async (value) => {
+      const project = seedProject();
+      const id = await createPlanet();
+      const data = project.element(id).getMap('worldbuilding');
+      await callTool('update_worldbuilding', {
+        elementId: id,
+        fields: { 'astronomy.orbit': '90 days', 'description.terrain': 'Dunes' },
+      });
+      const before = data.toJSON();
+
+      const json = await callTool('update_worldbuilding', {
+        elementId: id,
+        fields: { summary: 'New', astronomy: value, 'worldbuilding.description': value },
+      });
+
+      expect(json.result?.isError).toBe(true);
+      expect(json.result?.content?.[0].text).toBe(
+        'Error: nothing was changed. ' +
+          '"astronomy" is a group of fields, not a field. ' +
+          'Write its fields: astronomy.orbit, astronomy.moons. ' +
+          '"description" is a group of fields, not a field. ' +
+          'Write its fields: description.terrain, description.climate.'
+      );
+      expect(data.toJSON()).toEqual(before);
+    }
+  );
+
+  it('refuses a sentence for an empty group, where the app would never show it', async () => {
+    const project = seedProject();
+    project.element('old').getMap('worldbuilding').set('schemaId', 'planet-v1');
+
+    const json = await callTool('update_worldbuilding', {
+      elementId: 'old',
+      fields: { astronomy: 'Tidally locked' },
+    });
+
+    expect(json.result?.isError).toBe(true);
+    expect(project.element('old').getMap('worldbuilding').toJSON()).toEqual({
+      schemaId: 'planet-v1',
+    });
+  });
+
+  it("keeps nested values that the element's template doesn't name", async () => {
+    const project = seedProject();
+    const data = project.element('old').getMap('worldbuilding');
+    const history = new Y.Map([['founding', 'By exiles']]);
+    data.set('history', history);
+    data.set('customs', { feasts: 'Two a year' });
+    data.set('empty', new Y.Map());
+
+    for (const [key, held] of [
+      ['history', 'founding'],
+      ['customs', 'feasts'],
+    ]) {
+      const json = await callTool('update_worldbuilding', {
+        elementId: 'old',
+        fields: { summary: 'New', [key]: 'Long' },
+      });
+      expect(json.result?.isError).toBe(true);
+      expect(json.result?.content?.[0].text).toContain(
+        `Cannot write "${key}": it holds nested values that would be lost (${held})`
+      );
+    }
+    expect(data.toJSON()).toEqual({
+      history: { founding: 'By exiles' },
+      customs: { feasts: 'Two a year' },
+      empty: {},
+    });
+
+    const json = await callTool('update_worldbuilding', {
+      elementId: 'old',
+      fields: { empty: 'Nothing lost here' },
+    });
+    expect(json.result?.isError).toBeUndefined();
+    expect(data.get('empty')).toBe('Nothing lost here');
   });
 
   it('updates lastModified on every write', async () => {

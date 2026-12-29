@@ -55,8 +55,14 @@ function elementItems(plan: PublishPlan): ElementItem[] {
 
 const levelOf = (element: Element): number => element.level ?? 0;
 
-/** Index just past the subtree rooted at `index`. */
-function subtreeEnd(elements: readonly Element[], index: number): number {
+/**
+ * Index just past the subtree rooted at `index`: what comes after it at a
+ * deeper level, as in the tree and in a published book.
+ */
+export function subtreeEnd(
+  elements: readonly Element[],
+  index: number
+): number {
   const level = levelOf(elements[index]);
   let end = index + 1;
   while (end < elements.length && levelOf(elements[end]) > level) end++;
@@ -113,7 +119,8 @@ function planAction(
  * tree as possible: each top-level folder becomes one item. A folder that
  * already has some of its contents listed individually is opened up
  * instead, so nothing is published twice. Notes, empty folders and
- * elements without text are left out.
+ * elements without text are left out. An assistant of an earlier version
+ * could put scenes below a chapter: those are added one by one.
  */
 export function uncoveredPlanItems(
   plan: PublishPlan,
@@ -129,7 +136,9 @@ export function uncoveredPlanItems(
       const action = planAction(element, elements.slice(i + 1, end), covered);
       if (action === 'add') {
         items.push(elementPlanItem(element.id, element.type));
-      } else if (action === 'open') {
+      }
+      // Only a folder's item brings what is below it.
+      if (action === 'open' || element.type !== ElementType.Folder) {
         visit(i + 1, end);
       }
     }

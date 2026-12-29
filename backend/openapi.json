@@ -18543,7 +18543,7 @@
             }
           },
           "404": {
-            "description": "Session not found",
+            "description": "Session or project not found",
             "content": {
               "application/json": {
                 "schema": {

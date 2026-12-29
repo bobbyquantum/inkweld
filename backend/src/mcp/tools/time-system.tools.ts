@@ -37,6 +37,7 @@ import {
   type LibraryRow,
   assertMaxLength,
   deleteRow,
+  jsonResult,
   optionalString,
   projectProperty,
   readRows,
@@ -301,6 +302,7 @@ function installedCopy(template: TimeSystem): TimeSystem {
 
 const unitAliasesProperty = {
   type: 'array',
+  nullable: true,
   items: { type: ['object', 'null'], additionalProperties: { type: 'string' } },
   description:
     'Optional names for unit values, one entry per unit (null for none), keyed by the value as a ' +
@@ -333,17 +335,20 @@ const definitionProperties = {
   unitAliases: unitAliasesProperty,
   unitAllowZero: {
     type: 'array',
+    nullable: true,
     items: { type: 'boolean' },
     description: 'Optional, one per unit: true lets that unit start at 0 instead of 1.',
   },
   unitInputMode: {
     type: 'array',
+    nullable: true,
     items: { type: 'string', enum: ['numeric', 'dropdown'] },
     description:
       'Optional, one per unit: "dropdown" offers a list of values (with aliases) in the date editor.',
   },
   unitSubdivisionOverrides: {
     type: 'array',
+    nullable: true,
     items: { type: ['object', 'null'], additionalProperties: { type: 'integer' } },
     description:
       'Optional irregular lengths, one entry per unit (null for none): for unit i, maps a value to ' +
@@ -397,7 +402,7 @@ registerTool({
             })),
             ...(systems.length === 0 ? { note: NO_SYSTEMS_NOTE } : {}),
           };
-          return textResult(JSON.stringify(payload, null, 2), payload);
+          return jsonResult(payload);
         },
         { commit: false }
       )

@@ -30,8 +30,9 @@ import { activityService } from '../../services/activity.service';
 import {
   isCloudflareWorkers,
   getElements as runtimeGetElements,
-  replaceAllElements as runtimeReplaceAllElements,
+  changeElements as runtimeChangeElements,
   getWorkerWorldbuildingData,
+  updateElementMaps,
   updateWorldbuilding,
   updateDocumentContent as runtimeUpdateDocumentContent,
   getDocumentContent as runtimeGetDocumentContent,
@@ -42,9 +43,12 @@ import {
   deleteWorldbuildingPaths as runtimeDeleteWorldbuildingPaths,
   removeTagsOfElements as runtimeRemoveTagsOfElements,
   getSchemas as runtimeGetSchemas,
+  getRelationshipTypes as runtimeGetRelationshipTypes,
   getElementSchema as runtimeGetElementSchema,
   type Relationship,
+  type RelationshipType,
 } from './yjs-runtime';
+import { firstResultSequential } from '@inkweld/async';
 import {
   parseRelationshipFieldValue,
   type RelationshipFieldDefinition,
@@ -53,6 +57,8 @@ import {
   PROSE_TABS_SNAPSHOT_KEY,
 } from '@inkweld/project-library';
 import {
+  identityProblems,
+  readTemplateFields,
   routeWorldbuildingFields,
   schemaFieldKeys,
   splitRelationshipUpdates,
@@ -116,19 +122,24 @@ async function readPreUpdateWordCount(
   }
 }
 import {
+  type ElementInput,
+  elementInputError,
+  elementsFromInput,
   insertElement,
   removeElement,
   moveElement,
   sortChildren,
-  normalizeElements,
+  getDirectChildren,
   getSubtree,
   findParentByPosition,
+  TreeError,
 } from './tree-helpers';
 import { describeUnreadableXml } from '@inkweld/prosemirror/xml';
 import { xmlContentToText, yjsFragmentToXml } from '../../utils/xml-utils';
 import { schemaContentHash } from '../../utils/schema-hash';
 import { countXmlWords, markdownInputToXml } from './document-sections';
 import { DESTRUCTIVE_TOOL, IDEMPOTENT_WRITE_TOOL, WRITE_TOOL } from '../tool-annotations';
+import { LibraryToolError, resolveRow } from './library-store';
 
 /**
  * Common project parameter schema for all mutation tools
@@ -229,39 +240,113 @@ function collectSiblings(
   return siblings;
 }
 
+/** The place among its siblings that an element is asked to take. */
+type NewPlace = { afterElementId: string } | { position: number };
+
 /**
- * Resolve the afterSiblingId for a reorder operation.
- *
- * Returns undefined when afterElementId is given but isn't a valid sibling (caller should error).
+ * Which place that is in `parentId`, counted without the element itself, and
+ * the sibling before it. A position of -1, or beyond the end, is the last one.
  */
-function resolveReorderTarget(
+function resolvePlace(
   elements: Element[],
   elementId: string,
   parentId: string | null,
-  afterElementId: string | undefined,
-  position: number | undefined
-): string | null | undefined {
-  const siblings = collectSiblings(elements, parentId);
+  place: NewPlace
+): { position: number; siblingBefore: Element | null } {
+  const others = collectSiblings(elements, parentId)
+    .map((sibling) => sibling.element)
+    .filter((sibling) => sibling.id !== elementId);
 
-  if (afterElementId) {
-    const isSibling = siblings.some((s) => s.element.id === afterElementId);
-    return isSibling ? afterElementId : undefined; // undefined signals "not a sibling"
-  }
-
-  if (position === undefined) return undefined;
-  if (position === 0) return null; // first position
-  if (position === -1 || position >= siblings.length - 1) {
-    const lastSibling = siblings.at(-1);
-    if (lastSibling) {
-      return lastSibling.element.id === elementId ? undefined : lastSibling.element.id;
+  let position: number;
+  if ('afterElementId' in place) {
+    position = others.findIndex((sibling) => sibling.id === place.afterElementId) + 1;
+    if (position === 0) {
+      throw new TreeError(`"${place.afterElementId}" is not a sibling of "${elementId}"`);
     }
-    return undefined;
+  } else {
+    const isLast = place.position === -1 || place.position > others.length;
+    position = isLast ? others.length : place.position;
   }
-  const siblingBefore = siblings[position - 1];
-  if (siblingBefore && siblingBefore.element.id !== elementId) {
-    return siblingBefore.element.id;
+  return { position, siblingBefore: others[position - 1] ?? null };
+}
+
+/**
+ * What an agent can do that wants to put others into `element`. One that is
+ * only refused makes a folder of the chapter, which hides the chapter's text.
+ */
+function folderAdvice({ name }: Element): string {
+  return `Only folders hold other elements: create a folder, and move "${name}" and the others into it.`;
+}
+
+/**
+ * Why `element` has to keep its type; undefined when it can become a `type`.
+ * No page, search, book or backup shows what an element of another type holds.
+ */
+async function typeChangeError(
+  ctx: McpContext,
+  username: string,
+  slug: string,
+  element: Element,
+  type: ElementType
+): Promise<string | undefined> {
+  // A folder holds nothing but its place in the tree
+  if (type === element.type || element.type === 'FOLDER') return undefined;
+  if (element.type === 'ITEM') {
+    const { xmlContent } = await runtimeGetDocumentContent(ctx, username, slug, element.id);
+    if (isBlankText(xmlContent)) return undefined;
+  }
+  const advice = type === 'FOLDER' ? folderAdvice(element) : 'Create a new element for it.';
+  return (
+    `"${element.name}" (${element.type}) cannot become a ${type}: ` +
+    `the app, the published book and backups would leave out what it holds. ${advice}`
+  );
+}
+
+/** Whether a document's `xml` is empty, apart from paragraphs with nothing in them. */
+function isBlankText(xml: string): boolean {
+  return xml.replaceAll(/<\/?(?:paragraph|heading)\b[^<>]*>/g, '').trim() === '';
+}
+
+/**
+ * An element of `elements` that would stand below one that isn't a folder,
+ * and doesn't stand there in `previous`; undefined when there is none.
+ */
+function misplacedElement(
+  elements: Element[],
+  previous: Element[]
+): { element: Element; parent: Element } | undefined {
+  const byId = new Map(elements.map((element) => [element.id, element]));
+  const before = new Map(previous.map((element) => [element.id, element]));
+  for (const element of elements) {
+    const parent = byId.get(element.parentId ?? '');
+    if (!parent || parent.type === 'FOLDER') continue;
+    const isAsBefore =
+      before.get(element.id)?.parentId === parent.id && before.get(parent.id)?.type !== 'FOLDER';
+    if (!isAsBefore) return { element, parent };
   }
   return undefined;
+}
+
+/** The tree with `element` as the last one in `parentId`. */
+function withNewElement(elements: Element[], element: Element, parentId: string | null): Element[] {
+  validateMoveParent(elements, parentId);
+  return insertElement(elements, element, parentId);
+}
+
+/** Where an element is in the tree, for a change that is about to be made to it. */
+function elementIndex(elements: Element[], elementId: string): number {
+  const index = elements.findIndex((e) => e.id === elementId);
+  if (index === -1) throw new TreeError(`element "${elementId}" not found`);
+  return index;
+}
+
+/** The answer to an error of a tool. What the agent can put right isn't logged. */
+function mutationError(doing: string, err: unknown): McpToolResult {
+  if (err instanceof TreeError || err instanceof LibraryToolError) {
+    return toErrorResult(`Error: ${err.message}`);
+  }
+  mcpMutLog.error(`Error ${doing}`, err);
+  return toErrorResult(`Error ${doing}: ${err}`);
 }
 
 // ============================================
@@ -296,11 +381,12 @@ Use move_elements or reorder_element to reposition after creation.`,
         schemaId: {
           type: 'string',
           description:
-            'Optional template schema ID for WORLDBUILDING elements (e.g., "character-v1", "location-v1"). Use the get_project_schemas tool to discover available IDs.',
+            'Template of a WORLDBUILDING element: its ID (e.g., "character-v1", "location-v1") or its name. It has to be one of the project (get_project_schemas lists them). Without a template the element has no fields, and the app has no way to give it one later.',
         },
         parentId: {
           type: 'string',
-          description: 'Optional parent element ID. If omitted, creates at root level.',
+          description:
+            'Optional ID of the folder to create it in. If omitted, creates at root level.',
         },
       },
       required: ['project', 'name', 'type'],
@@ -319,7 +405,7 @@ Use move_elements or reorder_element to reposition after creation.`,
     const name = (typeof args.name === 'string' ? args.name : '').trim();
     const type = (typeof args.type === 'string' ? args.type : 'ITEM') as ElementType;
     const schemaId = typeof args.schemaId === 'string' ? args.schemaId.trim() : undefined;
-    const parentId = typeof args.parentId === 'string' ? args.parentId : null;
+    const parentId = typeof args.parentId === 'string' ? args.parentId.trim() || null : null;
 
     // Validate
     if (!name) {
@@ -349,14 +435,21 @@ Use move_elements or reorder_element to reposition after creation.`,
     }
 
     try {
-      const currentElements = await runtimeGetElements(ctx, username, slug);
+      const template = schemaId
+        ? resolveRow(
+            await runtimeGetSchemas(ctx, username, slug),
+            schemaId,
+            'template',
+            'get_project_schemas'
+          )
+        : undefined;
 
       // Create new element (level will be set by insertElement)
       const newElement: Element = {
         id: nanoid(),
         name,
         type,
-        schemaId: type === 'WORLDBUILDING' ? schemaId : undefined,
+        schemaId: template?.id,
         parentId,
         level: 0, // Will be calculated
         expandable: type === 'FOLDER',
@@ -365,26 +458,18 @@ Use move_elements or reorder_element to reposition after creation.`,
         metadata: {},
       };
 
-      // Insert at correct position
-      let updatedElements: Element[];
-      try {
-        updatedElements = insertElement(currentElements, newElement, parentId);
-      } catch (err) {
-        return {
-          content: [{ type: 'text', text: `Error: ${err}` }],
-          isError: true,
-        };
-      }
-
       // Bind the worldbuilding doc (schemaId + schema copy) before the element
       // is published, so a client that opens it immediately never races the
-      // copy and has its own edits overwritten.
-      if (type === 'WORLDBUILDING' && schemaId) {
-        await initializeWorldbuildingDoc(ctx, username, slug, newElement.id, name, schemaId);
+      // copy and has its own edits overwritten. Not for a parent that can't have it.
+      if (template) {
+        validateMoveParent(await runtimeGetElements(ctx, username, slug), parentId);
+        await initializeWorldbuildingDoc(ctx, username, slug, newElement.id, name, template);
       }
 
-      // Replace entire array (maintains positional integrity)
-      await runtimeReplaceAllElements(ctx, username, slug, updatedElements);
+      const insertedElement = await runtimeChangeElements(ctx, username, slug, (current) => {
+        const elements = withNewElement(current, newElement, parentId);
+        return { elements, result: elements.find((e) => e.id === newElement.id) };
+      });
 
       await activityService.record(db, {
         projectId: result.project.projectId,
@@ -393,9 +478,6 @@ Use move_elements or reorder_element to reposition after creation.`,
         entityId: newElement.id,
         entityName: name,
       });
-
-      // Find the inserted element to return it
-      const insertedElement = updatedElements.find((e) => e.id === newElement.id);
 
       return {
         content: [
@@ -410,11 +492,7 @@ Use move_elements or reorder_element to reposition after creation.`,
         },
       };
     } catch (err) {
-      mcpMutLog.error('Error creating element', err);
-      return {
-        content: [{ type: 'text', text: `Error creating element: ${err}` }],
-        isError: true,
-      };
+      return mutationError('creating element', err);
     }
   },
 });
@@ -432,25 +510,9 @@ async function initializeWorldbuildingDoc(
   slug: string,
   elementId: string,
   name: string,
-  schemaId: string
+  template: Awaited<ReturnType<typeof runtimeGetSchemas>>[number]
 ): Promise<void> {
-  let shared: Awaited<ReturnType<typeof runtimeGetSchemas>>[number] | undefined;
-  try {
-    const schemas = await runtimeGetSchemas(ctx, username, slug);
-    shared = schemas.find((schema) => schema.id === schemaId);
-    if (!shared) {
-      mcpMutLog.warn(
-        `Schema ${schemaId} not found in project library; element ${elementId} will copy it on first open`
-      );
-    }
-  } catch (schemaErr) {
-    mcpMutLog.warn('Failed to read the project schemas for a new worldbuilding element', {
-      elementId,
-      error: schemaErr instanceof Error ? schemaErr.message : String(schemaErr),
-    });
-  }
-
-  const defaults = worldbuildingDefaults(shared);
+  const defaults = worldbuildingDefaults(template);
   const now = new Date().toISOString();
   await updateWorldbuilding(
     ctx,
@@ -459,7 +521,7 @@ async function initializeWorldbuildingDoc(
     elementId,
     {
       ...defaults.worldbuilding,
-      schemaId,
+      schemaId: template.id,
       id: elementId,
       name,
       createdDate: now,
@@ -467,7 +529,6 @@ async function initializeWorldbuildingDoc(
     },
     'worldbuilding'
   );
-  if (!shared) return;
 
   try {
     await updateWorldbuilding(
@@ -475,7 +536,7 @@ async function initializeWorldbuildingDoc(
       username,
       slug,
       elementId,
-      { snapshot: shared, baseHash: schemaContentHash(shared), baseSchemaId: shared.id },
+      { snapshot: template, baseHash: schemaContentHash(template), baseSchemaId: template.id },
       'schema'
     );
     if (Object.keys(defaults.identity).length > 0) {
@@ -498,16 +559,20 @@ registerTool({
     name: 'replace_all_elements',
     title: 'Replace All Elements',
     annotations: DESTRUCTIVE_TOOL,
-    description: `Replace all elements in the project with a new set.
+    description: `Replace the project's whole element tree with a new list, for bulk restructuring.
+
+An element whose id is already in the project keeps its contents (text, fields, canvas, timeline, chart, scene details, tags); only its name, type and place change. Give new elements new ids.
 
 CRITICAL: Elements must be in correct positional order:
 - Children must IMMEDIATELY FOLLOW their parent in the array
 - Level must be correct (parent.level + 1 for children)
 - The array order determines the tree structure
 
+Only a FOLDER can have children. An element keeps its type, unless it is a folder or a document without text.
+
 This tool will normalize the elements (fix order values and parentIds).
 
-WARNING: This will delete all existing elements and replace them.`,
+WARNING: Every element that is not in the list is deleted.`,
     inputSchema: {
       type: 'object',
       properties: {
@@ -550,51 +615,55 @@ WARNING: This will delete all existing elements and replace them.`,
     if ('error' in result) return result.error;
     const { username, slug } = result.project;
 
-    const inputElements = args.elements as Array<{
-      id: string;
-      name: string;
-      type: string;
-      level: number;
-      expandable?: boolean;
-    }>;
-
-    if (!inputElements || !Array.isArray(inputElements)) {
-      return {
-        content: [{ type: 'text', text: 'Error: elements array is required' }],
-        isError: true,
-      };
+    if (!Array.isArray(args.elements)) {
+      return toErrorResult('Error: elements array is required');
     }
+    const input = args.elements as ElementInput[];
+    const inputError = elementInputError(input);
+    if (inputError) return toErrorResult(`Error: nothing was changed. ${inputError}`);
 
     try {
-      // Build proper Element objects with correct positional parentIds
-      const rawElements: Element[] = inputElements.map((e, index) => ({
-        id: e.id,
-        name: e.name,
-        type: e.type as ElementType,
-        parentId: null, // Will be set by normalizeElements
-        level: e.level,
-        expandable: e.expandable ?? e.type === 'FOLDER',
-        order: index,
-        version: 0,
-        metadata: {},
-      }));
+      const stored = new Map(
+        (await runtimeGetElements(ctx, username, slug)).map((element) => [element.id, element])
+      );
+      // One document at a time: it is held in memory while it is looked at
+      const typeError = await firstResultSequential(input, ({ id, type }) => {
+        const element = stored.get(id);
+        return element && typeChangeError(ctx, username, slug, element, type);
+      });
+      if (typeError) return toErrorResult(`Error: nothing was changed. ${typeError}`);
 
-      // Normalize to fix parentIds based on positional hierarchy
-      const newElements = normalizeElements(rawElements);
-
-      // Replace all elements
-      const previousIds = (await runtimeGetElements(ctx, username, slug)).map((e) => e.id);
-      await runtimeReplaceAllElements(ctx, username, slug, newElements);
+      const { previous, removed } = await runtimeChangeElements(ctx, username, slug, (previous) => {
+        if (input.length === 0 && previous.length > 0) {
+          throw new TreeError(
+            'nothing was changed. The list is empty. Use delete_element to remove elements.'
+          );
+        }
+        const elements = elementsFromInput(input, previous);
+        const misplaced = misplacedElement(elements, previous);
+        if (misplaced) {
+          const { element, parent } = misplaced;
+          throw new TreeError(
+            `nothing was changed. "${element.name}" is in "${parent.name}", which is not a folder. ${folderAdvice(parent)}`
+          );
+        }
+        const newIds = new Set(elements.map((e) => e.id));
+        return {
+          elements,
+          result: { previous, removed: previous.filter((e) => !newIds.has(e.id)) },
+        };
+      });
 
       // Elements left out are gone: take their tags off, or an element given
       // the same id later would inherit them. Elements kept keep their tags.
-      const keptIds = new Set(newElements.map((e) => e.id));
       await clearTagsOfRemovedElements(
         ctx,
         username,
         slug,
-        previousIds.filter((id) => !keptIds.has(id))
+        removed.map((e) => e.id)
       );
+      const kept = previous.length - removed.length;
+      const added = input.length - kept;
 
       await activityService.record(db, {
         projectId: result.project.projectId,
@@ -604,28 +673,30 @@ WARNING: This will delete all existing elements and replace them.`,
         entityName: null,
         metadata: {
           action: 'replace_all_elements',
-          count: newElements.length,
+          count: input.length,
         },
       });
 
+      const removedList = removed.map(({ id, name }) => `\n- "${name}" (${id})`).join('');
       return {
         content: [
           {
             type: 'text',
-            text: `Replaced all elements with ${newElements.length} new elements`,
+            text:
+              `Replaced the element tree: ${kept} elements kept their contents, ${added} added, ` +
+              `${removed.length} deleted${removedList}`,
           },
         ],
         structuredContent: {
           success: true,
-          count: newElements.length,
+          count: input.length,
+          kept,
+          added,
+          deleted: removed.map(({ id, name }) => ({ id, name })),
         },
       };
     } catch (err) {
-      mcpMutLog.error('Error replacing elements', err);
-      return {
-        content: [{ type: 'text', text: `Error replacing elements: ${err}` }],
-        isError: true,
-      };
+      return mutationError('replacing elements', err);
     }
   },
 });
@@ -634,12 +705,30 @@ WARNING: This will delete all existing elements and replace them.`,
 // update_element tool
 // ============================================
 
+/** The name and the type that `update_element` is asked for, or what is wrong with them. */
+function requestedChanges(args: Record<string, unknown>): {
+  newName?: string;
+  newType?: ElementType;
+  problem?: string;
+} {
+  const newName = typeof args.name === 'string' ? args.name.trim() : undefined;
+  const newType = typeof args.type === 'string' ? (args.type as ElementType) : undefined;
+  if (newType && !ELEMENT_TYPES.includes(newType)) return { problem: `invalid type "${newType}"` };
+  if (newName === '') return { problem: 'name cannot be empty' };
+  if (newName === undefined && newType === undefined) {
+    return { problem: 'at least one of name or type must be provided' };
+  }
+  return { newName, newType };
+}
+
 registerTool({
   tool: {
     name: 'update_element',
     title: 'Update Element',
     annotations: IDEMPOTENT_WRITE_TOOL,
     description: `Update an existing element's properties (name, type).
+
+Only a folder without children or a document without text can change its type: anything else holds what the new type doesn't show. To group a chapter with others, create a folder and move the chapter into it.
 
 NOTE: To change an element's parent or position, use move_elements instead.
 This tool only updates name and type without changing position.`,
@@ -675,57 +764,41 @@ This tool only updates name and type without changing position.`,
     const { username, slug } = result.project;
 
     const elementId = String(args.elementId);
-    const newName = typeof args.name === 'string' ? args.name.trim() : undefined;
-    const newType = typeof args.type === 'string' ? (args.type as ElementType) : undefined;
-
-    if (!elementId) {
-      return {
-        content: [{ type: 'text', text: 'Error: elementId is required' }],
-        isError: true,
-      };
-    }
-
-    if (newType && !ELEMENT_TYPES.includes(newType)) {
-      return {
-        content: [{ type: 'text', text: `Error: invalid type "${newType}"` }],
-        isError: true,
-      };
-    }
-
-    if (newName === undefined && newType === undefined) {
-      return {
-        content: [{ type: 'text', text: 'Error: at least one of name or type must be provided' }],
-        isError: true,
-      };
-    }
+    if (!elementId) return toErrorResult('Error: elementId is required');
+    const { newName, newType, problem } = requestedChanges(args);
+    if (problem) return toErrorResult(`Error: ${problem}`);
 
     try {
-      const currentElements = await runtimeGetElements(ctx, username, slug);
-
-      const index = currentElements.findIndex((e) => e.id === elementId);
-      if (index === -1) {
-        return {
-          content: [{ type: 'text', text: `Error: element "${elementId}" not found` }],
-          isError: true,
-        };
+      if (newType) {
+        const elements = await runtimeGetElements(ctx, username, slug);
+        const element = elements[elementIndex(elements, elementId)];
+        const typeError = await typeChangeError(ctx, username, slug, element, newType);
+        if (typeError) return toErrorResult(`Error: nothing was changed. ${typeError}`);
       }
 
-      const element = currentElements[index];
-
-      // Build updated element (keep position unchanged)
-      const updatedElement: Element = {
-        ...element,
-        name: newName ?? element.name,
-        type: newType ?? element.type,
-        version: element.version + 1,
-        expandable: (newType ?? element.type) === 'FOLDER',
-      };
-
-      // Update in place (no position change)
-      const updatedElements = [...currentElements];
-      updatedElements[index] = updatedElement;
-
-      await runtimeReplaceAllElements(ctx, username, slug, updatedElements);
+      const { oldName, element } = await runtimeChangeElements(ctx, username, slug, (current) => {
+        const index = elementIndex(current, elementId);
+        const stored = current[index];
+        const type = newType ?? stored.type;
+        const isParent = getDirectChildren(current, index).length > 0;
+        if (type !== stored.type && type !== 'FOLDER' && isParent) {
+          throw new TreeError(
+            `nothing was changed. "${stored.name}" holds other elements, and only a folder can. Move them out of it first.`
+          );
+        }
+        const element: Element = {
+          ...stored,
+          name: newName ?? stored.name,
+          type,
+          version: (stored.version || 0) + 1,
+          expandable: type === 'FOLDER',
+        };
+        // In place: neither the position nor the level change
+        return {
+          elements: current.with(index, element),
+          result: { oldName: stored.name, element },
+        };
+      });
 
       // Record rename activity
       if (newName !== undefined) {
@@ -735,7 +808,7 @@ This tool only updates name and type without changing position.`,
           eventType: 'element_renamed',
           entityId: elementId,
           entityName: newName,
-          metadata: { oldName: element.name },
+          metadata: { oldName },
         });
       }
 
@@ -747,20 +820,16 @@ This tool only updates name and type without changing position.`,
         content: [
           {
             type: 'text',
-            text: `Updated element "${element.name}": ${changes.join(', ')}`,
+            text: `Updated element "${oldName}": ${changes.join(', ')}`,
           },
         ],
         structuredContent: {
           success: true,
-          element: updatedElement,
+          element,
         },
       };
     } catch (err) {
-      mcpMutLog.error('Error updating element', err);
-      return {
-        content: [{ type: 'text', text: `Error updating element: ${err}` }],
-        isError: true,
-      };
+      return mutationError('updating element', err);
     }
   },
 });
@@ -810,23 +879,11 @@ this element in the array at deeper levels).`,
     }
 
     try {
-      const currentElements = await runtimeGetElements(ctx, username, slug);
-
-      const index = currentElements.findIndex((e) => e.id === elementId);
-      if (index === -1) {
-        return {
-          content: [{ type: 'text', text: `Error: element "${elementId}" not found` }],
-          isError: true,
-        };
-      }
-
-      const element = currentElements[index];
-      const subtree = getSubtree(currentElements, index);
-
-      // Remove element and its subtree
-      const updatedElements = removeElement(currentElements, elementId);
-
-      await runtimeReplaceAllElements(ctx, username, slug, updatedElements, { allowEmpty: true });
+      const subtree = await runtimeChangeElements(ctx, username, slug, (current) => ({
+        result: getSubtree(current, elementIndex(current, elementId)),
+        elements: removeElement(current, elementId),
+      }));
+      const [element] = subtree;
 
       await clearTagsOfRemovedElements(
         ctx,
@@ -857,11 +914,7 @@ this element in the array at deeper levels).`,
         },
       };
     } catch (err) {
-      mcpMutLog.error('Error deleting element', err);
-      return {
-        content: [{ type: 'text', text: `Error deleting element: ${err}` }],
-        isError: true,
-      };
+      return mutationError('deleting element', err);
     }
   },
 });
@@ -894,10 +947,11 @@ To move multiple elements, call this tool multiple times or provide all IDs.`,
         },
         newParentId: {
           type: 'string',
+          nullable: true,
           description: 'ID of the new parent folder. Use null or empty string for root level.',
         },
       },
-      required: ['project', 'elementIds'],
+      required: ['project', 'elementIds', 'newParentId'],
     },
   },
   requiredPermissions: [MCP_PERMISSIONS.WRITE_ELEMENTS],
@@ -915,25 +969,19 @@ To move multiple elements, call this tool multiple times or provide all IDs.`,
     const { elementIds, newParentId } = parsedArgs;
 
     try {
-      let currentElements = await runtimeGetElements(ctx, username, slug);
-
-      const parentError = validateMoveParent(currentElements, newParentId);
-      if (parentError) return parentError;
-
-      const moveResult = moveRequestedElements(currentElements, elementIds, newParentId);
-      currentElements = moveResult.currentElements;
-      const { movedElements, errors } = moveResult;
-
-      if (movedElements.length === 0) {
-        return {
-          content: [
-            { type: 'text', text: `Error: no elements moved. Errors: ${errors.join(', ')}` },
-          ],
-          isError: true,
-        };
-      }
-
-      await runtimeReplaceAllElements(ctx, username, slug, currentElements);
+      const { movedElements, errors } = await runtimeChangeElements(
+        ctx,
+        username,
+        slug,
+        (current) => {
+          validateMoveParent(current, newParentId);
+          const moved = moveRequestedElements(current, elementIds, newParentId);
+          if (moved.movedElements.length === 0) {
+            throw new TreeError(`no elements moved. Errors: ${moved.errors.join(', ')}`);
+          }
+          return { elements: moved.currentElements, result: moved };
+        }
+      );
 
       await activityService.record(db, {
         projectId: result.project.projectId,
@@ -967,11 +1015,7 @@ To move multiple elements, call this tool multiple times or provide all IDs.`,
         },
       };
     } catch (err) {
-      mcpMutLog.error('Error moving elements', err);
-      return {
-        content: [{ type: 'text', text: `Error moving elements: ${err}` }],
-        isError: true,
-      };
+      return mutationError('moving elements', err);
     }
   },
 });
@@ -995,28 +1039,15 @@ export function parseMoveElementsArgs(
   return { elementIds, newParentId };
 }
 
-export function validateMoveParent(
-  elements: Element[],
-  newParentId: string | null
-): McpToolResult | undefined {
-  if (!newParentId) return undefined;
+/** Throws when `newParentId` can't hold other elements. */
+export function validateMoveParent(elements: Element[], newParentId: string | null): void {
+  if (!newParentId) return;
 
   const parent = elements.find((e) => e.id === newParentId);
-  if (!parent) {
-    return {
-      content: [{ type: 'text', text: `Error: parent "${newParentId}" not found` }],
-      isError: true,
-    };
-  }
-
+  if (!parent) throw new TreeError(`parent "${newParentId}" not found`);
   if (parent.type !== 'FOLDER') {
-    return {
-      content: [{ type: 'text', text: `Error: parent "${newParentId}" is not a folder` }],
-      isError: true,
-    };
+    throw new TreeError(`parent "${newParentId}" is not a folder. ${folderAdvice(parent)}`);
   }
-
-  return undefined;
 }
 
 export function moveRequestedElements(
@@ -1070,6 +1101,12 @@ export function filterMoveRootIds(initialElements: Element[], elementIds: string
 // reorder_element tool
 // ============================================
 
+/** The place that the arguments of reorder_element name, if they name one. */
+function readNewPlace({ afterElementId, position }: Record<string, unknown>): NewPlace | null {
+  if (typeof afterElementId === 'string' && afterElementId) return { afterElementId };
+  return typeof position === 'number' ? { position } : null;
+}
+
 registerTool({
   tool: {
     name: 'reorder_element',
@@ -1093,9 +1130,9 @@ to a new position among its siblings.`,
             'Move after this sibling element ID. The moved element will appear immediately after this sibling (and after its children).',
         },
         position: {
-          type: 'number',
+          type: 'integer',
           description:
-            'Alternative to afterElementId: position among siblings (0 = first, -1 = last). Only used if afterElementId not provided.',
+            'Alternative to afterElementId: the place that the element has among its siblings afterwards (0 = first, -1 = last). Only used if afterElementId not provided.',
         },
       },
       required: ['project', 'elementId'],
@@ -1112,9 +1149,7 @@ to a new position among its siblings.`,
     const { username, slug } = result.project;
 
     const elementId = String(args.elementId);
-    const afterElementId =
-      typeof args.afterElementId === 'string' ? args.afterElementId : undefined;
-    const position = args.position === undefined ? undefined : Number(args.position);
+    const place = readNewPlace(args);
 
     if (!elementId) {
       return {
@@ -1123,60 +1158,26 @@ to a new position among its siblings.`,
       };
     }
 
-    if (afterElementId === undefined && position === undefined) {
-      return {
-        content: [{ type: 'text', text: 'Error: either afterElementId or position is required' }],
-        isError: true,
-      };
+    if (!place) return toErrorResult('Error: either afterElementId or position is required');
+    if ('position' in place && place.position < -1) {
+      return toErrorResult('Error: position must be 0 (first) or more, or -1 (last)');
     }
 
     try {
-      const currentElements = await runtimeGetElements(ctx, username, slug);
-
-      const elementIndex = currentElements.findIndex((e) => e.id === elementId);
-      if (elementIndex === -1) {
-        return {
-          content: [{ type: 'text', text: `Error: element "${elementId}" not found` }],
-          isError: true,
-        };
-      }
-
-      const element = currentElements[elementIndex];
-      const parentId = findParentByPosition(currentElements, elementIndex)?.id ?? null;
-
-      // Determine the sibling to insert after
-      const insertAfterSiblingId = resolveReorderTarget(
-        currentElements,
-        elementId,
-        parentId,
-        afterElementId,
-        position
+      const { element, position, siblingBefore } = await runtimeChangeElements(
+        ctx,
+        username,
+        slug,
+        (current) => {
+          const index = elementIndex(current, elementId);
+          const parentId = findParentByPosition(current, index)?.id ?? null;
+          const { position, siblingBefore } = resolvePlace(current, elementId, parentId, place);
+          return {
+            elements: moveElement(current, elementId, parentId, siblingBefore?.id ?? null),
+            result: { element: current[index], position, siblingBefore },
+          };
+        }
       );
-
-      if (insertAfterSiblingId === undefined && afterElementId) {
-        return {
-          content: [
-            {
-              type: 'text',
-              text: `Error: "${afterElementId}" is not a sibling of "${elementId}"`,
-            },
-          ],
-          isError: true,
-        };
-      }
-
-      // Use moveElement to reposition within the same parent
-      let updatedElements: Element[];
-      try {
-        updatedElements = moveElement(currentElements, elementId, parentId, insertAfterSiblingId);
-      } catch (err) {
-        return {
-          content: [{ type: 'text', text: `Error: ${err}` }],
-          isError: true,
-        };
-      }
-
-      await runtimeReplaceAllElements(ctx, username, slug, updatedElements);
 
       await activityService.record(db, {
         projectId: result.project.projectId,
@@ -1184,33 +1185,26 @@ to a new position among its siblings.`,
         eventType: 'elements_reorganized',
         entityId: elementId,
         entityName: element.name,
-        metadata: {
-          action: 'reorder_element',
-          afterElementId,
-          position,
-        },
+        metadata: { action: 'reorder_element', ...place },
       });
 
+      const where = siblingBefore ? `after "${siblingBefore.name}"` : 'the first one';
       return {
         content: [
           {
             type: 'text',
-            text: afterElementId
-              ? `Reordered element "${element.name}" after "${afterElementId}"`
-              : `Reordered element "${element.name}" to position ${position}`,
+            text: `Reordered element "${element.name}": it is at position ${position} now, ${where}`,
           },
         ],
         structuredContent: {
           success: true,
           elementId,
+          position,
+          afterElementId: siblingBefore?.id ?? null,
         },
       };
     } catch (err) {
-      mcpMutLog.error('Error reordering element', err);
-      return {
-        content: [{ type: 'text', text: `Error reordering element: ${err}` }],
-        isError: true,
-      };
+      return mutationError('reordering element', err);
     }
   },
 });
@@ -1219,6 +1213,28 @@ to a new position among its siblings.`,
 // sort_elements tool
 // ============================================
 
+interface FolderOrder {
+  parentId: string | null;
+  elementIds: string[];
+}
+
+/** The children of each folder in `before` that come in another order in `after`. */
+function changedOrders(before: Element[], after: Element[]): FolderOrder[] {
+  const childrenIn = (elements: Element[]) => {
+    const children = new Map<string | null, string[]>();
+    for (const [index, element] of elements.entries()) {
+      const parentId = findParentByPosition(elements, index)?.id ?? null;
+      const siblings = children.get(parentId) ?? [];
+      children.set(parentId, [...siblings, element.id]);
+    }
+    return children;
+  };
+  const sorted = childrenIn(after);
+  return [...childrenIn(before)]
+    .filter(([parentId, ids]) => ids.some((id, i) => sorted.get(parentId)?.[i] !== id))
+    .map(([parentId, elementIds]) => ({ parentId, elementIds }));
+}
+
 registerTool({
   tool: {
     name: 'sort_elements',
@@ -1226,7 +1242,8 @@ registerTool({
     annotations: IDEMPOTENT_WRITE_TOOL,
     description: `Sort children of a folder alphabetically or by type.
 
-This properly handles positional hierarchy - subtrees move with their parents.`,
+This properly handles positional hierarchy - subtrees move with their parents.
+It replaces the order people have made by hand. The result names the order from before (previousOrder), folder by folder, which reorder_element can put back.`,
     inputSchema: {
       type: 'object',
       properties: {
@@ -1268,18 +1285,13 @@ This properly handles positional hierarchy - subtrees move with their parents.`,
     if ('error' in result) return result.error;
     const { username, slug } = result.project;
 
-    let parentId: string | null = null;
-    if (typeof args.parentId === 'string' && args.parentId !== '') {
-      parentId = args.parentId;
-    }
-    const sortBy = (args.sortBy as string) || 'name';
-    const descending = Boolean(args.descending);
+    const parentId = (args.parentId as string | undefined) || null;
+    const sortBy = (args.sortBy as string | undefined) ?? 'name';
+    const descending = args.descending === true;
     const foldersFirst = args.foldersFirst !== false; // Default true
-    const recursive = Boolean(args.recursive);
+    const recursive = args.recursive === true;
 
     try {
-      const currentElements = await runtimeGetElements(ctx, username, slug);
-
       // Type order for sorting
       const typeOrder: Record<string, number> = {
         FOLDER: 0,
@@ -1315,11 +1327,29 @@ This properly handles positional hierarchy - subtrees move with their parents.`,
         return descending ? -result : result;
       };
 
-      const updatedElements = sortChildren(currentElements, parentId, compareFn, recursive);
-
-      await runtimeReplaceAllElements(ctx, username, slug, updatedElements);
+      const { parentName, previousOrder } = await runtimeChangeElements(
+        ctx,
+        username,
+        slug,
+        (current) => {
+          validateMoveParent(current, parentId);
+          const elements = sortChildren(current, parentId, compareFn, recursive);
+          return {
+            elements,
+            result: {
+              parentName: current.find((e) => e.id === parentId)?.name,
+              previousOrder: changedOrders(current, elements),
+            },
+          };
+        }
+      );
 
       const sortDescription = `${sortBy}${descending ? ' (descending)' : ''}${foldersFirst ? ', folders first' : ''}`;
+      const sorted = parentName === undefined ? 'the root level' : `"${parentName}"`;
+      const undo =
+        previousOrder.length > 0
+          ? ` The order before was ${JSON.stringify(previousOrder)}.`
+          : ' It was in that order already.';
 
       await activityService.record(db, {
         projectId: result.project.projectId,
@@ -1340,23 +1370,21 @@ This properly handles positional hierarchy - subtrees move with their parents.`,
         content: [
           {
             type: 'text',
-            text: `Sorted elements by ${sortDescription}${recursive ? ' (recursive)' : ''}`,
+            text: `Sorted ${sorted} by ${sortDescription}${recursive ? ' (recursive)' : ''}.${undo}`,
           },
         ],
         structuredContent: {
           success: true,
+          parentId,
           sortBy,
           descending,
           foldersFirst,
           recursive,
+          previousOrder,
         },
       };
     } catch (err) {
-      mcpMutLog.error('Error sorting elements', err);
-      return {
-        content: [{ type: 'text', text: `Error sorting elements: ${err}` }],
-        isError: true,
-      };
+      return mutationError('sorting elements', err);
     }
   },
 });
@@ -1509,8 +1537,11 @@ registerTool({
           type: 'object',
           description:
             'Key-value pairs of fields to update, keyed by template field key (e.g. "age", "occupation"). ' +
+            'A key the template does not have, or a value of another type than the field (number, list, one of the options of a select), changes nothing and is reported; a list replaces the whole list. ' +
+            'A dotted key is one field of a group ("personality.traits"); the group itself only takes an object with some of its fields, and keeps the others. ' +
             'A bare "description" or "image" writes the identity field unless the element\'s template defines a field with that key. ' +
             '"identity.description" / "identity.image" always write the identity field; "worldbuilding.<key>" always writes the template field. ' +
+            'The image is the address of a picture, such as a media:// URL from list_project_media. ' +
             'Relationship fields take an element id or an array of element ids.',
           additionalProperties: true,
         },
@@ -1546,11 +1577,26 @@ registerTool({
     }
 
     try {
+      const elements = await runtimeGetElements(ctx, username, slug);
+      const { type } = elements[elementIndex(elements, elementId)];
+      if (type !== 'WORLDBUILDING') {
+        return toErrorResult(
+          `Error: nothing was changed. Element "${elementId}" is type "${type}", and only WORLDBUILDING elements have fields.`
+        );
+      }
+
       const schema = await readElementSchema(ctx, username, slug, elementId);
       const routed = routeWorldbuildingFields(fields, schemaFieldKeys(schema));
       const identityUpdates = routed.identity;
-      const { relationship: relationshipValues, rest: worldbuildingUpdates } =
-        splitRelationshipUpdates(routed.worldbuilding, relationshipFieldsOfSchema(schema));
+      const { relationship: relationshipValues, rest } = splitRelationshipUpdates(
+        routed.worldbuilding,
+        relationshipFieldsOfSchema(schema)
+      );
+      const { values: worldbuildingUpdates, problems } = readTemplateFields(rest, schema);
+      problems.push(...identityProblems(identityUpdates));
+      if (problems.length > 0) {
+        return toErrorResult(`Error: nothing was changed. ${problems.join(' ')}`);
+      }
 
       // Check every relationship field before writing anything
       let relationshipTargets: RelationshipFieldTarget[] = [];
@@ -1576,21 +1622,12 @@ registerTool({
         relationshipTargets = checked.targets;
       }
 
-      // Apply updates using runtime-aware function
-      if (Object.keys(identityUpdates).length > 0) {
-        await updateWorldbuilding(ctx, username, slug, elementId, identityUpdates, 'identity');
-      }
-
-      // Apply worldbuilding map updates, stamping lastModified (as the
+      // Both maps at once, or neither. lastModified is stamped (as the
       // frontend's save does) even when only identity fields changed
-      await updateWorldbuilding(
-        ctx,
-        username,
-        slug,
-        elementId,
-        { ...worldbuildingUpdates, lastModified: new Date().toISOString() },
-        'worldbuilding'
-      );
+      await updateElementMaps(ctx, username, slug, elementId, {
+        identity: identityUpdates,
+        worldbuilding: { ...worldbuildingUpdates, lastModified: new Date().toISOString() },
+      });
 
       const relationshipChanges =
         relationshipTargets.length > 0
@@ -1644,11 +1681,7 @@ registerTool({
         },
       };
     } catch (err) {
-      mcpMutLog.error('Error updating worldbuilding', err);
-      return {
-        content: [{ type: 'text', text: `Error updating worldbuilding: ${err}` }],
-        isError: true,
-      };
+      return mutationError('updating worldbuilding', err);
     }
   },
 });
@@ -1854,13 +1887,48 @@ The content replaces the entire document. To change one part of a long document,
 // create_relationship tool
 // ============================================
 
+/**
+ * Why `type` can't link `source` to `target`; null when it can. The app's Add
+ * relationship window keeps to the same rules: a worldbuilding element counts
+ * by its template, any other by its type.
+ */
+function relationshipProblem(
+  type: RelationshipType,
+  source: Element,
+  target: Element,
+  relationships: readonly Relationship[]
+): string | null {
+  if (source.id === target.id) return 'an element cannot be related to itself';
+  const kindOf = (element: Element) =>
+    (element.type === 'WORLDBUILDING' && element.schemaId) || element.type;
+  const ends = [
+    { verb: 'start from', element: source, allowed: type.sourceEndpoint?.allowedSchemas ?? [] },
+    { verb: 'point to', element: target, allowed: type.targetEndpoint?.allowedSchemas ?? [] },
+  ];
+  const wrong = ends.find(
+    ({ element, allowed }) => allowed.length > 0 && !allowed.includes(kindOf(element))
+  );
+  if (wrong) {
+    return `"${type.name}" relationships can only ${wrong.verb}: ${wrong.allowed.join(', ')}. "${wrong.element.id}" is ${kindOf(wrong.element)}`;
+  }
+
+  const max = type.targetEndpoint?.maxCount ?? 0;
+  const incoming = relationships.filter(
+    (r) => r.targetElementId === target.id && r.relationshipTypeId === type.id
+  );
+  return max > 0 && incoming.length >= max
+    ? `"${target.id}" already has the most "${type.name}" relationships allowed (${max})`
+    : null;
+}
+
 registerTool({
   tool: {
     name: 'create_relationship',
     title: 'Create Relationship',
     annotations: WRITE_TOOL,
     description:
-      'Create a relationship between two elements (e.g., character knows another character)',
+      'Link two elements with one of the relationship types of the project: source, type, target (e.g., "Mara" is "Parent of" "Elara"). ' +
+      'get_relationships_graph lists the types. The app shows no other ones, so a type or an element that the project does not have is refused.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1875,7 +1943,8 @@ registerTool({
         },
         type: {
           type: 'string',
-          description: 'Relationship type (e.g., "knows", "parent-of", "located-in", "owns")',
+          description:
+            'Relationship type: its ID (e.g., "parent", "friend", "located-in") or its name, as get_relationships_graph lists them',
         },
         details: {
           type: 'string',
@@ -1897,10 +1966,10 @@ registerTool({
 
     const sourceId = String(args.sourceId);
     const targetId = String(args.targetId);
-    const type = String(args.type);
+    const typeRef = String(args.type);
     const details = typeof args.details === 'string' ? args.details : undefined;
 
-    if (!sourceId || !targetId || !type) {
+    if (!sourceId || !targetId || !typeRef) {
       return {
         content: [{ type: 'text', text: 'Error: sourceId, targetId, and type are required' }],
         isError: true,
@@ -1908,13 +1977,44 @@ registerTool({
     }
 
     try {
+      const [elements, types, relationships] = await Promise.all([
+        runtimeGetElements(ctx, username, slug),
+        runtimeGetRelationshipTypes(ctx, username, slug),
+        runtimeGetRelationships(ctx, username, slug),
+      ]);
+      const type = resolveRow(types, typeRef, 'relationship type', 'get_relationships_graph');
+      const existing = relationships.find(
+        (r) =>
+          r.sourceElementId === sourceId &&
+          r.targetElementId === targetId &&
+          r.relationshipTypeId === type.id
+      );
+      if (existing) {
+        return {
+          content: [
+            {
+              type: 'text',
+              text: `There is a "${type.name}" relationship from ${sourceId} to ${targetId} already (${existing.id}); nothing was changed`,
+            },
+          ],
+          structuredContent: { success: true, relationship: existing, alreadyExisted: true },
+        };
+      }
+      const problem = relationshipProblem(
+        type,
+        elements[elementIndex(elements, sourceId)],
+        elements[elementIndex(elements, targetId)],
+        relationships
+      );
+      if (problem) return toErrorResult(`Error: ${problem}`);
+
       const now = new Date().toISOString();
       // Use the correct property names that match the frontend ElementRelationship interface
       const newRelationship: Relationship = {
         id: nanoid(),
         sourceElementId: sourceId,
         targetElementId: targetId,
-        relationshipTypeId: type,
+        relationshipTypeId: type.id,
         note: details,
         createdAt: now,
         updatedAt: now,
@@ -1931,7 +2031,7 @@ registerTool({
         metadata: {
           sourceElementId: sourceId,
           targetElementId: targetId,
-          relationshipType: type,
+          relationshipType: type.id,
           note: details ?? null,
         },
       });
@@ -1940,7 +2040,7 @@ registerTool({
         content: [
           {
             type: 'text',
-            text: `Created "${type}" relationship from ${sourceId} to ${targetId}`,
+            text: `Created "${type.name}" relationship from ${sourceId} to ${targetId} with ID ${newRelationship.id}`,
           },
         ],
         structuredContent: {
@@ -1949,11 +2049,7 @@ registerTool({
         },
       };
     } catch (err) {
-      mcpMutLog.error('Error creating relationship', err);
-      return {
-        content: [{ type: 'text', text: `Error creating relationship: ${err}` }],
-        isError: true,
-      };
+      return mutationError('creating relationship', err);
     }
   },
 });
@@ -2190,7 +2286,8 @@ registerTool({
       const userId = ctx.type === 'oauth' ? ctx.userId : 'mcp-api-key';
 
       const snapshot = await documentSnapshotService.create(db, {
-        documentId: elementId,
+        // Under the id that the editor uses for a chapter's own snapshots
+        documentId: element.type === 'ITEM' ? `${username}:${slug}:${elementId}` : elementId,
         projectId,
         userId,
         name,
@@ -2300,12 +2397,15 @@ async function extractSnapshotContentOnWorkers(
   | { xmlContent: string; wordCount: number; worldbuildingData: Record<string, unknown> | null }
   | { error: string }
 > {
-  // Fast-fail for ITEM type immediately
   if (elementType === 'ITEM') {
-    return {
-      error:
-        'Cannot create snapshot on Cloudflare Workers: content extraction is not supported in this environment.',
-    };
+    // A failed read throws, so what comes back is what the chapter holds.
+    const { xmlContent, wordCount } = await runtimeGetDocumentContent(
+      ctx,
+      username,
+      slug,
+      elementId
+    );
+    return { xmlContent, wordCount, worldbuildingData: null };
   }
 
   const worldbuildingData = await readWorldbuildingDataFromWorkers(

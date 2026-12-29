@@ -89,6 +89,15 @@ LevelDB per project for Yjs documents (Durable Objects on Workers). The root
   `edit_canvas`) say "potentially destructive" in their description instead,
   so agents take care without the client taking away the user's approval
   choice. `backend/test/mcp-tool-annotations.test.ts` enforces the hints.
+- **MCP tool arguments**: `readToolArguments` (`mcp/tool-arguments.ts`) checks
+  every call against the tool's `inputSchema` before `execute` runs, because
+  clients send values as text (`'false'`, `'["a"]'`) and assistants get names
+  wrong. It reads text as the declared type, takes `null` for an argument that
+  was left out, and refuses unknown names and all other values. So a schema has
+  to name every argument, form and option its tool takes. Where `null` means
+  more than "left out", set `nullable: true` rather than a list of types, which
+  not every client can read. An argument whose absence would change a lot
+  (`newParentId`, the `content` of a section) is required.
 - **MCP upload URLs** (`routes/mcp-upload.routes.ts`) authenticate by the token
   in the path, since the caller is an agent's HTTP tool. Anything added there
   must re-check what the token was issued against. A URL works once because
@@ -364,6 +373,31 @@ Docs: `docs/site/docs/developer/mcp-oauth.md`.
   it when someone edits in the app at the same moment
   (`frontend/src/app/services/sync/AGENTS.md`, "Lists in the elements
   document").
+- **MCP tree tools** (`mcp/tools/mutation.tools.ts`) change the project tree
+  with `changeElements` (`yjs-runtime.ts`), whose callback gets the elements as
+  they are now and can't wait for anything. Never write back a list that was
+  read before an `await`: an agent sends several calls at once and people go on
+  working in the app, and their changes since the read would be undone. When
+  the callback throws, nothing is written; `TreeError` is a reason meant for
+  the agent. Only folders hold other elements (`validateMoveParent`), and an
+  element with contents keeps its type (`typeChangeError`): publishing, search
+  and backups pass over what is put anywhere else. Such a refusal says what to
+  do instead, or the agent finds a way that hides the text. Tests:
+  `mcp-tree-changes.test.ts`.
+- **MCP worldbuilding tools** (`create_element`, `update_worldbuilding`,
+  `create_relationship`) store only what the app shows. A template, a field or
+  a relationship type has to exist in the project: `resolveRow`
+  (`library-store.ts`) finds a row by id or name, and its error lists what
+  there is. A field's value has to be of the kind that `fieldArgument`
+  (`worldbuilding-fields.ts`) gives for its type; a new field type needs its
+  kind there, or the tool takes any value for it. Without these checks an agent
+  hears that all is done while the writer sees nothing. Tests:
+  `mcp-update-worldbuilding.test.ts`, `mcp-create-relationship.test.ts`.
+- **MCP search filters** go through `resolveFilter` (`library-store.ts`), which
+  takes ids and names in any case and refuses a value that names nothing, with
+  the list of what there is. "Found 0" for a misspelt filter reads as "Elara
+  doesn't exist", and the agent writes her a second time. Tests:
+  `mcp-search-filters.test.ts`.
 - **MCP tag tools** (`mcp/tools/tag.tools.ts`) write the elements doc's
   `customTags` and `elementTags` arrays, the ones the app's `TagService`
   reads. Never store tags in element metadata: the app doesn't read it.
@@ -379,10 +413,13 @@ Docs: `docs/site/docs/developer/mcp-oauth.md`.
   first-row-per-id reading and cleanup as the tags. Validation, templates and
   the roll engine come from `@inkweld/project-library`, which the app uses
   too; never copy that logic here, or MCP and the app drift apart.
-- **MCP structured results**: some MCP clients show an agent only a tool's
-  `structuredContent`, not its text. Anything an agent needs (a
-  `note` such as a roll's shortfall, `warnings`, how to start on an empty
-  list) goes in the structured payload too, never only in the text.
+- **Both halves of an MCP answer**: some MCP clients show an agent only a
+  tool's `structuredContent`, others only its text. Anything an agent needs
+  (what was found, the ID of what was made, a `note` such as a roll's
+  shortfall, `warnings`, how to start on an empty list) goes in both. Answer
+  with `jsonResult` of `mcp/tools/library-store.ts`, which writes the payload
+  into both; `test/mcp-answer-halves.test.ts` compares the halves of every tool
+  that reads, so a new one needs a call there.
 
 ## Sync socket input
 
