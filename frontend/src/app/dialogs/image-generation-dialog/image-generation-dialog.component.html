@@ -26,11 +26,10 @@
         [attr.aria-label]="'loading' | transloco"></mat-spinner>
       <p>{{ 'media.imageGeneration.loadingConfig' | transloco }}</p>
     </div>
-  } @else if (!status()) {
-    <div class="disabled-notice" data-testid="image-gen-status-failed">
-      <mat-icon>warning</mat-icon>
-      <p>{{ 'media.imageGeneration.configLoadFailed' | transloco }}</p>
-    </div>
+  } @else if (isLoadFailed()) {
+    <app-retry-notice
+      [message]="'media.imageGeneration.configLoadFailed' | transloco"
+      (retry)="loadConfiguration()" />
   } @else if (isLoadingProfiles()) {
     <div class="loading-container">
       <mat-spinner
@@ -64,6 +63,8 @@
             <app-worldbuilding-element-selector
               [maxElements]="4"
               [preSelectedIds]="data.selectedElementIds || []"
+              [withoutReferenceIds]="withoutReferenceIds"
+              [canUseReferences]="canUseReferences()"
               (selectionChange)="onWorldbuildingSelectionChange($event)" />
           </div>
 
@@ -95,7 +96,8 @@
                     <mat-icon>{{ getElementIcon(el.schemaId ?? '') }}</mat-icon>
                     {{ el.name }}
                     @if (
-                      el.includeReference &&
+                      usesReferences() &&
+                        el.includeReference &&
                         el.imageUrl &&
                         referencePreviews()[el.imageUrl];
                       as preview
@@ -197,7 +199,10 @@
           @if (profiles().length > 1) {
             <div class="form-section">
               <h3>{{ 'media.imageGeneration.modelProfile' | transloco }}</h3>
-              <mat-form-field appearance="outline" class="full-width">
+              <mat-form-field
+                appearance="outline"
+                class="full-width"
+                subscriptSizing="dynamic">
                 <mat-label>{{
                   'media.imageGeneration.modelProfileLabel' | transloco
                 }}</mat-label>
@@ -220,14 +225,13 @@
                     </mat-option>
                   }
                 </mat-select>
-                <mat-hint>
-                  @if (selectedProfile()) {
-                    @if (selectedProfile()!.supportsImageInput) {
-                      <mat-icon class="hint-icon">image</mat-icon>
-                      {{
-                        'media.imageGeneration.supportsImageInput' | transloco
-                      }}
-                    }
+                <mat-hint data-testid="image-gen-profile-hint">
+                  @if (usesReferences()) {
+                    <mat-icon class="hint-icon">image</mat-icon>
+                    {{ 'media.imageGeneration.supportsImageInput' | transloco }}
+                  } @else if (leavesReferencesOut()) {
+                    <mat-icon class="hint-icon">image_not_supported</mat-icon>
+                    {{ 'media.imageGeneration.referencesLeftOut' | transloco }}
                   }
                 </mat-hint>
               </mat-form-field>
@@ -236,24 +240,31 @@
             <!-- Show selected profile info when only one exists -->
             <div class="single-profile-info">
               <span class="profile-name">{{ selectedProfile()!.name }}</span>
-              @if (selectedProfile()!.supportsImageInput) {
-                <mat-icon class="hint-icon">image</mat-icon>
+              @if (usesReferences()) {
+                <span class="profile-hint">
+                  <mat-icon class="hint-icon">image</mat-icon>
+                  {{ 'media.imageGeneration.supportsImageInput' | transloco }}
+                </span>
               }
             </div>
           }
 
           <!-- Prompt -->
           <div class="form-section">
-            <mat-form-field appearance="outline" class="full-width">
+            <mat-form-field
+              appearance="outline"
+              class="full-width"
+              subscriptSizing="dynamic">
               <mat-label>{{
                 'media.imageGeneration.promptLabel' | transloco
               }}</mat-label>
               <textarea
                 matInput
                 [value]="prompt()"
-                (input)="prompt.set($any($event.target).value)"
+                (input)="setPrompt($any($event.target).value)"
                 rows="6"
                 [readonly]="isImprovingPrompt()"
+                [attr.maxlength]="maxPromptLength"
                 data-testid="image-gen-prompt-input"
                 [placeholder]="
                   'media.imageGeneration.promptPlaceholder' | transloco
@@ -265,7 +276,15 @@
               <mat-hint>{{
                 'media.imageGeneration.promptHint' | transloco
               }}</mat-hint>
+              <mat-hint align="end"
+                >{{ prompt().length }}/{{ maxPromptLength }}</mat-hint
+              >
             </mat-form-field>
+            @if (isAboutFormerChoice()) {
+              <output class="prompt-kept" data-testid="image-gen-prompt-kept">{{
+                'media.imageGeneration.promptKept' | transloco
+              }}</output>
+            }
             <div class="prompt-tools">
               <button
                 mat-button
@@ -292,15 +311,24 @@
                     ) | transloco
                   }}
                 </button>
-                @if (canUndoImprovement()) {
-                  <button
-                    mat-button
-                    (click)="undoImprovement()"
-                    data-testid="image-gen-undo-improve-button">
-                    <mat-icon>undo</mat-icon>
-                    {{ 'media.imageGeneration.undoImprovement' | transloco }}
-                  </button>
-                }
+              }
+              @if (canUndo()) {
+                <button
+                  mat-button
+                  (click)="undo()"
+                  data-testid="image-gen-undo-button">
+                  <mat-icon>undo</mat-icon>
+                  {{ 'media.imageGeneration.undo' | transloco }}
+                </button>
+              }
+              @if (offersFillIn()) {
+                <button
+                  mat-button
+                  (click)="fillInPrompt()"
+                  data-testid="image-gen-fill-in-button">
+                  <mat-icon>refresh</mat-icon>
+                  {{ 'media.imageGeneration.fillIn' | transloco }}
+                </button>
               }
             </div>
             @if (needsTextSetup()) {
@@ -464,22 +492,6 @@
                   }}</mat-option>
                 </mat-select>
               </mat-form-field>
-
-              <mat-form-field appearance="outline">
-                <mat-label>{{
-                  'media.imageGeneration.styleLabel' | transloco
-                }}</mat-label>
-                <mat-select
-                  [value]="style()"
-                  (selectionChange)="style.set($event.value)">
-                  <mat-option value="vivid">{{
-                    'media.imageGeneration.vivid' | transloco
-                  }}</mat-option>
-                  <mat-option value="natural">{{
-                    'media.imageGeneration.natural' | transloco
-                  }}</mat-option>
-                </mat-select>
-              </mat-form-field>
             </div>
           }
 
@@ -634,10 +646,29 @@
           ) {
             <div class="results-section">
               <h3>{{ 'media.imageGeneration.generatedImages' | transloco }}</h3>
-              <p class="auto-saved-notice">
-                <mat-icon>check_circle</mat-icon>
-                {{ 'media.imageGeneration.autoSaved' | transloco }}
-              </p>
+              @if (isUnsaved()) {
+                <p
+                  class="auto-saved-notice not-saved"
+                  role="alert"
+                  data-testid="image-gen-not-saved">
+                  <mat-icon>error</mat-icon>
+                  {{ 'media.imageGeneration.notSaved' | transloco }}
+                </p>
+              } @else {
+                <p class="auto-saved-notice">
+                  <mat-icon>check_circle</mat-icon>
+                  {{ 'media.imageGeneration.autoSaved' | transloco }}
+                </p>
+              }
+
+              @if (missing(); as missing) {
+                <p
+                  class="auto-saved-notice not-saved"
+                  data-testid="image-gen-fewer">
+                  <mat-icon>info</mat-icon>
+                  {{ 'media.imageGeneration.fewerImages' | transloco: missing }}
+                </p>
+              }
 
               <div class="results-layout">
                 <!-- Large selected image preview on the left -->
@@ -710,7 +741,7 @@
       <button
         mat-raised-button
         color="primary"
-        (click)="generate()"
+        (click)="onGenerateClick($event)"
         [disabled]="!prompt().trim() || isImprovingPrompt()"
         data-testid="image-gen-generate-button">
         <mat-icon>auto_awesome</mat-icon>
@@ -736,15 +767,16 @@
         {{ 'close' | transloco }}
       }
     </button>
-    @if (currentJob()?.status === 'completed' && currentJob()?.images?.length) {
-      <button
-        mat-raised-button
-        color="primary"
-        (click)="saveAndClose()"
-        data-testid="image-gen-use-image-button">
-        <mat-icon>check</mat-icon>
-        {{ 'media.imageGeneration.useSelectedImage' | transloco }}
-      </button>
-    }
+    <!-- There before the image is, so that the second click of a double click
+         on Generate doesn't land on the button that closes the dialog -->
+    <button
+      mat-raised-button
+      color="primary"
+      (click)="saveAndClose()"
+      [disabled]="!hasImages()"
+      data-testid="image-gen-use-image-button">
+      <mat-icon>check</mat-icon>
+      {{ 'media.imageGeneration.useSelectedImage' | transloco }}
+    </button>
   }
 </mat-dialog-actions>

@@ -1,3 +1,8 @@
+import { inject } from '@angular/core';
+import {
+  type GenerationJob,
+  ImageGenerationService,
+} from '@services/ai/image-generation.service';
 import { type Meta, type StoryObj } from '@storybook/angular-vite';
 import { expect, userEvent } from 'storybook/test';
 
@@ -33,6 +38,65 @@ export const Library: Story = {
   play: async ({ canvas }) => {
     await canvas.findByTestId('media-grid');
   },
+};
+
+const job = (
+  id: string,
+  status: GenerationJob['status'],
+  prompt: string,
+  changes: Partial<GenerationJob> = {}
+): GenerationJob => ({
+  id,
+  projectKey: `${STORY_USER.username}/${STORY_PROJECT_SLUG}`,
+  request: { prompt, profileId: 'painterly' },
+  status,
+  message: '',
+  images: [],
+  createdAt: new Date(),
+  savedMediaIds: [],
+  providerType: 'falai',
+  ...changes,
+});
+
+/** Images are being made, one couldn't be, and there was no room for another. */
+export const GeneratedImages: Story = {
+  decorators: [
+    storyApp({
+      project: 'worldbuilding-demo',
+      setup: () =>
+        inject(ImageGenerationService).jobs.set([
+          job(
+            'running',
+            'generating',
+            'Thornwood Forest at dusk, lanterns between the trees'
+          ),
+          job(
+            'failed',
+            'failed',
+            'Elara Nightwhisper on the walls of Silverhollow, her cloak in the wind',
+            { error: 'Rate limit reached. Try again in a minute.' }
+          ),
+          job(
+            'unsaved',
+            'completed',
+            'The council of Silverhollow around a map',
+            { images: [{ index: 0, b64Json: 'YQ==' }], savedMediaIds: [null] }
+          ),
+        ]),
+    }),
+  ],
+  play: async ({ canvas }) => {
+    await expect(await canvas.findAllByTestId('generation-job')).toHaveLength(
+      3
+    );
+    await expect(canvas.getAllByTestId('generation-job-again')).toHaveLength(2);
+  },
+};
+
+/** The same on a phone. */
+export const GeneratedImagesPhone: Story = {
+  ...GeneratedImages,
+  globals: { viewport: { value: 'mobile2', isRotated: false } },
 };
 
 /** The library on a phone. */

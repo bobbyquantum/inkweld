@@ -36,7 +36,6 @@ describe('IdentityPanelComponent', () => {
       getIdentityData: vi.fn().mockResolvedValue({}),
       saveIdentityData: vi.fn().mockResolvedValue(undefined),
       observeIdentityChanges: vi.fn().mockResolvedValue(() => {}),
-      getWorldbuildingData: vi.fn().mockResolvedValue(null),
     } as unknown as MockedObject<WorldbuildingService>;
 
     localStorageService = {
@@ -323,8 +322,6 @@ describe('IdentityPanelComponent', () => {
         username: 'testuser',
         slug: 'test-project',
         currentImage: undefined,
-        description: '',
-        worldbuildingFields: undefined,
         elementId: 'test-element-id',
       });
     });

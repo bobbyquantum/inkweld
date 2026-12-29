@@ -24,7 +24,7 @@ import { expect, type Page } from '@playwright/test';
 
 import { OUT_OF_CREDIT, TAKE_YOUR_TIME } from '../common/mock-llm-server';
 import { TEST_PASSWORDS } from '../common/test-credentials';
-import { test } from './fixtures';
+import { openUserSettings, test } from './fixtures';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -144,6 +144,18 @@ test.describe('AI Auto-Review — Online Mode', () => {
         timeout: 60_000,
       });
       await expect(page.getByTestId('auto-review-run-again-btn')).toBeVisible();
+    });
+
+    await test.step('"No AI" takes it away, also from another tab', async () => {
+      const other = await page.context().newPage();
+      await other.goto('/');
+      await openUserSettings(other);
+      await other.getByRole('tab', { name: 'General settings' }).click();
+      await other.getByTestId('ai-preference-none').click();
+
+      await expect(panel).not.toBeVisible();
+      await expect(toolbarButton).not.toBeVisible();
+      await other.close();
     });
   });
 

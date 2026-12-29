@@ -9,6 +9,8 @@ import {
 } from '@angular/core';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { MatDialog } from '@angular/material/dialog';
+import { type MatSelect } from '@angular/material/select';
+import { By } from '@angular/platform-browser';
 import { BASE_PATH } from '@inkweld/variables';
 import { SystemConfigService } from '@services/core/system-config.service';
 import { of } from 'rxjs';
@@ -1237,21 +1239,31 @@ describe('AdminSettingsComponent', () => {
       );
     });
 
-    it('keeps the previous mode when the save fails', async () => {
+    it('goes back to the previous mode when the save fails', async () => {
       const consoleErrorSpy = vi
         .spyOn(console, 'error')
         .mockImplementation(() => {});
       fixture.detectChanges();
       flushAllConfigRequests(httpMock);
       await flushMicrotasks();
+      await fixture.whenStable();
+      const select = fixture.debugElement.query(
+        By.css('[data-testid="csp-mode-select"]')
+      ).componentInstance as MatSelect;
+      select.open();
+      await fixture.whenStable();
 
-      const savePromise = component.saveCspMode('report-only');
+      select.options
+        .find(({ value }) => value === 'off')!
+        ._selectViaInteraction();
+      expect(select.value).toBe('off');
       httpMock
         .expectOne('/api/v1/admin/config/CONTENT_SECURITY_POLICY_MODE')
         .error(new ProgressEvent('error'), { status: 500 });
+      await fixture.whenStable();
 
-      await savePromise;
       expect(component.cspMode()).toBe('enforce');
+      expect(select.value).toBe('enforce');
       consoleErrorSpy.mockRestore();
     });
   });

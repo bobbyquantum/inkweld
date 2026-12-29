@@ -29,7 +29,7 @@ const audit = (
   profileName: 'Book covers',
   prompt,
   referenceImageUrls: null,
-  outputImageUrls: ['data:image/gif;base64,R0lGODlhAQABAAAAACw='],
+  outputImageUrls: ['https://v3.fal.media/files/b/cover.png'],
   creditCost: 4,
   status: ImageGenerationAuditStatus.Success,
   message: null,
@@ -45,6 +45,8 @@ const AUDITS: ImageGenerationAudit[] = [
   ),
   audit('audit-2', 'iris', 'A victorian glasshouse at night, one lit window', {
     profileName: 'Quick sketches',
+    // This service sends the picture itself, and the record only notes it
+    outputImageUrls: ['data:image/png;base64,[generated-image]'],
     creditCost: 1,
     createdAt: '2026-05-13T21:40:00Z',
   }),
@@ -105,8 +107,19 @@ const meta: Meta<AdminImageAuditsComponent> = {
 export default meta;
 type Story = StoryObj<AdminImageAuditsComponent>;
 
-/** Requests from several members, one refused and one from a deleted account. */
-export const Default: Story = { decorators: [adminApp()] };
+/**
+ * Requests from several members, one refused and one from a deleted account.
+ * The picture can be opened where the service gave a link to it.
+ */
+export const Default: Story = {
+  decorators: [adminApp()],
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(await canvas.findAllByTestId('audit-view-image')).toHaveLength(
+      2
+    );
+  },
+};
 
 /** The wide table on a phone. */
 export const Phone: Story = {

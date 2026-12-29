@@ -5,7 +5,7 @@ import {
   documentDbName,
   waitForIndexedDBPersisted,
 } from '../common/test-helpers';
-import { expect, getApiBaseUrl, test } from './fixtures';
+import { controlServer, expect, getApiBaseUrl, test } from './fixtures';
 
 /**
  * Starting the app while the server is unreachable used to leave a project
@@ -18,33 +18,6 @@ import { expect, getApiBaseUrl, test } from './fixtures';
  * the API: Docker serves the app itself from the same origin. The browser is
  * then taken offline and back online to fire the real events.
  */
-
-/** Makes the API server unreachable for one page while `down` is true. */
-async function controlServer(page: Page) {
-  const apiRoutes = `${getApiBaseUrl()}/api/**`;
-  let down = false;
-  const abortApi = (route: { abort: (code: string) => Promise<void> }) =>
-    route.abort('connectionfailed');
-
-  await page.routeWebSocket(/\/api\/v1\/ws\/yjs/, ws => {
-    if (down) {
-      void ws.close();
-    } else {
-      ws.connectToServer();
-    }
-  });
-
-  return {
-    async takeDown(): Promise<void> {
-      down = true;
-      await page.route(apiRoutes, abortApi);
-    },
-    async bringUp(): Promise<void> {
-      down = false;
-      await page.unroute(apiRoutes, abortApi);
-    },
-  };
-}
 
 /** The sidebar strap: shown only while the project is not synced. */
 function offlineStrap(page: Page) {
@@ -204,6 +177,67 @@ test.describe('Reconnect after an offline start', () => {
           timeout: 45_000,
         })
         .toContain('Written offline.');
+    });
+  });
+
+  test('opens what is on this device while the server gives no answer', async ({
+    authenticatedPage: page,
+  }) => {
+    const server = await controlServer(page);
+    const slug = `silent-server-${Date.now()}`;
+    await createProjectAndOpenReadme(page, slug);
+    /** Opens a character from the README; it has to be there within `ms`. */
+    const openCharacter = async (name: string, ms?: number) => {
+      await page.getByTestId(`element-${name}`).click();
+      const basics = page.getByTestId('nav-basic');
+      await expect(basics).toBeVisible({ timeout: ms });
+      await basics.click();
+      await expect(page.getByTestId('field-input-fullName')).toHaveValue(name);
+      await page.getByTestId('element-README').click();
+      await expect(basics).toBeHidden();
+    };
+    for (const name of ['Mira', 'Tom']) {
+      await page.getByTestId('create-new-element').click();
+      await page.getByTestId('element-type-character-v1').click();
+      await page.getByTestId('element-name-input').fill(name);
+      await page.getByTestId('create-element-button').click();
+      await openCharacter(name);
+    }
+    const prose = page.getByTestId('document-editor').locator('.ProseMirror');
+    await prose.click();
+    await page.keyboard.press('End');
+    await page.keyboard.insertText(' Written at home.');
+    await waitForIndexedDBPersisted(
+      page,
+      await documentDbName(
+        page,
+        `${page.testCredentials.username}:${slug}:readme-001`
+      ),
+      ['Written at home.']
+    );
+    const readme = page.url();
+    await page.goto('/');
+    await expect(page.getByTestId('project-card').first()).toBeVisible();
+
+    await server.fallSilent();
+
+    await test.step('the bookshelf', async () => {
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await expect(page.getByTestId('project-card').first()).toBeVisible({
+        timeout: 15_000,
+      });
+    });
+
+    await test.step('a text', async () => {
+      await page.goto(readme, { waitUntil: 'domcontentloaded' });
+      await expect(prose).toContainText('Written at home.', {
+        timeout: 20_000,
+      });
+    });
+
+    await test.step('characters, and only the first takes a moment', async () => {
+      await openCharacter('Mira', 10_000);
+      await openCharacter('Tom', 2500);
     });
   });
 });

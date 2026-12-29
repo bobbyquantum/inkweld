@@ -67,7 +67,9 @@
             [value]="selectedFalaiCategory()"
             (selectionChange)="onFalaiCategoryChange($event.value)">
             @for (cat of falaiCategories; track cat.value) {
-              <mat-option [value]="cat.value">{{ cat.label }}</mat-option>
+              <mat-option [value]="cat.value">{{
+                cat.label | transloco
+              }}</mat-option>
             }
           </mat-select>
           <mat-hint>{{
@@ -79,8 +81,8 @@
 
     <!-- Model Selection Row -->
     <div class="row">
-      @if (isOpenAiProvider() || canBrowseModels()) {
-        <!-- Suggestions to choose from; any model ID can be typed -->
+      @if (canBrowseModels()) {
+        <!-- The provider's own list, or an ID that isn't in it -->
         <mat-form-field appearance="outline" class="model-field full-width">
           <mat-label>{{
             'admin.imageProfile.modelLabel' | transloco
@@ -113,53 +115,44 @@
               </mat-option>
             } @else {
               @for (model of filteredModels(); track model.id) {
-                <mat-option [value]="model">
+                <mat-option [value]="model.id">
                   <div class="model-option">
                     <span class="model-name">{{ model.name }}</span>
-                    <span class="model-id">{{ model.id }}</span>
+                    @if (model.id !== model.name) {
+                      <span class="model-id">{{ model.id }}</span>
+                    }
+                    @if (model.description) {
+                      <span class="model-desc">{{ model.description }}</span>
+                    }
                   </div>
                 </mat-option>
-              }
-              @if (filteredModels().length === 0 && !isOpenAiProvider()) {
+              } @empty {
                 <mat-option disabled>
-                  @if (isFalaiProvider()) {
-                    {{ 'admin.imageProfile.selectTypeFirst' | transloco }}
-                  } @else {
-                    {{ 'admin.imageProfile.noModelsFound' | transloco }}
-                  }
+                  {{ emptyListText() | transloco }}
                 </mat-option>
               }
             }
           </mat-autocomplete>
-          @if (canBrowseModels()) {
-            <button
-              mat-icon-button
-              appTooltipAriaLabel
-              matSuffix
-              type="button"
-              (click)="loadModelsForProvider()"
-              [matTooltip]="'admin.imageProfile.refreshModels' | transloco">
-              <mat-icon>refresh</mat-icon>
-            </button>
-          }
+          <button
+            mat-icon-button
+            appTooltipAriaLabel
+            matSuffix
+            type="button"
+            (click)="loadModelsForProvider()"
+            [matTooltip]="'admin.imageProfile.refreshModels' | transloco">
+            <mat-icon>refresh</mat-icon>
+          </button>
           @if (form.modelId().touched() && form.modelId().invalid()) {
             <mat-error>{{ form.modelId().errors()[0]?.message }}</mat-error>
           }
           <mat-hint>{{
-            (isOpenAiProvider()
-              ? 'admin.imageProfile.modelHint'
-              : 'admin.imageProfile.modelSearchHint'
-            ) | transloco
+            'admin.imageProfile.modelSearchHint' | transloco
           }}</mat-hint>
         </mat-form-field>
-      } @else if (isManualModelEntry()) {
-        <!-- Manual entry for Stable Diffusion and ComfyUI -->
+      } @else if (isComfyUiProvider()) {
         <mat-form-field appearance="outline" class="full-width">
           <mat-label>{{
-            (isComfyUiProvider()
-              ? 'admin.imageProfile.checkpointLabel'
-              : 'admin.imageProfile.modelIdLabel'
-            ) | transloco
+            'admin.imageProfile.checkpointLabel' | transloco
           }}</mat-label>
           <input
             matInput
@@ -167,17 +160,10 @@
             id="image-profile-model-id-input"
             data-testid="profile-model-id-input"
             [placeholder]="
-              (isComfyUiProvider()
-                ? 'admin.imageProfile.checkpointPlaceholder'
-                : 'admin.imageProfile.modelIdPlaceholder'
-              ) | transloco
-            "
-            [attr.aria-label]="'admin.imageProfile.modelIdAria' | transloco" />
+              'admin.imageProfile.checkpointPlaceholder' | transloco
+            " />
           <mat-hint>{{
-            (isComfyUiProvider()
-              ? 'admin.imageProfile.checkpointHint'
-              : 'admin.imageProfile.modelIdHint'
-            ) | transloco
+            'admin.imageProfile.checkpointHint' | transloco
           }}</mat-hint>
           @if (form.modelId().touched() && form.modelId().invalid()) {
             <mat-error>{{ form.modelId().errors()[0]?.message }}</mat-error>
@@ -211,6 +197,13 @@
       </p>
     }
 
+    @if (listProblem(); as problem) {
+      <div class="notice problem" data-testid="profile-list-problem">
+        <mat-icon>warning</mat-icon>
+        <span>{{ problem }}</span>
+      </div>
+    }
+
     <div class="toggles-row">
       <mat-slide-toggle
         [formField]="form.enabled"
@@ -218,14 +211,12 @@
         {{ 'admin.imageProfile.enabledToggle' | transloco }}
       </mat-slide-toggle>
 
-      <!-- Hide for OpenRouter (auto-detected from API) -->
-      @if (!isOpenRouterProvider()) {
-        <mat-slide-toggle
-          [formField]="form.supportsImageInput"
-          data-testid="profile-image-input-toggle">
-          {{ 'admin.imageProfile.supportsImageInput' | transloco }}
-        </mat-slide-toggle>
-      }
+      <mat-slide-toggle
+        [formField]="form.supportsImageInput"
+        data-testid="profile-image-input-toggle"
+        [matTooltip]="'admin.imageProfile.imageInputTooltip' | transloco">
+        {{ 'admin.imageProfile.supportsImageInput' | transloco }}
+      </mat-slide-toggle>
 
       <!-- Hide these options for OpenRouter - all OpenRouter models use aspect ratio only -->
       @if (!isOpenRouterProvider()) {
@@ -282,6 +273,7 @@
                 matInput
                 [formField]="form.supportedSizes[$index]"
                 [attr.id]="'image-profile-size-input-' + $index"
+                data-testid="profile-size-input"
                 [placeholder]="
                   'admin.imageProfile.sizePlaceholder' | transloco
                 " />
@@ -313,10 +305,14 @@
             <mat-label>{{
               'admin.imageProfile.defaultSizeLabel' | transloco
             }}</mat-label>
-            <mat-select [formField]="form.defaultSize">
-              <mat-option value="">{{ 'none' | transloco }}</mat-option>
+            <mat-select
+              [formField]="form.defaultSizeRow"
+              data-testid="profile-default-size-select">
+              <mat-option [value]="noDefaultSize">{{
+                'none' | transloco
+              }}</mat-option>
               @for (size of sizesArray; track $index) {
-                <mat-option [value]="size">{{ size }}</mat-option>
+                <mat-option [value]="$index">{{ size }}</mat-option>
               }
             </mat-select>
           </mat-form-field>
@@ -324,7 +320,7 @@
       </div>
     } @else {
       <!-- OpenRouter info notice -->
-      <div class="openrouter-info">
+      <div class="notice">
         <mat-icon>info</mat-icon>
         <span>{{ 'admin.imageProfile.openrouterNotice' | transloco }}</span>
       </div>
@@ -360,7 +356,7 @@
             matInput
             [formField]="form.modelConfigJson"
             rows="6"
-            placeholder='{"quality": "hd", "style": "vivid"}'
+            placeholder='{"quality": "medium"}'
             id="image-profile-model-config-input"
             [attr.aria-label]="
               'admin.imageProfile.modelConfigAria' | transloco

@@ -30,6 +30,7 @@ import { DialogGatewayService } from '@services/core/dialog-gateway.service';
 import { SystemConfigService } from '@services/core/system-config.service';
 import {
   type AdminImageModelProfile,
+  AdminImageModelProfileProvider,
   AdminImageProfilesService,
   type AdminListImageProviders200ResponseInner,
   AIImageGenerationService,
@@ -77,7 +78,11 @@ interface UnifiedModel {
   isDefault: boolean;
 }
 
+import { ownServerAddress } from '@utils/own-server';
 import { settleToggle } from '@utils/settle-toggle';
+
+const usesOpenai = ({ provider }: AdminImageModelProfile): boolean =>
+  provider === AdminImageModelProfileProvider.Openai;
 
 @Component({
   selector: 'app-admin-ai-settings',
@@ -185,6 +190,15 @@ export class AdminAiSettingsComponent implements OnInit {
 
   // Provider status from AI Providers API
   readonly providerStatus = signal<ProviderStatus[]>([]);
+  /** The servers of one's own that make images, for the form of a profile */
+  private readonly ownServers = computed(() =>
+    Object.fromEntries(
+      this.providerStatus().map(({ id, endpoint }) => [
+        id,
+        ownServerAddress(endpoint),
+      ])
+    )
+  );
 
   // Unified model list (enabled models from configured providers)
   readonly unifiedModels = signal<UnifiedModel[]>([]);
@@ -205,6 +219,10 @@ export class AdminAiSettingsComponent implements OnInit {
     AdminListImageProviders200ResponseInner[]
   >([]);
   readonly isLoadingProfiles = signal(false);
+  /** Whether the profiles couldn't be read, which isn't the same as none. */
+  readonly profilesFailed = signal(false);
+  /** The models that the OpenAI provider lists now, null when it didn't say */
+  private readonly openaiModelIds = signal<ReadonlySet<string> | null>(null);
 
   // Computed: count enabled models
   readonly openaiEnabledCount = computed(
@@ -276,6 +294,11 @@ export class AdminAiSettingsComponent implements OnInit {
   });
 
   ngOnInit(): void {
+    this.load();
+  }
+
+  /** Loads the settings and, beside them, the image profiles. */
+  load(): void {
     void this.loadConfig();
     void this.loadImageProfiles();
   }
@@ -1245,6 +1268,7 @@ export class AdminAiSettingsComponent implements OnInit {
    */
   async loadImageProfiles(): Promise<void> {
     this.isLoadingProfiles.set(true);
+    this.profilesFailed.set(false);
 
     try {
       const [profilesResponse, providersResponse] = await Promise.all([
@@ -1256,10 +1280,33 @@ export class AdminAiSettingsComponent implements OnInit {
       this.imageProfileProviders.set(providersResponse);
     } catch (err) {
       console.error('Failed to load image profiles:', err);
-      this.saver.notify('admin.aiSettings.profilesLoadFailed', 3000);
+      this.profilesFailed.set(true);
     } finally {
       this.isLoadingProfiles.set(false);
     }
+
+    if (this.imageProfiles().some(usesOpenai)) await this.loadOpenaiModelIds();
+  }
+
+  /** Ask which models there are: OpenAI switches old ones off. */
+  private async loadOpenaiModelIds(): Promise<void> {
+    try {
+      const { models } = await firstValueFrom(
+        this.providersService.getOpenaiImageModels()
+      );
+      this.openaiModelIds.set(
+        models.length > 0 ? new Set(models.map(({ id }) => id)) : null
+      );
+    } catch {
+      // Without a key, or with a server that can't list its models
+      this.openaiModelIds.set(null);
+    }
+  }
+
+  /** Whether the provider answered, but without the model of this profile. */
+  isModelMissing(profile: AdminImageModelProfile): boolean {
+    const listed = this.openaiModelIds();
+    return usesOpenai(profile) && !!listed && !listed.has(profile.modelId);
   }
 
   /**
@@ -1281,6 +1328,7 @@ export class AdminAiSettingsComponent implements OnInit {
       data: {
         mode: 'create',
         providers: this.imageProfileProviders(),
+        ownServers: this.ownServers(),
       },
     });
 
@@ -1303,6 +1351,7 @@ export class AdminAiSettingsComponent implements OnInit {
         mode: 'edit',
         profile,
         providers: this.imageProfileProviders(),
+        ownServers: this.ownServers(),
       },
     });
 

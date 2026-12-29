@@ -44,12 +44,15 @@ my-novel_2026-09-02_14-30-00.inkweld.zip
 
 ### Exporting while connected to a server
 
-With a Server profile, the export waits for the server copy to be complete first:
+With a Server profile, Inkweld first fetches what this device doesn't have yet, so that the archive is complete:
 
-1. **Sync check** — if any document still has unsynced changes, the export stops and lists those documents. Wait a moment for sync to finish, then try again.
-2. **Media download** — the cover and every media file not yet on this device are fetched from the server so the archive is complete. If some can't be fetched, the project is still exported and a message says media may be missing. Export again when you are back online.
+- **Documents** that were changed on another device, or never opened on this one
+- **Media** — the cover and every file of the media library
+- **Snapshots** taken on other devices
 
-With Browser and Cloud Sync profiles there is no server check; the archive is built straight from your browser's storage.
+If the server can't be reached or can't send something, the project is still exported from what is saved on this device, and the message at the end says what may be missing. It names documents and worldbuilding elements that are in the archive without their text. Export again when you are back online.
+
+With Browser and Cloud Sync profiles there is no server to ask; the archive is built straight from your browser's storage.
 
 ## Importing a project
 
@@ -124,7 +127,8 @@ Each archive records the format version it was written with, and the dialog show
 | _This slug is already taken_                                                    | Choose a different slug; the import never replaces an existing project.         |
 | _This archive was made by a newer version of Inkweld…_                          | Update your instance, then try again.                                           |
 | _This archive was made by a version of Inkweld that can no longer be imported._ | The archive names a format that never existed. Export it again from the source. |
-| _The following documents have unsynced changes…_                                | Wait for sync to finish (check the connection indicator), then export again.    |
+| _Project exported, but without the text of…_                                    | Check your connection and export again. The archive has no text of these.       |
+| _Project exported from what is saved on this device…_                           | Export again when you are back online to include changes from other devices.    |
 
 ---
 

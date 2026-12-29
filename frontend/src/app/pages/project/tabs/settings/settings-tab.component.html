@@ -308,8 +308,17 @@
             <button
               mat-raised-button
               (click)="exportProject()"
+              [disabled]="exportService.isExporting()"
               data-testid="export-project-button">
-              <mat-icon>download</mat-icon>
+              @if (exportService.isExporting()) {
+                <mat-progress-spinner
+                  diameter="20"
+                  mode="indeterminate"
+                  [attr.aria-label]="'loading' | transloco">
+                </mat-progress-spinner>
+              } @else {
+                <mat-icon>download</mat-icon>
+              }
               {{ 'settings.projectActions.export' | transloco }}
             </button>
             <button

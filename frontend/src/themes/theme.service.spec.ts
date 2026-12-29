@@ -175,6 +175,33 @@ describe('ThemeService', () => {
     expect(addClassSpy).not.toHaveBeenCalled();
   });
 
+  it('should follow a theme that another tab chose', () => {
+    service.update('light-theme');
+    addClassSpy.mockClear();
+    const seen: ThemeOption[] = [];
+    const subscription = service.getCurrentTheme().subscribe(t => seen.push(t));
+
+    localStorage.setItem('user-theme', 'dark-theme');
+    globalThis.dispatchEvent(new StorageEvent('storage', { key: 'other' }));
+    expect(addClassSpy).not.toHaveBeenCalled();
+    globalThis.dispatchEvent(
+      new StorageEvent('storage', { key: 'user-theme' })
+    );
+    subscription.unsubscribe();
+
+    expect(seen).toEqual(['light-theme', 'dark-theme']);
+    expect(addClassSpy).toHaveBeenCalledWith(document.body, 'dark-theme');
+  });
+
+  it('should not follow other tabs once it is gone', () => {
+    service.ngOnDestroy();
+    addClassSpy.mockClear();
+    globalThis.dispatchEvent(
+      new StorageEvent('storage', { key: 'user-theme' })
+    );
+    expect(addClassSpy).not.toHaveBeenCalled();
+  });
+
   it('should return false for isDarkMode when theme is light-theme', () => {
     service.update('light-theme');
     expect(service.isDarkMode()).toBe(false);

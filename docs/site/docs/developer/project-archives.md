@@ -301,12 +301,18 @@ When making a breaking change to the archive format:
 
 The export process (`project-export.service.ts`):
 
-1. **Sync Verification** (server mode): Stops with `SyncRequired` if a document has unsynced changes
-2. **Cover Download** (server mode): Downloads the cover when this device doesn't have it. Other media is packaged from what is stored on the device
-3. **Data Collection**: Gathers elements, documents, worldbuilding data and snapshots (in server mode, merged with the server's)
+1. **Project Lists**: Reads the tree, tags, relationships, schemas and publish plans of the open project. This comes before the slow steps, because another project may be open by their end
+2. **Fetching** (server mode): `DocumentRefreshService` brings the documents that changed on the server, or aren't on this device, up to date without opening them. Then missing media is downloaded
+3. **Data Collection**: Gathers documents, worldbuilding data and snapshots (in server mode, merged with the server's)
 4. **Yjs Flattening**: Converts Yjs Y.Map/Y.Array to plain JSON
 5. **ZIP Creation**: Packages everything with DEFLATE compression (level 6)
 6. **Download**: Triggers browser download
+
+A server that doesn't answer, or can't send something, doesn't stop the export.
+`ProjectExportResult` says what the archive may lack, and whoever started the
+export has to pass that on: `missing` names the elements without their content,
+`mayBeOutdated` stands for changes and snapshots of other devices, and
+`mediaIncomplete` for media files.
 
 ### Import Flow
 
@@ -343,7 +349,6 @@ The services throw `ProjectArchiveError` with one of these types:
 | `VersionMismatch`    | Archive version is not the current one                                          |
 | `ValidationFailed`   | Invalid data structure                                                          |
 | `StorageError`       | Any other failure, including a file that isn't a ZIP or a failed server request |
-| `SyncRequired`       | Documents not synced before export                                              |
 
 `ProjectArchiveErrorType` also defines `InvalidFormat`, `SlugTaken`,
 `NetworkError`, `MediaDownloadFailed`, `MediaUploadFailed` and `Cancelled`,

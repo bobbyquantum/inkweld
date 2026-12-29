@@ -1,5 +1,5 @@
 import { inject, Injectable } from '@angular/core';
-import { chunk, forEachSequential } from '@inkweld/async';
+import { forEachSequential } from '@inkweld/async';
 import { type Element, ElementType } from '@inkweld/index';
 import { BehaviorSubject, type Observable, Subject } from 'rxjs';
 
@@ -7,10 +7,7 @@ import { LoggerService } from '../core/logger.service';
 import { SetupService } from '../core/setup.service';
 import { DocumentService } from '../project/document.service';
 import { ProjectStateService } from '../project/project-state.service';
-import { DocumentSyncPlannerService } from '../sync/document-sync-planner.service';
-
-/** Concurrent headless document syncs, matching the bulk "Sync All" path. */
-const DOCUMENT_SYNC_CONCURRENCY = 3;
+import { DocumentRefreshService } from '../sync/document-refresh.service';
 
 /** The parts of the current project that address its documents. */
 type ProjectRef = { username: string; slug: string };
@@ -84,9 +81,9 @@ interface DocumentSyncStatus {
 /**
  * Service for synchronizing project content before publishing.
  *
- * In server mode (online), merges each document with the server through a
- * headless sync so the latest content is published. Otherwise (local mode,
- * or offline) it verifies each document has a local copy.
+ * In server mode, merges each document with the server through a headless sync
+ * so the latest content is published. In local mode it verifies each document
+ * has a local copy.
  *
  * Provides detailed progress callbacks for UI feedback.
  */
@@ -98,7 +95,7 @@ export class ProjectSyncService {
   private readonly setupService = inject(SetupService);
   private readonly documentService = inject(DocumentService);
   private readonly projectStateService = inject(ProjectStateService);
-  private readonly syncPlanner = inject(DocumentSyncPlannerService);
+  private readonly documentRefresh = inject(DocumentRefreshService);
 
   // Progress state
   private readonly progressSubject = new BehaviorSubject<SyncProgress>({
@@ -337,10 +334,10 @@ export class ProjectSyncService {
   /**
    * Sync a list of documents.
    *
-   * In server mode (and online) each document's local copy is merged with the
-   * server's through a headless WebSocket sync, so the generators — which read
-   * the open connection or IndexedDB — publish the latest server content.
-   * Otherwise the local copies are only checked for presence.
+   * In server mode each document's local copy is merged with the server's
+   * through a headless WebSocket sync, so the generators — which read the open
+   * connection or IndexedDB — publish the latest server content. Otherwise the
+   * local copies are only checked for presence.
    */
   private async syncDocumentList(
     documents: DocumentSyncStatus[],
@@ -359,129 +356,80 @@ export class ProjectSyncService {
       completedItems: 0,
     });
 
-    const serverMode = this.setupService.isServerMode();
-    if (serverMode && this.isOnline()) {
+    if (this.setupService.isServerMode()) {
       await this.pullFromServer(project, documents, result);
     } else {
-      if (serverMode) {
-        result.warnings.push(
-          'Offline: publishing from the copies saved on this device'
-        );
-      }
-      await this.checkLocalCopies(project, documents, result, serverMode);
+      await this.checkLocalCopies(project, documents, result);
     }
   }
 
   /**
-   * Headless-sync every document that is not open in an editor. Open
-   * documents already have a live connection, which the generators read.
-   * Documents unchanged on both sides since this device's last sync are
-   * skipped using the bulk-sync planner.
+   * Fetch every document that is not open in an editor. A failed fetch is only
+   * fatal for a document with no local copy; otherwise publishing proceeds from
+   * the local copy, with a warning.
    */
   private async pullFromServer(
     project: ProjectRef,
     documents: DocumentSyncStatus[],
     result: SyncResult
   ): Promise<void> {
-    const { username, slug } = project;
-    const connected = new Set(this.documentService.getConnectedDocumentIds());
     const byDocId = new Map(
       documents.map(doc => [this.fullDocumentId(project, doc.id), doc])
     );
-
-    const headless: string[] = [];
-    for (const [docId, doc] of byDocId) {
-      if (connected.has(docId)) {
-        this.markSynced(doc, result);
-      } else {
-        headless.push(docId);
-      }
-    }
-
-    const plan = await this.syncPlanner.plan(username, slug, headless);
-    for (const docId of plan.skipped) {
-      this.markSynced(byDocId.get(docId)!, result);
-    }
-    const done = () =>
-      result.syncedDocuments.length + result.failedDocuments.length;
-    this.reportDocumentProgress(done(), documents.length);
-
-    const digests = new Map<string, string>();
-    // Sequential batches: each batch syncs concurrently, and the next one only
-    // starts once it has finished (and the publish was not cancelled).
-    await forEachSequential(
-      chunk(plan.toSync, DOCUMENT_SYNC_CONCURRENCY),
-      async batch => {
-        if (this.isCancelled) return;
-        this.updateProgress({
-          currentItem: byDocId.get(batch[0])!.name,
-          detail: `Syncing "${byDocId.get(batch[0])!.name}"...`,
-        });
-
-        await Promise.all(
-          batch.map(async docId => {
-            const doc = byDocId.get(docId)!;
-            try {
-              const digest =
-                await this.documentService.syncDocumentToServer(docId);
-              if (digest === null) {
-                throw new Error('Server connection unavailable');
-              }
-              digests.set(docId, digest);
-              this.markSynced(doc, result);
-            } catch (error) {
-              await this.handleSyncFailure(docId, doc, error, result);
+    const { reached, documents: refreshed } =
+      await this.documentRefresh.refresh(
+        project.username,
+        project.slug,
+        [...byDocId.keys()],
+        {
+          isCancelled: () => this.isCancelled,
+          onProgress: (done, next) => {
+            const name = next && byDocId.get(next)!.name;
+            if (name) {
+              this.updateProgress({
+                currentItem: name,
+                detail: `Syncing "${name}"...`,
+              });
             }
-          })
-        );
-        this.reportDocumentProgress(done(), documents.length);
-      }
-    );
-
-    await this.syncPlanner.record(username, slug, plan.before, digests);
-  }
-
-  /**
-   * A failed server sync is only fatal for a document with no local copy;
-   * otherwise publishing proceeds from the local copy, with a warning.
-   */
-  private async handleSyncFailure(
-    docId: string,
-    doc: DocumentSyncStatus,
-    error: unknown,
-    result: SyncResult
-  ): Promise<void> {
-    const message = error instanceof Error ? error.message : 'Unknown error';
-    this.logger.warn(
-      'ProjectSyncService',
-      `Failed to sync document ${docId}`,
-      error
-    );
-
-    if (await this.hasLocalCopy(docId)) {
-      this.markSynced(doc, result);
-      result.warnings.push(
-        `Could not sync "${doc.name}" (${message}); using the copy on this device`
+            this.reportDocumentProgress(done, documents.length);
+          },
+        }
       );
-      return;
-    }
 
-    doc.synced = false;
-    doc.error = message;
-    result.failedDocuments.push(doc.id);
-    result.warnings.push(`Failed to sync "${doc.name}": ${message}`);
+    if (!reached) {
+      result.warnings.push(
+        'Offline: publishing from the copies saved on this device'
+      );
+    }
+    for (const [docId, { state, error }] of refreshed) {
+      const doc = byDocId.get(docId)!;
+      if (state === 'missing') {
+        doc.error = error;
+        result.failedDocuments.push(doc.id);
+        result.warnings.push(
+          reached
+            ? `Failed to sync "${doc.name}": ${error}`
+            : `"${doc.name}" is not available offline`
+        );
+        continue;
+      }
+      this.markSynced(doc, result);
+      if (state === 'stored' && reached) {
+        result.warnings.push(
+          `Could not sync "${doc.name}" (${error}); using the copy on this device`
+        );
+      }
+    }
   }
 
   /**
-   * Without a server to pull from, check each document has a local copy. In
-   * local mode a missing copy is a document nobody has written in yet, so it
-   * is only a warning; in server mode (offline) its content is unavailable.
+   * In local mode a missing copy is a document nobody has written in yet, so
+   * it is only a warning.
    */
   private async checkLocalCopies(
     project: ProjectRef,
     documents: DocumentSyncStatus[],
-    result: SyncResult,
-    missingIsFailure: boolean
+    result: SyncResult
   ): Promise<void> {
     // Sequential: progress is reported per document, in order.
     await forEachSequential(documents, async (doc, index) => {
@@ -493,10 +441,6 @@ export class ProjectSyncService {
 
       if (await this.hasLocalCopy(this.fullDocumentId(project, doc.id))) {
         this.markSynced(doc, result);
-      } else if (missingIsFailure) {
-        doc.error = 'Document not available on this device';
-        result.failedDocuments.push(doc.id);
-        result.warnings.push(`"${doc.name}" is not available offline`);
       } else {
         result.warnings.push(`"${doc.name}" has no content`);
       }
@@ -532,10 +476,6 @@ export class ProjectSyncService {
   /** Full document id (`username:slug:elementId`) as DocumentService keys it. */
   private fullDocumentId(project: ProjectRef, elementId: string): string {
     return `${project.username}:${project.slug}:${elementId}`;
-  }
-
-  private isOnline(): boolean {
-    return typeof navigator === 'undefined' || navigator.onLine !== false;
   }
 
   /**

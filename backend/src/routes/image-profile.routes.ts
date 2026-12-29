@@ -358,6 +358,7 @@ imageProfileAdminRoutes.openapi(createProfileRoute, async (c) => {
       defaultSize: body.defaultSize,
       modelConfig: body.modelConfig,
       sortOrder: body.sortOrder,
+      creditCost: body.creditCost,
     };
 
     const profile = await imageProfileService.create(db, input);
@@ -424,6 +425,7 @@ imageProfileAdminRoutes.openapi(updateProfileRoute, async (c) => {
       defaultSize: body.defaultSize,
       modelConfig: body.modelConfig,
       sortOrder: body.sortOrder,
+      creditCost: body.creditCost,
     };
 
     const profile = await imageProfileService.update(db, profileId, input);

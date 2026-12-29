@@ -89,6 +89,49 @@ describe('Fal.ai model routes', () => {
     expect(falRequests[0].searchParams.get('endpoint_id')).toBe('google/nano-banana-2.1');
   });
 
+  it.each([
+    ['takes images when its variant for editing does', true],
+    ['takes no images when it has no variant for editing', false],
+  ])('says that a model which only reads a prompt %s', async (_what, hasVariant) => {
+    const model = hasVariant ? 'fal-ai/with-variant' : 'fal-ai/without-variant';
+    const describeModel = (id: string, fields: Record<string, object>) => ({
+      endpoint_id: id,
+      metadata: { display_name: id, category: 'text-to-image', description: '', status: 'active' },
+      openapi: {
+        paths: {
+          [`/${id}`]: {
+            post: {
+              requestBody: {
+                content: {
+                  'application/json': { schema: { $ref: '#/components/schemas/ModelInput' } },
+                },
+              },
+            },
+          },
+        },
+        components: {
+          schemas: { ModelInput: { properties: { prompt: { type: 'string' }, ...fields } } },
+        },
+      },
+    });
+    const known = [
+      describeModel(model, {}),
+      ...(hasVariant ? [describeModel(`${model}/edit`, { image_urls: { type: 'array' } })] : []),
+    ];
+    answerFal((url) => ({
+      models: known.filter(({ endpoint_id: id }) => id === url.searchParams.get('endpoint_id')),
+      has_more: false,
+      next_cursor: null,
+    }));
+
+    const { response, json } = await client.request(
+      `/api/v1/ai/providers/falai/models/${encodeURIComponent(model)}/metadata`
+    );
+
+    expect(response.status).toBe(200);
+    expect(await json()).toMatchObject({ id: model, supportsImageInput: hasVariant });
+  });
+
   it('lists models from every page in Fal order', async () => {
     const entry = (id: string) => ({
       endpoint_id: id,

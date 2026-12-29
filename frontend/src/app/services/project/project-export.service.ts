@@ -14,6 +14,7 @@ import { mediaExtension } from '@utils/media-extension';
 import { readProseTabs } from '@utils/prose-tabs';
 import { firstValueFrom } from 'rxjs';
 
+import { DocumentSyncState } from '../../models/document-sync-state';
 import {
   type ArchiveDocumentContent,
   type ArchiveElement,
@@ -32,7 +33,9 @@ import { LocalProjectElementsService } from '../local/local-project-elements.ser
 import { LocalSnapshotService } from '../local/local-snapshot.service';
 import { LocalStorageService } from '../local/local-storage.service';
 import { MediaSyncService } from '../local/media-sync.service';
+import { DocumentRefreshService } from '../sync/document-refresh.service';
 import { ElementSyncProviderFactory } from '../sync/element-sync-provider.factory';
+import { hasContent } from '../worldbuilding/entry-values';
 import { WorldbuildingService } from '../worldbuilding/worldbuilding.service';
 import { DocumentService } from './document.service';
 import { ProjectStateService } from './project-state.service';
@@ -52,17 +55,46 @@ function isWorldbuildingType(type: ElementType): boolean {
 /** What an export has to tell besides that it succeeded. */
 export interface ProjectExportResult {
   /**
+   * Names of the chapters and entries that the archive has no text of: it could
+   * not be read, or isn't on this device and could not be fetched either.
+   */
+  missing: string[];
+  /**
+   * Whether other devices may have changed something that isn't in the archive,
+   * because the server could not be asked for everything.
+   */
+  mayBeOutdated: boolean;
+  /**
    * Whether the archive may lack media, because some of the project's files
    * could not be downloaded from the server.
    */
   mediaIncomplete: boolean;
 }
 
+/** What this device has once the server was asked for the rest. */
+interface FetchedProject {
+  /** Whether the server answered. */
+  isReached: boolean;
+  /** Whether the tree and the text of every chapter are as on the server. */
+  isCurrent: boolean;
+  /** Ids of chapters whose text is on the server only. */
+  absent: ReadonlySet<string>;
+  mediaIncomplete: boolean;
+}
+
+/** Without a server, this device has all there is of a project. */
+const EVERYTHING_HERE: FetchedProject = {
+  isReached: false,
+  isCurrent: true,
+  absent: new Set(),
+  mediaIncomplete: false,
+};
+
 /**
  * Service for exporting projects to archive files.
  *
  * Export behavior:
- * - Server mode: Ensures all documents are synced and downloads media from server before packaging
+ * - Server mode: Fetches newer texts and missing media from the server before packaging
  * - Offline mode: Everything is already local, just packages it up
  *
  * The export creates a ZIP file containing:
@@ -89,6 +121,7 @@ export class ProjectExportService {
   private readonly localStorage = inject(LocalStorageService);
   private readonly localSnapshots = inject(LocalSnapshotService);
   private readonly syncFactory = inject(ElementSyncProviderFactory);
+  private readonly documentRefresh = inject(DocumentRefreshService);
   private readonly imagesService = inject(ImagesService);
   private readonly mediaSync = inject(MediaSyncService);
   private readonly snapshotsApi = inject(SnapshotsService);
@@ -135,14 +168,11 @@ export class ProjectExportService {
       const isOffline = this.syncFactory.isLocalMode();
       const projectKey = `${username}/${slug}`;
 
-      // Phase 1: In server mode, ensure everything is synced
-      if (!isOffline) this.ensureDocumentsSynced(username, slug);
-
-      // Phase 2: Gather all project data. What is held for the open project is
+      // Phase 1: Gather all project data. What is held for the open project is
       // read before the slow steps: another one may be open by their end.
       this.updateProgress(
         ExportPhase.PackagingElements,
-        20,
+        5,
         'Packaging elements...'
       );
       const pinnedElementIds = this.projectState.pinnedElementIds();
@@ -164,26 +194,26 @@ export class ProjectExportService {
       );
       const mediaTags = lists.mediaTags.filter(t => !trashed.has(t.elementId));
 
-      const mediaIncomplete =
-        !isOffline && !(await this.ensureMediaDownloaded(project, projectKey));
+      // Phase 2: In server mode, fetch what this device doesn't have yet
+      const fetched = isOffline
+        ? EVERYTHING_HERE
+        : await this.fetchFromServer(project, elements);
 
       this.updateProgress(
         ExportPhase.PackagingDocuments,
         35,
         'Packaging documents...'
       );
-      const documents = await this.getDocumentContent(elements, username, slug);
+      const { documents, missing: missingChapters } =
+        await this.getDocumentContent(elements, username, slug, fetched.absent);
 
       this.updateProgress(
         ExportPhase.PackagingWorldbuilding,
         50,
         'Packaging worldbuilding data...'
       );
-      const worldbuilding = await this.getWorldbuildingData(
-        elements,
-        username,
-        slug
-      );
+      const { worldbuilding, missing: missingEntries } =
+        await this.getWorldbuildingData(elements, username, slug);
 
       // Phase 3: Get snapshots
       this.updateProgress(
@@ -191,7 +221,8 @@ export class ProjectExportService {
         55,
         'Packaging snapshots...'
       );
-      const snapshots = await this.getSnapshots(projectKey, username, slug);
+      const { snapshots, isComplete: hasAllSnapshots } =
+        await this.getSnapshots(project, projectKey, fetched.isReached);
 
       // Phase 4: Get media files
       this.updateProgress(
@@ -264,7 +295,11 @@ export class ProjectExportService {
         'ProjectExport',
         `Exported project ${projectKey} to ${filename}`
       );
-      return { mediaIncomplete };
+      return {
+        missing: [...missingChapters, ...missingEntries],
+        mayBeOutdated: !fetched.isCurrent || !hasAllSnapshots,
+        mediaIncomplete: fetched.mediaIncomplete,
+      };
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Export failed';
       this.error.set(message);
@@ -284,41 +319,47 @@ export class ProjectExportService {
   }
 
   // ─────────────────────────────────────────────────────────────────────────────
-  // Sync Verification (Server Mode Only)
+  // Fetching from the Server (Server Mode Only)
   // ─────────────────────────────────────────────────────────────────────────────
 
   /**
-   * Ensure all documents are synced before export.
-   * In server mode, we need to make sure we have the latest content.
+   * Bring this device up to date, since the archive is packed from what is
+   * stored here. What cannot be fetched does not stop the export.
    */
-  private ensureDocumentsSynced(username: string, slug: string): void {
+  private async fetchFromServer(
+    project: Project,
+    elements: Element[]
+  ): Promise<FetchedProject> {
+    const { username, slug } = project;
+    const isTreeCurrent =
+      this.projectState.getSyncState() === DocumentSyncState.Synced;
+
     this.updateProgress(
       ExportPhase.SyncingDocuments,
-      5,
-      'Checking document sync status...'
+      10,
+      'Syncing documents...'
     );
+    const chapters = elements
+      .filter(e => e.type === ElementType.Item)
+      .map(({ id }) => id);
+    const documentId = (id: string) => `${username}:${slug}:${id}`;
+    const { reached, documents } = await this.documentRefresh.refresh(
+      username,
+      slug,
+      chapters.map(documentId)
+    );
+    const stateOf = (id: string) => documents.get(documentId(id))?.state;
 
-    const elements = this.projectState.elements();
-    const documentElements = elements.filter(e => e.type === ElementType.Item);
-
-    // Check each document for unsynced changes
-    const unsyncedDocs: string[] = [];
-    for (const elem of documentElements) {
-      const docId = `${username}:${slug}:${elem.id}`;
-      if (this.documentService.hasUnsyncedChanges(docId)) {
-        unsyncedDocs.push(elem.name);
-      }
-    }
-
-    if (unsyncedDocs.length > 0) {
-      throw new ProjectArchiveError(
-        ProjectArchiveErrorType.SyncRequired,
-        `The following documents have unsynced changes: ${unsyncedDocs.join(', ')}. Please wait for sync to complete.`,
-        { unsyncedDocs }
-      );
-    }
-
-    this.logger.debug('ProjectExport', 'All documents are synced');
+    const hasAllMedia =
+      reached &&
+      (await this.ensureMediaDownloaded(project, `${username}/${slug}`));
+    return {
+      isReached: reached,
+      isCurrent:
+        isTreeCurrent && chapters.every(id => stateOf(id) === 'current'),
+      absent: new Set(chapters.filter(id => stateOf(id) === 'missing')),
+      mediaIncomplete: !hasAllMedia,
+    };
   }
 
   /**
@@ -390,17 +431,10 @@ export class ProjectExportService {
   /**
    * The open project's lists, all read at the same moment: another project can
    * be opened during any wait, and the services show its lists from then on.
-   *
-   * In server mode, too, most of them come from localElements. The provider
-   * stores the same Yjs doc in IndexedDB, so the local mirror is as good.
    */
   private async readLists(username: string, slug: string) {
-    const fromServer = this.syncFactory.isLocalMode()
-      ? undefined
-      : {
-          elements: this.withLiveCanvases(this.projectState.elements()),
-          schemas: this.worldbuildingService.getAllSchemas(),
-        };
+    if (!this.syncFactory.isLocalMode()) return this.readListsFromProvider();
+
     const local = this.localElements;
     if (!(await local.loadElements(username, slug))) {
       throw new ProjectArchiveError(
@@ -409,8 +443,8 @@ export class ProjectExportService {
       );
     }
     return {
-      elements: fromServer?.elements ?? local.elements(),
-      schemas: fromServer?.schemas ?? local.schemas(),
+      elements: local.elements(),
+      schemas: local.schemas(),
       timeSystems: local.timeSystems(),
       generators: local.generators(),
       relationships: local.relationships(),
@@ -419,6 +453,32 @@ export class ProjectExportService {
       elementTags: local.elementTags(),
       mediaTags: local.mediaTags(),
       publishPlans: local.publishPlans(),
+    };
+  }
+
+  /**
+   * In server mode the provider holds the open project. localElements has a
+   * copy of its own then, without what was added since that was opened.
+   */
+  private readListsFromProvider() {
+    if (this.projectState.isLoading()) {
+      throw new ProjectArchiveError(
+        ProjectArchiveErrorType.StorageError,
+        'The project is still loading'
+      );
+    }
+    const open = this.syncFactory.getProvider();
+    return {
+      elements: this.withLiveCanvases(this.projectState.elements()),
+      schemas: open.getSchemas(),
+      timeSystems: open.getTimeSystems(),
+      generators: open.getGenerators(),
+      relationships: open.getRelationships(),
+      customRelationshipTypes: open.getCustomRelationshipTypes(),
+      tags: open.getCustomTags(),
+      elementTags: open.getElementTags(),
+      mediaTags: open.getMediaTags(),
+      publishPlans: open.getPublishPlans(),
     };
   }
 
@@ -448,14 +508,17 @@ export class ProjectExportService {
   }
 
   /**
-   * Get document content for all ITEM elements.
+   * Get document content for all ITEM elements, and the names of those whose
+   * content can't be had: the `absent` ones, and those that can't be read.
    */
   private async getDocumentContent(
     elements: Element[],
     username: string,
-    slug: string
-  ): Promise<ArchiveDocumentContent[]> {
+    slug: string,
+    absent: ReadonlySet<string>
+  ): Promise<{ documents: ArchiveDocumentContent[]; missing: string[] }> {
     const documents: ArchiveDocumentContent[] = [];
+    const missing: string[] = [];
     const itemElements = elements.filter(e => e.type === ElementType.Item);
 
     // Sequential: progress is reported per document and each read opens the
@@ -470,6 +533,10 @@ export class ProjectExportService {
         itemElements.length
       );
 
+      if (absent.has(elem.id)) {
+        missing.push(elem.name);
+        return;
+      }
       const docId = `${username}:${slug}:${elem.id}`;
       try {
         const content = await this.documentService.getDocumentContent(docId);
@@ -485,21 +552,24 @@ export class ProjectExportService {
           `Failed to get content for document ${elem.id}`,
           err
         );
+        missing.push(elem.name);
       }
     });
 
-    return documents;
+    return { documents, missing };
   }
 
   /**
-   * Get worldbuilding data for all worldbuilding elements.
+   * Get worldbuilding data for all worldbuilding elements, and the names of
+   * those whose data can't be had.
    */
   private async getWorldbuildingData(
     elements: Element[],
     username: string,
     slug: string
-  ): Promise<ArchiveWorldbuildingData[]> {
+  ): Promise<{ worldbuilding: ArchiveWorldbuildingData[]; missing: string[] }> {
     const worldbuilding: ArchiveWorldbuildingData[] = [];
+    const missing: string[] = [];
     const wbElements = elements.filter(e => isWorldbuildingType(e.type));
 
     // Sequential: progress is reported per element and each read opens the
@@ -515,6 +585,10 @@ export class ProjectExportService {
       );
 
       try {
+        if (await this.isEntryElsewhere(elem.id, username, slug)) {
+          missing.push(elem.name);
+          return;
+        }
         const data = await this.worldbuildingService.getWorldbuildingData(
           elem.id,
           username,
@@ -565,10 +639,40 @@ export class ProjectExportService {
           `Failed to get worldbuilding data for ${elem.id}`,
           err
         );
+        missing.push(elem.name);
       }
     });
 
-    return worldbuilding;
+    return { worldbuilding, missing };
+  }
+
+  /**
+   * Whether an entry's content is not on this device, and could not be fetched.
+   * A Browser profile has everything there is.
+   */
+  private async isEntryElsewhere(
+    elementId: string,
+    username: string,
+    slug: string
+  ): Promise<boolean> {
+    if (this.syncFactory.isLocalMode() && !this.syncFactory.isCloudMode()) {
+      return false;
+    }
+    const entry = await this.worldbuildingService.openElementDocument(
+      elementId,
+      username,
+      slug
+    );
+    // Asked for empty ones only: an entry stays connected once it was asked for.
+    return (
+      !!entry &&
+      !hasContent(entry.ydoc) &&
+      !(await this.worldbuildingService.isContentKnown(
+        elementId,
+        username,
+        slug
+      ))
+    );
   }
 
   /**
@@ -664,14 +768,14 @@ export class ProjectExportService {
    * Local snapshots are the source of truth in Browser and Cloud Sync modes.
    * In Realtime mode the server may hold snapshots this device never saw
    * (taken elsewhere, or lost with cleared browser data), so those are
-   * fetched and merged in too; otherwise an archive silently drops history
-   * the snapshot list shows.
+   * fetched and merged in too, if it answers; otherwise an archive silently
+   * drops history the snapshot list shows.
    */
   private async getSnapshots(
+    { username, slug }: Project,
     projectKey: string,
-    username: string,
-    slug: string
-  ): Promise<ArchiveSnapshot[]> {
+    isServerReached: boolean
+  ): Promise<{ snapshots: ArchiveSnapshot[]; isComplete: boolean }> {
     const storedSnapshots =
       await this.localSnapshots.getSnapshotsForExport(projectKey);
 
@@ -688,12 +792,16 @@ export class ProjectExportService {
     }));
 
     if (this.syncFactory.isLocalMode()) {
-      return archiveSnapshots;
+      return { snapshots: archiveSnapshots, isComplete: true };
+    }
+    if (!isServerReached) {
+      return { snapshots: archiveSnapshots, isComplete: false };
     }
 
     const knownServerIds = new Set(
       storedSnapshots.map(s => s.serverId).filter((id): id is string => !!id)
     );
+    let isComplete = true;
     try {
       const serverList = await firstValueFrom(
         this.snapshotsApi.listProjectSnapshots(username, slug)
@@ -718,6 +826,7 @@ export class ProjectExportService {
         });
       });
     } catch (error) {
+      isComplete = false;
       this.logger.warn(
         'ProjectExport',
         'Could not fetch server snapshots; archive contains local snapshots only',
@@ -726,7 +835,7 @@ export class ProjectExportService {
     }
 
     archiveSnapshots.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
-    return archiveSnapshots;
+    return { snapshots: archiveSnapshots, isComplete };
   }
 
   /**

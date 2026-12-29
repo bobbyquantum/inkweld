@@ -7,6 +7,11 @@
     <div>
       <h3>{{ 'settings.generalTab.aiNone' | transloco }}</h3>
       <p>{{ 'dialogs.aiPreferenceInfo.none' | transloco }}</p>
+      @if (isServerMode()) {
+        <p data-testid="ai-preference-info-apps">
+          {{ 'dialogs.aiPreferenceInfo.connectedApps' | transloco }}
+        </p>
+      }
     </div>
   </section>
 

@@ -1,4 +1,4 @@
-import { eq, desc, and, gte, lte, like } from 'drizzle-orm';
+import { eq, desc, and, gte, lte } from 'drizzle-orm';
 import type { DatabaseInstance } from '../types/context';
 import {
   imageGenerationAudits,
@@ -6,6 +6,7 @@ import {
   type InsertImageGenerationAudit,
 } from '../db/schema/image-generation-audits';
 import { users } from '../db/schema/users';
+import { containsText } from '../utils/sql-text';
 import { logger } from './logger.service';
 
 const auditLog = logger.child('ImageAudit');
@@ -114,7 +115,7 @@ class ImageAuditService {
       conditions.push(lte(imageGenerationAudits.createdAt, filters.endDate));
     }
     if (filters.search) {
-      conditions.push(like(imageGenerationAudits.prompt, `%${filters.search}%`));
+      conditions.push(containsText(imageGenerationAudits.prompt, filters.search));
     }
 
     const whereClause = conditions.length > 0 ? and(...conditions) : undefined;

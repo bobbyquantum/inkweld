@@ -29,7 +29,7 @@ const USER_TEST_PROFILE = {
   name: 'E2E-User-Test-OpenAI',
   description: 'Test profile for user e2e tests',
   provider: 'openai',
-  modelId: 'gpt-image-1',
+  modelId: 'gpt-image-2.6-flare',
   supportedSizes: ['1024x1024', '1024x1536', '1536x1024'],
   defaultSize: '1024x1024',
 };
@@ -276,6 +276,30 @@ test.describe('Image Generation - Admin Profile Management', () => {
 
       await adminPage.locator('[data-testid="profile-dialog-cancel"]').click();
       await expect(dialogTitle).not.toBeVisible();
+    });
+
+    await test.step('a profile made in the dialog gets a current OpenAI model', async () => {
+      const name = `${testProfileName}-dialog`;
+      await adminPage.getByTestId('create-profile-button').click();
+      await adminPage.getByTestId('profile-provider-select').click();
+      await adminPage.getByRole('option', { name: /openai/i }).click();
+      await adminPage.getByTestId('profile-name-input').fill(name);
+
+      const model = adminPage.getByTestId('profile-model-input');
+      await model.click();
+      await adminPage
+        .getByRole('option', { name: /GPT Image 2\.6 Flare/ })
+        .click();
+      await expect(model).toHaveValue('gpt-image-2.6-flare');
+      await adminPage.getByTestId('profile-dialog-submit').click();
+
+      const profileItem = adminPage.locator('[data-testid^="profile-item-"]', {
+        hasText: name,
+      });
+      await expect(profileItem.getByTestId('profile-model')).toContainText(
+        'gpt-image-2.6-flare'
+      );
+      await deleteImageProfileByName(adminPage, name);
     });
 
     await test.step('cleanup: delete the API-created profile', async () => {

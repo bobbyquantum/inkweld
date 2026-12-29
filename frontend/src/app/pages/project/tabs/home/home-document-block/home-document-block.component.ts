@@ -166,8 +166,8 @@ export class HomeDocumentBlockComponent {
   private async read(documentId: string): Promise<DocumentContent> {
     const elementId = this.element().id;
     try {
-      // Asked first: reading a document that isn't here would create an
-      // empty local copy of it.
+      // Asked first: a document that isn't here has no text to read, just
+      // like an empty one.
       if (
         this.missingId === documentId ||
         (await this.projectState.isDocumentUnavailable(elementId))

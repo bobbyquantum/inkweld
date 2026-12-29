@@ -40,7 +40,10 @@ import { MediaSyncService } from '@services/local/media-sync.service';
 import { ProjectActivationService } from '@services/local/project-activation.service';
 import { ProjectRenameMigrationService } from '@services/local/project-rename-migration.service';
 import { UnifiedProjectService } from '@services/local/unified-project.service';
-import { ProjectExportService } from '@services/project/project-export.service';
+import {
+  type ProjectExportResult,
+  ProjectExportService,
+} from '@services/project/project-export.service';
 import { ProjectStateService } from '@services/project/project-state.service';
 import { LocalCopyCheckService } from '@services/sync/local-copy-check.service';
 import { of, throwError } from 'rxjs';
@@ -71,6 +74,12 @@ class MockRelationshipsTabComponent {}
   template: '',
 })
 class MockTagsTabComponent {}
+
+const COMPLETE_EXPORT: ProjectExportResult = {
+  missing: [],
+  mayBeOutdated: false,
+  mediaIncomplete: false,
+};
 
 describe('SettingsTabComponent', () => {
   overrideComponentOnce(SettingsTabComponent, {
@@ -262,7 +271,8 @@ describe('SettingsTabComponent', () => {
     };
 
     exportService = {
-      exportProject: vi.fn().mockResolvedValue({ mediaIncomplete: false }),
+      exportProject: vi.fn().mockResolvedValue(COMPLETE_EXPORT),
+      isExporting: signal(false),
     };
 
     dialog = {
@@ -1790,6 +1800,65 @@ describe('SettingsTabComponent', () => {
         'Project exported successfully',
         'Close',
         expect.any(Object)
+      );
+    });
+
+    it('starts no second export while one is running', async () => {
+      const button = (
+        fixture.nativeElement as HTMLElement
+      ).querySelector<HTMLButtonElement>(
+        '[data-testid="export-project-button"]'
+      )!;
+      expect(button.disabled).toBe(false);
+
+      exportService.isExporting!.set(true);
+      await fixture.whenStable();
+
+      expect(button.disabled).toBe(true);
+    });
+
+    it.each([
+      ['media', { mediaIncomplete: true }, 'some media files could not be'],
+      ['changes', { mayBeOutdated: true }, 'what is saved on this device'],
+      [
+        'changes and media',
+        { mayBeOutdated: true, mediaIncomplete: true },
+        'what is saved on this device',
+      ],
+    ])('says that %s may be missing', async (_what, lacks, message) => {
+      vi.mocked(exportService.exportProject!).mockResolvedValue({
+        ...COMPLETE_EXPORT,
+        ...lacks,
+      });
+
+      await component.exportProject();
+
+      expect(snackBar.open).toHaveBeenCalledWith(
+        expect.stringContaining(message),
+        'Close',
+        { duration: 8000 }
+      );
+    });
+
+    it.each([
+      [['Storm', 'Letter'], 'without the text of Storm, Letter:'],
+      [
+        ['Storm', 'Letter', 'Ada', 'Mast', 'Port'],
+        'without the text of Storm, Letter, Ada and 2 more:',
+      ],
+    ])('names %s and stays until it is closed', async (missing, message) => {
+      vi.mocked(exportService.exportProject!).mockResolvedValue({
+        missing,
+        mayBeOutdated: true,
+        mediaIncomplete: true,
+      });
+
+      await component.exportProject();
+
+      expect(snackBar.open).toHaveBeenCalledWith(
+        expect.stringContaining(message),
+        'Close',
+        { duration: undefined }
       );
     });
 
