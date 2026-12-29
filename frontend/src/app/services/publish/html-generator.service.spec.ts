@@ -1342,13 +1342,13 @@ describe('HtmlGeneratorService', () => {
       {
         label: 'bold',
         text: 'Bold text',
-        mark: 'bold',
+        mark: 'strong',
         expected: '<strong class="ink-mark-bold">Bold text</strong>',
       },
       {
         label: 'italic',
         text: 'Italic text',
-        mark: 'italic',
+        mark: 'em',
         expected: '<em class="ink-mark-italic">Italic text</em>',
       },
       {
@@ -1360,8 +1360,14 @@ describe('HtmlGeneratorService', () => {
       {
         label: 'strikethrough',
         text: 'Deleted',
-        mark: 'strike',
+        mark: 's',
         expected: '<s class="ink-mark-strike">Deleted</s>',
+      },
+      {
+        label: 'underlined',
+        text: 'Note',
+        mark: 'u',
+        expected: '<u class="ink-mark-underline">Note</u>',
       },
     ])('should render $label text', async ({ text, mark, expected }) => {
       documentServiceMock.getDocumentContent.mockResolvedValue([

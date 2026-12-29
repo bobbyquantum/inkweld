@@ -531,13 +531,13 @@ describe('HtmlGeneratorService – worldbuilding + marks', () => {
       {
         nodeName: 'paragraph',
         children: [
-          { type: 'text', text: 'B', marks: [{ type: 'bold' }] },
-          { type: 'text', text: 'I', marks: [{ type: 'italic' }] },
-          { type: 'text', text: 'U', marks: [{ type: 'underline' }] },
-          { type: 'text', text: 'S', marks: [{ type: 'strike' }] },
+          { type: 'text', text: 'B', marks: [{ type: 'strong' }] },
+          { type: 'text', text: 'I', marks: [{ type: 'em' }] },
+          { type: 'text', text: 'U', marks: [{ type: 'u' }] },
+          { type: 'text', text: 'S', marks: [{ type: 's' }] },
           { type: 'text', text: 'C', marks: [{ type: 'code' }] },
-          { type: 'text', text: 'sub', marks: [{ type: 'subscript' }] },
-          { type: 'text', text: 'sup', marks: [{ type: 'superscript' }] },
+          { type: 'text', text: 'sub', marks: [{ type: 'sub' }] },
+          { type: 'text', text: 'sup', marks: [{ type: 'sup' }] },
           {
             type: 'text',
             text: 'ext',
@@ -558,7 +558,7 @@ describe('HtmlGeneratorService – worldbuilding + marks', () => {
             // 'comment' marks are intentionally stripped from publish output.
             type: 'text',
             text: 'visible',
-            marks: [{ type: 'comment' }, { type: 'bold' }],
+            marks: [{ type: 'comment' }, { type: 'strong' }],
           },
         ],
       },

@@ -587,12 +587,12 @@ describe('EpubGeneratorService', () => {
       ],
       [
         'bold',
-        [marked(['bold'])],
+        [marked(['strong'])],
         '<p class="ink-doc-paragraph"><strong class="ink-mark-bold">Styled</strong></p>',
       ],
       [
         'italic',
-        [marked(['italic'])],
+        [marked(['em'])],
         '<p class="ink-doc-paragraph"><em class="ink-mark-italic">Styled</em></p>',
       ],
       [
@@ -602,17 +602,17 @@ describe('EpubGeneratorService', () => {
       ],
       [
         'strike',
-        [marked(['strike'])],
+        [marked(['s'])],
         '<p class="ink-doc-paragraph"><s class="ink-mark-strike">Styled</s></p>',
       ],
       [
         'underline',
-        [marked(['underline'])],
+        [marked(['u'])],
         '<p class="ink-doc-paragraph"><u class="ink-mark-underline">Styled</u></p>',
       ],
       [
         'several marks',
-        [marked(['bold', 'italic', 'code'])],
+        [marked(['strong', 'em', 'code'])],
         '<p class="ink-doc-paragraph"><code class="ink-mark-code"><em class="ink-mark-italic"><strong class="ink-mark-bold">Styled</strong></em></code></p>',
       ],
       [

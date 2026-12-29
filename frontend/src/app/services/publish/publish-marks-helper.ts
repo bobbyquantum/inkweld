@@ -1,83 +1,65 @@
 /**
- * Shared mark tag mappings for publish services.
- *
- * Used by HTML/EPUB (HTML output) and PDF (Typst output) generators to
- * consistently format ProseMirror marks. The new style pipeline emits CSS
- * classes for mark wrappers; these maps remain the source-of-truth for the
- * underlying inline tags so generators can wrap content semantically.
+ * The generators' names for the styles of a text. The editor saves them under
+ * shorter ones.
  */
-export const MARK_TAGS: Record<string, [string, string]> = {
-  bold: ['<strong class="ink-mark-bold">', '</strong>'],
-  strong: ['<strong class="ink-mark-bold">', '</strong>'],
-  italic: ['<em class="ink-mark-italic">', '</em>'],
-  em: ['<em class="ink-mark-italic">', '</em>'],
-  underline: ['<u class="ink-mark-underline">', '</u>'],
-  strike: ['<s class="ink-mark-strike">', '</s>'],
-  code: ['<code class="ink-mark-code">', '</code>'],
-  subscript: ['<sub class="ink-mark-subscript">', '</sub>'],
-  superscript: ['<sup class="ink-mark-superscript">', '</sup>'],
-  // link is handled specially with attrs by callers; emit a plain anchor
-  link: ['<a class="ink-mark-link">', '</a>'],
-  // comment marks are not rendered in publish output
-  comment: ['', ''],
-};
+const NAMES = new Map([
+  ['strong', 'bold'],
+  ['em', 'italic'],
+  ['u', 'underline'],
+  ['s', 'strike'],
+  ['sub', 'subscript'],
+  ['sup', 'superscript'],
+]);
+
+/** The element of each style, in a web page and an e-book. */
+const ELEMENTS = new Map([
+  ['bold', 'strong'],
+  ['italic', 'em'],
+  ['underline', 'u'],
+  ['strike', 's'],
+  ['code', 'code'],
+  ['subscript', 'sub'],
+  ['superscript', 'sup'],
+]);
+
+/** The function of each style, in Typst. */
+const TYPST_FUNCTIONS = new Map([
+  ['bold', 'strong'],
+  ['italic', 'emph'],
+  ['underline', 'underline'],
+  ['strike', 'strike'],
+  ['subscript', 'sub'],
+  ['superscript', 'super'],
+]);
 
 /**
- * Marks as Typst calls. The short forms `*bold*` and `_italic_` only count as
- * marks beside a space or a punctuation mark: inside a word ("*re*write") the
- * closing sign is an ordinary letter, the mark stays open, and the whole book
- * fails to compile. The `;` ends a call, or Typst would read a `(`, `[` or
- * `.word` that follows as part of it.
+ * The name under which the generators and the book's style know a mark of the
+ * editor. Every generator asks here, or a style is left out of its books.
  */
-export const TYPST_MARK_TAGS: Record<string, [string, string]> = {
-  bold: ['#strong[', '];'],
-  strong: ['#strong[', '];'],
-  italic: ['#emph[', '];'],
-  em: ['#emph[', '];'],
-  underline: ['#underline[', '];'],
-  strike: ['#strike[', '];'],
-  code: ['`', '`'],
-  subscript: ['#sub[', '];'],
-  superscript: ['#super[', '];'],
-  link: ['', ''], // link wrapping is handled by callers using #link()
-  comment: ['', ''], // comments are stripped from PDF output
-};
-
-/**
- * Marks that should be stripped from output entirely (no wrapping).
- */
-export const SKIPPED_MARKS = new Set(['comment']);
-
-export function applyMarks(
-  text: string,
-  marks: string[],
-  tagMap: Record<string, [string, string]>
-): string {
-  let result = text;
-  for (const mark of marks) {
-    if (SKIPPED_MARKS.has(mark)) continue;
-    const wrap = tagMap[mark];
-    if (wrap) result = `${wrap[0]}${result}${wrap[1]}`;
-  }
-  return result;
+export function canonicalMarkName(name: string): string {
+  return NAMES.get(name) ?? name;
 }
 
 /**
- * Returns the canonical mark name for a raw ProseMirror mark name.
- * Handles common aliases (em→italic, strong→bold) so style lookups by
- * canonical key resolve correctly.
+ * HTML in the style of a mark. A mark that has no style of its own, such as a
+ * comment, leaves it as it is.
  */
-export function canonicalMarkName(name: string): string {
-  switch (name) {
-    case 'em':
-      return 'italic';
-    case 'strong':
-      return 'bold';
-    case 'sub':
-      return 'subscript';
-    case 'sup':
-      return 'superscript';
-    default:
-      return name;
-  }
+export function styledHtml(html: string, mark: string): string {
+  const name = canonicalMarkName(mark);
+  const element = ELEMENTS.get(name);
+  return element
+    ? `<${element} class="ink-mark-${name}">${html}</${element}>`
+    : html;
+}
+
+/**
+ * Typst markup in the style of a mark. The short forms `*bold*` and `_italic_`
+ * only count as marks beside a space or a punctuation mark: inside a word
+ * ("*re*write") the closing sign is an ordinary letter, the mark stays open,
+ * and the whole book fails to compile. The `;` ends the call, or Typst would
+ * read a `(`, `[` or `.word` that follows as part of it.
+ */
+export function styledTypst(markup: string, mark: string): string {
+  const name = TYPST_FUNCTIONS.get(canonicalMarkName(mark));
+  return name ? `#${name}[${markup}];` : markup;
 }

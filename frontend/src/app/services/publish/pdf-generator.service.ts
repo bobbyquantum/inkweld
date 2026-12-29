@@ -46,7 +46,7 @@ import {
   splitLongText,
   typstLinearGradient,
 } from './publish-entry-format';
-import { applyMarks, TYPST_MARK_TAGS } from './publish-marks-helper';
+import { styledTypst } from './publish-marks-helper';
 import { PublishStyleResolverService } from './publish-style-resolver.service';
 import {
   PublishTypstEmitterService,
@@ -1452,7 +1452,7 @@ export class PdfGeneratorService {
   }
 
   private applyTypstMarks(text: string, marks: string[]): string {
-    return applyMarks(text, marks, TYPST_MARK_TAGS);
+    return marks.reduce(styledTypst, text);
   }
 
   private extractPlainText(node: ProseMirrorNode): string {

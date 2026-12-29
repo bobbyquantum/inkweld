@@ -66,7 +66,7 @@ import {
 import { nestHeadings, TAB_HEADING_LEVEL } from './nested-headings';
 import { PublishCssEmitterService } from './publish-css-emitter.service';
 import { imageForReaders } from './publish-image';
-import { canonicalMarkName } from './publish-marks-helper';
+import { styledHtml } from './publish-marks-helper';
 import { countHtmlWords } from './publish-word-count';
 import {
   smartenDocument,
@@ -252,17 +252,6 @@ const EPUB_NODE_TAG_MAP: Record<string, { tag: string; cls: string }> = {
   tablecell: { tag: 'td', cls: 'ink-doc-table-cell' },
   table_header: { tag: 'th', cls: 'ink-doc-table-header' },
   tableheader: { tag: 'th', cls: 'ink-doc-table-header' },
-};
-
-/** Inline marks rendered as a plain wrapper element. */
-const SIMPLE_MARK_WRAPPERS: Record<string, { tag: string; cls: string }> = {
-  bold: { tag: 'strong', cls: 'ink-mark-bold' },
-  italic: { tag: 'em', cls: 'ink-mark-italic' },
-  underline: { tag: 'u', cls: 'ink-mark-underline' },
-  strike: { tag: 's', cls: 'ink-mark-strike' },
-  code: { tag: 'code', cls: 'ink-mark-code' },
-  subscript: { tag: 'sub', cls: 'ink-mark-subscript' },
-  superscript: { tag: 'sup', cls: 'ink-mark-superscript' },
 };
 
 /** The node's type name, lower-cased. Accepts both Yjs and ProseMirror shapes. */
@@ -1171,7 +1160,7 @@ export class EpubGeneratorService {
     text: string,
     mark: { type: string; attrs?: Record<string, unknown> }
   ): string {
-    const name = canonicalMarkName(mark.type);
+    const name = mark.type;
     if (name === 'link') {
       // A place beside the page isn't part of the book: only the text stays.
       const href = distantTarget(mark.attrs?.['href']);
@@ -1191,12 +1180,8 @@ export class EpubGeneratorService {
         ? `<span class="ink-mark-highlight" style="background-color: ${color};">${text}</span>`
         : text;
     }
-    const wrapper = SIMPLE_MARK_WRAPPERS[name];
-    if (wrapper) {
-      return `<${wrapper.tag} class="${wrapper.cls}">${text}</${wrapper.tag}>`;
-    }
-    // Comments and unknown marks are not rendered.
-    return text;
+    // Comments and unknown marks are not printed.
+    return styledHtml(text, name);
   }
 
   /**

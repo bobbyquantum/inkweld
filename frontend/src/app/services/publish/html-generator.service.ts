@@ -52,6 +52,7 @@ import {
   splitLongText,
 } from './publish-entry-format';
 import { dataUrlForEmbedding, imageForEmbedding } from './publish-image';
+import { styledHtml } from './publish-marks-helper';
 import { PublishStyleResolverService } from './publish-style-resolver.service';
 import { countHtmlWords } from './publish-word-count';
 import {
@@ -1481,29 +1482,11 @@ export class HtmlGeneratorService {
     return result;
   }
 
-  private static readonly SIMPLE_MARK_WRAPPERS: Record<
-    string,
-    { tag: string; cls: string }
-  > = {
-    bold: { tag: 'strong', cls: 'ink-mark-bold' },
-    strong: { tag: 'strong', cls: 'ink-mark-bold' },
-    italic: { tag: 'em', cls: 'ink-mark-italic' },
-    em: { tag: 'em', cls: 'ink-mark-italic' },
-    underline: { tag: 'u', cls: 'ink-mark-underline' },
-    strike: { tag: 's', cls: 'ink-mark-strike' },
-    code: { tag: 'code', cls: 'ink-mark-code' },
-    subscript: { tag: 'sub', cls: 'ink-mark-subscript' },
-    sub: { tag: 'sub', cls: 'ink-mark-subscript' },
-    superscript: { tag: 'sup', cls: 'ink-mark-superscript' },
-    sup: { tag: 'sup', cls: 'ink-mark-superscript' },
-  };
-
   private applySingleMark(
     text: string,
     m: { type: string; attrs?: Record<string, unknown> }
   ): string {
     const name = m.type;
-    if (name === 'comment') return text; // comments stripped from publish output
     if (name === 'link') return this.applyLinkMark(text, m.attrs);
     if (name === 'text_color') {
       const color = sanitizeCssColor(m.attrs?.['color']);
@@ -1517,11 +1500,8 @@ export class HtmlGeneratorService {
         ? `<span class="ink-mark-highlight" style="background-color: ${color};">${text}</span>`
         : text;
     }
-    const wrapper = HtmlGeneratorService.SIMPLE_MARK_WRAPPERS[name];
-    if (wrapper) {
-      return `<${wrapper.tag} class="${wrapper.cls}">${text}</${wrapper.tag}>`;
-    }
-    return text;
+    // Comments and unknown marks are not printed.
+    return styledHtml(text, name);
   }
 
   private applyLinkMark(

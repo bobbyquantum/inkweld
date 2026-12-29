@@ -847,11 +847,13 @@ describe('PdfGeneratorService', () => {
         [[{ type: 'paragraph', content: [{ text: 'Nested' }] }]],
         '\nNested\n',
       ],
-      ['bold', [marked(['bold'])], '\n#strong[Styled];\n'],
-      ['italic', [marked(['italic'])], '\n#emph[Styled];\n'],
+      ['bold', [marked(['strong'])], '\n#strong[Styled];\n'],
+      ['italic', [marked(['em'])], '\n#emph[Styled];\n'],
       ['code', [marked(['code'])], '\n#raw("Styled");\n'],
-      ['strike', [marked(['strike'])], '\n#strike[Styled];\n'],
-      ['underline', [marked(['underline'])], '\n#underline[Styled];\n'],
+      ['strike', [marked(['s'])], '\n#strike[Styled];\n'],
+      ['underline', [marked(['u'])], '\n#underline[Styled];\n'],
+      ['superscript', [marked(['sup'])], '\n#super[Styled];\n'],
+      ['subscript', [marked(['sub'])], '\n#sub[Styled];\n'],
       [
         'a word that is only partly marked',
         [
@@ -880,7 +882,7 @@ describe('PdfGeneratorService', () => {
       ],
       [
         'several marks',
-        [marked(['bold', 'italic', 'code'])],
+        [marked(['strong', 'em', 'code'])],
         '\n#emph[#strong[#raw("Styled");];];\n',
       ],
       ['an unknown mark', [marked(['unknown-mark'])], '\nStyled\n'],
