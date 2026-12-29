@@ -22,6 +22,7 @@ import {
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { PasskeyError, PasskeyService } from '@services/auth/passkey.service';
 import { SystemConfigService } from '@services/core/system-config.service';
+import { takeReturnUrl } from '@utils/return-url';
 import { Subject } from 'rxjs';
 
 @Component({
@@ -143,7 +144,14 @@ export class RegisterDialogComponent implements OnInit, OnDestroy {
       }
     );
     this.dialogRef.close(true); // Close with success result
-    void this.router.navigate(['/']);
+
+    // Back to the page that asked for a sign-in, as after a login
+    const returnUrl = takeReturnUrl(result.user.username);
+    if (returnUrl) {
+      void this.router.navigateByUrl(returnUrl);
+    } else {
+      void this.router.navigate(['/']);
+    }
   }
 
   /**

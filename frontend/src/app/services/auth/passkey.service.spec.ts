@@ -6,6 +6,7 @@ import { TestBed } from '@angular/core/testing';
 import type { PasskeyListResponse, User } from '@inkweld/index';
 import { PasskeysService } from '@inkweld/index';
 import { WebAuthnAbortService } from '@simplewebauthn/browser';
+import { saveReturnUrl } from '@utils/return-url';
 import type { Observable } from 'rxjs';
 import { of, throwError } from 'rxjs';
 import {
@@ -326,6 +327,14 @@ describe('PasskeyService', () => {
           'server-1-testuser'
         );
         expect(assign).toHaveBeenCalled();
+      });
+
+      it('reloads on the page that asked for the login', async () => {
+        saveReturnUrl('/oauth/authorize?client_id=app');
+
+        await service.login();
+
+        expect(assign).toHaveBeenCalledWith('/oauth/authorize?client_id=app');
       });
 
       it('stays on the page with reloadOnProfileChange: false', async () => {

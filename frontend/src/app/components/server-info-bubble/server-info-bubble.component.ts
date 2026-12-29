@@ -17,6 +17,7 @@ import {
   StorageContextService,
 } from '@services/core/storage-context.service';
 import { appUrl, isHomeAssistantIngress } from '@utils/app-base';
+import { takeReturnUrlForNewProfile } from '@utils/return-url';
 
 /**
  * Floating bubble that shows current server connection status.
@@ -115,9 +116,10 @@ export class ServerInfoBubbleComponent {
     if (profile.id === this.activeProfile()?.id) return;
 
     this.storageContext.switchToConfig(profile.id);
-    // Navigate to home before reloading - the current project URL
-    // won't exist in the new profile context
-    globalThis.location.href = appUrl('/');
+    // Not to the current project: its URL won't exist in the new profile
+    globalThis.location.href = appUrl(
+      profile.type === 'server' ? takeReturnUrlForNewProfile() : '/'
+    );
   }
 
   /**

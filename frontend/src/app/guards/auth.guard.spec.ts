@@ -18,6 +18,7 @@ import { takeReturnUrl } from '@utils/return-url';
 import { type Mock, vi } from 'vitest';
 
 import { translocoTestProvider } from '../../testing/transloco-test-provider';
+import { AuthTokenService } from '../services/auth/auth-token.service';
 import { authGuard } from './auth.guard';
 
 describe('authGuard', () => {
@@ -26,6 +27,7 @@ describe('authGuard', () => {
   let unifiedUserService: UnifiedUserService;
   let mockCurrentUser: WritableSignal<User | undefined>;
   let mockIsAuthenticated: WritableSignal<boolean>;
+  let hasToken: Mock<() => boolean>;
 
   const executeGuard: CanActivateFn = (...args) =>
     TestBed.runInInjectionContext(() => authGuard(...args));
@@ -33,6 +35,7 @@ describe('authGuard', () => {
   beforeEach(() => {
     mockCurrentUser = signal<User | undefined>(undefined);
     mockIsAuthenticated = signal<boolean>(false);
+    hasToken = vi.fn(() => false);
 
     // Create mock services
     router = {
@@ -59,6 +62,7 @@ describe('authGuard', () => {
         { provide: Router, useValue: router },
         { provide: SetupService, useValue: setupService },
         { provide: UnifiedUserService, useValue: unifiedUserService },
+        { provide: AuthTokenService, useValue: { hasToken } },
       ],
     });
   });
@@ -76,15 +80,19 @@ describe('authGuard', () => {
     expect(router.createUrlTree).toHaveBeenCalledWith(['/setup']);
   });
 
-  it('comes back to the page once a server was set up on a first visit', async () => {
-    (setupService.checkConfiguration as Mock).mockReturnValue(false);
+  it('lets in a session that has just moved to a profile of its own', async () => {
+    hasToken.mockReturnValue(true);
+    (unifiedUserService.initialize as Mock).mockImplementation(() => {
+      mockIsAuthenticated.set(true);
+      return Promise.resolve();
+    });
 
-    await executeGuard(
-      {} as ActivatedRouteSnapshot,
-      { url: '/oauth/authorize?client_id=app' } as RouterStateSnapshot
-    );
-
-    expect(takeReturnUrl('ada')).toBe('/oauth/authorize?client_id=app');
+    expect(
+      await executeGuard(
+        {} as ActivatedRouteSnapshot,
+        { url: '/oauth/authorize?client_id=app' } as RouterStateSnapshot
+      )
+    ).toBe(true);
   });
 
   it('should allow access when user is authenticated in offline mode', async () => {

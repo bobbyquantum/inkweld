@@ -664,6 +664,41 @@ describe('UserService', () => {
       expect(routerMock.navigate).not.toHaveBeenCalled();
     });
 
+    it('reloads on the page that asked for the login when it forks', async () => {
+      saveReturnUrl('/oauth/authorize?client_id=app');
+      storageContextMock.adoptServerLogin.mockReturnValue({
+        config: { id: 'abc12345-deadbeef' },
+        forkedFrom: 'abc12345',
+      });
+      const originalLocation = globalThis.location;
+      const assign = vi.fn();
+      Object.defineProperty(globalThis, 'location', {
+        value: { assign },
+        writable: true,
+        configurable: true,
+      });
+      authServiceMock.login.mockReturnValue(
+        of({ user: TEST_USER, token: 'test-token' })
+      );
+      vi.spyOn(
+        TestBed.inject(AuthTokenService),
+        'moveToken'
+      ).mockImplementation(() => undefined);
+
+      try {
+        await service.login('testuser', 'password123');
+      } finally {
+        Object.defineProperty(globalThis, 'location', {
+          value: originalLocation,
+          writable: true,
+          configurable: true,
+        });
+      }
+
+      expect(assign).toHaveBeenCalledWith('/oauth/authorize?client_id=app');
+      expect(routerMock.navigate).not.toHaveBeenCalled();
+    });
+
     it('should not bind a profile when no active config', async () => {
       storageContextMock.getActiveConfig.mockReturnValue(null);
       authServiceMock.login.mockReturnValue(

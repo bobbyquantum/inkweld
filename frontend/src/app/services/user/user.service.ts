@@ -15,7 +15,7 @@ import {
   UsersService,
 } from '@inkweld/index';
 import { appUrl, isHomeAssistantIngress } from '@utils/app-base';
-import { takeReturnUrl } from '@utils/return-url';
+import { takeReturnUrl, takeReturnUrlForNewProfile } from '@utils/return-url';
 import {
   catchError,
   firstValueFrom,
@@ -397,7 +397,7 @@ export class UserService {
         // this profile belongs to gets their own profile, so the app reloads
         // into that storage context instead of a soft navigation.
         if (this.bindLoginToProfile(response.user)) {
-          globalThis.location.assign(appUrl('/'));
+          globalThis.location.assign(appUrl(takeReturnUrlForNewProfile()));
           return;
         }
       }
@@ -424,11 +424,10 @@ export class UserService {
         this.authenticationService.ingressLogin()
       );
       if (this.switchToIngressProfile(response.user)) {
-        // The token belongs to the new profile; the reload picks it up. The
-        // page to return to was somebody else's.
-        takeReturnUrl(response.user.username);
+        // The token belongs to the new profile; the reload picks it up. A
+        // project to return to was somebody else's.
         this.authTokenService.setToken(response.token);
-        globalThis.location.assign(appUrl('/'));
+        globalThis.location.assign(appUrl(takeReturnUrlForNewProfile()));
         return true;
       }
       this.authTokenService.setToken(response.token);
