@@ -92,6 +92,23 @@ function positionOf(tr: Transaction, target: ProseMirrorNode): number | null {
 }
 
 /**
+ * Put a block at the selection. A table cell holds only paragraphs, so from
+ * inside a table the block goes below the whole table: ProseMirror would drop
+ * a rule put in a cell, along with any selected text, and spread a second
+ * table's cells over the row.
+ */
+export function insertBlock(tr: Transaction, node: ProseMirrorNode): void {
+  const { $from } = tr.selection;
+  for (let depth = 1; depth <= $from.depth; depth++) {
+    if ($from.node(depth).type.spec['tableRole'] === 'table') {
+      tr.insert($from.after(depth), node);
+      return;
+    }
+  }
+  tr.replaceSelectionWith(node);
+}
+
+/**
  * Insert a horizontal rule and put the cursor in the text after it, adding a
  * paragraph when none follows. Left where it was, the selection would hold
  * the rule itself, and the next key typed would replace it.
@@ -101,7 +118,8 @@ export const insertHorizontalRule: Command = (state, dispatch) => {
   if (!ruleType) return false;
   if (dispatch) {
     const rule = ruleType.create();
-    const tr = state.tr.replaceSelectionWith(rule);
+    const tr = state.tr;
+    insertBlock(tr, rule);
     const pos = positionOf(tr, rule);
     if (pos !== null) {
       const after = pos + rule.nodeSize;
