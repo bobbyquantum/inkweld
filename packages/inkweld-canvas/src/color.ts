@@ -48,7 +48,7 @@ export function readCssNumber(
 ): number | null {
   const match = /^([-+]?[\d.]+)([a-z%]*)$/i.exec(text);
   const unit = match?.[2].toLowerCase() ?? '';
-  const value = match && Object.hasOwn(units, unit) ? units[unit] : NaN;
+  const value = match && Object.hasOwn(units, unit) ? units[unit] : Number.NaN;
   const read = Number(match?.[1]) * value;
   return Number.isFinite(read) ? read : null;
 }
@@ -173,7 +173,7 @@ function splitNewNotation(body: string): string[] | null {
 function readChannel(text: string, full: number | null): number {
   if (text === 'none') return 0;
   const units = full === null ? DEGREES : { '': 1, '%': full / 100 };
-  return readCssNumber(text, units) ?? NaN;
+  return readCssNumber(text, units) ?? Number.NaN;
 }
 
 const between = (value: number, max: number): number =>

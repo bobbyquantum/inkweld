@@ -174,7 +174,7 @@ describe('CanvasObjectListComponent', () => {
     const { host, find, rows } = create([]);
     expect(find('objects-empty')).toHaveLength(1);
     expect(rows()).toHaveLength(0);
-    expect(host.querySelector('[role="listbox"]')).toBeNull();
+    expect(host.querySelector('ul')).toBeNull();
   });
 
   it('marks what is selected and what is locked', () => {
@@ -182,11 +182,9 @@ describe('CanvasObjectListComponent', () => {
       [title, { ...lake, locked: true }, stroke('s1')],
       ['title', 's1']
     );
-    expect(rows().map(row => row.getAttribute('aria-selected'))).toEqual([
-      'true',
-      'false',
-      'true',
-    ]);
+    expect(
+      find('object-pick').map(pick => pick.getAttribute('aria-pressed'))
+    ).toEqual(['true', 'false', 'true']);
     expect(rows().map(row => row.classList.contains('selected'))).toEqual([
       true,
       false,
@@ -198,15 +196,15 @@ describe('CanvasObjectListComponent', () => {
   });
 
   it('reports a click, the bin and the background button, each by itself', () => {
-    const { fixture, rows, find } = create([map, title]);
+    const { fixture, find } = create([map, title]);
     const said: string[] = [];
     const { picked, deleted, backgroundToggled } = fixture.componentInstance;
     picked.subscribe(id => said.push(`picked ${id}`));
     deleted.subscribe(id => said.push(`deleted ${id}`));
     backgroundToggled.subscribe(id => said.push(`toggled ${id}`));
 
-    rows()[1].click();
-    rows()[0].dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+    find('object-pick')[1].click();
+    find('object-pick')[0].click();
     find('object-delete-button')[1].click();
     // Only a picture can be a background.
     expect(find('object-background-toggle')).toHaveLength(1);

@@ -101,6 +101,17 @@ describe('MenuPanelDirective', () => {
     document.removeEventListener('keydown', onPage);
   });
 
+  it('stays open for a click in a slider, and closes for one on a button', async () => {
+    await open('mouse');
+    byTestId('slider').click();
+    await fixture.whenStable();
+    expect(fixture.componentInstance.trigger().menuOpen).toBe(true);
+
+    byTestId('thin').click();
+    await fixture.whenStable();
+    expect(fixture.componentInstance.trigger().menuOpen).toBe(false);
+  });
+
   it('closes with Escape and says that the key is answered', async () => {
     await open('Enter');
     byTestId('slider').focus();

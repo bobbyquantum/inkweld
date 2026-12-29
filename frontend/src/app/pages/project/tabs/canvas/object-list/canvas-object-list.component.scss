@@ -4,6 +4,12 @@
   display: block;
 }
 
+.block {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
 // The component counts with this height, see ROW_HEIGHT there.
 .object-item {
   height: 36px;

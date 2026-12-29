@@ -137,15 +137,4 @@ export class CanvasObjectListComponent {
       getObjectLabel(object, key => this.transloco.translate(key))
     );
   }
-
-  /** Not a click on the row as well, which would pick what is deleted. */
-  protected remove(id: string, event: Event): void {
-    event.stopPropagation();
-    this.deleted.emit(id);
-  }
-
-  protected toggleBackground(id: string, event: Event): void {
-    event.stopPropagation();
-    this.backgroundToggled.emit(id);
-  }
 }

@@ -9,12 +9,13 @@ import { Directive, inject, type OnInit } from '@angular/core';
  * are its own. Without items the focus would stay on the button that opened
  * the menu, and Tab would close it. So the first control gets the focus when
  * the menu was opened with the keyboard, Tab goes round the controls, and the
- * menu only gets Escape, which closes it.
+ * menu only gets Escape, which closes it. A click closes it as well, but not one
+ * in a field: moving a slider ends with a click.
  */
 @Directive({
   selector: '[appMenuPanel]',
   hostDirectives: [CdkTrapFocus],
-  host: { '(keydown)': 'keepKey($event)' },
+  host: { '(keydown)': 'keepKey($event)', '(click)': 'keepClick($event)' },
 })
 export class MenuPanelDirective implements OnInit {
   private readonly trap = inject(CdkTrapFocus);
@@ -28,5 +29,9 @@ export class MenuPanelDirective implements OnInit {
 
   protected keepKey(event: KeyboardEvent): void {
     if (event.key !== 'Escape') event.stopPropagation();
+  }
+
+  protected keepClick(event: Event): void {
+    if (event.target instanceof HTMLInputElement) event.stopPropagation();
   }
 }

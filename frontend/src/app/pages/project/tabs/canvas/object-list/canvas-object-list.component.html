@@ -1,28 +1,26 @@
-<div
-  [attr.role]="objects().length > 0 ? 'listbox' : null"
-  [attr.aria-label]="
-    objects().length > 0 ? ('canvas.sidebar.objectsAria' | transloco) : null
-  ">
-  @for (rows of blocks(); track $index; let block = $index) {
-    <div
-      #block
-      [style.height.px]="rows.length * rowHeight"
-      (focusin)="focused.set(block)">
-      @if (isDrawn(block)) {
-        @for (object of rows; track object.id) {
-          @let selected = selectedIds().has(object.id);
-          <div
-            role="option"
-            class="object-item"
-            data-testid="object-item"
-            tabindex="0"
-            [class.selected]="selected"
-            [attr.aria-selected]="selected"
-            [attr.aria-current]="selected ? 'location' : null"
-            [attr.aria-setsize]="objects().length"
-            [attr.aria-posinset]="block * rowsPerBlock + $index + 1"
-            (click)="picked.emit(object.id)"
-            (keydown.enter)="picked.emit(object.id)">
+@for (rows of blocks(); track $index; let block = $index) {
+  <ul
+    #block
+    class="block"
+    [attr.aria-label]="'canvas.sidebar.objectsAria' | transloco"
+    [style.height.px]="rows.length * rowHeight"
+    (focusin)="focused.set(block)">
+    @if (isDrawn(block)) {
+      @for (object of rows; track object.id) {
+        @let selected = selectedIds().has(object.id);
+        <li
+          class="object-item"
+          data-testid="object-item"
+          [class.selected]="selected"
+          [attr.aria-current]="selected ? 'location' : null"
+          [attr.aria-setsize]="objects().length"
+          [attr.aria-posinset]="block * rowsPerBlock + $index + 1">
+          <button
+            type="button"
+            class="row-select"
+            data-testid="object-pick"
+            [attr.aria-pressed]="selected"
+            (click)="picked.emit(object.id)">
             <mat-icon class="object-icon">{{ icon(object) }}</mat-icon>
             <span class="object-name">{{ label(object) }}</span>
             @if (object.locked) {
@@ -36,41 +34,41 @@
                 >lock</mat-icon
               >
             }
-            @if (object.type === 'image') {
-              <button
-                mat-icon-button
-                appTooltipAriaLabel
-                class="object-action"
-                data-testid="object-background-toggle"
-                [matTooltip]="
-                  (object.isBackground
-                    ? 'canvas.sidebar.detachBackground'
-                    : 'canvas.sidebar.setAsBackground'
-                  ) | transloco
-                "
-                (click)="toggleBackground(object.id, $event)">
-                <mat-icon>{{
-                  object.isBackground ? 'flip_to_front' : 'wallpaper'
-                }}</mat-icon>
-              </button>
-            }
+          </button>
+          @if (object.type === 'image') {
             <button
               mat-icon-button
               appTooltipAriaLabel
               class="object-action"
-              data-testid="object-delete-button"
-              [matTooltip]="'delete' | transloco"
-              (click)="remove(object.id, $event)">
-              <mat-icon>delete</mat-icon>
+              data-testid="object-background-toggle"
+              [matTooltip]="
+                (object.isBackground
+                  ? 'canvas.sidebar.detachBackground'
+                  : 'canvas.sidebar.setAsBackground'
+                ) | transloco
+              "
+              (click)="backgroundToggled.emit(object.id)">
+              <mat-icon>{{
+                object.isBackground ? 'flip_to_front' : 'wallpaper'
+              }}</mat-icon>
             </button>
-          </div>
-        }
+          }
+          <button
+            mat-icon-button
+            appTooltipAriaLabel
+            class="object-action"
+            data-testid="object-delete-button"
+            [matTooltip]="'delete' | transloco"
+            (click)="deleted.emit(object.id)">
+            <mat-icon>delete</mat-icon>
+          </button>
+        </li>
       }
-    </div>
-  } @empty {
-    <div class="empty-state" data-testid="objects-empty">
-      <p>{{ 'canvas.sidebar.noObjects' | transloco }}</p>
-      <p class="hint">{{ 'canvas.sidebar.noObjectsHint' | transloco }}</p>
-    </div>
-  }
-</div>
+    }
+  </ul>
+} @empty {
+  <div class="empty-state" data-testid="objects-empty">
+    <p>{{ 'canvas.sidebar.noObjects' | transloco }}</p>
+    <p class="hint">{{ 'canvas.sidebar.noObjectsHint' | transloco }}</p>
+  </div>
+}
