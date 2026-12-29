@@ -134,12 +134,11 @@
               </div>
             }
 
-            <div
-              role="status"
+            <output
               [attr.data-testid]="'ai-provider-connection-' + provider.id">
               @if (provider.connection; as connection) {
                 @let problem = connectionProblem(provider);
-                <div class="status-row connection">
+                <span class="status-row connection">
                   <span class="status-label">{{
                     'admin.aiProviders.connectionStatus' | transloco
                   }}</span>
@@ -158,9 +157,9 @@
                       {{ 'admin.aiProviders.connectionWorks' | transloco }}
                     </span>
                   }
-                </div>
+                </span>
               }
-            </div>
+            </output>
 
             @for (setting of provider.settings; track setting.name) {
               @if (setting.typed !== undefined) {
