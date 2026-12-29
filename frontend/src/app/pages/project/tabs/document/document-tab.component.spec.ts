@@ -86,6 +86,7 @@ describe('DocumentTabComponent', () => {
 
     // Set up mocked services
     documentService = {
+      syncDocumentToServer: vi.fn().mockResolvedValue('digest'),
       initializeSyncStatus: vi.fn(),
       disconnect: vi.fn(),
     };
@@ -105,13 +106,6 @@ describe('DocumentTabComponent', () => {
 
     syncQueueService = {
       syncAllProjects: vi.fn().mockResolvedValue(undefined),
-      queueState: signal({
-        isActive: false,
-        totalProjects: 1,
-        completedProjects: 1,
-        failedProjects: 0,
-        currentProjectKey: null,
-      }),
     };
 
     route = {
@@ -386,12 +380,14 @@ describe('DocumentTabComponent', () => {
       (projectStateService.selectedTabIndex as any).set(0);
     });
 
-    it('calls syncAllProjects with the current project and priority document ID', async () => {
+    it('fetches the document first, then the rest of the project', async () => {
       await (component as any).triggerSync();
-      expect(syncQueueService.syncAllProjects).toHaveBeenCalledWith(
-        [mockProject],
+      expect(documentService.syncDocumentToServer).toHaveBeenCalledWith(
         'user:proj:remote-doc'
       );
+      expect(syncQueueService.syncAllProjects).toHaveBeenCalledWith([
+        mockProject,
+      ]);
     });
 
     it('sets syncing to true during sync and false after', async () => {
@@ -401,14 +397,10 @@ describe('DocumentTabComponent', () => {
       expect((component as any).syncing()).toBe(false);
     });
 
-    it('sets syncError when queueState reports failed projects', async () => {
-      (syncQueueService.queueState as ReturnType<typeof signal>).set({
-        isActive: false,
-        totalProjects: 1,
-        completedProjects: 0,
-        failedProjects: 1,
-        currentProjectKey: null,
-      });
+    it('sets syncError when the document could not be fetched', async () => {
+      vi.mocked(documentService.syncDocumentToServer!).mockRejectedValue(
+        new Error('down')
+      );
       await (component as any).triggerSync();
       expect((component as any).syncError()).toBe(
         'Sync failed. Check your connection and try again.'
@@ -416,13 +408,6 @@ describe('DocumentTabComponent', () => {
     });
 
     it('clears syncError and re-checks availability on success', async () => {
-      (syncQueueService.queueState as ReturnType<typeof signal>).set({
-        isActive: false,
-        totalProjects: 1,
-        completedProjects: 1,
-        failedProjects: 0,
-        currentProjectKey: null,
-      });
       // After sync, document becomes available
       (
         projectStateService.isDocumentUnavailable as ReturnType<typeof vi.fn>
@@ -433,13 +418,6 @@ describe('DocumentTabComponent', () => {
     });
 
     it('sets syncError when document still unavailable after successful sync', async () => {
-      (syncQueueService.queueState as ReturnType<typeof signal>).set({
-        isActive: false,
-        totalProjects: 1,
-        completedProjects: 1,
-        failedProjects: 0,
-        currentProjectKey: null,
-      });
       // Document still unavailable after sync
       (
         projectStateService.isDocumentUnavailable as ReturnType<typeof vi.fn>

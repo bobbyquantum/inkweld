@@ -451,7 +451,11 @@ document. Instead it first asks the server which documents have changed:
   revision, a changed digest, or unreadable local state all force a sync.
 
 The planner is deliberately conservative: a bug can only cause an extra sync,
-never a missed edit. The priority (currently open) document is always synced.
+never a missed edit.
+
+A document that is opened before it has reached this device doesn't wait for a
+bulk sync: `DocumentSyncService` fetches it alone, and starts the bulk sync
+once it is on screen.
 
 ### Sending a Whole Project
 
