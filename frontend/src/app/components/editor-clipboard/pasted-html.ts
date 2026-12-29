@@ -11,8 +11,6 @@ const OWN_COPY = '[data-pm-slice]';
 const TABLE_PART =
   /^\s*(?:<meta [^>]*>\s*)*<(?:thead|tbody|tfoot|caption|colgroup|col|tr|td|th)\b/i;
 
-const NOT_SHOWN = /display\s*:\s*none/i;
-
 /** Line ends of the source count in these styles, as in `pre-wrap`. */
 const KEEPS_LINE_ENDS =
   /white-space(?:-collapse)?\s*:\s*(?:break-spaces|preserve)/i;
@@ -77,9 +75,9 @@ function readTextFile(body: HTMLElement): void {
 
 /** Take out what isn't shown, and keep the line ends that are. */
 function readStyles(body: HTMLElement): void {
-  for (const element of body.querySelectorAll('[style]')) {
+  for (const element of body.querySelectorAll<HTMLElement>('[style]')) {
     const style = element.getAttribute('style')!;
-    if (NOT_SHOWN.test(style)) element.remove();
+    if (element.style.display === 'none') element.remove();
     else if (KEEPS_LINE_ENDS.test(style)) {
       element.setAttribute('style', `${style}; white-space: pre-wrap`);
     }

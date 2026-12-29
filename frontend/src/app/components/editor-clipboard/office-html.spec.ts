@@ -130,7 +130,10 @@ describe('cleanOfficeHtml', () => {
       ['C.', 3],
       ['1.3', 3],
       ['i.', 1],
-      ['iii.', 1],
+      ['iii.', 3],
+      ['v.', 5],
+      ['XIV.', 14],
+      ['ab.', 1],
       ['1.', 1],
     ])('counts on from "%s"', (mark, start) => {
       const list = fromWord(listed(mark, 'a')).firstChild!;

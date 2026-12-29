@@ -45,21 +45,28 @@ const widths: Convert = (value) => {
     : undefined;
 };
 
-/** The most columns or rows that a cell takes, as in browsers. */
-const MAX_SPAN = 1000;
+/** The most columns and rows that a cell takes, as in browsers. */
+const MAX_COLUMNS = 1000;
+const MAX_ROWS = 65_534;
 
 /**
  * How many columns or rows a cell takes. Earlier versions stored no number for
  * a cell of a web page that spans "100%", and the table grew at every opening.
  */
-const span: Convert = (value) => {
-  const parsed = number(value);
-  return typeof parsed === 'number' && Number.isInteger(parsed) && parsed > 0
-    ? Math.min(parsed, MAX_SPAN)
-    : undefined;
-};
+const span =
+  (most: number): Convert =>
+  (value) => {
+    const parsed = number(value);
+    return typeof parsed === 'number' && Number.isInteger(parsed) && parsed > 0
+      ? Math.min(parsed, most)
+      : undefined;
+  };
 
-const TABLE_CELL = { colspan: span, rowspan: span, colwidth: widths };
+const TABLE_CELL = {
+  colspan: span(MAX_COLUMNS),
+  rowspan: span(MAX_ROWS),
+  colwidth: widths,
+};
 
 const NODE_ATTRS: Readonly<Record<string, Readonly<Record<string, Convert>>>> =
   {

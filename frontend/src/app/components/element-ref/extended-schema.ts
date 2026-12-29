@@ -29,8 +29,8 @@ import {
 } from 'prosemirror-model';
 import { tableNodes } from 'prosemirror-tables';
 
-/** The most columns or rows that a cell takes, as in browsers. */
-const MAX_SPAN = 1000;
+/** The most columns and rows that a cell takes, as in browsers. */
+const MAX_SPANS = { colspan: 1000, rowspan: 65_534 };
 
 /**
  * A cell's span. The library reads `colspan="100%"` as no number at all, and
@@ -42,7 +42,9 @@ function cellSpan(name: 'colspan' | 'rowspan') {
     validate: 'number',
     getFromDOM(dom: HTMLElement) {
       const span = Number(dom.getAttribute(name));
-      return Number.isInteger(span) && span > 0 ? Math.min(span, MAX_SPAN) : 1;
+      return Number.isInteger(span) && span > 0
+        ? Math.min(span, MAX_SPANS[name])
+        : 1;
     },
   };
 }

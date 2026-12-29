@@ -46,9 +46,11 @@ describe('typedNodeAttrs', () => {
     },
   );
 
-  it('lets a cell take no more columns than a browser does', () => {
-    expect(typedNodeAttrs('table_cell', { colspan: 1e9 })).toEqual({
+  it('lets a cell take no more columns and rows than a browser does', () => {
+    const attrs = { colspan: 1e9, rowspan: 1e9 };
+    expect(typedNodeAttrs('table_cell', attrs)).toEqual({
       colspan: 1000,
+      rowspan: 65_534,
     });
   });
 

@@ -199,6 +199,13 @@ describe('cleanPastedHtml', () => {
     expect(pasted(html).toString()).toBe('doc(paragraph("a"), paragraph("b"))');
   });
 
+  it('keeps what only seems to be hidden', () => {
+    const html =
+      '<p style="display: none; display: block">a</p><p style="margin: 0 /* display: none */">b</p>';
+
+    expect(pasted(html).toString()).toBe('doc(paragraph("a"), paragraph("b"))');
+  });
+
   it('leaves out a tracked deletion, and strikes out other deleted text', () => {
     const html =
       '<p>The <del cite="mailto:anna@a.org">black</del><del datetime="2026-12-20">red</del><ins>grey</ins> <del>old</del> cat</p>';

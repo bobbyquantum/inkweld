@@ -91,11 +91,27 @@ function listsFor(
   return [...outer, { element, id, level }];
 }
 
-/** The place of an item in its list: 3 for "3.", "c)" and "1.3". */
+const ROMAN_DIGITS = new Map([
+  ['i', 1],
+  ['v', 5],
+  ['x', 10],
+]);
+
+/** The place of an item in its list: 3 for "3.", "c)", "iii." and "1.3". */
 function placeOf(mark: string): number {
   const digits = mark.match(/\d+/g)?.at(-1);
   if (digits) return Number(digits);
+  const letters = mark.toLowerCase().replaceAll(/[^a-z]/g, '');
   // "i.", "v." and "x." are Roman numbers more often than letters.
-  const letter = /^\(?([a-hj-uwyz])[.)]$/i.exec(mark)?.[1];
-  return letter ? letter.toLowerCase().codePointAt(0)! - 96 : 1;
+  if (/^[ivx]+$/.test(letters)) return romanNumber(letters);
+  return letters.length === 1 ? letters.codePointAt(0)! - 96 : 1;
+}
+
+function romanNumber(letters: string): number {
+  const digits = Array.from(letters, letter => ROMAN_DIGITS.get(letter)!);
+  // A smaller digit in front of a larger one is taken off: "iv" is 4.
+  return digits.reduce(
+    (sum, digit, at) => sum + (digit < digits[at + 1] ? -digit : digit),
+    0
+  );
 }

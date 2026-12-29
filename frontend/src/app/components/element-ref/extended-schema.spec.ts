@@ -282,18 +282,15 @@ describe('extended-schema', () => {
       });
 
       it.each([
-        ['2', 2],
-        ['100%', 1],
-        ['0', 1],
-        ['999999999', 1000],
-      ])('should read a span of "%s" as %i', (span, expected) => {
+        ['2', [2, 2]],
+        ['100%', [1, 1]],
+        ['0', [1, 1]],
+        ['999999999', [1000, 65_534]],
+      ])('should read a span of "%s" as %j', (span, expected) => {
         const attrs = parseCellAttrs(
           `<td colspan="${span}" rowspan="${span}">x</td>`
         );
-        expect([attrs['colspan'], attrs['rowspan']]).toEqual([
-          expected,
-          expected,
-        ]);
+        expect([attrs['colspan'], attrs['rowspan']]).toEqual(expected);
       });
 
       it('should write a text-align style for known values', () => {
