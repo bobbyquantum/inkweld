@@ -28,6 +28,7 @@ import {
 } from './mcp.types';
 import { logger } from '../services/logger.service';
 import { YjsDocumentReadError } from '../services/yjs-worker.service';
+import { readToolArguments, ToolArgumentError } from './tool-arguments';
 import { firstResultSequential, forEachSequential } from '@inkweld/async';
 
 const mcpLog = logger.child('MCP');
@@ -285,12 +286,20 @@ function documentReadErrorResult(err: YjsDocumentReadError): McpToolResult {
   };
 }
 
+/** Tool result for a call that was not run because of its arguments. */
+function argumentErrorResult(err: ToolArgumentError): McpToolResult {
+  return {
+    content: [{ type: 'text', text: `Error: nothing was done. ${err.message}` }],
+    isError: true,
+  };
+}
+
 /**
  * Handle tools/call request
  */
 async function handleToolsCall(
   c: Context<AppContext>,
-  params: { name: string; arguments?: Record<string, unknown> }
+  params: { name: string; arguments?: unknown }
 ): Promise<unknown> {
   const mcpContext = c.get('mcpContext');
   const db = c.get('db');
@@ -299,7 +308,7 @@ async function handleToolsCall(
     throw new Error('MCP context not available');
   }
 
-  const { name, arguments: args = {} } = params;
+  const { name, arguments: args } = params;
 
   const handler = toolRegistry.get(name);
   if (!handler) {
@@ -316,15 +325,21 @@ async function handleToolsCall(
     );
   }
 
-  // Execute tool. A failed document read becomes a tool error the caller can
-  // see and retry, never an empty payload or an opaque internal error.
+  // Execute tool. Wrong arguments and a failed document read become a tool error
+  // the caller can see and act on, never an empty payload or an opaque internal
+  // error.
   let toolResult: unknown;
   try {
-    toolResult = await handler.execute(mcpContext, db, args);
+    toolResult = await handler.execute(mcpContext, db, readToolArguments(handler.tool, args));
   } catch (err) {
-    if (!(err instanceof YjsDocumentReadError)) throw err;
-    mcpLog.error(`Tool ${name} could not read project data`, { error: err.message });
-    toolResult = documentReadErrorResult(err);
+    if (err instanceof ToolArgumentError) {
+      toolResult = argumentErrorResult(err);
+    } else if (err instanceof YjsDocumentReadError) {
+      mcpLog.error(`Tool ${name} could not read project data`, { error: err.message });
+      toolResult = documentReadErrorResult(err);
+    } else {
+      throw err;
+    }
   }
   // Wrap tool results in the required `resultType: 'complete'` envelope.
   if (toolResult && typeof toolResult === 'object') {
@@ -564,10 +579,7 @@ async function dispatchMethod(
       return await handleToolsList(c);
 
     case 'tools/call':
-      return await handleToolsCall(
-        c,
-        paramRecord as { name: string; arguments?: Record<string, unknown> }
-      );
+      return await handleToolsCall(c, paramRecord as { name: string; arguments?: unknown });
 
     // Removed in the stateless protocol: `initialize`, `notifications/initialized`,
     // `ping`, `notifications/roots/list_changed`, `logging/setLevel`. Unknown

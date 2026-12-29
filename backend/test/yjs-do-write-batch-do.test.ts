@@ -256,19 +256,17 @@ describe('YjsProject DO writes update rows in batches', () => {
     const { doInstance, ws, entries, updatePuts } = await editing();
     await doInstance.webSocketMessage(ws, elementUpdateFrame('pending'));
 
+    const edit = new Y.Doc();
+    edit.getArray('elements').push([{ id: 'from-mcp', name: 'From MCP', type: 'ITEM', level: 0 }]);
+    const yUpdate = btoa(String.fromCodePoint(...Y.encodeStateAsUpdate(edit)));
+
     const res = await doInstance.fetch(
-      await authed('/api/elements', {
-        method: 'POST',
-        body: JSON.stringify({
-          action: 'replace_all',
-          elements: [{ id: 'from-mcp', name: 'From MCP', type: 'ITEM', level: 0 }],
-        }),
-      })
+      await authed('/api/document', { method: 'POST', body: JSON.stringify({ yUpdate }) })
     );
 
     expect(res.status).toBe(200);
     expect(updatePuts.length).toBeGreaterThan(0);
-    expect(storedElementIds(entries)).toEqual(['from-mcp']);
+    expect(storedElementIds(entries)).toEqual(expect.arrayContaining(['pending', 'from-mcp']));
   });
 
   it('writes them when a socket on the document closes', async () => {

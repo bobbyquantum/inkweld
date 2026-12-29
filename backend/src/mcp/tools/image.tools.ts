@@ -28,6 +28,7 @@ import { generatedImageBytes } from '../../utils/generated-image';
 import { isProjectMediaName } from '../../utils/storage-segment';
 import { MAX_MEDIA_UPLOAD_BYTES } from '../../utils/upload';
 import { storedProjectFileSize } from '../../utils/quota-context';
+import { jsonResult } from './library-store';
 import { FORMAT_EXTENSIONS } from './media-upload.tools';
 import { getElements, updateWorldbuilding, updateProjectMetaCoverMediaId } from './yjs-runtime';
 import {
@@ -579,7 +580,7 @@ async function applyToProjectCover(
     content: [
       {
         type: 'text',
-        text: `Set project cover image: ${savedFilename} (${Math.round(processedImage.length / 1024)}KB)`,
+        text: `Set project cover image: ${savedMediaUrl} (${Math.round(processedImage.length / 1024)}KB)`,
       },
     ],
     structuredContent: {
@@ -740,8 +741,10 @@ registerTool({
       }));
 
       const summary = items
-        .slice(0, 15)
-        .map((item) => `- ${item.mediaUrl} (${item.mimeType || 'unknown'}, ${item.size} bytes)`)
+        .map(({ mediaUrl, mimeType, size, uploadedAt }) => {
+          const facts = [mimeType || 'unknown', `${size} bytes`, uploadedAt].filter(Boolean);
+          return `- ${mediaUrl} (${facts.join(', ')})`;
+        })
         .join('\n');
 
       return {
@@ -801,27 +804,7 @@ registerTool({
       const enabled = await imageProfileService.listEnabled(db as DatabaseInstance);
       const profiles = enabled.filter((profile) => available.has(profile.provider));
 
-      const summary = profiles
-        .slice(0, 20)
-        .map((profile) => {
-          const sizeInfo = profile.defaultSize ? `, default ${profile.defaultSize}` : '';
-          return `- ${profile.id}: ${profile.name} (${profile.provider}/${profile.modelId}${sizeInfo})`;
-        })
-        .join('\n');
-
-      return {
-        content: [
-          {
-            type: 'text',
-            text: `Enabled image profiles: ${profiles.length}` + (summary ? `\n${summary}` : ''),
-          },
-        ],
-        structuredContent: {
-          success: true,
-          total: profiles.length,
-          profiles,
-        },
-      };
+      return jsonResult({ success: true, total: profiles.length, profiles });
     } catch (err) {
       mcpImageLog.error('Error listing image profiles', err);
       return {
@@ -999,6 +982,7 @@ registerTool({
             mimeType,
             sizeBytes: buffer.length,
             mode: 'text',
+            content: text,
           },
         };
       }
@@ -1007,7 +991,7 @@ registerTool({
         content: [
           {
             type: 'text',
-            text: `Loaded binary media://${filename} (${buffer.length} bytes, ${mimeType}) as base64`,
+            text: `Loaded binary media://${filename} (${buffer.length} bytes, ${mimeType}). Its base64 data is only in the structured part of this answer, which not every client passes on.`,
           },
         ],
         structuredContent: {

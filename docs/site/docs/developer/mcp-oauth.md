@@ -64,7 +64,7 @@ statelessly.
 | `list_projects`           | List authorized projects (call first to find project keys) |
 | `get_project_schemas`     | Get a project's element schemas                            |
 | `get_project_tree`        | Get the element tree structure for a project               |
-| `search_elements`         | Full-text search across project elements                   |
+| `search_elements`         | Find elements by name, type or template                    |
 | `search_worldbuilding`    | Search worldbuilding content with optional full data       |
 | `search_relationships`    | Find relationships for a specific element                  |
 | `get_element_full`        | Get complete element data including worldbuilding          |
@@ -82,6 +82,8 @@ statelessly.
 | `list_image_profiles`     | List enabled image profiles and profile IDs for generation |
 | `get_media_content`       | Read media:// content as image, text, or base64            |
 
+The filters of the searches take what the project has, by id or by name in any case: `types` of `search_elements` an element type or a template (`"Character"`), `schemaTypes` of `search_worldbuilding` a template, and `relationshipType` of `search_relationships` a relationship type. A value that names none of them is refused, with the list of those there are. So `0` results always means that nothing matches.
+
 #### Write Operations
 
 `update_worldbuilding`, `create_relationship` and `delete_relationship` need `write:worldbuilding`; the other tools in this table need `write:elements`.
@@ -89,12 +91,12 @@ statelessly.
 | Tool                      | Description                                                         |
 | ------------------------- | ------------------------------------------------------------------- |
 | `create_element`          | Create new story elements                                           |
-| `update_element`          | Modify existing elements                                            |
+| `update_element`          | Rename an element, or change the type of an empty one               |
 | `delete_element`          | Remove elements from the tree                                       |
 | `replace_all_elements`    | Replace the whole element tree in one call (destructive, see below) |
-| `move_elements`           | Move elements to a new parent                                       |
-| `reorder_element`         | Change element position within siblings                             |
-| `sort_elements`           | Sort children alphabetically                                        |
+| `move_elements`           | Move elements into a folder, or to the root level                   |
+| `reorder_element`         | Change element position within siblings; the result gives the place |
+| `sort_elements`           | Sort children by name or type; the result gives the order before    |
 | `update_worldbuilding`    | Update worldbuilding data for an element                            |
 | `update_document_content` | Replace prose content of a document element                         |
 | `update_document_section` | Replace, add to or delete one section of a document                 |
@@ -112,11 +114,21 @@ statelessly.
 | `reply_to_comment`        | Reply to a comment thread as the signed-in user                     |
 | `resolve_comment`         | Resolve a comment thread, or reopen it                              |
 
-`replace_all_elements` (requires `write:elements`) deletes every existing element and replaces them with the supplied list, so it is meant for bulk restructuring or initial setup, not routine edits. The elements must be in positional order: children immediately follow their parent and each has `level = parent level + 1`. The tool normalizes `order` values and `parentId`s from that ordering. Prefer `create_element`, `move_elements` and `reorder_element` when you only need to change part of the tree.
+The arguments of a call are checked against the tool's input schema first. Values sent as text (`"false"`, `"3"`, `"[\"id-1\"]"`) are read as the type the schema asks for, and `null` counts as left out. A call with an unknown name, a missing argument or a value that doesn't fit changes nothing, and its error says what is wrong.
+
+An agent can send several of these calls at once. Each one is made to the tree as it is at that moment, so it keeps what the other calls and the people in the app have changed. Only `replace_all_elements` can delete what somebody has just added.
+
+Only a folder can hold other elements: `create_element`, `move_elements` and `replace_all_elements` refuse any other parent. The type of an element can change while it is a folder without children or a document without text. Anything else keeps its type, because the app, the search, a published book and a backup show only what belongs to an element's type. To split a chapter into scenes, create a folder and move the chapter and its scenes into it. (Scenes that an earlier version put below a chapter may stay there, and "Add everything" in a publish plan lists them one by one.)
+
+`reorder_element` counts places without the element that is moved: `position` is the place it has among its siblings afterwards, from `0` for the first one; `-1`, or a number beyond the end, is the last one.
+
+`replace_all_elements` (requires `write:elements`) makes the project's tree exactly the supplied list, so it is meant for bulk restructuring or initial setup, not routine edits. An element whose `id` the project already has keeps its contents and gets the name, type and place from the list; its row (`metadata`, `schemaId`) is the only place where a timeline, a relationship chart or a scene's details are stored. **An element that isn't in the list is deleted.** The result counts the elements kept and added, and names the deleted ones. The elements must be in positional order: children immediately follow their parent and each has `level = parent level + 1`. The tool sets `order` values and `parentId`s from that ordering. An empty list, or one with a repeated id, an unknown type or a level that skips a step, is refused, and nothing changes. Prefer `create_element`, `move_elements` and `reorder_element` when you only need to change part of the tree.
 
 Tags are the ones the app shows in the Tags tab and on tag chips. `tag_element` only takes tags that already exist in the project (by id or by name, ignoring case); if any does not, nothing changes and the error lists the project's tags. An agent makes new tags with `create_tag` first, which requires an icon and a colour: the same 40 icons and 16-colour palette the tag editor offers, listed in the tool's input schema. Older versions of `tag_element` stored free-text tags in the element's `metadata.tags`, which the app never displayed; that key is left as it is.
 
-When creating a worldbuilding entry via `create_element`, pass `schemaId` along with `type: "WORLDBUILDING"` so the element is template-bound (for example, `character-v1` or `location-v1`). If `schemaId` is omitted, the element is treated as generic worldbuilding.
+When creating a worldbuilding entry via `create_element`, pass `schemaId` along with `type: "WORLDBUILDING"`: the id or the name of one of the project's templates, for example `character-v1`. If the project doesn't have that template, nothing is created and the error lists the ones it has. An entry made without a `schemaId` has no fields, and the app can't give it a template later.
+
+`create_relationship` links two elements of the project with one of its relationship types, given by id or by name. `get_relationships_graph` lists them under `relationshipTypes`, and every relationship field that `create_schema` or `update_schema` adds to a template brings one that starts from its entries. The app shows no other links, so an unknown type or element is refused, and so is a link of an element to itself, one that doesn't fit the ends that the type allows, and one more than the type allows for its target. If the same link is there already, the call changes nothing and the result says `alreadyExisted`.
 
 #### Editing part of a document
 
@@ -240,7 +252,7 @@ Some calendars the app accepts still won't work as meant, so the library's `chec
 
 An override in `unitSubdivisionOverrides` can make a unit value shorter or longer than the regular length: a 40-day month in a calendar of 36-day months has days 1 to 40, and day 1 of the next month follows day 40. The length belongs to the value, so that month has 40 days in every year (there are no leap-year rules). Dates are checked against their own month's length, and the timeline orders and spaces them by the real lengths.
 
-Some MCP clients show an agent only a tool's `structuredContent`, not its text, so anything an agent needs, such as a `note`, a `warnings` list or how to start on an empty list, goes in the structured result too.
+Some MCP clients show an agent only a tool's `structuredContent`, others only its text, so anything an agent needs, such as what a search found, a `note`, a `warnings` list or how to start on an empty list, goes in both. Only the bytes of a file that is neither a picture nor text (`get_media_content` as `base64`) are in the structured part alone.
 
 A template is installed under its own id, as in the app, so timelines can refer to well-known calendars by id. `update_time_system` doesn't touch dates already entered, so adding or removing units, or shortening one or one of its overrides, can leave timeline events and date fields invalid; the tool's description says so.
 
@@ -291,7 +303,15 @@ Call `get_project_schemas` before `create_element` or `update_worldbuilding` to 
 
 Every worldbuilding element also has two **identity fields** outside its schema, `description` and `image` (listed as `identityFields` in the result). `update_worldbuilding` resolves a bare key against the element's schema first: if the schema defines a `description` field, `"description"` writes that field. Use `"identity.description"` / `"identity.image"` to write the identity field, and `"worldbuilding.<key>"` to force a schema field.
 
-Schema fields with a dotted key (`description.terrain`) are nested: `"description.terrain": "…"` writes that one field, and an object value (`"worldbuilding.description": { "terrain": "…" }`) merges into the nested fields instead of replacing them. `create_element` gives a new worldbuilding element the schema's empty field skeleton, and a write creates any missing parent, so elements created before that still accept nested writes. A write is refused if a parent key holds plain text (an older template's `description` field). Every write updates the element's `lastModified`.
+Schema fields with a dotted key (`description.terrain`) are nested: `"description.terrain": "…"` writes that one field, and an object value (`"worldbuilding.description": { "terrain": "…" }`) merges into the nested fields instead of replacing them. `create_element` gives a new worldbuilding element the schema's empty field skeleton, and a write creates any missing parent, so elements created before that still accept nested writes. A write is refused if a parent key holds plain text (an older template's `description` field), and so is text, a list or `null` for a key that holds nested fields: the app would show it nowhere, and all of those fields would be lost. To clear a group, clear its fields. Every write updates the element's `lastModified`.
+
+The app shows only the fields that the entry's template has, each with the kind of value it is made for. So `update_worldbuilding` checks all the given fields first, and changes nothing if one doesn't fit:
+
+- A key that the template doesn't have is refused, and the error lists the ones it has. An entry without a template takes any key. Elements of any type but `WORLDBUILDING` have no fields at all.
+- A `number` or `checkbox` field takes a number or a boolean, also when it is sent as text. A text field takes a number as text.
+- An `array` or `multiselect` field takes the whole list, which replaces the one before. A sentence is refused, because it would take the place of all the entries.
+- A `select` or `multiselect` field that has options takes only those, by value or by label.
+- `null` clears a field. So does `""` for one with a single value, and `[]` for an `array` or `multiselect` field.
 
 A **relationship field** (`type: "relationship"`) takes the id of the element it links, or an array of ids when the field is `multiple`; `null` or `[]` clears it. As in the app, the field's value is its relationships, never a key in the element's data: `update_worldbuilding` makes the field link exactly the ids given, creating a relationship of the field's `relationshipTypeId` (source = the element, target = the linked element) for each new id and deleting the ones left out, so each link also shows as a backlink on its target. The ids are checked first, and nothing is written if any fails: each must be an existing worldbuilding element other than the element itself, of the field's `targetSchemaId` when it has one, and a field that isn't `multiple` takes at most one. `get_element_full` and `search_worldbuilding` read the field's value from the relationships, and `delete_relationship` (or removing the link in the app) takes the id out of the field.
 
@@ -353,7 +373,7 @@ During the consent flow, users select which projects to share and choose an acce
 
 The consent page asks the server of the active profile about the request. With a Browser or Cloud Sync profile active there is no server to ask, so the page lists the server profiles on the device (or offers to connect to a server) and comes back to the same request in the chosen one. It offers the other server profiles too when the active one's server refuses the request.
 
-Users may instead choose **"Access all my projects"** plus a **default access level**. In that mode the session (`mcp_oauth_sessions.access_all_projects` / `default_role`) expands to every project the user owns (current and future) at the default role, instead of an explicit `project_collaborators` row per project. Explicit per-project grants are still honoured as overrides where present. This choice is carried from the consent page through the authorization code (`mcp_oauth_codes`) to the session.
+Users may instead choose **"Access all my projects"** plus a **default access level**. In that mode the session (`mcp_oauth_sessions.access_all_projects` / `default_role`) expands to every project the user owns (current and future) at the default role, instead of an explicit `project_collaborators` row per project. A row for one project makes an exception: its role applies instead of the default role, and with the status `declined` the project is kept from the app. Removing a project under **Authorized Apps** writes such a row, so that the project isn't back at the default role; adding the project again changes it to `accepted`. Projects created later are not affected. This choice is carried from the consent page through the authorization code (`mcp_oauth_codes`) to the session.
 
 ## Dual-Runtime Support
 
@@ -371,7 +391,7 @@ Users manage authorized OAuth clients from **User Settings → Authorized Apps**
 - View all connected apps
 - Change access levels per project
 - Toggle **"Access all my projects"** and set a default access level
-- Add / revoke individual project access
+- Add / revoke individual project access, also as an exception from **"Access all my projects"**
 - Revoke an app entirely
 
 The OAuth consent page and the Authorized Apps management tab both use the shared `ProjectGrantListComponent` (`frontend/src/app/components/project-grant-list/`) so project-grant editing stays consistent across the two flows.

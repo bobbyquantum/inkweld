@@ -5,6 +5,12 @@
   "sessionExpiredMessage": "Your session has expired. Please re-authenticate or continue offline.",
   "reAuthenticate": "Re-authenticate",
   "continueOffline": "Continue Offline",
+  "updateProgress": {
+    "downloading": "Downloading an update",
+    "downloadingVersion": "Downloading Inkweld {{version}}",
+    "hint": "Keep writing. You'll be asked before it's installed.",
+    "hide": "Hide"
+  },
   "outdatedWindow": {
     "title": "Reload to keep writing",
     "message": "Inkweld was updated in another window, and this one still runs the older version. Editing here could delete parts of chapters written with the new version, so this window has stopped.",

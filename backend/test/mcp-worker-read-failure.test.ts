@@ -393,7 +393,7 @@ describe('search_worldbuilding on Workers', () => {
     expect(singleReads.length).toBeGreaterThan(0);
     expect(singleReads.every((id) => id.startsWith('alice:novel:elements'))).toBe(true);
     // Hero and Villain match "dragon"; Castle does not.
-    expect(outcome.result?.content[0]?.text).toContain('Found 2 worldbuilding entries');
+    expect(outcome.result?.content[0]?.text).toContain('"total": 2');
     const found = JSON.stringify(outcome.result?.structuredContent ?? outcome.result?.content);
     expect(found).toContain('e1');
     expect(found).toContain('e2');

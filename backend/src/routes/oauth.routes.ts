@@ -1125,6 +1125,10 @@ oauthRoutes.openapi(updateGrantRoute, async (c) => {
     return c.json({ error: 'not_found', error_description: 'Session not found' }, 404);
   }
 
+  if (!details.grants.some((grant) => grant.projectId === projectId)) {
+    return c.json({ error: 'not_found', error_description: 'Project not found' }, 404);
+  }
+
   await mcpOAuthService.updateProjectRole(db, sessionId, projectId, role);
 
   return c.json({ message: 'Grant updated successfully' });
@@ -1211,7 +1215,7 @@ oauthRoutes.openapi(addGrantRoute, async (c) => {
     );
   }
 
-  await mcpOAuthService.grantProjectAccess(db, sessionId, projectId, role, user.id);
+  await mcpOAuthService.grantProjectAccess(db, sessionId, projectId, role);
 
   return c.json({ message: 'Grant added successfully' }, 201);
 });
@@ -1297,7 +1301,7 @@ const revokeGrantRoute = createRoute({
     },
     404: {
       content: { 'application/json': { schema: OAuthErrorSchema } },
-      description: 'Session not found',
+      description: 'Session or project not found',
     },
   },
 });
@@ -1317,6 +1321,10 @@ oauthRoutes.openapi(revokeGrantRoute, async (c) => {
 
   if (!details) {
     return c.json({ error: 'not_found', error_description: 'Session not found' }, 404);
+  }
+
+  if (!details.grants.some((grant) => grant.projectId === projectId)) {
+    return c.json({ error: 'not_found', error_description: 'Project not found' }, 404);
   }
 
   await mcpOAuthService.revokeProjectAccess(db, sessionId, projectId);

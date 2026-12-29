@@ -50,6 +50,13 @@ describe('snapshot tools', () => {
           name: 'Other doc',
           createdAt: '2026-10-01',
         },
+        // From before the project was renamed
+        {
+          id: 's0',
+          documentId: 'alice:draft:ch1',
+          name: 'First draft',
+          createdAt: '2026-09-01',
+        },
       ]),
       createSnapshot: vi
         .fn()
@@ -62,6 +69,12 @@ describe('snapshot tools', () => {
               documentId: 'alice:novel:ch1',
               name: 'Before edit',
               xmlContent: '<paragraph>Old text</paragraph>',
+            },
+            s0: {
+              id: 's0',
+              documentId: 'alice:draft:ch1',
+              name: 'First draft',
+              xmlContent: '<paragraph>Oldest text</paragraph>',
             },
             s2: {
               id: 's2',
@@ -107,7 +120,10 @@ describe('snapshot tools', () => {
       elementId: 'ch1',
     });
     expect(snapshots['listSnapshots']).toHaveBeenCalledWith('alice:novel:ch1');
-    expect(data.snapshots.map((s: { id: string }) => s.id)).toEqual(['s1']);
+    expect(data.snapshots.map((s: { id: string }) => s.id)).toEqual([
+      's1',
+      's0',
+    ]);
   });
 
   it('files worldbuilding snapshots under the element id', async () => {
@@ -155,6 +171,14 @@ describe('snapshot tools', () => {
       '<paragraph>Old text</paragraph>'
     );
     expect(data.name).toBe('Before edit');
+
+    await callTool(tools, 'restore_snapshot', {
+      elementId: 'ch1',
+      snapshotId: 's0',
+    });
+    expect(xmlFragmentToXmlString(doc.getXmlFragment('prosemirror'))).toBe(
+      '<paragraph>Oldest text</paragraph>'
+    );
   });
 
   it('checks the snapshot before restoring', async () => {

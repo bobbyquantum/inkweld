@@ -295,6 +295,36 @@ describe('LocalSnapshotService', () => {
       expect(result[1].id).toContain('doc-1');
     });
 
+    it('finds what is filed under any id of the element', async () => {
+      const filedAs = (documentId: string, projectKey = 'ann/tides') => ({
+        ...mockSnapshot,
+        id: `${projectKey}:${documentId}:snap`,
+        projectKey,
+        documentId,
+      });
+      storageService.getAll.mockResolvedValue([
+        filedAs('ch1'),
+        filedAs('ann:tides:ch1'),
+        // From before the project was renamed
+        filedAs('ann:waves:ch1'),
+        filedAs('ch11'),
+        filedAs('ann:tides:ch2'),
+        filedAs('ch1', 'ann/tides-2'),
+      ]);
+
+      for (const documentId of ['ch1', 'ann:tides:ch1']) {
+        const result = await service.listSnapshotsForDocument(
+          'ann/tides',
+          documentId
+        );
+        expect(result.map(s => s.documentId)).toEqual([
+          'ch1',
+          'ann:tides:ch1',
+          'ann:waves:ch1',
+        ]);
+      }
+    });
+
     it('should handle request errors', async () => {
       storageService.getAll.mockRejectedValue(new Error('Test error'));
 

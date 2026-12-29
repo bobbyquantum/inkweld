@@ -41,6 +41,7 @@ import {
   LibraryToolError,
   assertMaxLength,
   deleteRow,
+  jsonResult,
   optionalBoolean,
   optionalInteger,
   optionalString,
@@ -324,13 +325,13 @@ registerTool({
               generator: presentGenerator(generator),
               usedByFields: fieldsUsing(doc, generator.id),
             };
-            return textResult(JSON.stringify(payload, null, 2), payload);
+            return jsonResult(payload);
           }
           const payload = {
             generators: generators.map(summarizeGenerator),
             ...(generators.length === 0 ? { note: NO_GENERATORS_NOTE } : {}),
           };
-          return textResult(JSON.stringify(payload, null, 2), payload);
+          return jsonResult(payload);
         },
         { commit: false }
       )
@@ -423,7 +424,6 @@ registerTool({
             results.length < count
               ? `Only ${results.length} of ${count}: the generator has too few distinct results left.`
               : undefined;
-          // Clients may show only the structured result, so the shortfall goes in it too.
           const payload = {
             generatorId: generator.id,
             generatorName: generator.name,
@@ -433,7 +433,7 @@ registerTool({
           };
           const lines = [
             `${generator.name}:`,
-            ...results.map((r) => `- ${r.text}`),
+            ...results.map((r) => `- ${r.text} (seed ${r.seed})`),
             ...(shortfall ? [shortfall] : []),
           ];
           return textResult(lines.join('\n'), payload);

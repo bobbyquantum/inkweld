@@ -5,7 +5,7 @@
  * and checking access permissions for shared projects.
  */
 
-import { eq, and, desc, inArray } from 'drizzle-orm';
+import { eq, and, desc, inArray, isNull, ne, or } from 'drizzle-orm';
 import type { DatabaseInstance } from '../types/context';
 import type { D1DatabaseInstance } from '../db/d1';
 import {
@@ -78,7 +78,8 @@ class CollaborationService {
   }
 
   /**
-   * Get all collaborators for a project
+   * Get all collaborators for a project: people, invited or not yet, and AI
+   * apps, but not those that the project was taken away from.
    */
   async getCollaborators(db: DatabaseInstance, projectId: string): Promise<CollaboratorWithUser[]> {
     const results = await (db as D1DatabaseInstance)
@@ -97,7 +98,12 @@ class CollaborationService {
       })
       .from(projectCollaborators)
       .leftJoin(users, eq(projectCollaborators.userId, users.id))
-      .where(eq(projectCollaborators.projectId, projectId))
+      .where(
+        and(
+          eq(projectCollaborators.projectId, projectId),
+          or(isNull(projectCollaborators.mcpSessionId), ne(projectCollaborators.status, 'declined'))
+        )
+      )
       .orderBy(desc(projectCollaborators.invitedAt));
 
     const sessionIds = results

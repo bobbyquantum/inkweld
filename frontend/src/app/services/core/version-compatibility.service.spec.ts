@@ -275,6 +275,22 @@ describe('VersionCompatibilityService', () => {
     );
   });
 
+  it('says that the version that can sync is on its way', () => {
+    service.lastResult.set({
+      compatible: false,
+      protocolCompatible: false,
+      clientVersionCompatible: true,
+    });
+    expect(service.syncBlockedMessage()).toContain('incompatible');
+
+    TestBed.inject(UpdateService).download.set({
+      hash: 'v2',
+      version: null,
+      progress: 10,
+    });
+    expect(service.syncBlockedMessage()).toContain('is downloading');
+  });
+
   describe('initialize while the server is unreachable', () => {
     const healthy = {
       ok: true,

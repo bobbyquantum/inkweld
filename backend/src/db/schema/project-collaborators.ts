@@ -33,8 +33,8 @@ export type CollaboratorType = (typeof collaboratorTypes)[number];
  * For OAuth apps:
  * - userId is the user who granted access (the project owner or admin)
  * - mcpSessionId references the OAuth session
- * - status is always 'accepted' (no invitation flow)
- * - Permission changes here take effect on next token refresh
+ * - status is 'accepted' (no invitation flow), or 'declined' for a project that
+ *   was taken away from an app that may use all projects of the user
  */
 export const projectCollaborators = sqliteTable(
   'project_collaborators',
@@ -74,7 +74,7 @@ export const projectCollaborators = sqliteTable(
     /** Role: viewer (read-only), editor (read/write), admin (full access) */
     role: text('role').notNull().default('viewer'),
 
-    /** Invitation status (for users) / always 'accepted' for OAuth apps */
+    /** Invitation status (for users); for OAuth apps 'declined' means "not this project" */
     status: text('status').notNull().default('pending'),
 
     /** User who invited/granted access */

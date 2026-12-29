@@ -74,7 +74,7 @@ const iconProperty = {
 
 const colorProperty = {
   type: 'string',
-  enum: TAG_COLORS.map((c) => c.hex),
+  enum: TAG_COLORS.flatMap((c) => [c.hex, c.name]),
   description:
     'Tag colour, from the tag palette (the colour name also works). Give related tags related ' +
     `colours and unrelated ones distinct colours. Allowed: ${COLOR_LIST}.`,

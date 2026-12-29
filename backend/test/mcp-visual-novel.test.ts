@@ -77,9 +77,10 @@ async function rpc(
 }
 
 function call(name: string, args: Record<string, unknown> = {}, options: CallOptions = {}) {
+  const novel = name.endsWith('_visual_novel') ? { elementId: 'vn' } : {};
   return rpc(
     'tools/call',
-    { name, arguments: { project: 'alice/novel', elementId: 'vn', ...args } },
+    { name, arguments: { project: 'alice/novel', ...novel, ...args } },
     options
   );
 }
@@ -320,7 +321,9 @@ describe('making a novel with the other tools', () => {
 
   it('create_snapshot says a novel has nothing to save', async () => {
     seedBun();
-    expect(errorOf(await call('create_snapshot', { name: 'Before' }))).toContain('visual novel');
+    expect(errorOf(await call('create_snapshot', { elementId: 'vn', name: 'Before' }))).toContain(
+      'visual novel'
+    );
   });
 
   it('update_document_content keeps story blocks whole, and counts only their words', async () => {
@@ -407,26 +410,27 @@ describe('on Cloudflare Workers', () => {
 
   /** A Durable Object holding `docs`; `failing` documents cannot be read. */
   function fakeProjectObject(docs: Map<string, Y.Doc>, failing = false) {
-    const replaced: StoredElement[][] = [];
+    const written: string[] = [];
     const elements = () => docs.get('alice:novel:elements/')!.getArray<StoredElement>('elements');
     const fetch: DoFetch = async (request) => {
       const { pathname, searchParams } = new URL(request.url);
       if (pathname === '/api/elements' && request.method === 'GET') {
         return Response.json({ elements: elements().toArray() });
       }
-      if (pathname === '/api/elements') {
-        const body = (await request.json()) as { action: string; elements: StoredElement[] };
-        expect(body.action).toBe('replace_all');
-        replaced.push(body.elements);
+      const id = searchParams.get('documentId') ?? '';
+      const doc = docs.get(id);
+      if (pathname === '/api/document' && request.method === 'POST' && doc) {
+        const { yUpdate } = (await request.json()) as { yUpdate: string };
+        Y.applyUpdate(doc, Buffer.from(yUpdate, 'base64'));
+        written.push(id);
         return Response.json({ success: true });
       }
-      const doc = docs.get(searchParams.get('documentId') ?? '');
       if (pathname === '/api/document-state' && doc && !failing) {
         return new Response(Y.encodeStateAsUpdate(doc));
       }
       return new Response('down', { status: 500 });
     };
-    return { env: { YJS_PROJECTS: fakeNamespace(fetch) }, replaced };
+    return { env: { YJS_PROJECTS: fakeNamespace(fetch) }, written };
   }
 
   it('reads the chapters from their Durable Object', async () => {
@@ -439,11 +443,13 @@ describe('on Cloudflare Workers', () => {
 
   it('stores the settings through the Durable Object', async () => {
     spies.push(spyOn(activityService, 'recordOrCoalesceEdit').mockResolvedValue(undefined));
-    const { env, replaced } = fakeProjectObject(makeDocs());
+    const docs = makeDocs();
+    const { env, written } = fakeProjectObject(docs);
     await call('update_visual_novel', { chapters: ['ch1'] }, { env });
-    expect(replaced).toHaveLength(1);
-    expect(replaced[0].map((e) => e.id)).toEqual(['vn', 'ch1', 'ch2', 'juno']);
-    expect(readNovelConfig(replaced[0][0].metadata).chapters).toEqual(['ch1']);
+    expect(written).toEqual(['alice:novel:elements/']);
+    const stored = docs.get('alice:novel:elements/')!.getArray<StoredElement>('elements').toArray();
+    expect(stored.map((e) => e.id)).toEqual(['vn', 'ch1', 'ch2', 'juno']);
+    expect(readNovelConfig(stored[0].metadata).chapters).toEqual(['ch1']);
   });
 
   it('refuses Markdown in place of a chapter', async () => {
@@ -454,9 +460,9 @@ describe('on Cloudflare Workers', () => {
   });
 
   it('writes nothing when a chapter cannot be read', async () => {
-    const { env, replaced } = fakeProjectObject(makeDocs({ chapters: ['ch1'] }), true);
+    const { env, written } = fakeProjectObject(makeDocs({ chapters: ['ch1'] }), true);
     const json = await call('update_visual_novel', { title: 'x' }, { env });
     expect(json.result?.structuredContent).toBeUndefined();
-    expect(replaced).toEqual([]);
+    expect(written).toEqual([]);
   });
 });

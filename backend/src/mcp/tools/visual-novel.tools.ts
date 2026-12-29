@@ -37,7 +37,7 @@ import { MCP_PERMISSIONS } from '../mcp-permissions';
 import { IDEMPOTENT_WRITE_TOOL, READ_ONLY_TOOL } from '../tool-annotations';
 import { errorResult } from './canvas.tools';
 import { parseProjectParam } from './search.tools';
-import { getElements, replaceAllElements } from './yjs-runtime';
+import { changeElements, getElements } from './yjs-runtime';
 
 const mcpNovelLog = logger.child('MCP-VisualNovel');
 
@@ -68,6 +68,20 @@ function findNovel(elements: Element[], elementId: string): Element | { error: s
     return { error: `element "${elementId}" is type "${element.type}", not VISUAL_NOVEL` };
   }
   return element;
+}
+
+/** The project's elements with `config` stored in the novel `element`. */
+function withConfig(update: {
+  elements: Element[];
+  element: Element;
+  config: NovelConfig;
+}): Element[] {
+  const { elements, element, config } = update;
+  return elements.with(elements.indexOf(element), {
+    ...element,
+    version: element.version + 1,
+    metadata: { ...element.metadata, ...novelConfigMetadata(config) },
+  });
 }
 
 /** The chapters of a novel. One that is no longer a document has no content. */
@@ -172,9 +186,8 @@ registerTool({
     const elementId = readElementId(args);
     if (!elementId) return errorResult('elementId is required');
 
-    /** The project as it is now, and the update worked out against it. */
-    const plan = async () => {
-      const elements = await getElements(ctx, username, slug);
+    /** The update, worked out against the project as it is in `elements`. */
+    const plan = (elements: Element[]) => {
       const element = findNovel(elements, elementId);
       if ('error' in element) return element;
       const update = planNovelUpdate(readNovelConfig(element.metadata), args, elements);
@@ -182,29 +195,17 @@ registerTool({
     };
 
     try {
-      const draft = await plan();
+      const draft = plan(await getElements(ctx, username, slug));
       if ('error' in draft) return errorResult(draft.error);
       const chapters = await readChapters(ctx, `${username}:${slug}`, draft.config, draft.elements);
 
-      // Writing replaces the whole element list, so it starts from a fresh
-      // one: reading the chapters gave others time to change the project.
-      const update = await plan();
+      // Worked out again: reading the chapters gave others time to change the project.
+      const update = await changeElements(ctx, username, slug, (current) => {
+        const result = plan(current);
+        return { elements: 'error' in result ? current : withConfig(result), result };
+      });
       if ('error' in update) return errorResult(update.error);
       const { config, changed, element, elements } = update;
-      await replaceAllElements(
-        ctx,
-        username,
-        slug,
-        elements.map((e) =>
-          e.id === elementId
-            ? {
-                ...e,
-                version: e.version + 1,
-                metadata: { ...e.metadata, ...novelConfigMetadata(config) },
-              }
-            : e
-        )
-      );
 
       await activityService.recordOrCoalesceEdit(db, {
         projectId,

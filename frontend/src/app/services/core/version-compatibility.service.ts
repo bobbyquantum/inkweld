@@ -238,6 +238,10 @@ export class VersionCompatibilityService {
       return 'A new version of Inkweld is available. Please update to sync your changes.';
     }
 
+    if (this.updateService.download()) {
+      return 'A new version of Inkweld is downloading. Your changes will sync once you have updated.';
+    }
+
     if (!result.protocolCompatible) {
       return `This client is incompatible with the server. Please refresh or reinstall the app.`;
     }

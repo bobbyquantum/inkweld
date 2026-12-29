@@ -88,6 +88,24 @@ test.describe('tree tools', () => {
     ]);
   });
 
+  test('keeps every element when several are created at once', async ({
+    mcpContext,
+    apiRequest,
+  }) => {
+    const target = { mcpContext, apiRequest };
+    const folder = await createElement(target, 'Planets', 'FOLDER');
+    const names = Array.from({ length: 10 }, (_, i) => `Planet ${i}`);
+
+    await Promise.all(
+      names.map(name => createElement(target, name, 'WORLDBUILDING', folder))
+    );
+
+    const paths = await treePaths(target);
+    expect(paths.filter(path => path.startsWith('Planets/')).sort()).toEqual(
+      names.map(name => `Planets/${name}`)
+    );
+  });
+
   test('renames and deletes an element', async ({ mcpContext, apiRequest }) => {
     const target = { mcpContext, apiRequest };
     const before = await treePaths(target);
@@ -135,21 +153,28 @@ test.describe('tree tools', () => {
     expect(await treePaths(target)).toContain('Basket/Mango');
   });
 
-  test('replaces all elements with a new set', async ({
+  test('replaces the whole tree, and names the elements that are gone', async ({
     mcpContext,
     apiRequest,
   }) => {
     const target = { mcpContext, apiRequest };
-    await createElement(target, 'Old Element', 'ITEM');
+    const oldId = await createElement(target, 'Old Element', 'ITEM');
+    const sceneId = await createElement(target, 'Scene', 'ITEM');
 
-    await callOk(target, 'replace_all_elements', {
+    const { kept, added, deleted } = await callOk<{
+      kept: number;
+      added: number;
+      deleted: Array<{ id: string; name: string }>;
+    }>(target, 'replace_all_elements', {
       elements: [
         { id: 'new-1', name: 'Act 1', type: 'FOLDER', level: 0 },
-        { id: 'new-2', name: 'Scene 1', type: 'ITEM', level: 1 },
+        { id: sceneId, name: 'Scene 1', type: 'ITEM', level: 1 },
         { id: 'new-3', name: 'Act 2', type: 'FOLDER', level: 0 },
         { id: 'new-4', name: 'Scene 2', type: 'ITEM', level: 1 },
       ],
     });
+    expect({ kept, added }).toEqual({ kept: 1, added: 3 });
+    expect(deleted).toContainEqual({ id: oldId, name: 'Old Element' });
 
     expect(await treePaths(target)).toEqual([
       'Act 1',
@@ -423,11 +448,22 @@ test.describe('relationships', () => {
     apiRequest,
   }) => {
     const target = { mcpContext, apiRequest };
-    const sourceId = await createElement(
+    // A relationship field brings its kind of relationship into the project
+    await callOk(target, 'create_schema', {
+      name: 'Faction',
+      tabs: [
+        {
+          label: 'Bonds',
+          fields: [{ label: 'Ally of', type: 'relationship', multiple: true }],
+        },
+      ],
+    });
+    const { element: source } = await callOk<{ element: { id: string } }>(
       target,
-      'Alliance Source',
-      'WORLDBUILDING'
+      'create_element',
+      { name: 'Alliance Source', type: 'WORLDBUILDING', schemaId: 'Faction' }
     );
+    const sourceId = source.id;
     const targetId = await createElement(
       target,
       'Alliance Target',
@@ -446,7 +482,7 @@ test.describe('relationships', () => {
       {
         sourceId,
         targetId,
-        type: 'ally_of',
+        type: 'ally of',
         details: 'Sworn allies since the Great War',
       }
     );
@@ -460,6 +496,20 @@ test.describe('relationships', () => {
     await callOk(target, 'delete_relationship', {
       relationshipId: relationship.id,
     });
+    expect((await found()).relationships).toEqual([]);
+
+    const refused = await mcpCallTool(
+      apiRequest,
+      mcpContext.mcpToken,
+      'create_relationship',
+      {
+        project: mcpContext.projectKey,
+        sourceId,
+        targetId,
+        type: 'sworn enemy of',
+      }
+    );
+    expect(refused.result).toMatchObject({ isError: true });
     expect((await found()).relationships).toEqual([]);
   });
 });

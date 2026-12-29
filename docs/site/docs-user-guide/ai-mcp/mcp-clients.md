@@ -41,14 +41,14 @@ What each level lets the connected tool do:
 | Edit canvases, upload images, and save canvas images to the media library           |    No     |             Yes             |
 
 :::warning
-With **View and edit** or **Full access**, a tool can replace every element in the project in a single call. Only grant edit access to tools you trust, and keep [snapshots](../writing/snapshots) or an [export](../organizing/import-export) of important work.
+With **View and edit** or **Full access**, a tool can rearrange the whole project in a single call, and that call deletes every element it leaves out. Only grant edit access to tools you trust, and keep [snapshots](../writing/snapshots) or an [export](../organizing/import-export) of important work.
 :::
 
 :::note
 MCP access can be switched off by your server administrator. If the administrator has turned on the AI kill switch, or has turned off MCP access in the admin settings, tools cannot connect to any project on that server. The kill switch always wins over the MCP setting.
 :::
 
-You can also grant the app **access to all your projects** (including future ones) at a single default level, instead of picking projects one by one.
+You can also grant the app **access to all your projects** (including future ones) at a single default level, instead of picking projects one by one. A project for which you choose another level keeps that level, and a project that you remove from the list afterwards stays out until you add it again.
 
 After authorizing, the connection is listed in **User Settings → Authorized Apps**, where you can change a project's access level, toggle all-projects access, add or remove projects, or disconnect the app entirely.
 

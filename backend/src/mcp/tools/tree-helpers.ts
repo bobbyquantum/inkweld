@@ -21,7 +21,10 @@
  */
 
 import { nanoid } from 'nanoid';
-import { type Element, type ElementType } from '../../schemas/element.schemas';
+import { type Element, type ElementType, ELEMENT_TYPES } from '../../schemas/element.schemas';
+
+/** Why a change of the tree can't be made, in words for the agent that asked for it. */
+export class TreeError extends Error {}
 
 /**
  * Get the Yjs document ID for a project's elements array.
@@ -154,6 +157,61 @@ export function normalizeElements(elements: Element[]): Element[] {
   });
 }
 
+/** An element as an agent sends it for a whole new tree, in positional order. */
+export interface ElementInput {
+  id: string;
+  name: string;
+  type: ElementType;
+  level: number;
+  expandable?: boolean;
+}
+
+/** What keeps `input` from being a tree, for the agent to correct; null when it is one. */
+export function elementInputError(input: readonly unknown[]): string | null {
+  const ids = new Set<string>();
+  let deepest = 0;
+  for (const [index, value] of input.entries()) {
+    const { id, name, type, level } = (value ?? {}) as Partial<Record<keyof ElementInput, unknown>>;
+    if (typeof id !== 'string' || !id || typeof name !== 'string') {
+      return `Element ${index} needs an id and a name.`;
+    }
+    if (ids.has(id)) return `The id "${id}" is there twice.`;
+    if (!ELEMENT_TYPES.includes(type as ElementType)) {
+      return `"${name}" has an invalid type "${String(type)}".`;
+    }
+    if (typeof level !== 'number' || !Number.isInteger(level) || level < 0 || level > deepest) {
+      return `"${name}" is at level ${String(level)}, but at its place the level can be 0 to ${deepest}.`;
+    }
+    ids.add(id);
+    deepest = level + 1;
+  }
+  return null;
+}
+
+/**
+ * The tree that a valid `input` describes. An element that `stored` has by its
+ * id is that one with a new name, type and place: its row is the only place
+ * where a timeline, a chart or a scene's details are kept.
+ */
+export function elementsFromInput(
+  input: readonly ElementInput[],
+  stored: readonly Element[]
+): Element[] {
+  const byId = new Map(stored.map((element) => [element.id, element]));
+  return normalizeElements(
+    input.map(({ id, name, type, level, expandable }, order) => ({
+      ...(byId.get(id) ?? { version: 0, metadata: {} }),
+      id,
+      name,
+      type,
+      level,
+      order,
+      parentId: null, // Set by normalizeElements
+      expandable: expandable ?? type === 'FOLDER',
+    }))
+  );
+}
+
 /**
  * Insert an element into the tree at the correct position.
  *
@@ -179,7 +237,7 @@ export function insertElement(
   } else {
     const parentIndex = result.findIndex((e) => e.id === parentId);
     if (parentIndex === -1) {
-      throw new Error(`Parent element "${parentId}" not found`);
+      throw new TreeError(`Parent element "${parentId}" not found`);
     }
     level = result[parentIndex].level + 1;
   }
@@ -220,7 +278,7 @@ function findInsertionPoint(
 
   const parentIndex = elements.findIndex((e) => e.id === parentId);
   if (parentIndex === -1) {
-    throw new Error(`Parent "${parentId}" not found`);
+    throw new TreeError(`Parent "${parentId}" not found`);
   }
 
   if (afterSiblingId) {
@@ -266,14 +324,14 @@ export function moveElement(
 ): Element[] {
   const elementIndex = elements.findIndex((e) => e.id === elementId);
   if (elementIndex === -1) {
-    throw new Error(`Element "${elementId}" not found`);
+    throw new TreeError(`Element "${elementId}" not found`);
   }
 
   // Prevent moving to self or own descendant
   if (newParentId) {
     const subtree = getSubtree(elements, elementIndex);
     if (subtree.some((e) => e.id === newParentId)) {
-      throw new Error('Cannot move element into its own subtree');
+      throw new TreeError('Cannot move element into its own subtree');
     }
   }
 
@@ -289,7 +347,7 @@ export function moveElement(
   } else {
     const parentIndex = elements.findIndex((e) => e.id === newParentId);
     if (parentIndex === -1) {
-      throw new Error(`New parent "${newParentId}" not found`);
+      throw new TreeError(`New parent "${newParentId}" not found`);
     }
     newLevel = elements[parentIndex].level + 1;
   }
@@ -456,6 +514,8 @@ export interface TreeNode {
   level: number;
   order: number;
   children: TreeNode[];
+  /** How many children there are, where `limitTree` left them out. */
+  childCount?: number;
 }
 
 export function buildVisualTree(elements: Element[]): TreeNode[] {
@@ -486,21 +546,26 @@ export function buildVisualTree(elements: Element[]): TreeNode[] {
       result.push(node);
     }
 
-    // Push this node onto stack if it could have children
-    if (el.expandable || el.type === 'FOLDER') {
-      stack.push({ node, level: el.level });
-    }
+    // Whatever comes next one level deeper is below this one, whether or not it is a folder
+    stack.push({ node, level: el.level });
   }
 
   return result;
 }
 
+/** The tree with only `depth` more levels below its first one. */
+export function limitTree(nodes: TreeNode[], depth: number): TreeNode[] {
+  return nodes.map((node) => {
+    if (depth > 0) return { ...node, children: limitTree(node.children, depth - 1) };
+    const { length } = node.children;
+    return { ...node, children: [], ...(length > 0 ? { childCount: length } : {}) };
+  });
+}
+
 /**
  * Generate a text representation of the tree.
  */
-export function treeToText(elements: Element[]): string {
-  const tree = buildVisualTree(elements);
-
+export function treeToText(tree: TreeNode[]): string {
   function renderNodes(nodes: TreeNode[], indent: string = ''): string {
     let text = '';
 
@@ -508,10 +573,9 @@ export function treeToText(elements: Element[]): string {
       const isLast = i === nodes.length - 1;
       const prefix = isLast ? '└── ' : '├── ';
 
-      const TYPE_ICONS: Record<string, string> = { FOLDER: '📁', ITEM: '📄', WORLDBUILDING: '📦' };
-      const typeIcon = TYPE_ICONS[node.type] ?? '📋';
+      const hidden = node.childCount ? ` [${node.childCount} inside, not shown]` : '';
 
-      text += `${indent}${prefix}${typeIcon} ${node.name} (${node.id})\n`;
+      text += `${indent}${prefix}${node.name} (${node.type}, ${node.id})${hidden}\n`;
 
       if (node.children.length > 0) {
         const childIndent = indent + (isLast ? '    ' : '│   ');

@@ -20,7 +20,7 @@
           (click)="updateService.applyUpdate()">
           {{ 'app.updateNow' | transloco }}
         </button>
-      } @else {
+      } @else if (!updateService.download()) {
         <button mat-button (click)="refreshPage()">
           {{ 'refresh' | transloco }}
         </button>
@@ -48,3 +48,6 @@
 
 <app-tutorial-overlay />
 <app-project-cover-open />
+@defer (when updateService.download()) {
+  <app-update-progress />
+}

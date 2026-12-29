@@ -165,14 +165,18 @@ export function sectionEditArgs<F extends string>(
   const op = operation as SectionOperation;
   const format = args.optionalOneOf('format', formats) ?? defaultFormat;
 
-  const content = args.raw('content') ?? '';
-  if (typeof content !== 'string') {
+  const content = args.raw('content') ?? null;
+  if (content !== null && typeof content !== 'string') {
     throw new ToolError('content must be a string');
   }
-  const contentOptional =
-    op === 'delete' || op === 'replace' || op === 'replace_body';
-  if (!contentOptional && !content.trim()) {
-    throw new ToolError(`content is required for "${op}"`);
+  // Content that is missing is a slip, not a wish to empty the section
+  const canBeEmpty = op === 'replace' || op === 'replace_body';
+  if (
+    op !== 'delete' &&
+    (content === null || !(canBeEmpty || content.trim()))
+  ) {
+    const hint = canBeEmpty ? '; pass "" to empty the section' : '';
+    throw new ToolError(`content is required for "${op}"${hint}`);
   }
 
   const address = sectionAddress(args);
@@ -186,7 +190,7 @@ export function sectionEditArgs<F extends string>(
   return {
     operation: op,
     format,
-    content: op === 'delete' ? '' : content,
+    content: op === 'delete' ? '' : (content ?? ''),
     address,
   };
 }

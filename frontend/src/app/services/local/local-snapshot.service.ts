@@ -93,14 +93,33 @@ function toSnapshotInfo(s: StoredSnapshot): SnapshotInfo {
 }
 
 /**
- * A chapter's snapshots carry its project's address too, as
- * `username:slug:elementId`: the same id at the address of `projectKey`.
+ * The element that a snapshot's `documentId` names. Some are filed under the
+ * element's id alone, others under `username:slug:elementId`: those that the
+ * editor takes of a chapter and those that the app takes of any element by
+ * itself. That address can also be one that the project had before. Compare
+ * this and not the `documentId`, or some of an element's snapshots are missing.
  */
-function documentIdIn(projectKey: string, documentId: string): string {
+export function snapshotElementId(documentId: string): string {
   const parts = documentId.split(':');
-  return parts.length < 3
+  return parts.length < 3 ? documentId : parts.slice(2).join(':');
+}
+
+/**
+ * Whether a snapshot's `documentId` names the element. An element of an
+ * imported project can have colons in its id, which look like an address.
+ */
+export function isSnapshotOf(documentId: string, elementId: string): boolean {
+  return (
+    documentId === elementId || snapshotElementId(documentId) === elementId
+  );
+}
+
+/** The same id, with the address of `projectKey` if it carries one. */
+function documentIdIn(projectKey: string, documentId: string): string {
+  const elementId = snapshotElementId(documentId);
+  return elementId === documentId
     ? documentId
-    : [...projectKey.split('/'), ...parts.slice(2)].join(':');
+    : [...projectKey.split('/'), elementId].join(':');
 }
 
 /** The last part of a snapshot's composite id. */
@@ -267,10 +286,15 @@ export class LocalSnapshotService {
       db,
       STORE_NAME
     );
-    const prefix = `${projectKey}:${documentId}:`;
+    const prefix = `${projectKey}:`;
+    const elementId = snapshotElementId(documentId);
 
     return all
-      .filter(s => s.id.startsWith(prefix))
+      .filter(
+        s =>
+          s.id.startsWith(prefix) &&
+          snapshotElementId(s.documentId) === elementId
+      )
       .map(toSnapshotInfo)
       .sort(byCreatedAtDesc);
   }

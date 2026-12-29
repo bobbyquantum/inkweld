@@ -1012,6 +1012,42 @@ describe('OAuth Session Management', () => {
     expect((details.grants as unknown[]).length).toBeGreaterThanOrEqual(2);
   });
 
+  it('DELETE /oauth/sessions/:sessionId/grants/:projectId keeps the project out of "all projects"', async () => {
+    const grant = `/oauth/sessions/${sessionId}/grants/${PROJECT_ID}`;
+    const { response } = await client.request(grant, { method: 'DELETE' });
+    expect(response.status).toBe(200);
+
+    const { json } = await client.request(`/oauth/sessions/${sessionId}`);
+    const { grants } = (await json()) as { grants: { projectId: string }[] };
+    expect(grants.length).toBeGreaterThan(0);
+    expect(grants.map((g) => g.projectId)).not.toContain(PROJECT_ID);
+
+    // It is no project of this app any more, until it is added again
+    const again = await client.request(grant, { method: 'DELETE' });
+    expect(again.response.status).toBe(404);
+    const added = await client.request(`/oauth/sessions/${sessionId}/grants`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ projectId: PROJECT_ID, role: 'editor' }),
+    });
+    expect(added.response.status).toBe(201);
+  });
+
+  it.each([
+    ['PATCH', JSON.stringify({ role: 'viewer' })],
+    ['DELETE', undefined],
+  ])(
+    '%s /oauth/sessions/:sessionId/grants/:projectId returns 404 for a project the app does not have',
+    async (method, body) => {
+      const { response } = await client.request(`/oauth/sessions/${sessionId}/grants/no-such-id`, {
+        method,
+        headers: { 'Content-Type': 'application/json' },
+        body,
+      });
+      expect(response.status).toBe(404);
+    }
+  );
+
   it('PATCH /oauth/sessions/:sessionId/settings disables all-projects access', async () => {
     const { response, json } = await client.request(`/oauth/sessions/${sessionId}/settings`, {
       method: 'PATCH',

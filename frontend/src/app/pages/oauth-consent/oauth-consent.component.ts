@@ -130,7 +130,7 @@ export class OAuthConsentComponent implements OnInit {
       projectId: g.project.id,
       projectTitle: g.project.title,
       projectSlug: g.project.slug,
-      role: g.role,
+      role: this.effectiveRole(g),
       selected: g.selected,
     }))
   );
@@ -266,6 +266,17 @@ export class OAuthConsentComponent implements OnInit {
       });
   }
 
+  /**
+   * The role a project gets: while all projects are chosen, one that isn't
+   * ticked has the default role.
+   */
+  private effectiveRole(grant: ProjectGrant): ConsentRequestGrantsInnerRole {
+    const hasDefault = this.accessAllProjects() && !grant.selected;
+    return (
+      hasDefault ? this.defaultRole() : grant.role
+    ) as ConsentRequestGrantsInnerRole;
+  }
+
   /** Toggle project selection */
   toggleProject(grant: ProjectGrant): void {
     this.patchGrant(grant.project.id, g => ({
@@ -301,14 +312,22 @@ export class OAuthConsentComponent implements OnInit {
     projectId: string;
     selected: boolean;
   }): void {
-    this.patchGrant(event.projectId, g => ({ ...g, selected: event.selected }));
+    this.patchGrant(event.projectId, g => ({
+      ...g,
+      role: this.effectiveRole(g),
+      selected: event.selected,
+    }));
   }
 
-  /** Shared component: change a project's role */
+  /**
+   * Shared component: change a project's role. While all projects are chosen
+   * that makes it an exception, and only rows that are ticked are sent.
+   */
   onGrantRoleChange(event: { projectId: string; role: string }): void {
     this.patchGrant(event.projectId, g => ({
       ...g,
       role: event.role as ConsentRequestGrantsInnerRole,
+      selected: g.selected || this.accessAllProjects(),
     }));
   }
 

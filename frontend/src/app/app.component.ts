@@ -14,6 +14,7 @@ import { MatToolbarModule } from '@angular/material/toolbar';
 import { Router, RouterOutlet } from '@angular/router';
 import { ProjectCoverOpenComponent } from '@components/project-cover-open/project-cover-open.component';
 import { TutorialOverlayComponent } from '@components/tutorial-overlay/tutorial-overlay.component';
+import { UpdateProgressComponent } from '@components/update-progress/update-progress.component';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import {
   isCloudConfigId,
@@ -57,6 +58,7 @@ import { WebMcpService } from './services/webmcp/webmcp.service';
     TranslocoModule,
     TutorialOverlayComponent,
     ProjectCoverOpenComponent,
+    UpdateProgressComponent,
   ],
   templateUrl: './app.component.html',
   changeDetection: ChangeDetectionStrategy.Eager,

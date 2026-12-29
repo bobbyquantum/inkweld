@@ -163,6 +163,31 @@ describe('plan contents', () => {
       expect(ids(items)).toEqual(['part-1', 'characters', 'epilogue']);
     });
 
+    it('adds what stands below a document, too', () => {
+      const nested = [
+        el('prologue', Item, 0),
+        el('prologue-scene', Item, 1),
+        el('hero', Worldbuilding, 0),
+        el('hero-scene', Item, 1),
+        el('board', Canvas, 0),
+        el('board-scene', Item, 1),
+      ];
+      const added = uncoveredPlanItems(plan, nested);
+      expect(ids(added)).toEqual([
+        'prologue',
+        'prologue-scene',
+        'hero',
+        'hero-scene',
+        'board-scene',
+      ]);
+      expect(uncoveredPlanItems(withItems(...added), nested)).toEqual([]);
+
+      const chapterOnly = withItems(elementPlanItem('prologue', Item));
+      expect(ids(uncoveredPlanItems(chapterOnly, nested))[0]).toBe(
+        'prologue-scene'
+      );
+    });
+
     it('treats elements without a level as top level', () => {
       const flat = [
         { ...el('a', Item, 0), level: undefined as unknown as number },
