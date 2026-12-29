@@ -25,7 +25,8 @@ import {
 function element(
   id: string,
   type: ElementType,
-  parentId: string | null = null
+  parentId: string | null = null,
+  level = parentId ? 1 : 0
 ): Element {
   return {
     id,
@@ -33,7 +34,7 @@ function element(
     type,
     parentId,
     order: 0,
-    level: parentId ? 1 : 0,
+    level,
     expandable: type === ElementType.Folder,
     version: 1,
     metadata: {},
@@ -403,9 +404,10 @@ describe('PublishPlanStatsService', () => {
 
     it('counts what stands below a document in a folder', () => {
       const nested = [
-        ...elements,
-        element('scene', ElementType.Item, 'doc-a'),
-        element('hero', ElementType.Worldbuilding, 'doc-a'),
+        ...elements.slice(0, 2),
+        element('scene', ElementType.Item, 'doc-a', 2),
+        element('hero', ElementType.Worldbuilding, 'doc-a', 2),
+        ...elements.slice(2),
       ];
       const row = elementItem('folder', { includeChildren: true });
       const before = service.itemStats(row, elements);
@@ -414,6 +416,19 @@ describe('PublishPlanStatsService', () => {
 
       expect(stats.documents).toBe(before.documents + 1);
       expect(stats.entries).toBe(before.entries + 1);
+    });
+
+    it('counts by place and level, as a book is printed, not by parentId', () => {
+      const row = elementItem('folder', { includeChildren: true });
+      const outside = [
+        ...elements,
+        element('scene', ElementType.Item, 'doc-a', 0),
+        element('hero', ElementType.Worldbuilding, 'doc-a', 0),
+      ];
+
+      expect(service.itemStats(row, outside)).toEqual(
+        service.itemStats(row, elements)
+      );
     });
 
     it('leaves notes inside a folder out of its totals', () => {
@@ -441,16 +456,17 @@ describe('PublishPlanStatsService', () => {
 
     it('lists the notes a folder row leaves out, including nested ones', () => {
       const withNotes = [
-        ...elements,
+        ...elements.slice(0, 4),
         element('sub', ElementType.Folder, 'folder'),
         {
-          ...element('nested-note', ElementType.Item, 'sub'),
+          ...element('nested-note', ElementType.Item, 'sub', 2),
           metadata: { role: 'note' },
         },
         {
-          ...element('scene', ElementType.Item, 'sub'),
+          ...element('scene', ElementType.Item, 'sub', 2),
           metadata: { role: 'scene' },
         },
+        ...elements.slice(4),
       ];
       const folderRow = elementItem('folder', { includeChildren: true });
 
@@ -617,11 +633,12 @@ describe('PublishPlanStatsService', () => {
 
     it('totals the notes left out of listed folders', () => {
       const withNote = [
-        ...elements,
+        ...elements.slice(0, 4),
         {
           ...element('note', ElementType.Item, 'folder'),
           metadata: { role: 'note' },
         },
+        ...elements.slice(4),
       ];
       expect(service.summary(plan, withNote).skippedNotes).toBe(1);
       expect(service.summary(plan, elements).skippedNotes).toBe(0);
@@ -640,11 +657,12 @@ describe('PublishPlanStatsService', () => {
   describe('publishedDocumentIds', () => {
     it('lists listed documents and the non-note documents in listed folders', () => {
       const withNote = [
-        ...elements,
+        ...elements.slice(0, 4),
         {
           ...element('note', ElementType.Item, 'folder'),
           metadata: { role: 'note' },
         },
+        ...elements.slice(4),
         {
           ...element('listed-note', ElementType.Item),
           metadata: { role: 'note' },

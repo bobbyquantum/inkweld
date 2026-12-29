@@ -71,15 +71,20 @@ export function routeWorldbuildingFields(
   return routed;
 }
 
-/** The choices of a select field: what it stores, and that by the label people see. */
-function fieldOptions(options: unknown): { values: string[]; byLabel: Map<string, string> } {
+/**
+ * The choices of a select field: what it stores, and that by the label people
+ * see. A label that several options have stands for none of them.
+ */
+function fieldOptions(options: unknown): { values: string[]; byLabel: Map<string, string | null> } {
   const values: string[] = [];
-  const byLabel = new Map<string, string>();
+  const byLabel = new Map<string, string | null>();
   for (const option of Array.isArray(options) ? options : []) {
-    const { value, label } = isRecord(option) ? option : { value: option, label: option };
+    const { value, label } = isRecord(option) ? option : { value: option, label: null };
     if (typeof value !== 'string') continue;
     values.push(value);
-    if (typeof label === 'string') byLabel.set(label.trim().toLowerCase(), value);
+    if (typeof label !== 'string') continue;
+    const wanted = label.trim().toLowerCase();
+    byLabel.set(wanted, byLabel.has(wanted) ? null : value);
   }
   return { values, byLabel };
 }
@@ -118,11 +123,16 @@ function readFieldValue(field: TemplateField, value: unknown, problems: string[]
     problems.push(`"${field.key}" is a list: send all of its entries, in an array.`);
     return undefined;
   }
-  const { byLabel } = fieldOptions(field.options);
+  const { values, byLabel } = fieldOptions(field.options);
   const byValue = (given: unknown) =>
-    typeof given === 'string' ? (byLabel.get(given.trim().toLowerCase()) ?? given) : given;
-  const chosen = Array.isArray(value) ? value.map(byValue) : byValue(value);
-  return readValue(`"${field.key}"`, chosen, argument, problems);
+    typeof given === 'string' && !values.includes(given)
+      ? (byLabel.get(given.trim().toLowerCase()) ?? given)
+      : given;
+  const name = `"${field.key}"`;
+  if (argument.type !== 'array') return readValue(name, byValue(value), argument, problems);
+  // A list can come as text, and its labels are only there once it is read
+  const list = readValue(name, value, { type: 'array' }, problems);
+  return Array.isArray(list) ? readValue(name, list.map(byValue), argument, problems) : undefined;
 }
 
 /**
@@ -141,7 +151,18 @@ export function readTemplateFields(
   const values: Record<string, unknown> = {};
   const problems: string[] = [];
   const unknown: string[] = [];
-  for (const { path, value } of expandWorldbuildingPaths(updates)) {
+  // An empty object has no paths. For a group it changes nothing, else it is a mistake
+  const empty = Object.entries(updates).filter(
+    ([path, value]) =>
+      isRecord(value) &&
+      Object.keys(value).length === 0 &&
+      ![...fields.keys()].some((key) => key.startsWith(`${path}.`))
+  );
+  const paths = [
+    ...expandWorldbuildingPaths(updates),
+    ...empty.map(([path, value]) => ({ path, value })),
+  ];
+  for (const { path, value } of paths) {
     const field = fields.get(path);
     const group = [...fields.keys()].filter((key) => key.startsWith(`${path}.`));
     if (field) {

@@ -29,6 +29,7 @@ import { withLock } from '../../utils/with-lock';
 import { LoggerService } from '../core/logger.service';
 import {
   type CreateSnapshotOptions,
+  isSnapshotOf,
   LocalSnapshotService,
   snapshotElementId,
   type SnapshotInfo,
@@ -147,7 +148,7 @@ export class UnifiedSnapshotService {
 
     const projectKey = `${project.username}/${project.slug}`;
 
-    const elementId = snapshotElementId(documentId);
+    const elementId = this.elementIdOf(documentId);
 
     // Check if this is a worldbuilding element
     const element = this.projectState.elements().find(e => e.id === elementId);
@@ -259,9 +260,9 @@ export class UnifiedSnapshotService {
           this.snapshotsApi.listProjectSnapshots(project.username, project.slug)
         );
         // Filter to just this document
-        const elementId = snapshotElementId(documentId);
-        serverSnapshots = serverSnapshots.filter(
-          s => snapshotElementId(s.documentId) === elementId
+        const elementId = this.elementIdOf(documentId);
+        serverSnapshots = serverSnapshots.filter(s =>
+          isSnapshotOf(s.documentId, elementId)
         );
       } catch (err) {
         this.logger.warn(
@@ -328,7 +329,8 @@ export class UnifiedSnapshotService {
   /**
    * Get full snapshot data for restore.
    *
-   * Tries local first, then server.
+   * Tries local first, then server. A snapshot of another project is none, even
+   * if an element there has the same id: an import keeps the ids.
    *
    * @param snapshotId Snapshot ID (local composite ID or server ID)
    * @returns Full snapshot data or undefined
@@ -338,12 +340,15 @@ export class UnifiedSnapshotService {
   ): Promise<StoredSnapshot | undefined> {
     // Try local first
     const localSnapshot = await this.localSnapshots.getSnapshotById(snapshotId);
+    const project = this.projectState.project();
     if (localSnapshot) {
-      return localSnapshot;
+      const isOwn =
+        !project ||
+        localSnapshot.projectKey === `${project.username}/${project.slug}`;
+      return isOwn ? localSnapshot : undefined;
     }
 
     // Try to fetch from server
-    const project = this.projectState.project();
     if (project && !this.syncFactory.isLocalMode()) {
       try {
         const serverSnapshot = await firstValueFrom(
@@ -401,8 +406,8 @@ export class UnifiedSnapshotService {
       throw new Error('No active project');
     }
 
-    const elementId = snapshotElementId(documentId);
-    if (snapshotElementId(snapshot.documentId) !== elementId) {
+    const elementId = this.elementIdOf(documentId);
+    if (!isSnapshotOf(snapshot.documentId, elementId)) {
       throw new Error(
         `Snapshot ${snapshotId} is for document ${snapshot.documentId}, not ${documentId}`
       );
@@ -419,6 +424,14 @@ export class UnifiedSnapshotService {
     this.restoreWorldbuildingFromSnapshot(snapshot, elementId, isWorldbuilding);
 
     return true;
+  }
+
+  /** The element of a document's id, which may carry the project's address. */
+  private elementIdOf(documentId: string): string {
+    const isElement = this.projectState
+      .elements()
+      .some(e => e.id === documentId);
+    return isElement ? documentId : snapshotElementId(documentId);
   }
 
   private isWorldbuildingElement(elementId: string): boolean {

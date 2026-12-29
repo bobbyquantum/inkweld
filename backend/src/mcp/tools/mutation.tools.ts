@@ -32,6 +32,7 @@ import {
   getElements as runtimeGetElements,
   changeElements as runtimeChangeElements,
   getWorkerWorldbuildingData,
+  updateElementMaps,
   updateWorldbuilding,
   updateDocumentContent as runtimeUpdateDocumentContent,
   getDocumentContent as runtimeGetDocumentContent,
@@ -1621,21 +1622,12 @@ registerTool({
         relationshipTargets = checked.targets;
       }
 
-      // Apply updates using runtime-aware function
-      if (Object.keys(identityUpdates).length > 0) {
-        await updateWorldbuilding(ctx, username, slug, elementId, identityUpdates, 'identity');
-      }
-
-      // Apply worldbuilding map updates, stamping lastModified (as the
+      // Both maps at once, or neither. lastModified is stamped (as the
       // frontend's save does) even when only identity fields changed
-      await updateWorldbuilding(
-        ctx,
-        username,
-        slug,
-        elementId,
-        { ...worldbuildingUpdates, lastModified: new Date().toISOString() },
-        'worldbuilding'
-      );
+      await updateElementMaps(ctx, username, slug, elementId, {
+        identity: identityUpdates,
+        worldbuilding: { ...worldbuildingUpdates, lastModified: new Date().toISOString() },
+      });
 
       const relationshipChanges =
         relationshipTargets.length > 0

@@ -29,7 +29,7 @@ function yMapClass(root: Y.Map<unknown>): new () => Y.Map<unknown> {
  *   the place of all of them (e.g. text for `personality`, which holds
  *   `personality.traits` and others).
  *
- * Check every path before a transaction so a batch is never half applied.
+ * `yMapUpdatesConflict` checks a whole batch.
  */
 export function yMapPathConflict(
   root: Y.Map<unknown>,
@@ -53,6 +53,27 @@ export function yMapPathConflict(
   else if (isPlainObject(existing)) nested = Object.keys(existing);
   if (nested.length === 0) return null;
   return `Cannot write "${parts.join('.')}": it holds nested values that would be lost (${nested.join(', ')}). Write those instead`;
+}
+
+/** Values to write below one root map, by dotted path. */
+export type YMapUpdate = { path: string; value: unknown };
+
+/**
+ * Why `updates` can't all be written below `root`, or null when they can. Check
+ * before the transaction, so that a batch is never half applied: next to what
+ * is stored, one update can stand in the way of another (`group` as text and
+ * `group.child` in the same batch).
+ */
+export function yMapUpdatesConflict(root: Y.Map<unknown>, updates: YMapUpdate[]): string | null {
+  for (const { path, value } of updates) {
+    const conflict = yMapPathConflict(root, path.split('.'), value);
+    if (conflict) return conflict;
+    const nested = updates.find((other) => other.path.startsWith(`${path}.`));
+    if (nested && !isPlainObject(value)) {
+      return `Cannot write both "${path}" and "${nested.path}": only an object can hold nested values`;
+    }
+  }
+  return null;
 }
 
 /**

@@ -1119,33 +1119,22 @@ registerTool({
     // The element's tags, as the app shows them (see list_tags / tag_element)
     const tags = await fetchElementTags(ctx, username, slug, elementId);
 
-    return {
-      content: [
-        {
-          type: 'text',
-          text: JSON.stringify(
-            {
-              element: {
-                id: element.id,
-                name: element.name,
-                type: element.type,
-                schemaId: element.schemaId,
-                level: element.level,
-                path: path.length > 0 ? path.join(' > ') : null,
-                metadata: metadataWithoutTabCanvases(element),
-                tags,
-              },
-              worldbuilding: worldbuildingData,
-              ...(tabs.length > 0 ? { tabs } : {}),
-              identity: identityData,
-              relationships: relationships.length > 0 ? relationships : null,
-            },
-            null,
-            2
-          ),
-        },
-      ],
-    };
+    return jsonResult({
+      element: {
+        id: element.id,
+        name: element.name,
+        type: element.type,
+        schemaId: element.schemaId,
+        level: element.level,
+        path: path.length > 0 ? path.join(' > ') : null,
+        metadata: metadataWithoutTabCanvases(element),
+        tags,
+      },
+      worldbuilding: worldbuildingData,
+      ...(tabs.length > 0 ? { tabs } : {}),
+      identity: identityData,
+      relationships: relationships.length > 0 ? relationships : null,
+    });
   },
 });
 

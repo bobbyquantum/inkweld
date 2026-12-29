@@ -122,18 +122,23 @@ function asType(value: unknown, schema: ArgumentSchema): unknown {
   return isList ? [value] : undefined;
 }
 
-/** The option of `options` that `text` names, in whatever case. */
+/**
+ * The option of `options` that `text` names: that very one, or else the only
+ * one that differs from it in case.
+ */
 function readOption(
   name: string,
   text: string,
   options: readonly string[],
   problems: string[]
 ): string | undefined {
+  if (options.includes(text)) return text;
   const wanted = text.trim().toLowerCase();
-  const option = options.find((candidate) => candidate.toLowerCase() === wanted);
-  if (option === undefined) {
+  const [option, ...others] = options.filter((candidate) => candidate.toLowerCase() === wanted);
+  if (option === undefined || others.length > 0) {
     const list = options.map((candidate) => JSON.stringify(candidate)).join(', ');
     problems.push(`${name} must be one of ${list} (got ${JSON.stringify(text)}).`);
+    return undefined;
   }
   return option;
 }

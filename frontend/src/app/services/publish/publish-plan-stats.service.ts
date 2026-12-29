@@ -11,6 +11,7 @@ import { isWorldbuildingType } from '@utils/worldbuilding.utils';
 
 import { DocumentService } from '../project/document.service';
 import { ProjectStateService } from '../project/project-state.service';
+import { subtreeEnd } from './plan-contents';
 
 /** Words per printed page used for the page estimate (trade paperback). */
 export const WORDS_PER_PAGE = 275;
@@ -347,31 +348,27 @@ export class PublishPlanStatsService {
     if (root.type === ElementType.Item) return [root];
     if (root.type !== ElementType.Folder) return [];
 
-    const out: Element[] = [];
-    const walk = (parentId: string): void => {
-      for (const child of elements) {
-        if (child.parentId !== parentId) continue;
-        if (child.type === ElementType.Item) out.push(child);
-        // Also below a document: the generators print all there is
-        walk(child.id);
-      }
-    };
-    walk(root.id);
-    return out;
+    return this.contentsOf(root.id, elements).filter(
+      e => e.type === ElementType.Item
+    );
+  }
+
+  /** All that is in a folder at any depth, also below a document in it. */
+  private contentsOf(
+    folderId: string,
+    elements: readonly Element[]
+  ): readonly Element[] {
+    const index = elements.findIndex(e => e.id === folderId);
+    return index === -1
+      ? []
+      : elements.slice(index + 1, subtreeEnd(elements, index));
   }
 
   /** Number of worldbuilding entries nested under a folder. */
   private entriesUnder(folderId: string, elements: readonly Element[]): number {
-    let count = 0;
-    const walk = (parentId: string): void => {
-      for (const child of elements) {
-        if (child.parentId !== parentId) continue;
-        if (isWorldbuildingType(child.type)) count++;
-        walk(child.id);
-      }
-    };
-    walk(folderId);
-    return count;
+    return this.contentsOf(folderId, elements).filter(e =>
+      isWorldbuildingType(e.type)
+    ).length;
   }
 
   private fullDocumentId(elementId: string): string {

@@ -1,6 +1,6 @@
 import type { Injector } from '@angular/core';
 import { type Element, ElementType } from '@inkweld/index';
-import { snapshotElementId } from '@services/local/local-snapshot.service';
+import { isSnapshotOf } from '@services/local/local-snapshot.service';
 import { UnifiedSnapshotService } from '@services/project/unified-snapshot.service';
 import { WorldbuildingService } from '@services/worldbuilding/worldbuilding.service';
 
@@ -63,7 +63,7 @@ export function snapshotTools(
         const list = await snapshots.listSnapshots(documentId);
         return {
           snapshots: list
-            .filter(s => snapshotElementId(s.documentId) === element.id)
+            .filter(s => isSnapshotOf(s.documentId, element.id))
             .map(s => ({
               id: s.id,
               name: s.name,
@@ -136,7 +136,7 @@ export function snapshotTools(
         const snapshot = await snapshots.getSnapshotForRestore(snapshotId);
         if (!snapshot)
           throw new ToolError(`No snapshot with id "${snapshotId}".`);
-        if (snapshotElementId(snapshot.documentId) !== element.id) {
+        if (!isSnapshotOf(snapshot.documentId, element.id)) {
           throw new ToolError(
             `Snapshot "${snapshot.name}" belongs to another element.`
           );

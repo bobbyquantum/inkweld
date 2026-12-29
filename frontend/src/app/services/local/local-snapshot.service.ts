@@ -104,6 +104,16 @@ export function snapshotElementId(documentId: string): string {
   return parts.length < 3 ? documentId : parts.slice(2).join(':');
 }
 
+/**
+ * Whether a snapshot's `documentId` names the element. An element of an
+ * imported project can have colons in its id, which look like an address.
+ */
+export function isSnapshotOf(documentId: string, elementId: string): boolean {
+  return (
+    documentId === elementId || snapshotElementId(documentId) === elementId
+  );
+}
+
 /** The same id, with the address of `projectKey` if it carries one. */
 function documentIdIn(projectKey: string, documentId: string): string {
   const elementId = snapshotElementId(documentId);

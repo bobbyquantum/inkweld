@@ -287,6 +287,7 @@ describe('both halves of an answer', () => {
 
     expect(answer.isError ? answer.text : '').toBe('');
     expect(answer.text).not.toBe('');
+    expect(valuesIn(answer.structuredContent)).not.toEqual([]);
     expect(missingFromText(answer, LEFT_OUT[name] ?? [])).toEqual([]);
   });
 });

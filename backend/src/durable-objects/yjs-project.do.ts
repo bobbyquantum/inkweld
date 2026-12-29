@@ -35,7 +35,7 @@ import { WSSharedDoc } from 'y-durableobjects';
 import * as Y from 'yjs';
 import { signingSecret } from '../config/signing-secret';
 import { logger } from '../services/logger.service';
-import { setYMapPath, yMapPathConflict } from '../utils/yjs-map-path';
+import { setYMapPath, type YMapUpdate, yMapUpdatesConflict } from '../utils/yjs-map-path';
 import { yjsFragmentToXml } from '../utils/xml-utils';
 import { readProseTabs } from '../utils/prose-tabs';
 import {
@@ -1396,13 +1396,15 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
       // Refuse the whole batch up front if a nested path runs into a non-map
       // value, or a value would take the place of nested ones, so the agent
       // gets the reason and nothing is half applied.
-      const conflict = updates
-        .map(({ path, value }) => {
-          const parts = path.split('.');
-          return parts.length > 1
-            ? yMapPathConflict(sharedDoc.getMap(parts[0]), parts.slice(1), value)
-            : null;
-        })
+      const byMap = new Map<string, YMapUpdate[]>();
+      for (const { path, value } of updates) {
+        const [mapName, ...parts] = path.split('.');
+        if (parts.length === 0) continue;
+        const inMap = byMap.get(mapName) ?? [];
+        byMap.set(mapName, [...inMap, { path: parts.join('.'), value }]);
+      }
+      const conflict = [...byMap]
+        .map(([mapName, inMap]) => yMapUpdatesConflict(sharedDoc.getMap(mapName), inMap))
         .find((reason) => reason !== null);
       if (conflict) {
         return new Response(JSON.stringify({ error: conflict }), {

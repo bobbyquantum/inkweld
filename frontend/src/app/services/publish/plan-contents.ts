@@ -55,8 +55,14 @@ function elementItems(plan: PublishPlan): ElementItem[] {
 
 const levelOf = (element: Element): number => element.level ?? 0;
 
-/** Index just past the subtree rooted at `index`. */
-function subtreeEnd(elements: readonly Element[], index: number): number {
+/**
+ * Index just past the subtree rooted at `index`: what comes after it at a
+ * deeper level, as in the tree and in a published book.
+ */
+export function subtreeEnd(
+  elements: readonly Element[],
+  index: number
+): number {
   const level = levelOf(elements[index]);
   let end = index + 1;
   while (end < elements.length && levelOf(elements[end]) > level) end++;

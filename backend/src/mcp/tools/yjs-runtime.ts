@@ -20,7 +20,7 @@ import {
   deleteYMapPath,
   expandWorldbuildingPaths,
   setYMapPath,
-  yMapPathConflict,
+  yMapUpdatesConflict,
 } from '../../utils/yjs-map-path';
 import { openEditableDocument, readElements } from '../../services/yjs-document-access';
 import {
@@ -191,23 +191,43 @@ export async function getWorkerWorldbuildingData(
 /**
  * Update worldbuilding data (works on both runtimes)
  */
-export async function updateWorldbuilding(
+export function updateWorldbuilding(
   ctx: McpContext,
   username: string,
   slug: string,
   elementId: string,
   updates: Record<string, unknown>,
-  mapName: 'worldbuilding' | 'identity' | 'schema' = 'worldbuilding'
+  mapName: ElementMapName = 'worldbuilding'
+): Promise<void> {
+  return updateElementMaps(ctx, username, slug, elementId, { [mapName]: updates });
+}
+
+/** The maps of an element's document that hold its fields and its template. */
+type ElementMapName = 'worldbuilding' | 'identity' | 'schema';
+
+/**
+ * Update several maps of an element at once (works on both runtimes). When
+ * something can't be written in one of them, nothing is written in any.
+ */
+export async function updateElementMaps(
+  ctx: McpContext,
+  username: string,
+  slug: string,
+  elementId: string,
+  updates: Partial<Record<ElementMapName, Record<string, unknown>>>
 ): Promise<void> {
   const docId = `${username}:${slug}:${elementId}/`;
 
   // A dotted key addresses a nested Y.Map (`description.terrain`), on both
   // runtimes. Template fields also merge a plain-object value into the nested
   // map, as the frontend does; the schema map keeps its snapshot object whole.
-  const pathUpdates =
-    mapName === 'worldbuilding'
-      ? expandWorldbuildingPaths(updates)
-      : Object.entries(updates).map(([path, value]) => ({ path, value }));
+  const byMap = Object.entries(updates).map(([mapName, values]) => ({
+    mapName,
+    paths:
+      mapName === 'worldbuilding'
+        ? expandWorldbuildingPaths(values)
+        : Object.entries(values).map(([path, value]) => ({ path, value })),
+  }));
 
   if (isCloudflareWorkers(ctx)) {
     // Cloudflare Workers: use DO HTTP API
@@ -220,22 +240,25 @@ export async function updateWorldbuilding(
     // The DO creates the root map by name and any missing nested maps
     await workerService.applyUpdates(
       docId,
-      pathUpdates.map(({ path, value }) => ({ path: `${mapName}.${path}`, value }))
+      byMap.flatMap(({ mapName, paths }) =>
+        paths.map(({ path, value }) => ({ path: `${mapName}.${path}`, value }))
+      )
     );
   } else {
     // Bun: use LevelDB service
     const { yjsService } = await import('../../services/yjs.service');
-    const sharedDoc = await yjsService.getDocument(docId);
-    const targetMap = sharedDoc.doc.getMap(mapName);
+    const { doc } = await yjsService.getDocument(docId);
 
-    const conflict = pathUpdates
-      .map(({ path, value }) => yMapPathConflict(targetMap, path.split('.'), value))
+    const conflict = byMap
+      .map(({ mapName, paths }) => yMapUpdatesConflict(doc.getMap(mapName), paths))
       .find((reason) => reason !== null);
     if (conflict) throw new Error(conflict);
 
-    sharedDoc.doc.transact(() => {
-      for (const { path, value } of pathUpdates) {
-        setYMapPath(targetMap, path.split('.'), value);
+    doc.transact(() => {
+      for (const { mapName, paths } of byMap) {
+        for (const { path, value } of paths) {
+          setYMapPath(doc.getMap(mapName), path.split('.'), value);
+        }
       }
     });
   }

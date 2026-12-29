@@ -300,7 +300,7 @@ The app shows only the fields that the entry's template has, each with the kind 
 - A `number` or `checkbox` field takes a number or a boolean, also when it is sent as text. A text field takes a number as text.
 - An `array` or `multiselect` field takes the whole list, which replaces the one before. A sentence is refused, because it would take the place of all the entries.
 - A `select` or `multiselect` field that has options takes only those, by value or by label.
-- `null` or `""` clears a field.
+- `null` clears a field. So does `""` for one with a single value, and `[]` for an `array` or `multiselect` field.
 
 A **relationship field** (`type: "relationship"`) takes the id of the element it links, or an array of ids when the field is `multiple`; `null` or `[]` clears it. As in the app, the field's value is its relationships, never a key in the element's data: `update_worldbuilding` makes the field link exactly the ids given, creating a relationship of the field's `relationshipTypeId` (source = the element, target = the linked element) for each new id and deleting the ones left out, so each link also shows as a backlink on its target. The ids are checked first, and nothing is written if any fails: each must be an existing worldbuilding element other than the element itself, of the field's `targetSchemaId` when it has one, and a field that isn't `multiple` takes at most one. `get_element_full` and `search_worldbuilding` read the field's value from the relationships, and `delete_relationship` (or removing the link in the app) takes the id out of the field.
 

@@ -1053,7 +1053,8 @@ class McpOAuthService {
 
   /**
    * Update role for a project grant. For an app that may use all projects this
-   * makes an exception from the default role.
+   * makes an exception from the default role. It never gives back a project that
+   * was taken away, not even one that is taken away at this moment.
    */
   async updateProjectRole(
     db: DatabaseInstance,
@@ -1061,8 +1062,48 @@ class McpOAuthService {
     projectId: string,
     role: CollaboratorRole
   ): Promise<void> {
-    await this.writeGrant(db, sessionId, projectId, role, 'accepted');
+    const updated = await db
+      .update(projectCollaborators)
+      .set({ role })
+      .where(
+        and(
+          eq(projectCollaborators.mcpSessionId, sessionId),
+          eq(projectCollaborators.projectId, projectId),
+          eq(projectCollaborators.status, 'accepted')
+        )
+      )
+      .returning();
+    if (updated.length === 0) {
+      const session = await this.lookupSession(db, sessionId);
+      if (!session?.accessAllProjects) return;
+      await db
+        .insert(projectCollaborators)
+        .values(this.grantRow(session.userId, sessionId, projectId, role, 'accepted'))
+        .onConflictDoNothing();
+    }
     oauthLog.info(`Updated role to ${role} for project ${projectId}, session ${sessionId}`);
+  }
+
+  /** The row that says what a session may do in one project. */
+  private grantRow(
+    userId: string,
+    sessionId: string,
+    projectId: string,
+    role: CollaboratorRole,
+    status: 'accepted' | 'declined'
+  ): typeof projectCollaborators.$inferInsert {
+    const now = Date.now();
+    return {
+      projectId,
+      userId,
+      mcpSessionId: sessionId,
+      collaboratorType: 'oauth_app',
+      role,
+      status,
+      invitedBy: userId,
+      invitedAt: now,
+      acceptedAt: status === 'accepted' ? now : null,
+    };
   }
 
   /** Store what a session may do in one project, whether it has a row for it yet or not. */
@@ -1078,24 +1119,14 @@ class McpOAuthService {
       throw new Error('Session not found');
     }
 
-    const now = Date.now();
+    const row = this.grantRow(session.userId, sessionId, projectId, role, status);
     await db
       .insert(projectCollaborators)
-      .values({
-        projectId,
-        userId: session.userId,
-        mcpSessionId: sessionId,
-        collaboratorType: 'oauth_app',
-        role,
-        status,
-        invitedBy: session.userId,
-        invitedAt: now,
-        acceptedAt: status === 'accepted' ? now : null,
-      })
+      .values(row)
       .onConflictDoUpdate({
         target: [projectCollaborators.projectId, projectCollaborators.mcpSessionId],
         targetWhere: isNotNull(projectCollaborators.mcpSessionId),
-        set: { role, status },
+        set: { role, status, acceptedAt: row.acceptedAt },
       });
   }
 

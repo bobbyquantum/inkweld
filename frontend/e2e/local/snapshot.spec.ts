@@ -365,7 +365,7 @@ test.describe('Auto-Snapshots', () => {
   test('brings back a character from its automatic snapshot', async ({
     localPageWithProject: page,
   }) => {
-    const height = page.getByRole('textbox', { name: 'Height' });
+    const height = page.getByTestId('field-input-appearance.height');
     const openHeight = async () => {
       await page.getByTestId('element-Auto Snapshot Character').click();
       await page.getByTestId('nav-appearance').click();

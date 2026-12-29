@@ -383,6 +383,20 @@ describe('MCP OAuth Service - Session Management', () => {
       const grants = await mcpOAuthService.getSessionGrants(db, sessionId);
       expect(grants[0].role).toBe('admin');
     });
+
+    it('should not give back a project that was removed', async () => {
+      const { sessionId } = await mcpOAuthService.createSession(db, {
+        userId: testUserId,
+        clientId: testClientId,
+        grants: [{ projectId: testProjectId, role: 'viewer' }],
+        issuer: 'http://localhost:8333',
+      });
+
+      await mcpOAuthService.revokeProjectAccess(db, sessionId, testProjectId);
+      await mcpOAuthService.updateProjectRole(db, sessionId, testProjectId, 'admin');
+
+      expect(await mcpOAuthService.getSessionGrants(db, sessionId)).toEqual([]);
+    });
   });
 
   describe('all-projects access', () => {
@@ -528,6 +542,13 @@ describe('MCP OAuth Service - Session Management', () => {
         expect(await roles()).toEqual({ [testProject2Id]: 'viewer' });
       });
 
+      it('should not give a project back when its role changes a moment later', async () => {
+        await mcpOAuthService.revokeProjectAccess(db, sessionId, testProjectId);
+        await mcpOAuthService.updateProjectRole(db, sessionId, testProjectId, 'admin');
+
+        expect(await roles()).toEqual({ [testProject2Id]: 'editor' });
+      });
+
       it('should give a project back that was taken away', async () => {
         await mcpOAuthService.revokeProjectAccess(db, sessionId, testProjectId);
         await mcpOAuthService.grantProjectAccess(db, sessionId, testProjectId, 'admin');
@@ -535,6 +556,7 @@ describe('MCP OAuth Service - Session Management', () => {
         expect(await roles()).toEqual({ [testProjectId]: 'admin', [testProject2Id]: 'editor' });
         const collaborators = await collaborationService.getCollaborators(db, testProjectId);
         expect(collaborators.map((c) => [c.clientName, c.role])).toEqual([['Test Agent', 'admin']]);
+        expect(collaborators[0].acceptedAt).toBeNumber();
       });
     });
   });

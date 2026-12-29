@@ -344,6 +344,19 @@ describe('YjsProject DO GET /api/document and /api/document-state', () => {
     });
   });
 
+  it('refuses updates that stand in the way of each other and applies nothing', async () => {
+    const { status, body, after } = await postPathUpdates(new Y.Doc(), [
+      { path: 'identity.description', value: 'New' },
+      { path: 'worldbuilding.group.child', value: 'one' },
+      { path: 'worldbuilding.group', value: 'text' },
+    ]);
+
+    expect(status).toBe(400);
+    expect((body as { error: string }).error).toContain('both "group" and "group.child"');
+    expect(after.getMap('identity').toJSON()).toEqual({});
+    expect(after.getMap('worldbuilding').toJSON()).toEqual({});
+  });
+
   it('replaces a stored object with another one', async () => {
     const doc = new Y.Doc();
     doc.getMap('schema').set('snapshot', { id: 'planet-v1', version: 1 });

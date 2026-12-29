@@ -328,6 +328,27 @@ describe('UnifiedSnapshotService', () => {
       );
     });
 
+    it('takes the fields of an imported element with colons in its id', async () => {
+      const id = 'part:scene:one';
+      elementsSignal.set([
+        createElement(id, 'Mara', ElementType.Worldbuilding),
+      ]);
+      const wbYdoc = new Y.Doc();
+      wbYdoc.getMap('worldbuilding').set('name', 'Mara');
+      worldbuildingService.getYDoc.mockReturnValue(wbYdoc);
+      localSnapshots.createSnapshot.mockResolvedValue(mockStoredSnapshot);
+
+      await service.createSnapshot(id, 'Before');
+
+      expect(localSnapshots.createSnapshot).toHaveBeenCalledWith(
+        'testuser/test-project',
+        id,
+        expect.objectContaining({
+          worldbuildingData: expect.objectContaining({ name: 'Mara' }),
+        })
+      );
+    });
+
     it('should include worldbuilding data for worldbuilding elements', async () => {
       const element = createElement(
         'char-123',
@@ -553,6 +574,20 @@ describe('UnifiedSnapshotService', () => {
       const result = await service.getSnapshotForRestore('snap-123');
 
       expect(result).toBe(mockStoredSnapshot);
+      expect(snapshotsApi.previewProjectSnapshot).not.toHaveBeenCalled();
+    });
+
+    it('does not give out a snapshot of another project', async () => {
+      localSnapshots.getSnapshotById.mockResolvedValue({
+        ...mockStoredSnapshot,
+        projectKey: 'testuser/other-project',
+        documentId: 'testuser:other-project:doc-123',
+      });
+
+      expect(await service.getSnapshotForRestore('snap-123')).toBeUndefined();
+      await expect(
+        service.restoreFromSnapshot('doc-123', 'snap-123')
+      ).rejects.toThrow('Snapshot snap-123 not found');
       expect(snapshotsApi.previewProjectSnapshot).not.toHaveBeenCalled();
     });
 
