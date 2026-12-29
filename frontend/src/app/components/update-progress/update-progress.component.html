@@ -1,0 +1,29 @@
+@if (download(); as update) {
+  <div class="update-progress" data-testid="update-progress">
+    <output class="update-progress-text">
+      <span class="update-progress-title">
+        {{
+          (update.version
+            ? 'app.updateProgress.downloadingVersion'
+            : 'app.updateProgress.downloading'
+          ) | transloco: { version: update.version }
+        }}
+      </span>
+      <span class="update-progress-hint">
+        {{ 'app.updateProgress.hint' | transloco }}
+      </span>
+    </output>
+    <button
+      mat-icon-button
+      type="button"
+      data-testid="update-progress-hide"
+      [attr.aria-label]="'app.updateProgress.hide' | transloco"
+      (click)="hide()">
+      <mat-icon aria-hidden="true">close</mat-icon>
+    </button>
+    <mat-progress-bar
+      [mode]="percent() === null ? 'indeterminate' : 'determinate'"
+      [value]="percent() ?? 0"
+      [attr.aria-label]="'app.updateProgress.downloading' | transloco" />
+  </div>
+}
