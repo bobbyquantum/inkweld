@@ -675,55 +675,6 @@ describe('SettingsTabComponent', () => {
     });
   });
 
-  describe('MCP', () => {
-    it('should expose the MCP endpoint URL', () => {
-      expect(component.getMcpEndpointUrl()).toBe(
-        'https://inkweld.test/api/v1/ai/mcp'
-      );
-    });
-
-    it('should copy the MCP endpoint URL', async () => {
-      const writeTextSpy = vi.fn().mockResolvedValue(undefined);
-      Object.defineProperty(navigator, 'clipboard', {
-        value: { writeText: writeTextSpy },
-        configurable: true,
-        writable: true,
-      });
-
-      component.copyMcpUrl();
-      await Promise.resolve();
-
-      expect(writeTextSpy).toHaveBeenCalledWith(
-        'https://inkweld.test/api/v1/ai/mcp'
-      );
-      expect(snackBar.open).toHaveBeenCalledWith(
-        'MCP endpoint URL copied to clipboard',
-        'Close',
-        { duration: 2000 }
-      );
-    });
-
-    it('should handle MCP URL copy failures', async () => {
-      const writeTextSpy = vi
-        .fn()
-        .mockRejectedValue(new Error('clipboard unavailable'));
-      Object.defineProperty(navigator, 'clipboard', {
-        value: { writeText: writeTextSpy },
-        configurable: true,
-        writable: true,
-      });
-
-      component.copyMcpUrl();
-      await Promise.resolve();
-
-      expect(snackBar.open).toHaveBeenCalledWith(
-        'Failed to copy to clipboard',
-        'Close',
-        { duration: 2000 }
-      );
-    });
-  });
-
   describe('Server Storage', () => {
     it('should load server storage size', async () => {
       await component.loadServerStorageSize();

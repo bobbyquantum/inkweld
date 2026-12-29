@@ -57,6 +57,7 @@ const details: OAuthSessionDetails = {
 const withSessions = (list: unknown) => [
   storyApp({
     mode: 'server',
+    aiAllowed: true,
     api: {
       'GET /oauth/sessions': list,
       'GET /oauth/sessions/*': details,
@@ -117,6 +118,11 @@ export const AddProject: Story = {
 
 /** No apps yet. */
 export const Empty: Story = { decorators: withSessions([]) };
+
+/** A Browser profile has no server for apps to connect to. */
+export const BrowserProfile: Story = {
+  decorators: [storyApp({ mode: 'local' })],
+};
 
 /** Waiting for the server. */
 export const Loading: Story = { decorators: withSessions(API_PENDING) };

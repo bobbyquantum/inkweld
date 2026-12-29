@@ -8,7 +8,16 @@
     </p>
   }
 
-  @if (isLoading()) {
+  @if (showMcpEndpoint()) {
+    <app-mcp-endpoint />
+  }
+
+  @if (!isServerMode()) {
+    <div class="empty-state" data-testid="authorized-apps-needs-server">
+      <mat-icon class="empty-icon">cloud_off</mat-icon>
+      <p>{{ 'settings.authorizedAppsTab.needsServer' | transloco }}</p>
+    </div>
+  } @else if (isLoading()) {
     <div class="loading-container" data-testid="authorized-apps-loading">
       <mat-spinner
         diameter="32"

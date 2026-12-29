@@ -124,7 +124,9 @@ The login page always uses the server's background — nobody is signed in when 
 
 ## Authorized Apps
 
-Shown only for an Inkweld Server profile. Lists the third-party applications — such as AI assistants connected over MCP — that you have granted access to your projects. For each one you can review and change which projects it may reach, grant access to another project, revoke a single project, or disconnect the app entirely. See [MCP Clients](../ai-mcp/mcp-clients.md).
+Shown only for an Inkweld Server profile. Lists the third-party applications — such as AI assistants connected over MCP — that you have granted access to your projects. For each one you can review and change which projects it may reach, grant access to another project, revoke a single project, or disconnect the app entirely.
+
+Above the list is the server's **MCP Endpoint URL** with a copy button: add it to an AI assistant to connect it. It is shown if you have chosen [Allow AI](../ai-mcp/ai-preference.md) and the server allows MCP access. See [MCP Clients](../ai-mcp/mcp-clients.md).
 
 ## Project Tree
 

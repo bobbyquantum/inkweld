@@ -118,7 +118,7 @@ Where you invite collaborators, change what they can do, and see which apps are 
 
 ## MCP
 
-The MCP section connects AI assistants and other tools to your project through the [Model Context Protocol](../ai-mcp/mcp-clients). It shows the server's **MCP Endpoint URL** with a copy button.
+The MCP section connects AI assistants and other tools to your project through the [Model Context Protocol](../ai-mcp/mcp-clients). It shows the server's **MCP Endpoint URL** with a copy button. The URL is the same for every project, and is also in [User Settings → Authorized Apps](./user-settings.md#authorized-apps).
 
 1. Copy the URL
 2. Add it to your tool as a **Streamable HTTP** MCP server (Claude Code, Claude Desktop, Cursor, Windsurf, VS Code and others)

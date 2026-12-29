@@ -52,7 +52,7 @@ You can also grant the app **access to all your projects** (including future one
 
 After authorizing, the connection is listed in **User Settings → Authorized Apps**, where you can change a project's access level, toggle all-projects access, add or remove projects, or disconnect the app entirely.
 
-Most tools accept a URL pointing at the Inkweld MCP endpoint. You can find your server's exact URL in **Project Settings → MCP** (the **MCP Access** page), or construct it as:
+Most tools accept a URL pointing at the Inkweld MCP endpoint. Copy your server's exact URL from **User Settings → Authorized Apps** or from **Project Settings → MCP** (it is the same for every project), or construct it as:
 
 ```text
 https://<your-server>/api/v1/ai/mcp
@@ -60,7 +60,7 @@ https://<your-server>/api/v1/ai/mcp
 
 Replace `<your-server>` with your server's address. On setups where the API has its own address (for example `api.example.com`), use that one rather than the app's. The examples below use `inkweld.example.com`: put your own address in its place.
 
-The **MCP** section of Project Settings is shown only to the project's owner, and only if you have chosen [Allow AI](./ai-preference.md).
+Both places show the URL only if you have chosen [Allow AI](./ai-preference.md) and the server allows MCP access. The **MCP** section of Project Settings is also shown only to the project's owner.
 
 ## Hermes
 
