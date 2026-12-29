@@ -181,6 +181,36 @@ Open WebUI passes images on to the engine it is set up with (ComfyUI, AUTOMATIC1
 
 Choosing a model also sets **Supports Image Input**, which is on for a model that Open WebUI can edit images with. [Reference images](#reference-images) then go to Open WebUI's own address for editing (`/images/edit`), as long as image editing is on in its admin settings.
 
+#### A ComfyUI workflow in Open WebUI
+
+A ComfyUI connection in Open WebUI draws with the workflow you upload there as **Generation Workflow**. Below it, Open WebUI lists the values it fills in. Each one needs the ID of a node in your workflow and the key, which is the name of the input on that node. The keys it starts with suit workflows built on a single checkpoint. Look up the right ones in the file you exported from ComfyUI. For a Qwen Image 2.1 Turbo workflow, for example:
+
+| Value      | Key at first | Key for Qwen Image 2.1 Turbo                    |
+| ---------- | ------------ | ----------------------------------------------- |
+| **Prompt** | `text`       | `prompt`, on the **TextEncodeQwenImage21** node |
+| **Model**  | `ckpt_name`  | `unet_name`, on the **UNETLoader** node         |
+| **Seed**   | `seed`       | `noise_seed`, on the **RandomNoise** node       |
+
+A wrong key or an empty node ID gives no error. The workflow then keeps the value it was saved with:
+
+- **Every image shows the same thing, whatever the prompt**: correct the **Prompt** row.
+- **Choosing another model changes nothing**: correct the **Model** row. The model only replaces the file name in that node, and the rest of the workflow stays the same, so choose models that work with its text encoder, VAE and steps.
+
+The models to choose from are the connection's **Model IDs** in Open WebUI. Without any, Inkweld lists the connection itself, and the model set in the workflow is used.
+
+Reference images need a second workflow, the connection's **Edit Workflow**, with its own list of values.
+
+#### When Open WebUI refuses
+
+"403 You do not have permission to access this resource" comes from Open WebUI. Check there:
+
+- **A reference image was sent along**: turn on **Image Edit** in its image settings. If you don't want to use reference images, switch **Supports Image Input** off in the Inkweld profile.
+- **Image Generation** is off in its image settings.
+- The API key belongs to an account that isn't an admin and lacks the **Image Generation** permission.
+- **API Key Endpoint Restrictions** are on in its authentication settings, and **Allowed Endpoints** leaves out `/api/v1/images`. Add `/api/v1/files` as well: Inkweld fetches the finished image from there, and otherwise reports "The image server answered 403 for the finished image". Text models need `/api/v1/models` and `/api/v1/chat/completions`.
+
+#### Text models
+
 The same endpoint serves Open WebUI's chat models, so Auto-Review and **Improve with AI** in the image dialog use it too. There is one endpoint and one key for this provider: it is either OpenAI or your own server.
 
 ### Prompts without image generation
