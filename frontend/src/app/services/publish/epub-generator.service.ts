@@ -8,6 +8,7 @@ import {
 } from '@models/publish-style';
 import { isPublishableByDefault } from '@models/scene-metadata';
 import JSZip from '@progress/jszip-esm';
+import { distantTarget } from '@utils/web-addresses';
 import { isWorldbuildingType } from '@utils/worldbuilding.utils';
 import { BehaviorSubject, type Observable, Subject } from 'rxjs';
 
@@ -268,13 +269,6 @@ function epubNodeName(node: object): string {
   if ('nodeName' in node) return String(node.nodeName).toLowerCase();
   if ('type' in node) return String(node.type).toLowerCase();
   return '';
-}
-
-/** Only http(s) and mailto links survive; anything else keeps just its text. */
-function sanitizeLinkHref(href: unknown): string | null {
-  if (typeof href !== 'string') return null;
-  const trimmed = href.trim();
-  return /^(?:https?:\/\/|mailto:)/i.test(trimmed) ? trimmed : null;
 }
 
 /** A positive integer attribute value above one (colspan/rowspan/start). */
@@ -1176,7 +1170,8 @@ export class EpubGeneratorService {
   ): string {
     const name = canonicalMarkName(mark.type);
     if (name === 'link') {
-      const href = sanitizeLinkHref(mark.attrs?.['href']);
+      // A place beside the page isn't part of the book: only the text stays.
+      const href = distantTarget(mark.attrs?.['href']);
       return href
         ? `<a class="ink-mark-link" href="${escapeXml(href)}">${text}</a>`
         : text;

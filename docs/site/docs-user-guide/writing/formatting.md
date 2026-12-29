@@ -207,6 +207,8 @@ format. EPUB, PDF and HTML follow your header row and column settings.
 3. Tick **Open in new tab** if you want the link to open in a separate tab
 4. Click **Insert**
 
+To open a link, hold `Ctrl` (`Cmd` on a Mac) and click it. A click alone puts the cursor in it.
+
 To change a link, put the cursor in it and open the dialog again. It becomes **Edit Link**, with **Update** and **Remove link** buttons.
 
 ### Internal Element Links

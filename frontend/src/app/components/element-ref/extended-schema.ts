@@ -104,7 +104,13 @@ class InkweldSchema extends Schema {
  */
 export function buildInkweldSchema(): Schema {
   const spec = createExtendedSchemaSpec({
-    baseNodes: { ...nodes, ...inkweldTableNodes },
+    baseNodes: {
+      ...nodes,
+      // Line ends in text that keeps them, as chat programs and posts show it,
+      // become line breaks. ProseMirror turns them into spaces otherwise.
+      hard_break: { ...nodes.hard_break, linebreakReplacement: true },
+      ...inkweldTableNodes,
+    },
     baseMarks: marks,
   });
   return new InkweldSchema(spec);

@@ -238,6 +238,15 @@ Standard clipboard operations:
 | Paste                    | `Ctrl/Cmd + V`         |
 | Paste without formatting | `Ctrl/Cmd + Shift + V` |
 
+### Pasting from Other Programs
+
+Text from Word, Google Docs, a web page, a mail or a chat arrives as you saw it there:
+
+- Empty lines, such as the ones between two scenes, stay.
+- Headings, lists, links, tables, bold and italic come along. Fonts, sizes and colours do not, so the chapter keeps its look.
+- Comments, tracked deletions and hidden text of a Word document stay behind.
+- Web addresses that begin with `https://` or `www.` become links. Paste without formatting to keep them as plain text.
+
 ## Find and Replace
 
 Use **Find and Replace** to locate and optionally replace text within the current document.

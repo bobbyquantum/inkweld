@@ -1159,6 +1159,44 @@ describe('MarkdownGeneratorService', () => {
       expect(text).toContain('[Visit us](https://example.com)');
     });
 
+    it('links only what leads somewhere', async () => {
+      documentServiceMock.getDocumentContent.mockResolvedValue([
+        {
+          type: 'paragraph',
+          content: [
+            {
+              text: 'Visit us',
+              marks: [{ type: 'link', attrs: { href: 'www.example.com' } }],
+            },
+            { text: ' at 9 ' },
+            {
+              text: 'p.m.',
+              marks: [{ type: 'link', attrs: { href: 'p.m.' } }],
+            },
+          ],
+        },
+      ]);
+
+      const planWithElement: PublishPlan = {
+        ...mockPlan,
+        items: [
+          {
+            id: 'item-1',
+            type: PublishPlanItemType.Element,
+            elementId: 'doc-1',
+            includeChildren: false,
+            isChapter: true,
+          },
+        ],
+      };
+
+      const result = await service.generateMarkdown(planWithElement);
+
+      expect(result.success).toBe(true);
+      const text = await result.file!.text();
+      expect(text).toContain('[Visit us](https://www.example.com) at 9 p.m.');
+    });
+
     it('should handle link marks with href and title', async () => {
       documentServiceMock.getDocumentContent.mockResolvedValue([
         {

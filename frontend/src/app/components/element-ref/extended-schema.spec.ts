@@ -40,6 +40,15 @@ describe('extended-schema', () => {
       expect(schema.marks['em']).toBeDefined();
       expect(schema.marks['link']).toBeDefined();
     });
+
+    it('should read the line ends of text that keeps them as line breaks', () => {
+      const text = document.createElement('div');
+      text.innerHTML = '<p style="white-space: pre-line">a\nb</p>';
+
+      expect(DOMParser.fromSchema(extendedSchema).parse(text).toString()).toBe(
+        'doc(paragraph("a", hard_break, "b"))'
+      );
+    });
   });
 
   // The check of an assistant's text restates the schema, for the server.

@@ -1574,6 +1574,30 @@ describe('HtmlGeneratorService', () => {
       return result.file!.text();
     };
 
+    it('links only what leads somewhere', async () => {
+      const linked = (text: string, href: string) => ({
+        type: 'text',
+        text,
+        marks: [{ type: 'link', attrs: { href } }],
+      });
+      const text = await render([
+        {
+          type: 'paragraph',
+          content: [
+            linked('a', 'www.a.org'),
+            linked('p.m.', 'p.m.'),
+            linked('above', '#top'),
+            linked('run', 'javascript:alert(1)'),
+          ],
+        },
+      ]);
+
+      expect(text).toContain(
+        '<a class="ink-mark-link" href="https://www.a.org" rel="noopener noreferrer" target="_blank">a</a>' +
+          'p.m.<a class="ink-mark-link" href="#top">above</a>run</p>'
+      );
+    });
+
     it('should embed media images as data URLs in single-page output', async () => {
       localStorageMock.getMedia.mockImplementation((_key: string, id: string) =>
         Promise.resolve(

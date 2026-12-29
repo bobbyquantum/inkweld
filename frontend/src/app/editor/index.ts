@@ -17,9 +17,11 @@ export {
   type Speaker,
   type SpeakerClickEvent,
 } from '@components/conversation';
+export { createClipboardPlugin } from '@components/editor-clipboard/clipboard-plugin';
 export { createUndoInputRulePlugin } from '@components/editor-input-rules/undo-input-rule-plugin';
 export { nextCellOrNewRow } from '@components/editor-shortcuts/editor-commands';
 export { createKeyboardShortcutsPlugin } from '@components/editor-shortcuts/editor-shortcuts-plugin';
+export { createOpenLinkPlugin } from '@components/editor-shortcuts/open-link-plugin';
 export { createPasteColorPlugin } from '@components/editor-shortcuts/paste-color-plugin';
 export { ElementRefService } from '@components/element-ref/element-ref.service';
 export {

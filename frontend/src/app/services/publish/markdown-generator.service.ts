@@ -6,6 +6,7 @@ import { TranslocoService } from '@jsverse/transloco';
 import { isPublishableByDefault } from '@models/scene-metadata';
 import { blobToDataUrl } from '@utils/base64-utils';
 import { trimHyphens } from '@utils/string-utils';
+import { linkTarget } from '@utils/web-addresses';
 import { isWorldbuildingType } from '@utils/worldbuilding.utils';
 import { BehaviorSubject, type Observable, Subject } from 'rxjs';
 
@@ -765,7 +766,8 @@ export class MarkdownGeneratorService {
   }
 
   private wrapWithLink(inner: string, attrs: Record<string, unknown>): string {
-    const href = this.safeStringAttr(attrs, 'href');
+    const href = linkTarget(attrs['href']);
+    if (!href) return inner;
     const title = this.safeStringAttr(attrs, 'title');
     const titleAttr = title ? ` title="${this.escapeXmlAttr(title)}"` : '';
     return `<a href="${this.escapeXmlAttr(href)}"${titleAttr}>${inner}</a>`;

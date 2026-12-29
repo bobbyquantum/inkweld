@@ -25,6 +25,7 @@ On a keyboard for another alphabet, such as Cyrillic, Greek or Hebrew, press the
 | Strikethrough    | `Ctrl + Shift + X`          | `Cmd + Shift + X`         |
 | Code (inline)    | `Ctrl + E` or ``Ctrl + ` `` | `Cmd + E` or ``Cmd + ` `` |
 | Insert link      | `Ctrl + K`                  | `Cmd + K`                 |
+| Open a link      | `Ctrl + click`              | `Cmd + click`             |
 | Insert image     | `Ctrl + Shift + I`          | `Cmd + Shift + I`         |
 | Clear formatting | `Ctrl + \`                  | `Cmd + \`                 |
 

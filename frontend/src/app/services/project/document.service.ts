@@ -12,12 +12,14 @@ import { MatSnackBar } from '@angular/material/snack-bar';
 import { type Editor } from '@bobbyquantum/ngx-editor';
 import {
   createAutoReviewPlugin,
+  createClipboardPlugin,
   createCommentPlugin,
   createConversationPlugin,
   createElementRefPlugin,
   createFindPlugin,
   createImagePastePlugin,
   createKeyboardShortcutsPlugin,
+  createOpenLinkPlugin,
   createPasteColorPlugin,
   createUndoInputRulePlugin,
   createWritingModesPlugin,
@@ -1443,7 +1445,12 @@ export class DocumentService {
         );
       },
     });
-    plugins.push(imagePastePlugin, createPasteColorPlugin());
+    plugins.push(
+      imagePastePlugin,
+      createClipboardPlugin(),
+      createPasteColorPlugin(),
+      createOpenLinkPlugin()
+    );
 
     // Add word count tracking plugin
     const wordCountPlugin = new Plugin({

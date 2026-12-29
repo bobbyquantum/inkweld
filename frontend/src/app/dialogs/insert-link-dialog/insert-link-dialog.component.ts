@@ -16,6 +16,7 @@ import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
+import { typedHref } from '@utils/web-addresses';
 
 export interface InsertLinkDialogData {
   /** Pre-filled URL (used when editing an existing link) */
@@ -44,20 +45,6 @@ export interface InsertLinkDialogResult {
 
 /** Safe protocol allow-list for link URLs */
 const ALLOWED_PROTOCOLS = new Set(['http', 'https', 'mailto', 'tel']);
-
-/** A web address typed without its protocol, e.g. `example.com/page` */
-const BARE_DOMAIN = /^[\p{L}\p{N}-]+(\.[\p{L}\p{N}-]+)+(:\d+)?([/?#]\S*)?$/u;
-/** An email address without `mailto:`; its domain is checked separately */
-const BARE_EMAIL = /^[^\s@:/]+@([^\s@:/]+)$/;
-
-/** The address as it will be linked: trimmed, with a missing protocol added. */
-function normalizeHref(value: string | null | undefined): string {
-  const href = (value ?? '').trim();
-  if (BARE_DOMAIN.test(href)) return `https://${href}`;
-  const emailDomain = BARE_EMAIL.exec(href)?.[1];
-  if (emailDomain && BARE_DOMAIN.test(emailDomain)) return `mailto:${href}`;
-  return href;
-}
 
 interface InsertLinkFormValue {
   linkText: string;
@@ -116,7 +103,7 @@ export class InsertLinkDialogComponent {
       message: this.transloco.translate('dialogs.insertLink.urlRequired'),
     });
     validate(schemaPath.href, ({ value }) => {
-      const v = normalizeHref(value());
+      const v = typedHref(value());
       if (!v) return null; // required handles empty
 
       // Allow root-relative paths (/foo) and same-page anchors (#section)
@@ -175,7 +162,7 @@ export class InsertLinkDialogComponent {
 
   onConfirm(): void {
     if (this.form().valid()) {
-      const href = normalizeHref(this.model().href);
+      const href = typedHref(this.model().href);
       const linkText = this.hasSelection
         ? undefined
         : String(this.model().linkText ?? '').trim();
