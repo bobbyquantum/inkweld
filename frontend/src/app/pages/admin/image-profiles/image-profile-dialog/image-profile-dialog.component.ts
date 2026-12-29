@@ -187,12 +187,13 @@ function savedSizes(
 ): ReturnType<typeof sizeFields> {
   const sizes = profile?.supportedSizes ?? [];
   const size = profile?.defaultSize;
-  return profile?.provider === AdminImageModelProfileProvider.Comfyui
-    ? sizeFields(
-        sizes.filter(item => item !== OWN_SIZE),
-        size === OWN_SIZE ? null : size
-      )
-    : sizeFields(sizes, size);
+  if (profile?.provider !== AdminImageModelProfileProvider.Comfyui) {
+    return sizeFields(sizes, size);
+  }
+  return sizeFields(
+    sizes.filter(item => item !== OWN_SIZE),
+    size === OWN_SIZE ? null : size
+  );
 }
 
 /** The workflow of a saved ComfyUI profile and how it is connected. */
