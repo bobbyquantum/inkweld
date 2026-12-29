@@ -45,7 +45,9 @@ request carries its protocol version, client info, and client capabilities in
 `_meta`, and the server identifies itself in each result's `_meta`.
 `GET`/`DELETE` on the endpoint return `405 Method Not Allowed`. Stateless
 `2026-07-28` clients should call `server/discover` first to learn the supported
-protocol versions and capabilities.
+protocol versions and capabilities. The lists of tools, resources and prompts
+and the contents of a resource depend on what the user allowed, so they come
+with `ttlMs: 0` and `cacheScope: "private"`: clients must not keep them.
 
 For backward compatibility, the server is **dual-era**: legacy clients (those
 using the pre-stateless `initialize` handshake, e.g. MCP Inspector 0.22.0) are
@@ -310,6 +312,7 @@ Call `list_projects` first, then use tools like `search_elements`, `create_eleme
 
 - **OAuth 2.1** with mandatory PKCE (S256)
 - **Dynamic Client Registration** (RFC 7591) — no pre-registration needed. Redirect URIs must be `https:`, `http:` on a loopback host (`localhost`, `127.0.0.1`, `[::1]`, `*.localhost`) or a native-app scheme such as `claude://`, with no fragment (`utils/oauth-redirect-uri.ts`). Script and content schemes (`javascript:`, `data:`, `file:`, …) are refused at registration and again at `/oauth/authorize`, and the consent page refuses to navigate to one (`isSafeNavigationUrl`). The client's `client_uri`, `logo_uri`, `policy_uri` and `tos_uri` must be `http(s)`. An IP address can register 10 clients an hour, and a server keeps at most 500 (`MCP_MAX_DYNAMIC_CLIENTS`): at the cap it removes clients more than a day old that were never used, and answers `503` if none can go
+- **Client authentication**: `none`, `client_secret_post` or `client_secret_basic`. With Basic, the client id may be in the `Authorization` header alone; the registration answer names the method that was asked for.
 - **Token Rotation** — each refresh returns a new refresh token, valid for another 30 days. The one before it still works for 1 minute, for a client that retries; using it after that revokes the session
 - **JWT Access Tokens** — HS256 signed, contain session and user info
 
@@ -336,6 +339,8 @@ During the consent flow, users select which projects to share and choose an acce
 | **Viewer** | `read:project`, `read:elements`, `read:worldbuilding`, `read:schemas`             |
 | **Editor** | All viewer permissions + `write:elements`, `write:worldbuilding`, `write:schemas` |
 | **Admin**  | Same as Editor                                                                    |
+
+The consent page asks the server of the active profile about the request. With a Browser or Cloud Sync profile active there is no server to ask, so the page lists the server profiles on the device (or offers to connect to a server) and comes back to the same request in the chosen one. It offers the other server profiles too when the active one's server refuses the request.
 
 Users may instead choose **"Access all my projects"** plus a **default access level**. In that mode the session (`mcp_oauth_sessions.access_all_projects` / `default_role`) expands to every project the user owns (current and future) at the default role, instead of an explicit `project_collaborators` row per project. Explicit per-project grants are still honoured as overrides where present. This choice is carried from the consent page through the authorization code (`mcp_oauth_codes`) to the session.
 

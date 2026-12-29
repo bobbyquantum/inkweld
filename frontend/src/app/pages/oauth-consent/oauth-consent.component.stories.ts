@@ -1,7 +1,9 @@
+import { inject } from '@angular/core';
 import {
   type AuthorizationInfo,
   type AuthorizationInfoProjectsInner,
 } from '@inkweld/index';
+import { StorageContextService } from '@services/core/storage-context.service';
 import { type Meta, type StoryObj } from '@storybook/angular-vite';
 import { expect, userEvent, within } from 'storybook/test';
 
@@ -124,6 +126,32 @@ export const UnknownApp: Story = {
 /** Opened without the details an app has to send. */
 export const IncompleteRequest: Story = {
   decorators: [consentPage(INFO, API_PENDING, {})],
+};
+
+/** Opened while a Browser profile is active: a server has to be chosen. */
+export const ChooseServer: Story = {
+  decorators: [
+    storyApp({
+      route: { queryParams: REQUEST },
+      setup: () => {
+        const storage = inject(StorageContextService);
+        for (const [host, username] of [
+          ['ink.example', 'ada'],
+          ['novels.example', 'ada-quill'],
+        ]) {
+          storage.addServerConfig(`https://${host}`, undefined, {
+            name: 'Ada Quill',
+            username,
+          });
+        }
+      },
+    }),
+  ],
+};
+
+/** The same, with no server on this device yet. */
+export const NoServer: Story = {
+  decorators: [storyApp({ route: { queryParams: REQUEST } })],
 };
 
 /** Reading the request. */
