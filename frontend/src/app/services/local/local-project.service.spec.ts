@@ -538,6 +538,21 @@ describe('LocalProjectService', () => {
       expect(slugs(service.projects())).toEqual(expected);
     });
 
+    it('dates a deletion after a change made in the other tab', () => {
+      store('novel');
+      service.projects.set([project('novel')]);
+      stored = JSON.stringify([
+        { ...project('novel'), updatedDate: '2999-01-01T00:00:00.000Z' },
+      ]);
+
+      service.deleteProject('testuser', 'novel');
+
+      expect(mockProjectSyncService.createTombstone).toHaveBeenCalledWith(
+        'testuser/novel',
+        '2999-01-01T00:00:00.001Z'
+      );
+    });
+
     it('does not bring back a book that was deleted there', () => {
       store('made-elsewhere');
 

@@ -1562,6 +1562,59 @@ describe('CloudSyncEngineService', () => {
     ]);
   });
 
+  it.each([
+    ['another profile', () => (activeConfigId = 'local')],
+    [
+      'a new project',
+      () => projects.set([project('novel', { id: 'p-another' })]),
+    ],
+  ])(
+    'carries a remote deletion out on the project it meant, not on %s',
+    async (_name, change) => {
+      engine.initialize({ runStartupPass: false });
+      await engine.syncNow();
+      const manifest = remoteManifest()!;
+      manifest.projects[0].deletedAt = '2026-03-01T00:00:00.000Z';
+      store.seed(CLOUD_MANIFEST_PATH, JSON.stringify(manifest));
+      mirror.isKnownToCloud.mockImplementationOnce(() => {
+        change();
+        return Promise.resolve(true);
+      });
+
+      await engine.syncNow();
+
+      expect(mirror.isKnownToCloud).toHaveBeenCalled();
+      expect(localProjects.deleteProject).not.toHaveBeenCalled();
+      expect(localProjectData.removeDeleted).not.toHaveBeenCalled();
+    }
+  );
+
+  it('remembers an edit whose file the storage refused', async () => {
+    engine.initialize({ runStartupPass: false });
+    mirror.syncProject.mockResolvedValue({
+      ...summaryFor('bobby/novel'),
+      failures: [
+        {
+          path: '/x',
+          kind: 'text',
+          name: 'Chapter 1',
+          error: new RemoteFileError('/x', 'storageFull'),
+          isUpload: true,
+        },
+      ],
+    });
+
+    engine.markDirty('bobby/novel');
+    await engine.syncNow();
+    expect([...engine.pendingProjects()]).toEqual(['bobby/novel']);
+    await engine.flushDirty();
+    expect([...engine.pendingProjects()]).toEqual(['bobby/novel']);
+
+    mirror.syncProject.mockResolvedValue(summaryFor('bobby/novel'));
+    await engine.flushDirty();
+    expect(engine.pendingProjects().size).toBe(0);
+  });
+
   it('sends an edit when the page hides, after its sync has failed', async () => {
     engine.initialize({ runStartupPass: false });
     await engine.syncNow();

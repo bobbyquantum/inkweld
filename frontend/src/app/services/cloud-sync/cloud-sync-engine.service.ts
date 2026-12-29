@@ -48,6 +48,7 @@ import { CloudSyncConnectService } from './cloud-sync-connect.service';
 import {
   describeFailures,
   explainSyncError,
+  isUnsent,
   PROJECT_LIST_KEY,
   type SyncFailure,
   type SyncFailures,
@@ -394,10 +395,11 @@ export class CloudSyncEngineService {
     this.pendingProjects.set(new Set());
     // Sequential: one remote project sync at a time.
     await forEachSequential(pending, async key => {
-      const { isDone } = await this.syncProject(key);
+      const { isDone, failures } = await this.syncProject(key);
       const { username, slug } = splitProjectKey(key)!;
+      const isSent = isDone && !failures.some(isUnsent);
       // It still has to be sent when the page hides, if not by then
-      if (!isDone && this.localProjects.getProject(username, slug)) {
+      if (!isSent && this.localProjects.getProject(username, slug)) {
         this.pendingProjects.update(edited => new Set([...edited, key]));
       }
     });
@@ -533,6 +535,10 @@ export class CloudSyncEngineService {
         const failures = await this.runFullPass();
         this.lastFullPassAt = Date.now();
         this.markSynced(failures);
+        const unsent = [...pending].filter(key =>
+          failures.get(key)?.some(isUnsent)
+        );
+        this.pendingProjects.update(edited => new Set([...unsent, ...edited]));
       } catch (error) {
         this.pendingProjects.update(edited => new Set([...pending, ...edited]));
         this.handleError(error);
@@ -830,12 +836,16 @@ export class CloudSyncEngineService {
       this.activation.isActivated(key) &&
       !project.id.startsWith(ADOPTED_ID_PREFIX) &&
       !(await this.mirror.isKnownToCloud(username, slug));
+    // Another project can be at the address by now
+    this.stopIfProfileLeft();
+    const current = this.localProjects.getProject(username, slug);
+    if (current?.id !== project.id || current.updatedDate > deletedAt) return;
     if (!isNew) {
       await this.removeLocalProject(username, slug);
       return;
     }
     const updatedDate = new Date(Date.parse(deletedAt) + 1).toISOString();
-    this.localProjects.importProjects([{ ...project, updatedDate }]);
+    this.localProjects.importProjects([{ ...current, updatedDate }]);
   }
 
   /** List a project as the cloud has it, or bring its entry up to date */
@@ -1127,13 +1137,16 @@ export class CloudSyncEngineService {
     );
   }
 
-  /** What the last sync of one project went on without, in words */
+  /**
+   * What the last sync went on without that matters to one project, in words.
+   * Without the list of projects no other device learns of a change to its title.
+   */
   problemsOf(projectKey: string): string | null {
-    const failures = this.failures().get(projectKey) ?? [];
-    return describeFailures(
-      this.transloco,
-      new Map([[projectKey, failures]]),
-      key => this.titleOf(key)
+    const failures = [...this.failures()].filter(
+      ([key]) => key === projectKey || key === PROJECT_LIST_KEY
+    );
+    return describeFailures(this.transloco, new Map(failures), key =>
+      this.titleOf(key)
     );
   }
 

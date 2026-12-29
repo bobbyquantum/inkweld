@@ -552,6 +552,10 @@ describe('ProjectComponent', () => {
       cloudFailures.set(new Map([['someone/else', [syncFailure('file')]]]));
       expect(strip.stripSyncState()).toBe(DocumentSyncState.Synced);
 
+      // The list of projects is about this one, too
+      cloudFailures.set(new Map([['', [syncFailure('projectList')]]]));
+      expect(strip.stripSyncState()).toBe(DocumentSyncState.Local);
+
       // Nothing at all was synced
       cloudFailures.set(new Map());
       expect(strip.stripSyncState()).toBe(DocumentSyncState.Local);

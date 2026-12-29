@@ -72,6 +72,7 @@ import {
   type PublishPlan,
 } from '../../models/publish-plan';
 import { CloudSyncEngineService } from '../../services/cloud-sync/cloud-sync-engine.service';
+import { PROJECT_LIST_KEY } from '../../services/cloud-sync/cloud-sync-failures';
 import { projectKeyOf } from '../../services/cloud-sync/cloud-sync-layout';
 import { CommandRegistryService } from '../../services/core/command-registry.service';
 import { DialogGatewayService } from '../../services/core/dialog-gateway.service';
@@ -250,11 +251,11 @@ export class ProjectComponent implements OnInit, OnDestroy, AfterViewInit {
   protected readonly stripIncomplete = computed(() => {
     const project = this.projectState.project();
     if (!project || !this.storageContext.isCloudMode()) return false;
+    const failures = this.cloudSync.failures();
     return (
       !this.isCloudSyncDown() &&
-      this.cloudSync
-        .failures()
-        .has(projectKeyOf(project.username, project.slug))
+      (failures.has(projectKeyOf(project.username, project.slug)) ||
+        failures.has(PROJECT_LIST_KEY))
     );
   });
 

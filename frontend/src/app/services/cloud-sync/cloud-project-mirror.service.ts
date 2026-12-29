@@ -7,6 +7,7 @@ import {
 import { type Element, ElementType } from '@inkweld/index';
 import { elementsIncludingTrash } from '@models/trash';
 import { LoggerService } from '@services/core/logger.service';
+import { StorageContextService } from '@services/core/storage-context.service';
 import { LocalProjectService } from '@services/local/local-project.service';
 import {
   LocalSnapshotService,
@@ -295,6 +296,7 @@ export class CloudProjectMirrorService {
   private readonly media = inject(LocalStorageService);
   private readonly mediaSync = inject(MediaSyncService);
   private readonly snapshots = inject(LocalSnapshotService);
+  private readonly storageContext = inject(StorageContextService);
   private readonly logger = inject(LoggerService);
 
   /**
@@ -329,11 +331,11 @@ export class CloudProjectMirrorService {
     const ctx: ProjectSyncContext = { store, username, slug, files, summary };
 
     // 1. Elements doc first: it tells us which documents exist
-    const elementList = await this.syncElements(ctx);
     const shownCover = this.localProjects.getProject(
       username,
       slug
     )?.coverImage;
+    const elementList = await this.syncElements(ctx);
 
     // 2. Prose documents and worldbuilding docs
     // Sequential: remote stores are rate limited and updates are ordered.
@@ -681,6 +683,8 @@ export class CloudProjectMirrorService {
     projectKey: string,
     index: RemoteMediaIndex
   ): Promise<MediaInfo[]> {
+    // Another profile can have a project at the same address
+    const profileId = this.storageContext.getActiveConfig()?.id;
     const local = await this.media.listMedia(projectKey);
     let changed = false;
     // Sequential: every file is read and stored as a whole.
@@ -698,6 +702,7 @@ export class CloudProjectMirrorService {
             blob
           );
       if (mimeType === item.mimeType && filename === item.filename) return item;
+      if (this.storageContext.getActiveConfig()?.id !== profileId) return item;
       await this.media.saveMedia(
         projectKey,
         item.mediaId,
@@ -809,6 +814,7 @@ export class CloudProjectMirrorService {
     file: RemoteFile,
     entry: RemoteMediaDetails | undefined
   ): Promise<void> {
+    const profileId = this.storageContext.getActiveConfig()?.id;
     const blob = new Blob([file.content as BlobPart]);
     const type = await resolveMediaType(
       {
@@ -818,6 +824,8 @@ export class CloudProjectMirrorService {
       },
       blob
     );
+    // Another profile can have a project at the same address
+    if (this.storageContext.getActiveConfig()?.id !== profileId) return;
     await this.media.saveMedia(
       projectKey,
       mediaId,
@@ -936,7 +944,7 @@ export class CloudProjectMirrorService {
    * The bookshelf shows the cover that the project's record names. The shared
    * elements doc says which one that is.
    *
-   * @param shownCover - What the record named when the elements doc was read. A
+   * @param shownCover - What the record named before the elements doc was read. A
    *   cover that was set since then gets into that doc a moment later.
    */
   private takeOverCover(

@@ -403,10 +403,16 @@ export class LocalProjectService {
 
     try {
       const projectKey = `${username}/${slug}`;
-      const deletedAt = dateOfChange(this.getProject(username, slug));
-      this.changeProjects(projects =>
-        projects.filter(p => !(p.username === username && p.slug === slug))
-      );
+      const isThisProject = (project: Project): boolean =>
+        project.username === username && project.slug === slug;
+      let deletedAt = dateOfChange(this.getProject(username, slug));
+      this.changeProjects(projects => {
+        // Another window can have changed it since this one last looked
+        const stored = projects.find(isThisProject);
+        const storedAt = stored ? dateOfChange(stored) : deletedAt;
+        if (storedAt > deletedAt) deletedAt = storedAt;
+        return projects.filter(p => !isThisProject(p));
+      });
 
       // Create a tombstone to prevent this project from being re-uploaded
       // from other offline devices (unless we're deleting due to an existing tombstone)

@@ -3,6 +3,7 @@ import { TestBed } from '@angular/core/testing';
 import { ElementType, type Project } from '@inkweld/index';
 import { TRASH_MAP_KEY } from '@models/trash';
 import { LoggerService } from '@services/core/logger.service';
+import { StorageContextService } from '@services/core/storage-context.service';
 import { LocalProjectService } from '@services/local/local-project.service';
 import {
   LocalSnapshotService,
@@ -76,6 +77,7 @@ describe('CloudProjectMirrorService', () => {
   let records: Map<string, CloudFileRecord>;
   let mediaBlobs: Map<string, { blob: Blob; filename?: string }>;
   let projects: Project[];
+  let profileId: string;
   let mediaSyncVersion: ReturnType<typeof signal<number>>;
   let snapshotStore: Map<string, StoredSnapshot>;
   let localProjects: {
@@ -107,6 +109,7 @@ describe('CloudProjectMirrorService', () => {
     records = new Map();
     mediaBlobs = new Map();
     projects = [makeProject()];
+    profileId = 'cloud-1';
     mediaSyncVersion = signal(0);
     snapshotStore = new Map();
 
@@ -229,6 +232,10 @@ describe('CloudProjectMirrorService', () => {
         { provide: LocalSnapshotService, useValue: snapshotsMock },
         { provide: CloudSyncStateService, useValue: stateMock },
         { provide: YDocAccessService, useValue: docAccessMock },
+        {
+          provide: StorageContextService,
+          useValue: { getActiveConfig: () => ({ id: profileId }) },
+        },
         { provide: LocalProjectService, useValue: localProjects },
         { provide: LocalStorageService, useValue: mediaMock },
         { provide: MediaSyncService, useValue: { mediaSyncVersion } },
@@ -748,6 +755,20 @@ describe('CloudProjectMirrorService', () => {
     });
   });
 
+  it('pullCover stores nothing in a profile that became active meanwhile', async () => {
+    store.seed(mediaPath(username, slug, 'cover-1'), new Uint8Array([9]));
+    const slice = vi.spyOn(Blob.prototype, 'slice').mockImplementation(() => {
+      profileId = 'local';
+      return new Blob([]);
+    });
+
+    await service.pullCover(store, username, slug, 'cover-1');
+    slice.mockRestore();
+
+    expect(profileId).toBe('local');
+    expect(mediaBlobs.size).toBe(0);
+  });
+
   it('pullCover stores only the cover blob and bumps the media version', async () => {
     store.seed(mediaPath(username, slug, 'cover-1'), new Uint8Array([9]));
     store.seed(
@@ -833,6 +854,23 @@ describe('CloudProjectMirrorService', () => {
       expect(stored?.blob.type).toBe('image/avif');
       expect(stored?.filename).toBe('map.avif');
       expect(await stored?.blob.text()).toBe('????');
+    });
+
+    it('describes no picture of a profile that became active meanwhile', async () => {
+      mediaBlobs.set(key, { blob: new Blob([PNG]) });
+      store.seed(mediaPath(username, slug, 'img-1'), PNG);
+      seedIndex({ mimeType: 'image/png', filename: 'map.png' });
+      vi.mocked(
+        TestBed.inject(LocalStorageService).getMedia
+      ).mockImplementationOnce(() => {
+        profileId = 'local';
+        return Promise.resolve(mediaBlobs.get(key)!.blob);
+      });
+
+      await service.syncProject(store, username, slug);
+
+      expect(profileId).toBe('local');
+      expect(mediaBlobs.get(key)?.filename).toBeUndefined();
     });
 
     it('completes an entry that another device wrote without knowing', async () => {
