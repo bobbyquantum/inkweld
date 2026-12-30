@@ -49,6 +49,7 @@ import { Subject } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { closedDialog } from '../../../testing/closed-dialog';
+import { touchEvent } from '../../../testing/touch-event';
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
 import { phonePage, placeOf } from '../../../testing/visible-area';
 import { DocumentSyncState } from '../../models/document-sync-state';
@@ -187,6 +188,27 @@ describe('DocumentElementEditorComponent', () => {
     it("delete removes the reference's relationship", () => {
       expect(deleteReference()).toHaveBeenCalledWith('invalid', 'el-1');
       expect(component.contextMenuData()).toBeNull();
+    });
+
+    it('opens for a finger that rests on the text, too', () => {
+      vi.useFakeTimers();
+      try {
+        fixture.detectChanges();
+        const text = (
+          fixture.nativeElement as HTMLElement
+        ).querySelector<HTMLElement>('ngx-editor')!;
+        const onRightClick = vi.fn();
+        text.addEventListener('contextmenu', onRightClick);
+
+        text.dispatchEvent(
+          touchEvent('touchstart', [{ clientX: 20, clientY: 30 }])
+        );
+        vi.advanceTimersByTime(500);
+
+        expect(onRightClick).toHaveBeenCalledOnce();
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it('delete keeps the relationship while another mention remains', () => {

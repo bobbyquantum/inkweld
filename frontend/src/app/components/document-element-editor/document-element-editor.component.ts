@@ -40,6 +40,7 @@ import { type InsertLinkDialogResult } from '@dialogs/insert-link-dialog/insert-
 import { type SnapshotsDialogData } from '@dialogs/snapshots-dialog/snapshots-dialog.component';
 import { type TagEditorDialogData } from '@dialogs/tag-editor-dialog/tag-editor-dialog.component';
 import { DismissableDirective } from '@directives/dismissable.directive';
+import { LongPressMenuDirective } from '@directives/long-press-menu.directive';
 import { parseProseAddress } from '@inkweld/project-library';
 import {
   type AutoReviewMarkAttrs,
@@ -154,6 +155,7 @@ const SUGGESTION_GAP = 12;
     EditorToolbarComponent,
     EditorFloatingMenuComponent,
     FindInDocumentComponent,
+    LongPressMenuDirective,
     CommentPopoverComponent,
     CommentPanelComponent,
     ConversationBarComponent,

@@ -45,6 +45,7 @@
             [attr.inert]="editorReady() ? null : ''"
             data-testid="document-editor">
             <ngx-editor
+              appLongPressMenu
               [editor]="editor"
               [placeholder]="
                 (isConversationDoc()

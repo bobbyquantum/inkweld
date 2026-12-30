@@ -145,6 +145,20 @@ test.describe('On a phone', () => {
         await letters(page.getByTestId('element-ref-search-input'))
       ).toBeGreaterThanOrEqual(LEAST_LETTERS);
     });
+
+    await test.step('the menu of a name, for a finger on its last letters', async () => {
+      await page.getByTestId('element-ref-result-item').first().tap();
+      const { x, y, width, height } = await boxOf(
+        line.getByTestId('element-ref')
+      );
+      const finger = await Finger.on(page);
+      await finger.hold({ x: x + width - 4, y: y + height / 2 }, () =>
+        expect(page.getByTestId('element-ref-context-menu')).toBeVisible()
+      );
+      // Lifting it is no tap, which would close the menu again
+      const goTo = page.getByTestId('context-menu-navigate');
+      await expect(goTo).toBeInViewport({ ratio: 1 });
+    });
   });
 });
 

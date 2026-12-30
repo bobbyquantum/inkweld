@@ -316,6 +316,8 @@ Read `e2e/BEST_PRACTICES.md` before writing one.
     (`TooltipGesturesService`). So whatever is dragged by pointer events of
     its own and needs `touch-action: none` can't have one, other than a
     `cdkDragHandle`.
+  - What opens with a right-click opens for a resting finger below an
+    `appLongPressMenu`: iPhones and iPads send no `contextmenu` for one.
 
 ## Internationalization (Transloco)
 
