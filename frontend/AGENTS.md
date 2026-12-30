@@ -302,6 +302,9 @@ Read `e2e/BEST_PRACTICES.md` before writing one.
     `ViewportService.visibleArea()`, never from `innerHeight`: an iPhone's
     keyboard covers the page without making it lower. Specs open and close one
     with `phonePage()` (`src/testing/visible-area.ts`).
+  - A field with letters under 16 px writes
+    `font-size: max(14px, var(--least-field-letters))`. Safari on an iPhone
+    enlarges the page for smaller ones and leaves it like that.
 
 ## Internationalization (Transloco)
 

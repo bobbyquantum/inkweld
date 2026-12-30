@@ -105,7 +105,7 @@ mat-dialog-content {
       border-radius: 4px;
       background: var(--sys-surface);
       color: var(--sys-on-surface);
-      font-size: 13px;
+      font-size: max(13px, var(--least-field-letters));
       font-family: monospace;
     }
   }

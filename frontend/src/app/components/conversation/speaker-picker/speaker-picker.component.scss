@@ -34,7 +34,7 @@
   background: var(--sys-surface);
   color: inherit;
   font: inherit;
-  font-size: 14px;
+  font-size: max(14px, var(--least-field-letters));
 
   &:focus {
     outline: 2px solid var(--sys-primary);

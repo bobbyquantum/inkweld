@@ -164,7 +164,7 @@
 
   .date-field {
     width: 100%;
-    font-size: 13px;
+    font-size: max(13px, var(--least-field-letters));
   }
 }
 

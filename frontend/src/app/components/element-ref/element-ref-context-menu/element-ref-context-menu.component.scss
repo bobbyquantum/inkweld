@@ -125,7 +125,7 @@ mat-divider {
   padding: 10px 12px;
   border: 1px solid var(--sys-outline, #79747e);
   border-radius: 4px;
-  font-size: 14px;
+  font-size: max(14px, var(--least-field-letters));
   background: var(--sys-surface, #fff);
   color: var(--sys-on-surface, #1c1b1f);
   box-sizing: border-box;

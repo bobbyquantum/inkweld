@@ -142,7 +142,7 @@
   background: transparent;
   color: inherit;
   font: inherit;
-  font-size: 14px;
+  font-size: max(14px, var(--least-field-letters));
   line-height: 1.45;
   resize: none;
 

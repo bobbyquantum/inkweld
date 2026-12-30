@@ -210,6 +210,25 @@ main[tabindex='-1']:focus {
     }
   }
 }
+
+// Safari on an iPhone enlarges the page when a field with letters smaller than
+// 16px takes the cursor, and leaves it like that. So a field with small letters
+// gives their size as `max(14px, var(--least-field-letters))`.
+:root {
+  --least-field-letters: 0px;
+
+  @media (pointer: coarse) {
+    --least-field-letters: 16px;
+  }
+}
+
+// The same for the colour picker, a library with sizes of its own.
+:is(ngx-input-color, ngx-input-gradient) :is(input, select) {
+  @media (pointer: coarse) {
+    font-size: 16px !important;
+  }
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Mobile Keyboard Viewport Handling
 // ─────────────────────────────────────────────────────────────────────────────

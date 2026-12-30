@@ -2,7 +2,8 @@
  * Writing with a Finger - Local Mode
  *
  * What a touch screen needs and a mouse doesn't: windows at the words that
- * stay above the keyboard.
+ * stay above the keyboard, and fields with letters large enough that an iPhone
+ * doesn't magnify the page for them.
  *
  * There is no real keyboard here. Android makes the page lower for its own,
  * and an iPhone lays it over the page and only makes the visual viewport
@@ -13,6 +14,9 @@ import { type Locator, type Page } from '@playwright/test';
 import { pressShortcut } from '../common';
 import { createProjectWithTwoSteps } from '../common/test-helpers';
 import { expect, test } from './fixtures';
+
+/** Safari on an iPhone magnifies the page for fields with smaller letters. */
+const LEAST_LETTERS = 16;
 
 const PHONE = { width: 412, height: 780 };
 /** What an open keyboard leaves of the height of that phone. */
@@ -48,6 +52,9 @@ async function lowerEdge(locator: Locator): Promise<number> {
   return box.y + box.height;
 }
 
+const letters = (field: Locator) =>
+  field.evaluate(element => parseFloat(getComputedStyle(element).fontSize));
+
 test.describe('On a phone', () => {
   test.use({ viewport: PHONE, hasTouch: true, isMobile: true });
 
@@ -75,6 +82,7 @@ test.describe('On a phone', () => {
       await line.locator('.comment-highlight').first().tap();
       const answer = page.getByTestId('comment-reply-input');
       await answer.tap();
+      expect(await letters(answer)).toBeGreaterThanOrEqual(LEAST_LETTERS);
 
       await page.setViewportSize({ ...PHONE, height: ABOVE_THE_KEYBOARD });
       await expect(answer).toBeInViewport({ ratio: 1 });
@@ -111,6 +119,9 @@ test.describe('On a phone', () => {
         0
       );
       expect(await lowerEdge(list)).toBeLessThanOrEqual(ABOVE_THE_KEYBOARD);
+      expect(
+        await letters(page.getByTestId('element-ref-search-input'))
+      ).toBeGreaterThanOrEqual(LEAST_LETTERS);
     });
   });
 });

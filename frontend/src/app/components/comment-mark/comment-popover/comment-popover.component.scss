@@ -145,7 +145,7 @@
   border: 1px solid var(--sys-outline-variant);
   border-radius: 4px;
   padding: 6px 8px;
-  font-size: 13px;
+  font-size: max(13px, var(--least-field-letters));
   background: var(--sys-surface);
   color: var(--sys-on-surface);
   outline: none;

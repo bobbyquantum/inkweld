@@ -688,7 +688,7 @@
     border: 1px solid rgba(255, 255, 255, 0.2);
     border-radius: 4px;
     padding: 4px 8px;
-    font-size: 0.75rem;
+    font-size: max(0.75rem, var(--least-field-letters));
     color: inherit;
     font-family: monospace;
     width: 150px;
