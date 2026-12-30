@@ -21,6 +21,7 @@ import { GlobalShortcutService } from '@services/core/global-shortcut.service';
 import { LoadFailureService } from '@services/core/load-failure.service';
 import { SetupService } from '@services/core/setup.service';
 import { StorageContextService } from '@services/core/storage-context.service';
+import { TooltipGesturesService } from '@services/core/tooltip-gestures.service';
 import { UpdateService } from '@services/core/update.service';
 import { WhatsNewService } from '@services/core/whats-new.service';
 import { LocalProjectService } from '@services/local/local-project.service';
@@ -129,6 +130,7 @@ describe('AppComponent', () => {
           provide: WhatsNewService,
           useValue: { initialize: vi.fn() },
         },
+        { provide: TooltipGesturesService, useValue: { start: vi.fn() } },
         {
           provide: LoadFailureService,
           useValue: { initialize: vi.fn() },
@@ -191,6 +193,10 @@ describe('AppComponent', () => {
 
   it('should watch for pages that cannot be loaded from the start', () => {
     expect(TestBed.inject(LoadFailureService).initialize).toHaveBeenCalled();
+  });
+
+  it('should let fingers scroll from what has a tooltip', () => {
+    expect(TestBed.inject(TooltipGesturesService).start).toHaveBeenCalled();
   });
 
   it('should have a router outlet', () => {

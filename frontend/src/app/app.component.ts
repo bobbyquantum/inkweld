@@ -38,6 +38,7 @@ import { LocaleService } from './services/core/locale.service';
 import { PublicProjectContextService } from './services/core/public-project-context.service';
 import { PwaInstallService } from './services/core/pwa-install.service';
 import { SetupService } from './services/core/setup.service';
+import { TooltipGesturesService } from './services/core/tooltip-gestures.service';
 import { UpdateService } from './services/core/update.service';
 import { VersionCompatibilityService } from './services/core/version-compatibility.service';
 import { ViewportService } from './services/core/viewport.service';
@@ -81,6 +82,7 @@ export class AppComponent implements OnInit {
   private readonly whatsNew = inject(WhatsNewService);
   private readonly loadFailure = inject(LoadFailureService);
   private readonly pwaInstall = inject(PwaInstallService);
+  private readonly tooltipGestures = inject(TooltipGesturesService);
   protected readonly versionCompatibility = inject(VersionCompatibilityService);
   protected readonly viewportService = inject(ViewportService);
   protected readonly unifiedUserService = inject(UnifiedUserService);
@@ -139,6 +141,7 @@ export class AppComponent implements OnInit {
     // Pages and dialogs whose code can't be loaded, e.g. after an update.
     this.loadFailure.initialize();
     this.pwaInstall.initialize();
+    this.tooltipGestures.start();
     // Registers WebMCP tools for browser AI agents once the user opts in.
     this.webMcp.start();
     // Keeps the "No AI / Allow AI" choice on the server account, so it

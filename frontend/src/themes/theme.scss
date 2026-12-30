@@ -790,6 +790,13 @@ body.dark-theme .mat-mdc-snack-bar-container .mat-mdc-button {
   white-space: pre-line !important;
 }
 
+// Material keeps the browser from scrolling wherever a tooltip can open for a
+// finger that rests. Here a finger that moves scrolls: TooltipGesturesService
+// takes the tooltip back then.
+.mat-mdc-tooltip-trigger:not(.cdk-drag-handle) {
+  touch-action: manipulation !important;
+}
+
 /* Tutorial step-card dialog - the frosted-glass card inside provides its own
    visuals, so strip the default dialog surface chrome. The pane is positioned
    beside the tour step's anchor by the card component itself. */

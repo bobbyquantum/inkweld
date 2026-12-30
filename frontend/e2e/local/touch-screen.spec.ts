@@ -4,17 +4,20 @@
  * What a touch screen needs and a mouse doesn't: windows at the words that
  * stay above the keyboard, fields with letters large enough that an iPhone
  * doesn't magnify the page for them, buttons that can be seen before they are
- * pressed, and lists that scroll where their rows can also be dragged.
+ * pressed, and bars and lists that scroll wherever the finger starts.
  *
  * There is no real keyboard here. Android makes the page lower for its own,
  * and an iPhone lays it over the page and only makes the visual viewport
  * smaller; the tests do both.
  */
-import { type Locator, type Page } from '@playwright/test';
+import { devices, type Locator, type Page } from '@playwright/test';
 
 import { pressShortcut } from '../common';
 import { Finger, type Point } from '../common/finger';
-import { createProjectWithTwoSteps } from '../common/test-helpers';
+import {
+  createProjectWithTwoSteps,
+  expandTreeFolder,
+} from '../common/test-helpers';
 import { expect, test } from './fixtures';
 
 /** Safari on an iPhone magnifies the page for fields with smaller letters. */
@@ -24,14 +27,18 @@ const PHONE = { width: 412, height: 780 };
 /** What an open keyboard leaves of the height of that phone. */
 const ABOVE_THE_KEYBOARD = 480;
 
-async function openDemoProject(page: Page, slug: string): Promise<void> {
+async function openDemoProject(
+  page: Page,
+  slug: string,
+  template = 'worldbuilding-demo'
+): Promise<void> {
   await page.getByTestId('empty-state').waitFor({ state: 'visible' });
   await createProjectWithTwoSteps(
     page,
     'Harbour Lights',
     slug,
     undefined,
-    'worldbuilding-demo'
+    template
   );
 }
 
@@ -47,17 +54,21 @@ async function coverWithKeyboard(page: Page, height: number): Promise<void> {
   }, height);
 }
 
-/** The lowest point of something, in pixels from the top of the screen. */
-async function lowerEdge(locator: Locator): Promise<number> {
+async function boxOf(locator: Locator) {
   const box = await locator.boundingBox();
   if (!box) throw new Error('It is not on the page');
-  return box.y + box.height;
+  return box;
+}
+
+/** The lowest point of something, in pixels from the top of the screen. */
+async function lowerEdge(locator: Locator): Promise<number> {
+  const { y, height } = await boxOf(locator);
+  return y + height;
 }
 
 async function centreOf(locator: Locator): Promise<Point> {
-  const box = await locator.boundingBox();
-  if (!box) throw new Error('It is not on the page');
-  return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  const { x, y, width, height } = await boxOf(locator);
+  return { x: x + width / 2, y: y + height / 2 };
 }
 
 const letters = (field: Locator) =>
@@ -74,19 +85,20 @@ test.describe('On a phone', () => {
     await page.getByTestId('element-README').click();
     const text = page.getByTestId('document-editor').locator('.ProseMirror');
     await text.fill('The ferry left at two in the morning.\n'.repeat(30));
-    const line = text.locator('p').nth(15);
-    const toTheMiddle = () =>
+    const lines = text.locator('p');
+    const toTheMiddle = (line: Locator) =>
       line.evaluate(element => element.scrollIntoView({ block: 'center' }));
 
     await test.step('the answer to a comment, on Android', async () => {
-      await toTheMiddle();
+      const line = lines.nth(12);
+      await toTheMiddle(line);
       await line.click({ clickCount: 3 });
       await pressShortcut(page, 'Alt+m');
       await page.getByTestId('comment-text-input').fill('Which harbour?');
       await page.getByTestId('submit-comment-btn').click();
       await expect(page.getByTestId('comment-text-input')).toBeHidden();
 
-      await toTheMiddle();
+      await toTheMiddle(line);
       await line.locator('.comment-highlight').first().tap();
       const answer = page.getByTestId('comment-reply-input');
       await answer.tap();
@@ -106,8 +118,10 @@ test.describe('On a phone', () => {
       await page.setViewportSize(PHONE);
     });
 
+    // Not the one with the comment, whose window would open again
+    const line = lines.nth(17);
     await test.step('the menu of a selection, on an iPhone', async () => {
-      await toTheMiddle();
+      await toTheMiddle(line);
       await coverWithKeyboard(page, ABOVE_THE_KEYBOARD);
       await line.click({ clickCount: 3 });
       const menu = page.getByTestId('editor-floating-menu');
@@ -119,7 +133,7 @@ test.describe('On a phone', () => {
 
     await test.step('and the list behind @', async () => {
       await page.keyboard.press('ArrowRight');
-      await toTheMiddle();
+      await toTheMiddle(line);
       await page.keyboard.type(' @');
       const list = page.getByTestId('element-ref-popup');
       await expect(list).toBeVisible();
@@ -131,6 +145,41 @@ test.describe('On a phone', () => {
         await letters(page.getByTestId('element-ref-search-input'))
       ).toBeGreaterThanOrEqual(LEAST_LETTERS);
     });
+  });
+});
+
+test.describe('On an Android phone', () => {
+  test.use({
+    viewport: { width: 360, height: 640 },
+    hasTouch: true,
+    isMobile: true,
+    // Material's tooltips go by it
+    userAgent: devices['Pixel 7'].userAgent,
+  });
+
+  test('a swipe scrolls over buttons that have a tooltip', async ({
+    localPage: page,
+  }) => {
+    await openDemoProject(page, 'phone-tooltips', 'script-demo');
+    await page.getByRole('button', { name: 'Toggle sidebar' }).click();
+    await expandTreeFolder(page, 'Last Light');
+    await page.getByTestId('element-Cliff Path').click();
+    const bar = page.locator('.scene-strip');
+    const place = page.getByTestId('scene-strip-location-set-cliff');
+    const finger = await Finger.on(page);
+
+    const start = await centreOf(place);
+    await finger.swipe(start, { x: start.x - 150, y: start.y });
+    await expect
+      .poll(() => bar.evaluate(element => element.scrollLeft))
+      .toBeGreaterThan(0);
+
+    // A finger that rests there still learns what the button is for
+    await finger.hold(await centreOf(place), () =>
+      expect(page.locator('mat-tooltip-component')).toHaveText(
+        'Location — click to open'
+      )
+    );
   });
 });
 

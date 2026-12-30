@@ -179,5 +179,6 @@ On mobile devices, the interface adapts for touch:
 - The navigator includes all navigation options in one place
 - Wherever this guide says right-click in the project tree or on a tab, **press and hold**. Move your finger while you hold it and you drag the item instead
 - To drag a card or a row on the page of a folder, press and hold it first. A finger that moves at once scrolls
+- To read what a button or an icon is for, rest your finger on it. A finger that moves scrolls
 - Tap outside the panel to close it
 - The content area takes the full screen width

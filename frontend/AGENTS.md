@@ -312,6 +312,10 @@ Read `e2e/BEST_PRACTICES.md` before writing one.
     `[cdkDragStartDelay]="{ touch: 500, mouse: 0 }"`, or a swipe moves it
     instead of scrolling. `liftWithFinger()` (`src/testing/lift-item.ts`)
     tries it in a spec.
+  - A tooltip opens for a finger that rests, and a finger that moves scrolls
+    (`TooltipGesturesService`). So whatever is dragged by pointer events of
+    its own and needs `touch-action: none` can't have one, other than a
+    `cdkDragHandle`.
 
 ## Internationalization (Transloco)
 
