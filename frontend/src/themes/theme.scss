@@ -722,6 +722,12 @@ body.dark-theme .mat-mdc-snack-bar-container .mat-mdc-button {
   }
 }
 
+/* An icon cuts off what has no room in it, so a row with a long text beside it
+   would make it narrower than its sign. */
+mat-icon {
+  flex-shrink: 0;
+}
+
 /* Login/Register dialog - allow logo overflow */
 .login-dialog-panel,
 .register-dialog-panel {
