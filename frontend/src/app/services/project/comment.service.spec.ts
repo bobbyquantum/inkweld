@@ -8,8 +8,16 @@ import { EditorState } from 'prosemirror-state';
 import { EditorView } from 'prosemirror-view';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import {
+  clickAfter,
+  linesIn,
+  OpenChapter,
+  paragraph,
+  type,
+} from '../../../testing/open-chapter';
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
 import { commentMarkSpec } from '../../components/comment-mark/comment-mark-schema';
+import { undo } from '../../components/editor-history';
 import { LoggerService } from '../core/logger.service';
 import { SetupService } from '../core/setup.service';
 import { UnifiedUserService } from '../user/unified-user.service';
@@ -380,6 +388,20 @@ describe('CommentService', () => {
       const updated = service.getCommentMarks(result.view);
       expect(updated[0].resolved).toBe(true);
       expect(updated[0].messageCount).toBe(5);
+    });
+
+    it('leaves Undo to what the writer has written', async () => {
+      const view = OpenChapter.with(paragraph('The ferry left.')).openEditor();
+      await service.addComment(view, 'When?', 'u', 's', 5, 10);
+      clickAfter(view, 'left');
+      type(view, ' late');
+
+      const [{ commentId }] = service.getCommentMarks(view);
+      service.updateCommentMarkCache(view, commentId, { messageCount: 5 });
+      undo(view);
+
+      expect(linesIn(view)).toEqual(['The ferry left.']);
+      expect(service.getCommentMarks(view)[0].messageCount).toBe(5);
     });
   });
 

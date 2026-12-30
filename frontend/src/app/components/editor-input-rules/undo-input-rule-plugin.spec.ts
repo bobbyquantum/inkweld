@@ -9,9 +9,10 @@ import { type Command } from 'prosemirror-state';
 import { EditorState } from 'prosemirror-state';
 import { EditorView } from 'prosemirror-view';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { ySyncPlugin, yUndoPlugin } from 'y-prosemirror';
+import { ySyncPlugin } from 'y-prosemirror';
 import * as Y from 'yjs';
 
+import { createHistoryPlugin } from '../editor-history';
 import { extendedSchema } from '../element-ref/extended-schema';
 import { createUndoInputRulePlugin } from './undo-input-rule-plugin';
 
@@ -59,7 +60,7 @@ function createView(withYjs = false): {
     createUndoInputRulePlugin(),
     rules,
     keymap(baseKeymap),
-    ...(withYjs ? [ySyncPlugin(yxml), yUndoPlugin()] : []),
+    ...(withYjs ? [createHistoryPlugin(yxml), ySyncPlugin(yxml)] : []),
   ];
   view = new EditorView(document.createElement('div'), {
     state: EditorState.create({ schema: extendedSchema, plugins }),

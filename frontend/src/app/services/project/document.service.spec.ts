@@ -30,7 +30,14 @@ import {
   refuseWrites,
   seedDatabase,
 } from '../../../testing/document-database';
+import {
+  linesIn,
+  OpenChapter,
+  paragraph,
+  type,
+} from '../../../testing/open-chapter';
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
+import { undo } from '../../components/editor-history';
 import { extendedSchema } from '../../components/element-ref/extended-schema';
 import { DocumentSyncState } from '../../models/document-sync-state';
 import { AuthTokenService } from '../auth/auth-token.service';
@@ -1908,6 +1915,36 @@ describe('DocumentService', () => {
         plugins: { spec: { key?: { key: string } } }[];
       };
       expect(plugins.map(p => p.spec.key?.key)).toContain('y-sync$');
+    });
+
+    it('lets Undo take back what was written before others came along', async () => {
+      const view = new EditorView(document.createElement('div'), {
+        state: EditorState.create({ schema: extendedSchema }),
+        handleScrollToSelection: () => true,
+      });
+      onTestFinished(() => view.destroy());
+      const editor = { view } as unknown as Editor;
+      await service.setupCollaboration(editor, testDocumentId);
+      type(view, 'The ferry left.');
+
+      // The connection comes up, and with it what a co-author has written.
+      await vi.waitFor(() =>
+        expect(view.state.plugins.map(pluginKey)).toContainEqual(
+          expect.stringMatching(/^remote-presence-/)
+        )
+      );
+      const ydoc = await service.getYDoc(testDocumentId);
+      const other = new OpenChapter();
+      Y.applyUpdate(other.doc, Y.encodeStateAsUpdate(ydoc!));
+      const { state, dispatch } = other.openEditor();
+      dispatch(
+        state.tr.insert(state.doc.content.size, paragraph('She waved.'))
+      );
+      Y.applyUpdate(ydoc!, Y.encodeStateAsUpdate(other.doc));
+      expect(linesIn(view)).toEqual(['The ferry left.', 'She waved.']);
+
+      undo(view);
+      expect(linesIn(view)).toEqual(['She waved.']);
     });
 
     it('keeps the empty lines of a text that is pasted', async () => {

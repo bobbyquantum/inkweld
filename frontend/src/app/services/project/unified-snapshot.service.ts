@@ -14,6 +14,7 @@ import {
   readProseTabs,
   restoreProseTabs,
 } from '@utils/prose-tabs';
+import { RESTORED_TEXT } from '@utils/restored-text';
 import { stableStringify } from '@utils/schema-hash';
 import { countFragmentWords } from '@utils/word-count';
 import {
@@ -427,6 +428,14 @@ export class UnifiedSnapshotService {
     return true;
   }
 
+  /**
+   * Whether Undo in the open document brings back what a restore has replaced.
+   * It does for a chapter, but not for the fields of a character or a place.
+   */
+  canUndoRestore(documentId: string): boolean {
+    return !this.isWorldbuildingElement(this.elementIdOf(documentId));
+  }
+
   /** The element of a document's id, which may carry the project's address. */
   private elementIdOf(documentId: string): string {
     const isElement = this.projectState
@@ -467,8 +476,11 @@ export class UnifiedSnapshotService {
       return;
     }
 
-    const prosemirror = ydoc.getXmlFragment('prosemirror');
-    applyXmlToFragment(ydoc, prosemirror, snapshot.xmlContent);
+    const { xmlContent } = snapshot;
+    ydoc.transact(() => {
+      const prosemirror = ydoc.getXmlFragment('prosemirror');
+      applyXmlToFragment(ydoc, prosemirror, xmlContent);
+    }, RESTORED_TEXT);
     this.logger.info(
       'UnifiedSnapshot',
       `Restored document ${elementId} from snapshot "${snapshot.name}" using XML content`

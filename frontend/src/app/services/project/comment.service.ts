@@ -329,7 +329,9 @@ export class CommentService {
     });
 
     if (tr.docChanged) {
-      view.dispatch(tr);
+      // The counts are renewed whenever comments are looked at, and a reply is
+      // no change of the text. Ctrl+Z takes back what was written, not these.
+      view.dispatch(tr.setMeta('addToHistory', false));
     }
   }
 

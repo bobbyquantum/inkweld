@@ -305,6 +305,22 @@ graph TD
     style YLevel fill:#f3e5f5,stroke:#7b1fa2,stroke-width:2px
 ```
 
+### Undo and Redo in a Document
+
+ProseMirror's own history isn't used. A change by a co-author, by another window
+or by Undo itself reaches an editor as a whole new text, and that history takes
+nothing back any more after one. Each shared text has one history of its own
+instead (`components/editor-history/`), used by every editor of the window that
+shows the text. It holds only what the writer has done there. A change of a
+shared text outside an editor, such as those of the browser assistants, is
+somebody else's work, unless its transaction has the origin `RESTORED_TEXT`, as
+when a snapshot is restored.
+
+A step is a list of Yjs ids: what it has added and what it has deleted. Undo
+deletes the one and makes copies of the other, in one transaction that reaches
+co-authors like any other change. The `UndoManager` of Yjs isn't used for this,
+because it mixes up letters once a paragraph was deleted and brought back.
+
 ### Lists in the Elements Document
 
 The project tree, relationships, templates, publish plans, tags, calendars and

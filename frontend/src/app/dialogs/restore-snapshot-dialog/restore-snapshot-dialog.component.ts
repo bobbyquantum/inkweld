@@ -15,6 +15,8 @@ import { type UnifiedSnapshot } from '@services/project/unified-snapshot.service
 export interface RestoreSnapshotDialogData {
   snapshot: UnifiedSnapshot;
   currentWordCount?: number;
+  /** Whether Undo in the open document brings the replaced text back. */
+  canUndo: boolean;
 }
 
 /**

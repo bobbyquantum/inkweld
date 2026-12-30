@@ -11,6 +11,7 @@ import {
   Selection,
   type Transaction,
 } from 'prosemirror-state';
+import { type EditorView } from 'prosemirror-view';
 import { of, Subject } from 'rxjs';
 import {
   afterEach,
@@ -22,11 +23,18 @@ import {
   vi,
 } from 'vitest';
 
+import {
+  clickAfter,
+  linesIn,
+  OpenChapter,
+  paragraph,
+  type,
+} from '../../../testing/open-chapter';
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
 import { EditorToolbarComponent } from './editor-toolbar.component';
 
-// @bobbyquantum/ngx-editor, prosemirror-commands, prosemirror-history,
-// and prosemirror-schema-list are all mocked globally in setup-vitest.ts
+// @bobbyquantum/ngx-editor, prosemirror-commands and prosemirror-schema-list
+// are all mocked globally in setup-vitest.ts
 
 describe('EditorToolbarComponent', () => {
   /** Swap the mock view for one holding a real document of paragraphs. */
@@ -267,6 +275,84 @@ describe('EditorToolbarComponent', () => {
     component[name]();
     vi.runAllTimers();
     expect(mockEditorView.focus).toHaveBeenCalled();
+  });
+
+  describe('Undo and Redo', () => {
+    let view: EditorView;
+
+    beforeEach(() => {
+      view = OpenChapter.with(paragraph('The ferry left.')).openEditor();
+      component.editor = { view } as unknown as typeof component.editor;
+      vi.useFakeTimers();
+    });
+
+    /** What can be seen a moment after the editor has changed. */
+    const settle = () => {
+      updateSubject.next();
+      vi.runAllTimers();
+      fixture.detectChanges();
+    };
+
+    const button = (testId: string) =>
+      document.querySelector<HTMLButtonElement>(`[data-testid="${testId}"]`)!;
+
+    /** Which of the two is greyed out. */
+    const greyed = (place: 'toolbar' | 'overflow') =>
+      ['undo', 'redo'].filter(name =>
+        button(`${place}-${name}`).matches(':disabled, [aria-disabled="true"]')
+      );
+
+    it('are greyed out as long as they would do nothing', () => {
+      settle();
+      expect(greyed('toolbar')).toEqual(['undo', 'redo']);
+
+      clickAfter(view, 'left');
+      type(view, ' late');
+      settle();
+      expect(greyed('toolbar')).toEqual(['redo']);
+
+      button('toolbar-undo').click();
+      settle();
+      expect(linesIn(view)).toEqual(['The ferry left.']);
+      expect(greyed('toolbar')).toEqual(['undo']);
+
+      button('toolbar-redo').click();
+      settle();
+      expect(linesIn(view)).toEqual(['The ferry left late.']);
+      expect(greyed('toolbar')).toEqual(['redo']);
+    });
+
+    it('do the same in the menu of a narrow toolbar', () => {
+      clickAfter(view, 'left');
+      type(view, ' late');
+      settle();
+      component.overflowGroups.set(new Set(['history']));
+      fixture.detectChanges();
+      const openMenu = () => {
+        button('toolbar-overflow-btn').click();
+        fixture.detectChanges();
+      };
+      openMenu();
+      expect(greyed('overflow')).toEqual(['redo']);
+
+      button('overflow-undo').click();
+      settle();
+      expect(linesIn(view)).toEqual(['The ferry left.']);
+      openMenu();
+      expect(greyed('overflow')).toEqual(['undo']);
+
+      button('overflow-redo').click();
+      settle();
+      expect(linesIn(view)).toEqual(['The ferry left late.']);
+    });
+
+    it('do nothing while the toolbar is disabled', () => {
+      clickAfter(view, 'left');
+      type(view, ' late');
+      component.disabled = true;
+      component.undo();
+      expect(linesIn(view)).toEqual(['The ferry left late.']);
+    });
   });
 
   describe('Headings', () => {
