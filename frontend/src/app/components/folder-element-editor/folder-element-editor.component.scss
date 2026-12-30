@@ -90,6 +90,9 @@
   box-shadow: var(--sys-elevation-1, 0 2px 4px rgba(0, 0, 0, 0.1));
   padding: 16px;
   cursor: pointer;
+  // A finger that rests here drags the card and doesn't select its name
+  user-select: none;
+  -webkit-touch-callout: none;
   transition:
     transform 0.2s,
     box-shadow 0.2s;
@@ -199,6 +202,8 @@
 
   tr {
     cursor: pointer;
+    user-select: none;
+    -webkit-touch-callout: none;
     transition: background-color 0.2s;
 
     &:hover {

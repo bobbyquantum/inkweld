@@ -2,8 +2,9 @@ import { type CdkDragDrop } from '@angular/cdk/drag-drop';
 import { provideZonelessChangeDetection } from '@angular/core';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { ElementType } from '@inkweld/index';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { liftWithFinger, liftWithMouse } from '../../../testing/lift-item';
 import {
   type SceneOverviewHarness,
   sceneOverviewHarness,
@@ -134,6 +135,31 @@ describe('FolderElementEditorComponent', () => {
     expect(
       (fixture.nativeElement as HTMLElement).querySelectorAll('tbody tr')
     ).toHaveLength(4);
+  });
+
+  describe.each([
+    ['grid', '.grid-item'],
+    ['list', 'tbody tr'],
+  ])('dragging from the %s', (viewMode, item) => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+      setFolderMetadata('book', { viewMode });
+      create('book');
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('lets a finger scroll until it has rested', () => {
+      expect(liftWithFinger(query(item)!, 0)).toBe(false);
+      expect(liftWithFinger(query(item)!, 499)).toBe(false);
+      expect(liftWithFinger(query(item)!, 500)).toBe(true);
+    });
+
+    it('begins at once with a mouse', () => {
+      expect(liftWithMouse(query(item)!)).toBe(true);
+    });
   });
 
   it('opens an element', () => {

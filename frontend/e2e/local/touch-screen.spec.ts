@@ -3,8 +3,8 @@
  *
  * What a touch screen needs and a mouse doesn't: windows at the words that
  * stay above the keyboard, fields with letters large enough that an iPhone
- * doesn't magnify the page for them, and buttons that can be seen before they
- * are pressed.
+ * doesn't magnify the page for them, buttons that can be seen before they are
+ * pressed, and lists that scroll where their rows can also be dragged.
  *
  * There is no real keyboard here. Android makes the page lower for its own,
  * and an iPhone lays it over the page and only makes the visual viewport
@@ -13,6 +13,7 @@
 import { type Locator, type Page } from '@playwright/test';
 
 import { pressShortcut } from '../common';
+import { Finger, type Point } from '../common/finger';
 import { createProjectWithTwoSteps } from '../common/test-helpers';
 import { expect, test } from './fixtures';
 
@@ -51,6 +52,12 @@ async function lowerEdge(locator: Locator): Promise<number> {
   const box = await locator.boundingBox();
   if (!box) throw new Error('It is not on the page');
   return box.y + box.height;
+}
+
+async function centreOf(locator: Locator): Promise<Point> {
+  const box = await locator.boundingBox();
+  if (!box) throw new Error('It is not on the page');
+  return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
 }
 
 const letters = (field: Locator) =>
@@ -134,10 +141,36 @@ test.describe('On a tablet', () => {
     isMobile: true,
   });
 
-  test('buttons show before they are pressed', async ({ localPage: page }) => {
-    await openDemoProject(page, 'tablet-buttons');
+  test('a swipe scrolls over what can be dragged, and buttons show', async ({
+    localPage: page,
+  }) => {
+    await openDemoProject(page, 'tablet-lists');
     await page.getByTestId('element-Geography').click({ button: 'right' });
     await page.getByTestId('context-menu-open-folder').click();
+    await page.getByTestId('folder-view-list').click();
+    const rows = page.locator('.element-table tbody tr');
+    const names = rows.locator('.element-name');
+    await expect(rows).toHaveCount(6);
+    const order = await names.allTextContents();
+    const finger = await Finger.on(page);
+
+    await test.step('a swipe that starts on a row leaves it in its place', async () => {
+      const folder = page.locator('.folder-editor-container');
+      const start = await centreOf(rows.nth(3));
+      await finger.swipe(start, { x: start.x, y: start.y - 150 });
+      await expect
+        .poll(() => folder.evaluate(element => element.scrollTop))
+        .toBeGreaterThan(0);
+      expect(await names.allTextContents()).toEqual(order);
+    });
+
+    await test.step('a finger that rests first takes the row along', async () => {
+      const start = await centreOf(rows.nth(3));
+      const end = await centreOf(rows.nth(1));
+      await finger.drag(start, end, () => page.waitForTimeout(600));
+      await expect(names.nth(1)).toHaveText(order[3]);
+    });
+
     await test.step('the X of a tab can be seen before it is pressed', async () => {
       await page.getByTestId('element-README').click();
       const other = page.getByTestId('tab-Geography');

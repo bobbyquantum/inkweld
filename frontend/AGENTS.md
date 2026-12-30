@@ -308,6 +308,10 @@ Read `e2e/BEST_PRACTICES.md` before writing one.
   - What shows only while the mouse is over its row also gets
     `@include touch.screen { opacity: 1; }` (`themes/_touch.scss`): a tap
     presses a transparent button too.
+  - Whatever can be dragged anywhere on it has
+    `[cdkDragStartDelay]="{ touch: 500, mouse: 0 }"`, or a swipe moves it
+    instead of scrolling. `liftWithFinger()` (`src/testing/lift-item.ts`)
+    tries it in a spec.
 
 ## Internationalization (Transloco)
 

@@ -178,5 +178,6 @@ On mobile devices, the interface adapts for touch:
 - **Hamburger menu** opens the project navigator as a slide-out panel
 - The navigator includes all navigation options in one place
 - Wherever this guide says right-click in the project tree or on a tab, **press and hold**. Move your finger while you hold it and you drag the item instead
+- To drag a card or a row on the page of a folder, press and hold it first. A finger that moves at once scrolls
 - Tap outside the panel to close it
 - The content area takes the full screen width
