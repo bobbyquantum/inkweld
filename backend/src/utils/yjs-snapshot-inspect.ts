@@ -19,8 +19,8 @@
  *   deliberately-emptied tree is the **state vector**: a blank doc has an empty
  *   state vector (`Y.encodeStateVector` ≈ `[0]`), whereas any doc that has ever
  *   applied an operation — including one whose elements were all deleted — has
- *   an advanced (non-empty) state vector. `isBlankStateVector` captures exactly
- *   that, so the guard blocks the regression without blocking legitimate edits.
+ *   an advanced (non-empty) state vector. `isBlankDoc` captures exactly that,
+ *   so the guard blocks the regression without blocking legitimate edits.
  */
 
 import * as Y from 'yjs';
@@ -51,22 +51,15 @@ function applyIntoThrowaway(bytes: Uint8Array): Y.Doc | null {
 }
 
 /**
- * True when `bytes` encodes a state with an empty state vector — i.e. a doc
- * that has never had any operation applied (a blank / failed-load doc). A doc
- * whose content was genuinely deleted returns false: the deletes are real
- * operations, so the state vector is advanced.
+ * True when `doc` has an empty state vector — i.e. it never had any operation
+ * applied (a blank / failed-load doc). A doc whose content was genuinely
+ * deleted returns false: the deletes are real operations, so the state vector
+ * is advanced.
  */
-export function isBlankStateVector(bytes: Uint8Array): boolean {
-  const doc = applyIntoThrowaway(bytes);
-  if (!doc) return false;
-  try {
-    const sv = Y.encodeStateVector(doc);
-    // An empty state vector encodes to a single varUint(0) byte. Any applied
-    // operation adds at least one (clientID, clock) pair, growing it past 1.
-    return sv.byteLength < 2;
-  } finally {
-    doc.destroy();
-  }
+export function isBlankDoc(doc: Y.Doc): boolean {
+  // An empty state vector encodes to a single varUint(0) byte. Any applied
+  // operation adds at least one (clientID, clock) pair, growing it past 1.
+  return Y.encodeStateVector(doc).byteLength < 2;
 }
 
 /** Read the known top-level containers from a throwaway decode of `bytes`. */

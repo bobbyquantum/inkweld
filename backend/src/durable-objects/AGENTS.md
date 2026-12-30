@@ -5,6 +5,23 @@ the project's Yjs documents; `yjs-do-storage.ts` persists update frames and
 compacted snapshots. Overview: `docs/site/docs/developer/architecture.md` →
 "Server Real-Time Layer".
 
+- **Everything has to fit into an isolate of 128 MB, however much is stored.**
+  Six minutes of drawing once left 343 rows with 113 MB for a document of
+  2.4 MB, and nobody could open the project any more. So read rows
+  `LIST_PAGE_SIZE` at a time (`pagePrefix` in `do-storage.ts`), never with a
+  `list` that has no limit, and don't walk over pages with a function that
+  still holds one while it waits for the next (as `forEachPage` of
+  `@inkweld/async` takes care not to).
+- **A document gets a new snapshot after 50 rows or 8 MB of rows**
+  (`DocCompactor` in `yjs-do-compactor.ts`), one at a time. An update that is
+  too large for a stored value (`STORED_VALUE_LIMIT`), like the first one of a
+  large project that was made offline, is stored as a snapshot at once. Until
+  that has been written, `noteUnsaved` tells the devices that the server holds
+  something only in memory.
+- **A snapshot has any size** (`yjs-do-snapshot.ts`): one row `snapshot`, or
+  parts named by the row `snapshot-parts`, which is written last. A write that
+  is cut off anywhere leaves the snapshot before it. Ask `forEachSnapshot`,
+  `hasSnapshot` and `isSnapshotRow`, never the row `snapshot` itself.
 - **Persist only sync update frames** (`isSyncUpdateFrame`), never the
   sync-step-2 reply each connecting client receives. Storing that reply wrote
   a full copy of the document per connection and moved the revision token, so

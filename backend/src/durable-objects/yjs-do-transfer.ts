@@ -21,7 +21,7 @@ import {
   writeVarUint8Array,
 } from 'lib0/encoding';
 import { createDecoder, readVarString, readVarUint, readVarUint8Array } from 'lib0/decoding';
-import { type DoStorage, type StoredBytes, toBytes } from './yjs-do-storage';
+import { type DoStorage, type StoredBytes, toBytes } from './do-storage';
 
 /** Every document row starts with this prefix; nothing else is copied. */
 export const DOCUMENT_ROW_PREFIX = 'doc:';

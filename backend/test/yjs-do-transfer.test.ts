@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import type { DoStorage } from '../src/durable-objects/yjs-do-storage';
+import type { DoStorage } from '../src/durable-objects/do-storage';
 import {
   RENAME_LOCK_KEY,
   decodeTransferRows,

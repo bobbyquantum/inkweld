@@ -4,11 +4,8 @@ import * as syncProtocol from 'y-protocols/sync';
 import * as encoding from 'lib0/encoding';
 import { applyPersistedFrame } from '../src/utils/yjs-persisted-frame';
 import { Y_MESSAGE_AWARENESS, Y_MESSAGE_SYNC } from '../src/utils/yjs-document-utils';
-import {
-  YjsDocStorage,
-  type DoStorage,
-  type StorageLogger,
-} from '../src/durable-objects/yjs-do-storage';
+import type { DoStorage } from '../src/durable-objects/do-storage';
+import { YjsDocStorage, type StorageLogger } from '../src/durable-objects/yjs-do-storage';
 
 function syncFrame(write: (encoder: encoding.Encoder) => void): Uint8Array {
   const encoder = encoding.createEncoder();

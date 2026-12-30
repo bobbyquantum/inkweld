@@ -76,7 +76,9 @@ import {
 import { listProjectDocuments } from '../utils/project-documents';
 import { documentProjectKey, parseDocumentId } from '../utils/yjs-document-id';
 import { MAX_YJS_JSON_DEPTH, isYjsMessageWithinLimits } from '../utils/yjs-message-limits';
-import { YjsDocStorage, COMPACT_THRESHOLD, snapshotKey } from './yjs-do-storage';
+import { STORED_VALUE_LIMIT } from './do-storage';
+import { DocCompactor } from './yjs-do-compactor';
+import { YjsDocStorage } from './yjs-do-storage';
 import { DocWriteBatch } from './yjs-do-write-batch';
 import { applyPersistedFrame } from '../utils/yjs-persisted-frame';
 import { safeSend, safeClose } from '../utils/ws-guards';
@@ -114,11 +116,7 @@ import {
   preAuthDeadlinePassed,
   preAuthQueueAccepts,
 } from '../utils/ws-preauth';
-import {
-  decodeSnapshotMetrics,
-  hasDocContent,
-  isBlankStateVector,
-} from '../utils/yjs-snapshot-inspect';
+import { decodeSnapshotMetrics, hasDocContent, isBlankDoc } from '../utils/yjs-snapshot-inspect';
 import {
   ELEMENT_BUNDLE_ARRAYS,
   planIdenticalDedupe,
@@ -158,7 +156,7 @@ import {
 } from '@inkweld/presence';
 import { ProjectPresenceService, type PresenceSocket } from '../services/presence.service';
 import type { DocumentRevisionEntry } from '../types/document-revision.types';
-import { forEachPage, forEachSequential } from '@inkweld/async';
+import { forEachSequential } from '@inkweld/async';
 import { MAX_BATCH_DOCUMENTS } from '../services/yjs-worker.service';
 
 const projDOLog = logger.child('YjsProjectDO');
@@ -417,6 +415,8 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
 
   /** The update-row batch of each loaded document (see yjs-do-write-batch.ts). */
   private readonly writeBatches = new Map<string, DocWriteBatch>();
+  /** What writes the snapshots of each loaded document (see yjs-do-compactor.ts). */
+  private readonly compactors = new Map<string, DocCompactor>();
   /**
    * Persistence/replay helper. Decoupled from the DurableObject base class so
    * the storage logic is unit-testable with a mock `DoStorage` — the DO base
@@ -450,8 +450,6 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
    * no socket, HTTP write or compaction may change them.
    */
   private renameLockUntil: number | undefined;
-  /** Compactions in flight, which a rename waits for before copying rows. */
-  private readonly pendingCompactions = new Set<Promise<void>>();
 
   constructor(state: DurableObjectState, env: YjsEnv['Bindings']) {
     super(state, env);
@@ -845,6 +843,8 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
    */
   private async handleDestroyProject(): Promise<Response> {
     this.closeAllSockets('project-not-found', WS_CLOSE_PROJECT_NOT_FOUND, 'Project deleted');
+    // What is still being written would be there again after the wipe.
+    await this.finishWrites();
     this.dropDocuments();
 
     await this.state.storage.deleteAll();
@@ -873,13 +873,25 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
   }
 
   /**
+   * Resolves once every load, write and compaction that has begun is done, for
+   * what needs the rows to stay as they are. Close the sockets first.
+   */
+  private async finishWrites(): Promise<void> {
+    // In this order: a load may compact what it found, and so may a write.
+    await Promise.allSettled(this.documents.values());
+    await this.flushWrites();
+    await Promise.all(Array.from(this.compactors.values(), (compactor) => compactor.finished()));
+  }
+
+  /**
    * Forget every in-memory document (the next access reloads from storage).
-   * Updates collected for a batch and not yet written are dropped: call
-   * {@link flushWrites} first unless the storage is about to be wiped.
+   * Updates collected for a batch and not yet written are dropped, so call
+   * {@link finishWrites} first.
    */
   private dropDocuments(): void {
     for (const batch of this.writeBatches.values()) batch.dispose();
     this.writeBatches.clear();
+    this.compactors.clear();
     this.docStorage.forgetFailedWrites();
     this.documents.clear();
     this.elementSnapshots.clear();
@@ -980,12 +992,8 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
   private async handleRenameLock(): Promise<Response> {
     const lockedUntil = await this.holdRenameLock();
     this.closeAllSockets('error', WS_CLOSE_SERVER_ERROR, 'Project is being renamed');
-    // A load compacts the rows it replayed, so wait for loads first.
-    await Promise.allSettled(this.documents.values());
-    // The rows are about to be copied: write what the batches collected.
-    await this.flushWrites();
+    await this.finishWrites();
     this.dropDocuments();
-    await Promise.allSettled(this.pendingCompactions);
     projDOLog.info(`Project ${this.projectId} locked for rename`);
     return jsonResponse({ ok: true, lockedUntil }, 200);
   }
@@ -1217,49 +1225,23 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
 
   /**
    * GET /api/stats - Report storage row usage for a document.
-   * Diagnostic endpoint: reads the snapshot key + pages the incremental update
-   * rows to count them (bounded memory, so it stays safe on a document with a
-   * huge history). Not intended for hot-path use — every row counted is still
-   * a billed row read.
+   * Diagnostic endpoint: reads the snapshot + pages the incremental update rows
+   * to count them (bounded memory, so it stays safe on a document with a huge
+   * history). Not intended for hot-path use — every row counted is still a
+   * billed row read.
    */
   private async handleGetStats(documentId: string): Promise<Response> {
-    const storagePrefix = `doc:${documentId}:`;
-    const snapKey = snapshotKey(storagePrefix);
-    const updatePrefix = `${storagePrefix}update:`;
-
-    const hasSnapshot = (await this.state.storage.get(snapKey)) !== undefined;
-
-    let incrementalRows = 0;
-    // Each page starts after the previous one's last key: one page at a time.
-    await forEachPage<number, string>(
-      async (startAfter) => {
-        const page = await this.state.storage.list({
-          prefix: updatePrefix,
-          limit: 1000,
-          ...(startAfter ? { startAfter } : {}),
-        });
-        let next: string | undefined;
-        if (page.size >= 1000) {
-          let lastKey = '';
-          for (const key of page.keys()) lastKey = key;
-          next = lastKey;
-        }
-        return { page: page.size, next };
-      },
-      (size) => {
-        incrementalRows += size;
-      }
-    );
-
-    return new Response(
-      JSON.stringify({
+    const { hasSnapshot, snapshotRows, incrementalRows } =
+      await this.docStorage.countRows(documentId);
+    return jsonResponse(
+      {
         documentId,
         hasSnapshot,
         incrementalRows,
-        totalRows: (hasSnapshot ? 1 : 0) + incrementalRows,
+        totalRows: snapshotRows + incrementalRows,
         loadedInMemory: this.documents.has(documentId),
-      }),
-      { status: 200, headers: { 'Content-Type': 'application/json' } }
+      },
+      200
     );
   }
 
@@ -1923,10 +1905,9 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
    * Create a `WSSharedDoc` for `documentId`, replay its persisted sync
    * updates from storage, and wire up persistence for future updates.
    *
-   * Uses snapshot + incremental storage: loads a compacted snapshot (O(1)
-   * row read) plus any incremental updates written since the last compaction.
-   * Compacts after load and periodically during warm sessions so subsequent
-   * hibernation wakes stay O(1).
+   * Uses snapshot + incremental storage: loads a compacted snapshot plus the
+   * incremental updates written since. {@link DocCompactor} keeps those few,
+   * so every wake from hibernation reads little.
    */
   private async loadDocument(documentId: string): Promise<WSSharedDoc> {
     const sharedDoc = new WSSharedDoc();
@@ -1950,28 +1931,11 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
       applySnapshot: (bytes) => Y.applyUpdate(sharedDoc, bytes),
     });
 
-    if (loadResult.incrementalKeys.length > 0) {
-      void this.compactDocument(documentId, sharedDoc, loadResult.incrementalKeys);
-    }
-
-    let pendingSinceCompact = 0;
-
-    // When the document loaded with no incremental rows (blank load or
-    // sealed-blank snapshot), the next browser sync is the first opportunity
-    // to write real content to durable storage.  A full tree sync produces
-    // only ~5-15 Yjs frames — far below COMPACT_THRESHOLD (50) — so without
-    // priming the counter the tree would live only in RAM and be lost when
-    // the DO hibernates.  Priming at THRESHOLD-1 means the very first
-    // successful persist triggers an immediate compaction, writing the
-    // snapshot before the DO can evict.
-    //
-    // The regression guard (#1273) ensures this is safe: if the browser
-    // pushes an empty state the guard blocks the compaction; if it pushes
-    // real content the guard allows it and the sealed-blank snapshot is
-    // overwritten.
-    if (loadResult.incrementalKeys.length === 0) {
-      pendingSinceCompact = COMPACT_THRESHOLD - 1;
-    }
+    const compactor = new DocCompactor((rowKeys) =>
+      this.storeSnapshot(documentId, sharedDoc, rowKeys)
+    );
+    this.compactors.set(documentId, compactor);
+    compactor.loaded(loadResult);
 
     // Updates are written in batches: see yjs-do-write-batch.ts. The write
     // runs detached from any request, so it MUST NOT reject: `persist()` only
@@ -1983,13 +1947,15 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
     const writeBatch = new DocWriteBatch(
       async (frame) => {
         try {
-          const key = await this.docStorage.persist(documentId, frame);
-          if (!key) return;
-          pendingSinceCompact++;
-          if (pendingSinceCompact >= COMPACT_THRESHOLD) {
-            pendingSinceCompact = 0;
-            void this.compactDocument(documentId, sharedDoc);
+          if (frame.byteLength > STORED_VALUE_LIMIT) {
+            // Too large for a row, such as the first upload of a project with
+            // many drawings. A snapshot can be of any size.
+            this.docStorage.noteUnsaved(documentId);
+            await compactor.compact();
+            return;
           }
+          const key = await this.docStorage.persist(documentId, frame);
+          if (key) compactor.stored(key, frame.byteLength);
         } catch (err) {
           projDOLog.error(`Failed to persist update for ${documentId}`, err);
         }
@@ -2037,33 +2003,16 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
   }
 
   /**
-   * Encode the current document state and compact storage. Fire-and-forget —
-   * failures are logged but never propagate to callers.
+   * Store the document as its snapshot, in place of the rows it contains.
+   * Resolves with those of them that are still stored. Never rejects: failures
+   * are logged, and the rows stay.
    */
-  private compactDocument(
+  private async storeSnapshot(
     documentId: string,
     sharedDoc: WSSharedDoc,
-    knownKeys?: string[]
-  ): Promise<void> {
-    // Compaction rewrites rows; a rename copying them must not race it. It
-    // is only an optimization, so the next load after the rename compacts.
-    if (isRenameLockActive(this.renameLockUntil, Date.now())) {
-      return Promise.resolve();
-    }
-    const run = this.runCompaction(documentId, sharedDoc, knownKeys).finally(() => {
-      this.pendingCompactions.delete(run);
-    });
-    this.pendingCompactions.add(run);
-    return run;
-  }
-
-  private async runCompaction(
-    documentId: string,
-    sharedDoc: WSSharedDoc,
-    knownKeys?: string[]
-  ): Promise<void> {
+    rowKeys: string[]
+  ): Promise<string[]> {
     try {
-      const encoded = Y.encodeStateAsUpdate(sharedDoc);
       // Regression guard: never let a compaction collapse a populated stored
       // tree into a blank/failed-load state. If the in-memory doc has an empty
       // state vector (it never loaded its history) while storage still holds
@@ -2071,11 +2020,16 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
       // the existing snapshot + incrementals survive as the recovery path. A
       // genuinely emptied tree has an advanced state vector, so real user
       // deletes still compact normally.
-      await this.docStorage.compact(documentId, encoded, knownKeys, {
-        skipCompaction: (existing, next) => hasDocContent(existing) && isBlankStateVector(next),
-      });
+      const { rowsLeft } = await this.docStorage.compact(
+        documentId,
+        Y.encodeStateAsUpdate(sharedDoc),
+        rowKeys,
+        isBlankDoc(sharedDoc) ? { skipCompaction: hasDocContent } : undefined
+      );
+      return rowsLeft;
     } catch (err) {
       projDOLog.error(`Compaction failed for ${documentId}`, err);
+      return rowKeys;
     }
   }
 
