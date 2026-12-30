@@ -21,7 +21,7 @@ import {
   writeVarUint8Array,
 } from 'lib0/encoding';
 import { createDecoder, readVarString, readVarUint, readVarUint8Array } from 'lib0/decoding';
-import { type DoStorage, type StoredBytes, toBytes } from './do-storage';
+import { type DoStorage, LIST_PAGE_SIZE, type StoredBytes } from './do-storage';
 
 /** Every document row starts with this prefix; nothing else is copied. */
 export const DOCUMENT_ROW_PREFIX = 'doc:';
@@ -38,10 +38,7 @@ export const RENAME_LOCK_KEY = 'rename:lock';
  */
 export const RENAME_LOCK_TTL_MS = 5 * 60 * 1000;
 
-/**
- * Rows read per `list` call. Each value can be up to ~2 MB (a snapshot), so
- * this also bounds the memory one page can take.
- */
+/** Most rows carried per page. */
 export const TRANSFER_PAGE_ROWS = 128;
 
 /**
@@ -66,6 +63,9 @@ export interface TransferPage {
 
 /**
  * Read one page of document rows in key order, starting after `startAfter`.
+ *
+ * The rows are listed a few at a time until the page is full: `list` can't tell
+ * their sizes beforehand, and 128 of the largest don't fit into an isolate.
  */
 export async function readTransferPage(
   storage: DoStorage,
@@ -74,24 +74,32 @@ export async function readTransferPage(
 ): Promise<TransferPage> {
   const maxRows = limits.rows ?? TRANSFER_PAGE_ROWS;
   const maxBytes = limits.bytes ?? TRANSFER_PAGE_BYTES;
-  const listed = await storage.list<StoredBytes>({
-    prefix: DOCUMENT_ROW_PREFIX,
-    limit: maxRows,
-    ...(startAfter ? { startAfter } : {}),
-  });
-
   const rows: TransferRow[] = [];
   let bytes = 0;
-  for (const [key, stored] of listed) {
-    if (rows.length > 0 && bytes >= maxBytes) {
-      return { rows, next: rows.at(-1)?.key ?? null };
+  const isFull = () => rows.length >= maxRows || bytes >= maxBytes;
+
+  /** Fill the page with the rows after `cursor`. Resolves with its `next`. */
+  const takeRows = async (cursor: string | null): Promise<string | null> => {
+    const listed = await storage.list<StoredBytes>({
+      prefix: DOCUMENT_ROW_PREFIX,
+      limit: LIST_PAGE_SIZE,
+      ...(cursor ? { startAfter: cursor } : {}),
+    });
+    let last = cursor;
+    for (const [key, stored] of listed) {
+      if (isFull()) return last;
+      // A copy: a row of a project that was renamed before can be a view of
+      // a whole page (see writeTransferPage), which the page would keep.
+      const value = new Uint8Array(stored);
+      rows.push({ key, value });
+      bytes += value.byteLength;
+      last = key;
     }
-    const value = toBytes(stored);
-    rows.push({ key, value });
-    bytes += value.byteLength;
-  }
-  const full = listed.size >= maxRows;
-  return { rows, next: full ? (rows.at(-1)?.key ?? null) : null };
+    if (listed.size < LIST_PAGE_SIZE) return null;
+    return isFull() ? last : takeRows(last);
+  };
+  const next = await takeRows(startAfter);
+  return { rows, next };
 }
 
 /** Serialize a page for the trip through the Worker. */
@@ -151,7 +159,9 @@ export async function writeTransferPage(
   const writes: Array<{ key: string; value: Uint8Array }> = [];
   for (const row of rows) {
     const key = rekeyDocumentRow(row.key, from, to);
-    if (key) writes.push({ key, value: row.value });
+    // A copy: `put` stores the whole buffer that a view looks at, and these
+    // are views of the page. Each row would take up as much as all of them.
+    if (key) writes.push({ key, value: row.value.slice() });
   }
   // One page is bounded (TRANSFER_PAGE_ROWS); the Durable Object coalesces
   // these puts into a single atomic write.

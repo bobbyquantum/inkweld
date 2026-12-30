@@ -323,6 +323,31 @@ describe('a large project in its Durable Object', () => {
       return pages;
     }
 
+    it('takes a snapshot in parts along, and what was written last', async () => {
+      harness.addresses.slugs = ['proj'];
+      const doc = new Y.Doc();
+      const drawing = drawInto(doc, 12 * MB);
+      const oldStorage = await stored(doc);
+      const newStorage = new StorageDouble();
+      const ws = new HibernatedSocket(DOC_ID);
+      const object = harness.wake(oldStorage, [ws]);
+      const [frame] = framesOf(doc, () => doc.getMap('names').set('chapter-1', 'The Lamp Room'));
+      await object.webSocketMessage(ws, frame.buffer);
+
+      await step(object, RENAME_ROUTES.lock, DOC_ID);
+      const pages = await copy(object, harness.wake(newStorage));
+
+      expect(pages).toBeGreaterThan(1);
+      expect(newStorage.keys()).toEqual(
+        oldStorage.keys('doc:').map((key) => key.replace('alice:proj:', 'alice:new-name:'))
+      );
+      expect(newStorage.size()).toBe(oldStorage.size('doc:'));
+      harness.addresses.slugs = ['new-name'];
+      const moved = await readDocument(newStorage, NEW_ID);
+      expect(moved.getMap('drawings').get('canvas-1')).toBe(drawing);
+      expect(moved.getMap('names').get('chapter-1')).toBe('The Lamp Room');
+    });
+
     it('takes along what arrives while it is being locked', async () => {
       harness.addresses.slugs = ['proj'];
       const doc = new Y.Doc();

@@ -22,6 +22,10 @@ compacted snapshots. Overview: `docs/site/docs/developer/architecture.md` →
   parts named by the row `snapshot-parts`, which is written last. A write that
   is cut off anywhere leaves the snapshot before it. Ask `forEachSnapshot`,
   `hasSnapshot` and `isSnapshotRow`, never the row `snapshot` itself.
+- **Hand `put` a copy (`slice()`), never a view of a larger buffer**: the whole
+  buffer is stored. Renamed projects took a hundred times their size that way.
+  `StorageDouble` (`test/do-storage-double.ts`) does the same, and refuses what
+  the real storage refuses; use it for tests of what is stored.
 - **Persist only sync update frames** (`isSyncUpdateFrame`), never the
   sync-step-2 reply each connecting client receives. Storing that reply wrote
   a full copy of the document per connection and moved the revision token, so
