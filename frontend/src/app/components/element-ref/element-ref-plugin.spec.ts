@@ -1038,7 +1038,7 @@ describe('Plugin Props Handlers', () => {
       expect(action.type).toBe('activate');
       expect(action.triggerPos).toBe(7);
       expect(callbacks.onOpen).toHaveBeenCalledWith(
-        { x: 50, y: 24, lineTop: 10 }, // bottom + 4
+        { x: 50, y: 20, lineTop: 10 }, // the line
         ''
       );
     });

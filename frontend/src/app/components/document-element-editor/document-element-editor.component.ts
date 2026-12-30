@@ -58,6 +58,7 @@ import { LoggerService } from '@services/core/logger.service';
 import { SettingsService } from '@services/core/settings.service';
 import { StorageContextService } from '@services/core/storage-context.service';
 import { SystemConfigService } from '@services/core/system-config.service';
+import { ViewportService } from '@services/core/viewport.service';
 import {
   AutoReviewApiService,
   type AutoReviewClickEvent,
@@ -73,6 +74,7 @@ import { ZenModeService } from '@services/project/zen-mode.service';
 import { RelationshipService } from '@services/relationship';
 import { DocStatsService } from '@services/sync/doc-stats.service';
 import { TagService } from '@services/tag/tag.service';
+import { besideLine } from '@utils/beside-line';
 import { focusAt } from '@utils/focus-at';
 import { openFormDialog } from '@utils/form-dialog';
 import { replaceTrimmedText } from '@utils/replace-text';
@@ -128,6 +130,11 @@ import { createMediaUrl } from '../image-paste';
 import { UnreadableNoticeComponent } from '../unreadable-notice/unreadable-notice.component';
 import { setWritingModes } from '../writing-modes';
 import { ZenStatusOverlayComponent } from '../zen-status-overlay/zen-status-overlay.component';
+
+/** Largest size of a suggestion's window; the stylesheet knows the width too. */
+const SUGGESTION_SIZE = { width: 320, height: 300 };
+/** Between that window and the place that was pressed. */
+const SUGGESTION_GAP = 12;
 
 @Component({
   selector: 'app-document-element-editor',
@@ -282,6 +289,16 @@ export class DocumentElementEditorComponent
   protected readonly autoReviewPopover = inject(AutoReviewPopoverService);
   autoReviewPopoverAttrs = signal<AutoReviewMarkAttrs | null>(null);
   autoReviewPopoverPosition = signal<{ x: number; y: number }>({ x: 0, y: 0 });
+  /** At the words that were pressed, always inside what can be seen. */
+  protected readonly autoReviewPlacement = computed(() => {
+    const { x, y } = this.autoReviewPopoverPosition();
+    return besideLine(
+      { left: x, top: y, bottom: y },
+      SUGGESTION_SIZE,
+      this.viewport.visibleArea(),
+      SUGGESTION_GAP
+    );
+  });
 
   /**
    * True once the editor has the document's text and plugins (including
@@ -308,6 +325,7 @@ export class DocumentElementEditorComponent
   private readonly transloco = inject(TranslocoService);
   private readonly zenModeService = inject(ZenModeService);
   private readonly environmentInjector = inject(EnvironmentInjector);
+  private readonly viewport = inject(ViewportService);
   readonly docStatsTooltip = signal('');
 
   /**

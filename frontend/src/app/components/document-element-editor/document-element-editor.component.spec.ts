@@ -50,6 +50,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { closedDialog } from '../../../testing/closed-dialog';
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
+import { phonePage, placeOf } from '../../../testing/visible-area';
 import { DocumentSyncState } from '../../models/document-sync-state';
 import { AutoReviewPopoverService } from '../auto-review-panel/auto-review-popover.service';
 import { type CommentMarkAttrs } from '../comment-mark/comment-mark-schema';
@@ -74,6 +75,7 @@ describe('DocumentElementEditorComponent', () => {
   let editorAppearanceSignal: WritableSignal<EditorAppearance>;
   let zenFocusSignal: WritableSignal<boolean>;
   let zenTypewriterSignal: WritableSignal<boolean>;
+  let page: ReturnType<typeof phonePage>;
 
   const mockProject: Project = {
     id: '1',
@@ -128,6 +130,7 @@ describe('DocumentElementEditorComponent', () => {
       openTagEditorDialog: vi.fn().mockResolvedValue(undefined),
     };
 
+    page = phonePage();
     await TestBed.configureTestingModule({
       imports: [translocoTestProvider(), DocumentElementEditorComponent],
       schemas: [NO_ERRORS_SCHEMA],
@@ -138,6 +141,7 @@ describe('DocumentElementEditorComponent', () => {
         { provide: ProjectStateService, useValue: projectStateServiceMock },
         { provide: SettingsService, useValue: settingsServiceMock },
         { provide: DialogGatewayService, useValue: dialogGatewayMock },
+        page.provider,
       ],
     }).compileComponents();
 
@@ -261,12 +265,15 @@ describe('DocumentElementEditorComponent', () => {
       ).mockImplementation((_view, attrs) => ({ ...attrs, original: 'teh' }));
     });
 
-    function clickSuggestion(suggestion = 'the'): AutoReviewApiService {
+    function clickSuggestion(
+      suggestion = 'the',
+      coords = { x: 10, y: 20 }
+    ): AutoReviewApiService {
       const api = TestBed.inject(AutoReviewApiService);
       fixture.detectChanges();
       api.clickEvent.set({
         attrs: { id: 'r1', message: 'Typo', suggestion } as never,
-        coords: { x: 10, y: 20 },
+        coords,
       });
       TestBed.tick();
       return api;
@@ -323,6 +330,21 @@ describe('DocumentElementEditorComponent', () => {
         expect(box() === null).toBe(done);
       }
     );
+
+    it('stay on the screen of a phone, above its keyboard', () => {
+      clickSuggestion('the', { x: 380, y: 330 });
+      fixture.detectChanges();
+      expect(placeOf(box()!)).toEqual({
+        above: false,
+        left: 84,
+        edge: 342,
+        room: 300,
+      });
+
+      page.openKeyboard();
+      fixture.detectChanges();
+      expect(placeOf(box()!)).toMatchObject({ above: true, edge: 318 });
+    });
 
     it('offer no Accept for a remark, which has no text to put in', () => {
       clickSuggestion('');

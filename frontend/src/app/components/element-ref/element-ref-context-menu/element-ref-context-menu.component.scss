@@ -19,7 +19,7 @@
     0 1px 4px rgba(0, 0, 0, 0.1);
   border: 1px solid var(--sys-outline-variant, rgba(0, 0, 0, 0.12));
   padding: 4px 0;
-  overflow: hidden;
+  overflow: hidden auto;
 
   :host-context(.dark-theme) & {
     background: var(--sys-surface-container, #2d2d2d);

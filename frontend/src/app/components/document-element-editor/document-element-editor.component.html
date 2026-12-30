@@ -274,8 +274,7 @@
   @if (autoReviewPopoverAttrs(); as suggestion) {
     <div
       class="auto-review-popover"
-      [style.left.px]="autoReviewPopoverPosition().x"
-      [style.top.px]="autoReviewPopoverPosition().y + 12"
+      [style]="autoReviewPlacement()"
       appDismissable
       (dismissed)="closeAutoReviewPopover()"
       data-testid="auto-review-popover">

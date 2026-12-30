@@ -760,6 +760,12 @@ body.dark-theme .mat-mdc-snack-bar-container .mat-mdc-button {
   margin-bottom: var(--keyboard-height, 0px);
 }
 
+// The list below a field. Material makes it 256 px high however little room
+// there is: over an open keyboard its first rows were above the screen.
+.cdk-overlay-container div.mat-mdc-autocomplete-panel {
+  max-height: min(256px, calc(var(--visual-viewport-height) * 0.4));
+}
+
 // Multiline tooltip support for relationship panel
 .multiline-tooltip {
   white-space: pre-line !important;

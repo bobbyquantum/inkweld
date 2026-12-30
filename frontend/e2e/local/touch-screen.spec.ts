@@ -1,0 +1,116 @@
+/**
+ * Writing with a Finger - Local Mode
+ *
+ * What a touch screen needs and a mouse doesn't: windows at the words that
+ * stay above the keyboard.
+ *
+ * There is no real keyboard here. Android makes the page lower for its own,
+ * and an iPhone lays it over the page and only makes the visual viewport
+ * smaller; the tests do both.
+ */
+import { type Locator, type Page } from '@playwright/test';
+
+import { pressShortcut } from '../common';
+import { createProjectWithTwoSteps } from '../common/test-helpers';
+import { expect, test } from './fixtures';
+
+const PHONE = { width: 412, height: 780 };
+/** What an open keyboard leaves of the height of that phone. */
+const ABOVE_THE_KEYBOARD = 480;
+
+async function openDemoProject(page: Page, slug: string): Promise<void> {
+  await page.getByTestId('empty-state').waitFor({ state: 'visible' });
+  await createProjectWithTwoSteps(
+    page,
+    'Harbour Lights',
+    slug,
+    undefined,
+    'worldbuilding-demo'
+  );
+}
+
+/** The keyboard of an iPhone covers the page, which stays as high as it was. */
+async function coverWithKeyboard(page: Page, height: number): Promise<void> {
+  await page.evaluate(visible => {
+    const viewport = globalThis.visualViewport!;
+    Object.defineProperty(viewport, 'height', {
+      configurable: true,
+      value: visible,
+    });
+    viewport.dispatchEvent(new Event('resize'));
+  }, height);
+}
+
+/** The lowest point of something, in pixels from the top of the screen. */
+async function lowerEdge(locator: Locator): Promise<number> {
+  const box = await locator.boundingBox();
+  if (!box) throw new Error('It is not on the page');
+  return box.y + box.height;
+}
+
+test.describe('On a phone', () => {
+  test.use({ viewport: PHONE, hasTouch: true, isMobile: true });
+
+  test('windows at the words stay above the keyboard', async ({
+    localPage: page,
+  }) => {
+    await openDemoProject(page, 'phone-windows');
+    await page.getByRole('button', { name: 'Toggle sidebar' }).click();
+    await page.getByTestId('element-README').click();
+    const text = page.getByTestId('document-editor').locator('.ProseMirror');
+    await text.fill('The ferry left at two in the morning.\n'.repeat(30));
+    const line = text.locator('p').nth(15);
+    const toTheMiddle = () =>
+      line.evaluate(element => element.scrollIntoView({ block: 'center' }));
+
+    await test.step('the answer to a comment, on Android', async () => {
+      await toTheMiddle();
+      await line.click({ clickCount: 3 });
+      await pressShortcut(page, 'Alt+m');
+      await page.getByTestId('comment-text-input').fill('Which harbour?');
+      await page.getByTestId('submit-comment-btn').click();
+      await expect(page.getByTestId('comment-text-input')).toBeHidden();
+
+      await toTheMiddle();
+      await line.locator('.comment-highlight').first().tap();
+      const answer = page.getByTestId('comment-reply-input');
+      await answer.tap();
+
+      await page.setViewportSize({ ...PHONE, height: ABOVE_THE_KEYBOARD });
+      await expect(answer).toBeInViewport({ ratio: 1 });
+      await expect(page.getByTestId('comment-reply-btn')).toBeInViewport({
+        ratio: 1,
+      });
+      await answer.fill('The old one.');
+      await answer.press('Enter');
+      await expect(page.getByTestId('comment-popover')).toContainText(
+        'The old one.'
+      );
+      await page.getByTestId('comment-close-btn').tap();
+      await page.setViewportSize(PHONE);
+    });
+
+    await test.step('the menu of a selection, on an iPhone', async () => {
+      await toTheMiddle();
+      await coverWithKeyboard(page, ABOVE_THE_KEYBOARD);
+      await line.click({ clickCount: 3 });
+      const menu = page.getByTestId('editor-floating-menu');
+      await expect(menu).toBeVisible();
+      await expect
+        .poll(() => lowerEdge(menu))
+        .toBeLessThanOrEqual(ABOVE_THE_KEYBOARD);
+    });
+
+    await test.step('and the list behind @', async () => {
+      await page.keyboard.press('ArrowRight');
+      await toTheMiddle();
+      await page.keyboard.type(' @');
+      const list = page.getByTestId('element-ref-popup');
+      await expect(list).toBeVisible();
+      await expect(page.getByTestId('element-ref-result-item')).not.toHaveCount(
+        0
+      );
+      expect(await lowerEdge(list)).toBeLessThanOrEqual(ABOVE_THE_KEYBOARD);
+    });
+  });
+});

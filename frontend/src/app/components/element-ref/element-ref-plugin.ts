@@ -28,11 +28,12 @@ import { ElementType } from '../../../api-client';
 import { ELEMENT_REF_NODE_NAME } from './element-ref-schema';
 import type { ElementRefTooltipData } from './element-ref-tooltip/element-ref-tooltip.component';
 
-/** Where the popup opens: just below the cursor's line. */
+/** The place of the cursor, for the popup that opens at its line. */
 export interface ElementRefPopupPosition {
   x: number;
+  /** The lower edge of the line. */
   y: number;
-  /** Top of the cursor's line, for a popup that has to open above it. */
+  /** Its upper edge, for a popup that has to open above the line. */
   lineTop?: number;
 }
 
@@ -250,7 +251,7 @@ export function createElementRefPlugin(
           const coords = view.coordsAtPos(from);
           const popupPosition = {
             x: coords.left,
-            y: coords.bottom + 4, // Slight offset below cursor
+            y: coords.bottom,
             lineTop: coords.top,
           };
 

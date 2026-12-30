@@ -15,6 +15,7 @@ import {
 } from 'vitest';
 
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
+import { phonePage } from '../../../testing/visible-area';
 import { EditorFloatingMenuComponent } from './editor-floating-menu.component';
 
 // @bobbyquantum/ngx-editor and prosemirror-commands are mocked globally in setup-vitest.ts
@@ -43,8 +44,10 @@ describe('EditorFloatingMenuComponent', () => {
     editable: boolean;
   };
   let updateSubject: Subject<void>;
+  let page: ReturnType<typeof phonePage>;
 
   beforeEach(async () => {
+    page = phonePage();
     updateSubject = new Subject<void>();
 
     const createMockMark = (name: string) => ({
@@ -94,7 +97,7 @@ describe('EditorFloatingMenuComponent', () => {
     await TestBed.configureTestingModule({
       imports: [translocoTestProvider(), EditorFloatingMenuComponent],
       schemas: [NO_ERRORS_SCHEMA],
-      providers: [provideZonelessChangeDetection()],
+      providers: [provideZonelessChangeDetection(), page.provider],
     }).compileComponents();
 
     fixture = TestBed.createComponent(EditorFloatingMenuComponent);
@@ -186,29 +189,61 @@ describe('EditorFloatingMenuComponent', () => {
       expect(visible()).toBe(false);
     });
 
-    it('should prefer below-selection placement on coarse pointers', () => {
-      const matchMediaSpy = vi
-        .spyOn(globalThis, 'matchMedia')
-        .mockImplementation((query: string) => ({
+    describe('with a finger', () => {
+      const place = () => (fixture.nativeElement as HTMLElement).style;
+      const top = () => parseFloat(place().top);
+
+      /** Selects from one line of the page to another one. */
+      const select = (first: number, last = first) => {
+        mockEditorView.coordsAtPos.mockImplementation((pos: number) => {
+          const line =
+            pos === mockEditorView.state.selection.from ? first : last;
+          return { top: line, bottom: line + 20, left: 200, right: 250 };
+        });
+        updateSubject.next();
+        fixture.detectChanges();
+      };
+
+      beforeEach(() => {
+        vi.stubGlobal('matchMedia', (query: string) => ({
           matches: query === '(pointer: coarse)',
-          media: query,
-          onchange: null,
-          addListener: vi.fn(),
-          removeListener: vi.fn(),
-          addEventListener: vi.fn(),
-          removeEventListener: vi.fn(),
-          dispatchEvent: vi.fn(),
         }));
+      });
 
-      updateSubject.next();
-      fixture.detectChanges();
+      it('opens below the selection, but never behind the keyboard', () => {
+        select(400);
+        expect(top()).toBe(452);
 
-      const position = (
-        component as unknown as { positionState: () => { top: number } }
-      ).positionState();
-      expect(position.top).toBeGreaterThan(120);
+        page.openKeyboard();
+        fixture.detectChanges();
+        expect(top()).toBe(352);
 
-      matchMediaSpy.mockRestore();
+        page.closeKeyboard();
+        fixture.detectChanges();
+        expect(top()).toBe(452);
+      });
+
+      it('stays inside a page that is narrower than the window', () => {
+        mockEditorView.coordsAtPos.mockReturnValue({
+          top: 400,
+          bottom: 420,
+          left: 380,
+          right: 400,
+        });
+        updateSubject.next();
+        fixture.detectChanges();
+        expect(place().left).toBe('182px');
+      });
+
+      it('stays in sight when an iPhone has moved the page up', () => {
+        page.openKeyboard(200);
+
+        select(500);
+        expect(top()).toBe(552);
+
+        select(210, 640);
+        expect(top()).toBe(210);
+      });
     });
   });
 });
