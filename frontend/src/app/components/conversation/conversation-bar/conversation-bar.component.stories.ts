@@ -2,7 +2,7 @@ import { extendedSchema } from '@components/element-ref/extended-schema';
 import { type Meta, type StoryObj } from '@storybook/angular-vite';
 import { EditorState } from 'prosemirror-state';
 import { EditorView } from 'prosemirror-view';
-import { fn } from 'storybook/test';
+import { expect, fn } from 'storybook/test';
 
 import { storyApp } from '../../../../testing/stories/story-app';
 import { ConversationBarComponent } from './conversation-bar.component';
@@ -63,8 +63,19 @@ export const ReadOnly: Story = {
   args: { disabled: true, scriptView: true },
 };
 
-/** On a phone the row scrolls. */
+/** On a phone it is one row that scrolls, however many people speak. */
 export const Phone: Story = {
-  ...conversation(KITCHEN),
-  globals: { viewport: { value: 'mobile2', isRotated: false } },
+  ...conversation([
+    ...KITCHEN,
+    [null, 'Ewan', 'I heard the boat.'],
+    [null, 'Old Keeper', 'You heard the wind.'],
+    [null, 'Inspector Hale', 'Which of you was up there last?'],
+  ]),
+  globals: { viewport: { value: 'mobile1', isRotated: false } },
+  play: async ({ canvas }) => {
+    const speakers = await canvas.findAllByTestId('conversation-speaker-chip');
+    await expect(speakers).toHaveLength(6);
+    const bar = canvas.getByTestId('conversation-bar');
+    await expect(bar.offsetHeight).toBeLessThan(2 * speakers[0].offsetHeight);
+  },
 };
