@@ -1339,7 +1339,8 @@ export class ProfileManagerDialogComponent {
    * After successful auth, fetches server projects and shows migration table
    */
   async authenticate(): Promise<void> {
-    const usernameValue = this.username();
+    // A phone's keyboard adds a space to a name picked from its suggestions
+    const usernameValue = this.username().trim();
     const passwordValue = this.password();
 
     // Validation

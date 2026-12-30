@@ -225,6 +225,24 @@ describe('LoginDialogComponent', () => {
       expect(router.navigate).toHaveBeenCalledWith(['/']);
     });
 
+    it('signs in without the space that a keyboard adds to a name', async () => {
+      component.model.set({ username: 'testuser ', password: ' pass word ' });
+      component.providersLoaded.set(true);
+      userService.login.mockResolvedValue(undefined);
+
+      await component.onLogin();
+
+      expect(userService.login).toHaveBeenCalledExactlyOnceWith(
+        'testuser',
+        ' pass word '
+      );
+      expect(snackBar.open).toHaveBeenCalledExactlyOnceWith(
+        'Welcome back, testuser!',
+        'Close',
+        { duration: 3000 }
+      );
+    });
+
     it('should redirect to OAuth return URL if present', async () => {
       // Set up OAuth return URL in sessionStorage (set by authGuard)
       const returnUrl =
