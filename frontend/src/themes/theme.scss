@@ -785,6 +785,20 @@ body.dark-theme .mat-mdc-snack-bar-container .mat-mdc-button {
   max-height: min(256px, calc(var(--visual-viewport-height) * 0.4));
 }
 
+// The choosers of a canvas. A menu without room beside its button is pushed onto
+// the screen and keeps its upper edge from then on, so the picker for a colour
+// of one's own unfolded below a phone's screen. From the lower edge it grows
+// upwards. A menu that has room beside its button stays there.
+.cdk-overlay-pane:has(> .canvas-picker-menu) {
+  top: auto !important;
+  bottom: calc(8px + var(--keyboard-height, 0px)) !important;
+  transform: none !important;
+}
+
+.cdk-overlay-container .canvas-picker-menu {
+  max-height: calc(var(--visual-viewport-height) - 16px);
+}
+
 // Multiline tooltip support for relationship panel
 .multiline-tooltip {
   white-space: pre-line !important;
