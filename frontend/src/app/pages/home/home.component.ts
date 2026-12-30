@@ -276,7 +276,7 @@ export class HomeComponent implements OnInit, OnDestroy {
 
   // Computed state - unified project list combining owned and shared projects
   protected allProjects = computed(() => {
-    const term = this.searchTerm().toLowerCase();
+    const term = this.searchTerm().trim().toLowerCase();
     const ownProjects = this.projectService.projects();
     const sharedProjects = this.collaboratedProjects();
 

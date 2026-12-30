@@ -1186,18 +1186,22 @@ describe('HomeComponent', () => {
         expect(all.find(p => !p.isShared)).toBeTruthy();
       });
 
-      it('should filter projects by search term', () => {
-        mockProjectsSignal.set(mockProjects);
-        component.collaboratedProjects.set(mockCollaboratedProjects);
+      // A phone's keyboard adds a space to a word picked from its suggestions
+      it.each(['Another', 'another '])(
+        'should find a project by "%s"',
+        term => {
+          mockProjectsSignal.set(mockProjects);
+          component.collaboratedProjects.set(mockCollaboratedProjects);
 
-        // Search for "Another" (matches one own project).
-        // Setting the model value directly bypasses the debounce timer.
-        component.searchForm.search().value.set('Another');
+          // Matches one own project. Setting the model value directly bypasses
+          // the debounce timer.
+          component.searchForm.search().value.set(term);
 
-        const filtered = component['allProjects']();
-        expect(filtered).toHaveLength(1);
-        expect(filtered[0].project.title).toBe('Another Project');
-      });
+          const filtered = component['allProjects']();
+          expect(filtered).toHaveLength(1);
+          expect(filtered[0].project.title).toBe('Another Project');
+        }
+      );
     });
   });
 
