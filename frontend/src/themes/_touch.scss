@@ -1,0 +1,8 @@
+/// Styles for whatever has a touch screen, a laptop with a mouse too. What
+/// shows only while the mouse is over its row always has to show there: a
+/// finger can't see it before it presses it.
+@mixin screen {
+  @media (hover: none), (any-pointer: coarse) {
+    @content;
+  }
+}

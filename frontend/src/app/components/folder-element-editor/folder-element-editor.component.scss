@@ -1,3 +1,5 @@
+@use '../../../themes/touch';
+
 .folder-editor-container {
   display: flex;
   flex-direction: column;
@@ -140,6 +142,10 @@
     right: 8px;
     opacity: 0;
     transition: opacity 0.2s;
+
+    @include touch.screen {
+      opacity: 1;
+    }
   }
 }
 

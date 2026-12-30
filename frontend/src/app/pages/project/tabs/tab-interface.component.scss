@@ -1,3 +1,5 @@
+@use '../../../../themes/touch';
+
 // Main tab bar container - horizontal layout with scrollable tabs and fixed end actions
 .tab-bar-container {
   display: flex;
@@ -247,6 +249,10 @@
   // Show on tab hover or when tab is selected
   .tab-button:hover &,
   .tab-button[aria-selected='true'] & {
+    opacity: 0.6;
+  }
+
+  @include touch.screen {
     opacity: 0.6;
   }
 

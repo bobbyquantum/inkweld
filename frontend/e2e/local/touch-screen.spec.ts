@@ -2,8 +2,9 @@
  * Writing with a Finger - Local Mode
  *
  * What a touch screen needs and a mouse doesn't: windows at the words that
- * stay above the keyboard, and fields with letters large enough that an iPhone
- * doesn't magnify the page for them.
+ * stay above the keyboard, fields with letters large enough that an iPhone
+ * doesn't magnify the page for them, and buttons that can be seen before they
+ * are pressed.
  *
  * There is no real keyboard here. Android makes the page lower for its own,
  * and an iPhone lays it over the page and only makes the visual viewport
@@ -122,6 +123,29 @@ test.describe('On a phone', () => {
       expect(
         await letters(page.getByTestId('element-ref-search-input'))
       ).toBeGreaterThanOrEqual(LEAST_LETTERS);
+    });
+  });
+});
+
+test.describe('On a tablet', () => {
+  test.use({
+    viewport: { width: 820, height: 620 },
+    hasTouch: true,
+    isMobile: true,
+  });
+
+  test('buttons show before they are pressed', async ({ localPage: page }) => {
+    await openDemoProject(page, 'tablet-buttons');
+    await page.getByTestId('element-Geography').click({ button: 'right' });
+    await page.getByTestId('context-menu-open-folder').click();
+    await test.step('the X of a tab can be seen before it is pressed', async () => {
+      await page.getByTestId('element-README').click();
+      const other = page.getByTestId('tab-Geography');
+      await expect(other).toHaveAttribute('aria-selected', 'false');
+      await expect(other.locator('.close-tab-button')).toHaveCSS(
+        'opacity',
+        '0.6'
+      );
     });
   });
 });

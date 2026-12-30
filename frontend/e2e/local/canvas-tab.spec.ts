@@ -1526,6 +1526,13 @@ test.describe('Canvas Tab', () => {
         await expect(objects).toHaveCount(1);
       });
 
+      await test.step('the row says that its end deletes the shape', async () => {
+        await expect(objects.getByTestId('object-delete-button')).toHaveCSS(
+          'opacity',
+          '1'
+        );
+      });
+
       await test.step('a region keeps the corners it has', async () => {
         await page.getByTestId('polygon-tool').click();
         for (const corner of [at(500, 100), at(700, 150), at(650, 300)]) {

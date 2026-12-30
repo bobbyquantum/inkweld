@@ -1,3 +1,5 @@
+@use '../../../themes/touch';
+
 :host {
   position: fixed;
   left: 50%;
@@ -21,6 +23,11 @@ $focus-ring: #e0e0e0;
 // Faded while typing; hovering or focusing it brings it straight back.
 :host(.zen-status-overlay--faded) {
   opacity: 0;
+
+  // A tap here means the text below. It brings the line back too.
+  @include touch.screen {
+    pointer-events: none;
+  }
 }
 
 :host(.zen-status-overlay--faded:hover),

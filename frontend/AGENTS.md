@@ -305,6 +305,9 @@ Read `e2e/BEST_PRACTICES.md` before writing one.
   - A field with letters under 16 px writes
     `font-size: max(14px, var(--least-field-letters))`. Safari on an iPhone
     enlarges the page for smaller ones and leaves it like that.
+  - What shows only while the mouse is over its row also gets
+    `@include touch.screen { opacity: 1; }` (`themes/_touch.scss`): a tap
+    presses a transparent button too.
 
 ## Internationalization (Transloco)
 
