@@ -381,8 +381,9 @@ test.describe('Auto-Snapshots', () => {
 
     await openProject(page);
     await openHeight();
-    await height.fill('Tall');
-    await waitForWorldbuildingPersisted(page, 'Tall');
+    // "Tall" alone is also a word of the template, which is stored with it
+    await height.fill('Five feet tall');
+    await waitForWorldbuildingPersisted(page, 'Five feet tall');
     await openSnapshotsDialog(page);
     const snapshotItem = page.locator('[data-testid^="snapshot-"]').first();
     await expect(snapshotItem.getByTestId('snapshot-name')).toContainText(

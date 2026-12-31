@@ -6,6 +6,8 @@ import {
   TestBed,
 } from '@angular/core/testing';
 import { MatDialog } from '@angular/material/dialog';
+import { type MatExpansionPanel } from '@angular/material/expansion';
+import { By } from '@angular/platform-browser';
 import { BehaviorSubject, EMPTY } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type DeepMockProxy, mockDeep } from 'vitest-mock-extended';
@@ -1257,24 +1259,6 @@ describe('WorldbuildingEditorComponent', () => {
           })
         );
       });
-
-      it('should bring a prose or canvas panel to the top once it has opened', () => {
-        const panel = document.createElement('div');
-        panel.scrollIntoView = vi.fn();
-        const finish = (propertyName: string) =>
-          component['onContentPanelTransition']({
-            propertyName,
-            currentTarget: panel,
-          } as unknown as TransitionEvent);
-
-        finish('grid-template-rows');
-        expect(panel.scrollIntoView).not.toHaveBeenCalled();
-        panel.classList.add('mat-expanded');
-        finish('opacity');
-        expect(panel.scrollIntoView).not.toHaveBeenCalled();
-        finish('grid-template-rows');
-        expect(panel.scrollIntoView).toHaveBeenCalledOnce();
-      });
     });
 
     describe('getTabIcon', () => {
@@ -2271,6 +2255,29 @@ describe('WorldbuildingEditorComponent', () => {
       expect(find('content-tab-map')).not.toBeNull();
       await toggle('map');
       expect(component['openContentTabs']()).toEqual([]);
+    });
+
+    it('come to the top of a phone once their panel is drawn open', async () => {
+      component.useSidenav.set(false);
+      await settle();
+      const [story, map] = ['story', 'map'].map(key => {
+        const panel = find(`accordion-${key}`)!;
+        panel.scrollIntoView = vi.fn();
+        return panel;
+      });
+
+      const { componentInstance } = fixture.debugElement.query(
+        By.css('[data-testid="accordion-map"]')
+      );
+      (componentInstance as MatExpansionPanel).afterExpand.emit();
+      expect(map.scrollIntoView).not.toHaveBeenCalled();
+
+      await settle();
+      expect(map.scrollIntoView).toHaveBeenCalledExactlyOnceWith({
+        block: 'start',
+        behavior: 'smooth',
+      });
+      expect(story.scrollIntoView).not.toHaveBeenCalled();
     });
 
     describe('in the template editor', () => {

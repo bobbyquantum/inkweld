@@ -611,11 +611,12 @@
             @for (tab of getTabs(); track tab.key) {
               @if (showsContent(tab)) {
                 <mat-expansion-panel
+                  #contentPanel
                   [attr.data-testid]="'accordion-' + tab.key"
                   [expanded]="expandedContentTab() === tab.key"
                   class="content-tab-panel"
                   (opened)="expandedContentTab.set(tab.key)"
-                  (transitionend)="onContentPanelTransition($event)"
+                  (afterExpand)="showContentPanel(tab.key)"
                   (closed)="onContentPanelClosed(tab.key)">
                   <mat-expansion-panel-header>
                     <mat-panel-title>
