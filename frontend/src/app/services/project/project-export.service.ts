@@ -31,7 +31,10 @@ import {
 import { LoggerService } from '../core/logger.service';
 import { SetupService } from '../core/setup.service';
 import { LocalProjectElementsService } from '../local/local-project-elements.service';
-import { LocalSnapshotService } from '../local/local-snapshot.service';
+import {
+  LocalSnapshotService,
+  snapshotElementId,
+} from '../local/local-snapshot.service';
 import { LocalStorageService } from '../local/local-storage.service';
 import { MediaSyncService } from '../local/media-sync.service';
 import { DocumentRefreshService } from '../sync/document-refresh.service';
@@ -228,7 +231,7 @@ export class ProjectExportService {
         'Packaging snapshots...'
       );
       const { snapshots, isComplete: hasAllSnapshots } =
-        await this.getSnapshots(project, projectKey, fetched.isReached);
+        await this.getSnapshots(project, exportedIds, fetched.isReached);
 
       // Phase 4: Get media files
       this.updateProgress(
@@ -777,11 +780,17 @@ export class ProjectExportService {
    */
   private async getSnapshots(
     { username, slug }: Project,
-    projectKey: string,
+    exportedIds: ReadonlySet<string>,
     isServerReached: boolean
   ): Promise<{ snapshots: ArchiveSnapshot[]; isComplete: boolean }> {
-    const storedSnapshots =
-      await this.localSnapshots.getSnapshotsForExport(projectKey);
+    // A snapshot holds the whole text, also of a chapter that is in the Trash
+    // or was deleted for good. Whoever is given the file could read it.
+    const isExported = ({ documentId }: { documentId: string }) =>
+      exportedIds.has(documentId) ||
+      exportedIds.has(snapshotElementId(documentId));
+    const storedSnapshots = (
+      await this.localSnapshots.getSnapshotsForExport(`${username}/${slug}`)
+    ).filter(isExported);
 
     const archiveSnapshots: ArchiveSnapshot[] = storedSnapshots.map(s => ({
       documentId: s.documentId,
@@ -812,7 +821,7 @@ export class ProjectExportService {
       );
       // Sequential: one server request at a time; the first failure stops the
       // remaining requests (handled below).
-      await forEachSequential(serverList, async summary => {
+      await forEachSequential(serverList.filter(isExported), async summary => {
         if (knownServerIds.has(summary.id)) return;
         const full = await firstValueFrom(
           this.snapshotsApi.getProjectSnapshot(username, slug, summary.id)
