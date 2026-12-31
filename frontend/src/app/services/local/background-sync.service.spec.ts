@@ -347,9 +347,54 @@ describe('BackgroundSyncService', () => {
       expect(mockProjectService.updateProject).toHaveBeenCalledWith(
         'bob',
         'existing-project',
-        { isPublic: false }
+        { isPublic: false },
+        { queueIfOffline: false }
       );
     });
+
+    it('sends what was queued before the app was started', async () => {
+      await projectSyncService.markPendingMetadata('bob/novel', {
+        title: 'New title',
+      });
+      await projectSyncService.markPendingUpload('bob/essay', 'cover-1');
+      mockProjectService.getProjectByUsernameAndSlug.mockResolvedValue({
+        id: 'novel-id',
+      });
+      // As after a start: nothing of it is in memory yet
+      const started = TestBed.runInInjectionContext(
+        () => new ProjectSyncService()
+      );
+      service['projectSync' as never] = started as never;
+
+      await expect(service.syncPendingItems()).resolves.toBe(true);
+
+      expect(mockProjectService.updateProject).toHaveBeenCalledExactlyOnceWith(
+        'bob',
+        'novel',
+        { title: 'New title' },
+        { queueIfOffline: false }
+      );
+      expect(
+        mockProjectService.syncPendingCoverUpload
+      ).toHaveBeenCalledExactlyOnceWith('bob/essay');
+    });
+
+    it('keeps a title in the queue that the server did not take', async () => {
+      await projectSyncService.markPendingMetadata('bob/novel', {
+        title: 'New title',
+      });
+      mockProjectService.getProjectByUsernameAndSlug.mockResolvedValue({
+        id: 'novel-id',
+      });
+      mockProjectService.updateProject.mockRejectedValue(new Error('offline'));
+
+      await expect(service.syncPendingItems()).resolves.toBe(false);
+
+      await expect(
+        projectSyncService.getProjectsWithPendingChanges()
+      ).resolves.toEqual(['bob/novel']);
+    });
+
     it('should sync pending metadata updates', async () => {
       // Set up pending metadata
       const projectKey = 'bob/existing-project';
@@ -378,7 +423,8 @@ describe('BackgroundSyncService', () => {
         'existing-project',
         expect.objectContaining({
           title: 'Updated Title',
-        })
+        }),
+        { queueIfOffline: false }
       );
     });
 
@@ -819,7 +865,7 @@ describe('BackgroundSyncService', () => {
         [expect.objectContaining({ slug: 'wanted' })],
       ]);
       expect(mockProjectService.updateProject.mock.calls).toEqual([
-        ['alice', 'wanted', { isPublic: true }],
+        ['alice', 'wanted', { isPublic: true }, { queueIfOffline: false }],
       ]);
       expect(mockProjectService.syncPendingCoverUpload.mock.calls).toEqual([
         ['alice/wanted'],

@@ -18,6 +18,7 @@ import { ProjectActivationService } from './project-activation.service';
 import {
   type PendingProjectCreation,
   ProjectSyncService,
+  type ProjectSyncState,
 } from './project-sync.service';
 
 type IsWanted = (projectKey: string) => boolean;
@@ -514,19 +515,15 @@ export class BackgroundSyncService implements OnDestroy {
    */
   private async syncPendingMetadata(isWanted: IsWanted): Promise<boolean> {
     try {
-      const projectsWithChanges = (
-        await this.projectSync.getProjectsWithPendingChanges()
-      ).filter(isWanted);
+      const states = await this.loadStatesWithPendingChanges(isWanted);
 
       // Filter to only those with pending metadata (not just uploads)
-      const projectsWithMetadata = projectsWithChanges.filter(key => {
-        const state = this.projectSync.getSyncState(key)();
-        return (
-          state.pendingMetadata?.title !== undefined ||
-          state.pendingMetadata?.description !== undefined ||
-          state.pendingMetadata?.isPublic !== undefined
-        );
-      });
+      const projectsWithMetadata = states.filter(
+        ({ pendingMetadata }) =>
+          pendingMetadata?.title !== undefined ||
+          pendingMetadata?.description !== undefined ||
+          pendingMetadata?.isPublic !== undefined
+      );
 
       if (projectsWithMetadata.length === 0) {
         return true;
@@ -540,9 +537,9 @@ export class BackgroundSyncService implements OnDestroy {
       let allSuccess = true;
 
       // Sequential: metadata updates are sent to the server one at a time.
-      await forEachSequential(projectsWithMetadata, async projectKey => {
-        const state = this.projectSync.getSyncState(projectKey)();
-        if (!state.pendingMetadata) return;
+      await forEachSequential(projectsWithMetadata, async state => {
+        const { projectKey, pendingMetadata } = state;
+        if (!pendingMetadata) return;
 
         try {
           const parts = projectKey.split('/');
@@ -558,11 +555,13 @@ export class BackgroundSyncService implements OnDestroy {
             );
 
           if (existingProject) {
-            // Update with pending metadata
+            // Update with pending metadata, which stays in the queue unless the
+            // server has it
             await this.projectService.updateProject(
               username,
               slug,
-              state.pendingMetadata
+              pendingMetadata,
+              { queueIfOffline: false }
             );
           }
 
@@ -601,13 +600,9 @@ export class BackgroundSyncService implements OnDestroy {
    */
   private async syncPendingCoverUploads(isWanted: IsWanted): Promise<boolean> {
     try {
-      const projectsWithChanges = (
-        await this.projectSync.getProjectsWithPendingChanges()
-      ).filter(isWanted);
-      const withCovers = projectsWithChanges.filter(key =>
-        this.projectSync
-          .getSyncState(key)()
-          .pendingUploads.some(id => id.startsWith('cover'))
+      const states = await this.loadStatesWithPendingChanges(isWanted);
+      const withCovers = states.filter(({ pendingUploads }) =>
+        pendingUploads.some(id => id.startsWith('cover'))
       );
       if (withCovers.length === 0) return true;
 
@@ -618,7 +613,7 @@ export class BackgroundSyncService implements OnDestroy {
 
       let allSuccess = true;
       // Sequential: covers are uploaded to the server one at a time.
-      await forEachSequential(withCovers, async projectKey => {
+      await forEachSequential(withCovers, async ({ projectKey }) => {
         try {
           const filename =
             await this.projectService.syncPendingCoverUpload(projectKey);
@@ -646,6 +641,16 @@ export class BackgroundSyncService implements OnDestroy {
       );
       return false;
     }
+  }
+
+  private async loadStatesWithPendingChanges(
+    isWanted: IsWanted
+  ): Promise<ProjectSyncState[]> {
+    const projectKeys = await this.projectSync.getProjectsWithPendingChanges();
+    return mapSequential(projectKeys.filter(isWanted), async projectKey => {
+      const state = await this.projectSync.getLoadedSyncState(projectKey);
+      return state();
+    });
   }
 
   /**
