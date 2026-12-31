@@ -130,6 +130,9 @@ async function signJwt(payload: Record<string, unknown>): Promise<string> {
   return `${header}.${body}.${btoa(String.fromCodePoint(...new Uint8Array(signature)))}`;
 }
 
+/** What the project's owner signs in with. */
+export const ownerToken = () => signJwt({ ...OWNER, exp: Math.floor(Date.now() / 1000) + 3600 });
+
 /** A request of the project's owner to its object. */
 export async function ownerRequest(
   path: string,
@@ -137,10 +140,12 @@ export async function ownerRequest(
   query: Record<string, string> = {},
   init: RequestInit = {}
 ): Promise<Request> {
-  const token = await signJwt({ ...OWNER, exp: Math.floor(Date.now() / 1000) + 3600 });
   const url = new URL(`https://yjs-do${path}`);
   url.search = new URLSearchParams({ documentId, ...query }).toString();
-  return new Request(url, { ...init, headers: { Authorization: `Bearer ${token}` } });
+  return new Request(url, {
+    ...init,
+    headers: { Authorization: `Bearer ${await ownerToken()}` },
+  });
 }
 
 /** A Yjs update as an app sends it, and as it is stored. */
@@ -159,4 +164,15 @@ export function framesOf(doc: Y.Doc, change: () => void): Uint8Array<ArrayBuffer
   change();
   doc.off('update', collect);
   return frames;
+}
+
+/** Send what `change` does to this device's copy, and let the object store it. */
+export async function sendChange(
+  object: ProjectObject,
+  ws: HibernatedSocket,
+  copy: Y.Doc,
+  change: () => void
+): Promise<void> {
+  for (const frame of framesOf(copy, change)) await object.webSocketMessage(ws, frame.buffer);
+  await Bun.sleep(1);
 }

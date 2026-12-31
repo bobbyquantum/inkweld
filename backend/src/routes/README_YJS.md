@@ -70,6 +70,12 @@ keeps one LevelDB instance per project. The words that a socket's updates bring
 are counted by the document's `WordLedger` (`utils/word-ledger.ts`), and the
 route records them for the stats and activity features.
 
+Elements that somebody adds, renames or deletes go into the activity feed
+through `watchElements` (`utils/element-activity.ts`), on both runtimes. It reads
+the tree again after every change of it, whoever made it: a change that comes
+over no socket is an MCP tool's or a repair's, and must not be taken for the work
+of the next person. The tools record what they do themselves.
+
 Every socket handler in `yjs.routes.ts` catches its own errors, so a problem
 with one socket's input only affects that socket. A binary frame whose message
 type cannot be read (`peekFrameTag` returns null) is dropped. `bun-runner.ts`

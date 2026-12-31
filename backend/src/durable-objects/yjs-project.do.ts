@@ -57,11 +57,7 @@ import { makeD1Database, type D1DatabaseInstance } from '../db/d1';
 import { writingSessionService } from '../services/writing-session.service';
 import { activityService } from '../services/activity.service';
 import { acceptInDocument } from '../services/auto-review.service';
-import {
-  elementActivityBetween,
-  readElementsSnapshot,
-  type ElementsSnapshot,
-} from '../utils/element-activity';
+import { watchElements } from '../utils/element-activity';
 import { projectService } from '../services/project.service';
 import { clearCommentMarkText } from '../mcp/tools/comment-marks';
 import {
@@ -198,6 +194,7 @@ declare const WebSocketPair: any;
 
 interface ConnectionInfo {
   documentId: string; // Which document this connection is for
+  projectDbId?: string; // The project's id in the database (only set after auth)
   userId?: string;
   username?: string;
   authenticated: boolean; // Whether this connection has been authenticated
@@ -418,8 +415,6 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
    * (thousands of row reads) and re-runs auth DB queries.
    */
   private readonly wsRateBudgets = new Map<string, WsRateBudget>();
-  /** Per-doc element snapshots used for CRUD activity event diffing. */
-  private readonly elementSnapshots: Map<string, ElementsSnapshot> = new Map();
 
   /**
    * Per-DO presence registry. Each Durable Object instance is a project,
@@ -891,7 +886,6 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
     this.ledgers.clear();
     this.docStorage.forgetFailedWrites();
     this.documents.clear();
-    this.elementSnapshots.clear();
     for (const timer of this.dedupeTimers.values()) clearTimeout(timer);
     this.dedupeTimers.clear();
   }
@@ -1808,89 +1802,18 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
     } as any);
   }
 
-  /** Read the elements and the Trash; empty when the document can't be read. */
-  private buildElementSnapshot(sharedDoc: WSSharedDoc): ElementsSnapshot {
-    try {
-      return readElementsSnapshot(sharedDoc);
-    } catch (err) {
-      projDOLog.debug(`buildElementSnapshot failed: ${String(err)}`);
-      return { elements: new Map(), trashRoots: new Map() };
-    }
-  }
-
   /**
-   * Attach a Yjs update observer to the elements doc for the first caller;
-   * subsequent calls are no-ops (idempotent). On each update, diffs the
-   * element array vs the stored snapshot and emits element_created /
-   * element_renamed / element_deleted activity events attributed to the
-   * WebSocket origin user.
-   *
-   * @param sharedDoc - the WSSharedDoc (extends Y.Doc) for the elements doc
-   * @param documentId - used as the snapshot map key
-   * @param projectDbId - DB project id for activity records
-   * @param db - D1 database instance
+   * Put what people do to the project's tree into the activity feed. A change
+   * that comes over no socket was made by a tool or a repair: the tools record
+   * what they do themselves.
    */
-  private watchElementsDocDO(
-    sharedDoc: WSSharedDoc,
-    documentId: string,
-    projectDbId: string,
-    db: ReturnType<typeof this.getDb>
-  ): void {
-    if (!db) return;
-    // Idempotent: only attach once per doc lifetime in this DO instance.
-    if (this.elementSnapshots.has(documentId)) return;
-
-    this.elementSnapshots.set(documentId, this.buildElementSnapshot(sharedDoc));
-
-    const dbInstance = db;
-    sharedDoc.on('update', (_update: Uint8Array, origin: unknown) => {
-      // Skip server-originated updates (persistence replay, HTTP mutations).
-      // origin is the raw WebSocket for client-sent frames.
-      const ws = origin as WebSocket | null;
-      if (!ws) return;
-      const connInfo = this.connections.get(ws);
-      const userId = connInfo?.userId;
-      if (!userId) return;
-
-      const next = this.buildElementSnapshot(sharedDoc);
-      const prev = this.elementSnapshots.get(documentId) ?? next;
-      this.elementSnapshots.set(documentId, next);
-
-      // Fire-and-forget activity event emission. `emitElementDiffEventsDO`
-      // guards the DB write path internally, but a rejection outside that try
-      // (or a non-thrown rejection from the awaited activityService calls)
-      // must not surface as an unhandled rejection — in workerd that crashes
-      // the whole DO isolate (empty `[WebServer] ERROR`, no JS stack), the
-      // recurring intermittent Wrangler e2e failure. Log and swallow.
-      void this.emitElementDiffEventsDO(prev, next, projectDbId, userId, dbInstance).catch(
-        (err) => {
-          projDOLog.error(`emitElementDiffEventsDO failed for ${documentId}`, err);
-        }
-      );
+  private recordElementActivity(tree: WSSharedDoc): void {
+    watchElements(tree, (origin, activity) => {
+      const { userId, projectDbId: projectId } = this.connections.get(origin as WebSocket) ?? {};
+      if (!userId || !projectId) return;
+      const db = this.getDb();
+      if (db) void activityService.recordAll(db, { projectId, userId }, activity());
     });
-  }
-
-  /**
-   * Diff two element snapshots and fire activity events for any changes.
-   * Best-effort — failures are logged and swallowed.
-   */
-  private async emitElementDiffEventsDO(
-    prev: ElementsSnapshot,
-    next: ElementsSnapshot,
-    projectId: string,
-    userId: string,
-    db: ReturnType<typeof this.getDb>
-  ): Promise<void> {
-    if (!db) return;
-    try {
-      // Sequential: activity rows are written in a stable order, and the first
-      // failure stops the remaining writes (best-effort, logged below).
-      await forEachSequential(elementActivityBetween(prev, next), async (event) => {
-        await activityService.record(db, { projectId, userId, ...event });
-      });
-    } catch (err) {
-      projDOLog.error('emitElementDiffEventsDO failed', err, { projectId, userId });
-    }
   }
 
   /**
@@ -1955,9 +1878,12 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
     this.compactors.set(documentId, compactor);
     compactor.loaded(loadResult);
 
+    // Here and not when somebody signs in: after a sleep the sockets are still
+    // open, and nobody signs in again.
     if (parseTrackableElementId(documentId)) {
       this.ledgers.set(documentId, new WordLedger(sharedDoc));
     }
+    if (isElementsDoc(documentId)) this.recordElementActivity(sharedDoc);
 
     // Updates are written in batches: see yjs-do-write-batch.ts. The write
     // runs detached from any request, so it MUST NOT reject: `persist()` only
@@ -2365,6 +2291,7 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
   ): ConnectionInfo {
     return {
       documentId: attachment.documentId,
+      projectDbId: attachment.projectDbId,
       userId: attachment.userId,
       username: attachment.username,
       authenticated: attachment.authenticated,
@@ -2714,7 +2641,8 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
     const treeId = `${this.projectKeyForDocumentId(documentId)}:elements`;
     if (!this.documents.has(treeId) && (await this.isRenameLocked())) return null;
     const tree = await this.getOrCreateDocument(treeId);
-    return this.buildElementSnapshot(tree).elements.get(elementId)?.name ?? null;
+    const elements = readElementRows(tree.getArray<OrderedRow & { name?: string }>('elements'));
+    return elements.find(({ id }) => id === elementId)?.name ?? null;
   }
 
   /**
@@ -2914,6 +2842,7 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
       connInfo.authenticated = true;
       connInfo.loadingDocument = true;
       const identity = socketIdentity(sessionData);
+      connInfo.projectDbId = projectDbId;
       connInfo.userId = identity.userId;
       connInfo.username = identity.username;
       connInfo.canWrite = canWrite;
@@ -2973,12 +2902,6 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
       }
 
       this.registerWebSocketForDocument(ws, sharedDoc, connInfo.documentId);
-
-      // If this is the elements doc, attach the snapshot-diff observer so
-      // element creates/renames/deletes are recorded as activity events.
-      if (db && projectDbId && isElementsDoc(connInfo.documentId)) {
-        this.watchElementsDocDO(sharedDoc, connInfo.documentId, projectDbId, db);
-      }
 
       // Process binary messages that arrived during auth and the document
       // load (including any sent after the client saw `authenticated`).

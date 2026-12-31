@@ -68,6 +68,10 @@ compacted snapshots. Overview: `docs/site/docs/developer/architecture.md` →
   written (`WritingStretch`) stand there until they are recorded. Count them
   when the updates are applied (`WordLedger`), not when the socket closes: the
   document is seldom in memory then, and a co-author may have changed it.
+- **What follows a document is attached in `loadDocument`**, never when somebody
+  signs in: after a sleep the sockets are still open and nobody signs in again.
+  The activity feed fell silent that way after half a minute without a change
+  (`test/yjs-do-element-activity.test.ts`).
 - **Revision tokens** (`GET /api/revisions`, used by the sync manifest) are the
   newest `update:*` row key, or, once compaction has removed them all, the
   unique `doc:<id>:revision` marker `compact()` writes with each snapshot

@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll, spyOn } from 'bun:test';
+import { activityService } from '../src/services/activity.service';
 import { yjsService } from '../src/services/yjs.service';
 import { getDatabase } from '../src/db/index';
 import {
@@ -444,6 +445,50 @@ describe('Collaboration', () => {
 
       // Project is private, so non-owner non-collaborator should get 403 or 404
       expect(response.status).toBeOneOf([403, 404]);
+    });
+  });
+
+  describe('the activity feed', () => {
+    it('has each change of the collaborators before the server answers', async () => {
+      const feed: string[] = [];
+      const recordSpy = spyOn(activityService, 'record').mockImplementation(
+        async (_db, { eventType }) => {
+          // On Workers, what is still under way when the answer is out is cut off.
+          await Bun.sleep(5);
+          feed.push(eventType);
+        }
+      );
+      const collaborators = `/api/v1/collaboration/${ownerUsername}/${testProject.slug}/collaborators`;
+      const collaborator = `${collaborators}/${collaboratorUserId}`;
+      const accept = `/api/v1/collaboration/invitations/${testProject.id}/accept`;
+      const steps: [TestClient, string, string, object?][] = [
+        [ownerClient, 'POST', collaborators, { username: collaboratorUsername, role: 'viewer' }],
+        [collaboratorClient, 'POST', accept],
+        [ownerClient, 'PATCH', collaborator, { role: 'editor' }],
+        [ownerClient, 'DELETE', collaborator],
+      ];
+      try {
+        const known: number[] = [];
+        for (const [client, method, path, body] of steps) {
+          const { response } = await client.request(path, {
+            method,
+            headers: { 'Content-Type': 'application/json' },
+            body: body && JSON.stringify(body),
+          });
+          expect(response.status).toBeOneOf([200, 201]);
+          known.push(feed.length);
+        }
+
+        expect(known).toEqual([1, 2, 3, 4]);
+        expect(feed).toEqual([
+          'collaborator_invited',
+          'collaborator_joined',
+          'collaborator_role_changed',
+          'collaborator_removed',
+        ]);
+      } finally {
+        recordSpy.mockRestore();
+      }
     });
   });
 

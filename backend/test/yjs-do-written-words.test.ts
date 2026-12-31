@@ -14,10 +14,11 @@ import { writingSessionService, type WrittenWords } from '../src/services/writin
 import { RENAME_ROUTES } from '../src/utils/project-durable-object';
 import { StorageDouble } from './do-storage-double';
 import {
-  framesOf,
   HibernatedSocket,
   ownerRequest,
+  ownerToken,
   type ProjectObject,
+  sendChange,
   yjsDoHarness,
 } from './yjs-do-harness';
 
@@ -56,9 +57,10 @@ describe('words written over the sockets of a project', () => {
     storage = new StorageDouble();
     const tree = new HibernatedSocket(TREE);
     const doc = new Y.Doc();
-    const chapter = { id: 'chapter-1', name: 'The Storm', type: 'ITEM', level: 0 };
-    await send(harness.wake(storage, [tree]), tree, doc, () =>
-      doc.getArray('elements').push([chapter])
+    const folder = { id: 'act-1', name: 'Act One', type: 'FOLDER', level: 0 };
+    const chapter = { id: 'chapter-1', name: 'The Storm', type: 'ITEM', level: 1 };
+    await sendChange(harness.wake(storage, [tree]), tree, doc, () =>
+      doc.getArray('elements').push([folder, chapter])
     );
   });
 
@@ -69,17 +71,6 @@ describe('words written over the sockets of a project', () => {
     harness.restore();
   });
 
-  /** Send what `change` does to this device's copy, and let the object store it. */
-  async function send(
-    object: ProjectObject,
-    ws: HibernatedSocket,
-    copy: Y.Doc,
-    change: () => void
-  ): Promise<void> {
-    for (const frame of framesOf(copy, change)) await object.webSocketMessage(ws, frame.buffer);
-    await Bun.sleep(1);
-  }
-
   /** Write a paragraph on this device, and send it. */
   async function write(
     object: ProjectObject,
@@ -87,7 +78,7 @@ describe('words written over the sockets of a project', () => {
     copy: Y.Doc,
     words: string
   ): Promise<void> {
-    await send(object, ws, copy, () => {
+    await sendChange(object, ws, copy, () => {
       const paragraph = new Y.XmlElement('paragraph');
       paragraph.push([new Y.XmlText(words)]);
       copy.getXmlFragment('prosemirror').push([paragraph]);
@@ -193,9 +184,7 @@ describe('words written over the sockets of a project', () => {
   it('count when they came while the chapter was still being opened', async () => {
     const alice = new HibernatedSocket(CHAPTER, { authenticated: false });
     const object = harness.wake(storage, [alice]);
-    const { headers } = await ownerRequest('/', CHAPTER);
-    const token = headers.get('Authorization')?.replace('Bearer ', '') ?? '';
-    const signedIn = object.webSocketMessage(alice, token);
+    const signedIn = object.webSocketMessage(alice, await ownerToken());
     await write(object, alice, new Y.Doc(), 'The lamp was out.');
     await signedIn;
     expect(alice.sent[0]).toBe('authenticated');

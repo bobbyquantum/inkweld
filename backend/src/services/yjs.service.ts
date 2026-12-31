@@ -19,11 +19,7 @@ import { MAX_YJS_JSON_DEPTH, isYjsMessageWithinLimits } from '../utils/yjs-messa
 import { parseTrackableElementId } from '../utils/yjs-document-utils';
 import { WordLedger } from '../utils/word-ledger';
 import { onSessionsRevoked } from '../utils/session-validity';
-import {
-  elementActivityBetween,
-  readElementsSnapshot,
-  type ElementsSnapshot,
-} from '../utils/element-activity';
+import { watchElements } from '../utils/element-activity';
 
 const yjsLog = logger.child('Yjs');
 
@@ -193,11 +189,8 @@ export interface WSSharedDoc {
    * element-CRUD activity events to the correct user.
    */
   wsUserIds: Map<YjsSocket, string>;
-  /**
-   * Last-known snapshot of the elements array (only populated for `elements/`
-   * documents). Keyed by element id; used to diff creates/renames/deletes.
-   */
-  elementSnapshot?: ElementsSnapshot;
+  /** Whether what people do to the project's tree goes into the activity feed. */
+  isWatched?: boolean;
   /** Credits words to the sockets that bring them. Only for texts that people write. */
   words?: WordLedger;
 }
@@ -1107,64 +1100,19 @@ export class YjsService {
   }
 
   /**
-   * Attach element-change diffing to an `elements/` shared doc so that
-   * creates, renames, and deletes emit `activity_events` rows. Idempotent —
-   * calling it again for the same `documentId` is a no-op if an observer is
-   * already registered (the snapshot will already exist).
-   *
-   * Must be called after the doc is loaded (i.e. after the first
-   * `handleConnection` call for this documentId).
+   * Put what people do to a project's tree (its `elements/` document, which has
+   * to be loaded) into the activity feed. A change that comes over no socket
+   * was made by a tool or a repair: the tools record what they do themselves.
+   * Calling it again for the same document changes nothing.
    */
   watchElementsDoc(documentId: string, projectId: string, db: DatabaseInstance): void {
     const sharedDoc = this.docs.get(documentId);
-    if (!sharedDoc) return;
-    // Already watching — don't attach a second listener.
-    if (sharedDoc.elementSnapshot !== undefined) return;
-
-    // Seed the initial snapshot from the current state.
-    sharedDoc.elementSnapshot = this.buildElementSnapshot(sharedDoc.doc);
-
-    sharedDoc.doc.on('update', (_update: Uint8Array, origin: unknown) => {
-      const snapshot = sharedDoc.elementSnapshot!;
-      const userId = sharedDoc.wsUserIds.get(origin as YjsSocket) ?? null;
-      if (!userId) return; // Ignore server-originated updates (persistence replay etc.)
-
-      const newSnapshot = this.buildElementSnapshot(sharedDoc.doc);
-      void this.emitElementDiffEvents(snapshot, newSnapshot, projectId, userId, db);
-      sharedDoc.elementSnapshot = newSnapshot;
+    if (!sharedDoc || sharedDoc.isWatched) return;
+    sharedDoc.isWatched = true;
+    watchElements(sharedDoc.doc, (origin, activity) => {
+      const userId = sharedDoc.wsUserIds.get(origin as YjsSocket);
+      if (userId) void activityService.recordAll(db, { projectId, userId }, activity());
     });
-  }
-
-  /** Read the elements and the Trash; empty when the document can't be read. */
-  private buildElementSnapshot(doc: Y.Doc): ElementsSnapshot {
-    try {
-      return readElementsSnapshot(doc);
-    } catch (err) {
-      yjsLog.debug(`Failed to build element snapshot: ${String(err)}`);
-      return { elements: new Map(), trashRoots: new Map() };
-    }
-  }
-
-  /**
-   * Diff two element snapshots and fire activity events for any changes.
-   * Best-effort — failures are logged and swallowed.
-   */
-  private async emitElementDiffEvents(
-    prev: ElementsSnapshot,
-    next: ElementsSnapshot,
-    projectId: string,
-    userId: string,
-    db: DatabaseInstance
-  ): Promise<void> {
-    try {
-      // Sequential: activity rows are written in a stable order, and the first
-      // failure stops the remaining writes (best-effort, logged below).
-      await forEachSequential(elementActivityBetween(prev, next), async (event) => {
-        await activityService.record(db, { projectId, userId, ...event });
-      });
-    } catch (err) {
-      yjsLog.error('Failed to emit element diff activity events', err, { projectId, userId });
-    }
   }
 
   /**

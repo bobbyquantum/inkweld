@@ -99,7 +99,7 @@ The feed records:
 
 Five of these (items reorganized, tags updated, worldbuilding updated, relationship created and relationship deleted) are recorded only when the change is made through a connected AI tool over [MCP](../ai-mcp/mcp-clients). Edits you make by hand in the app do not add them to the feed.
 
-Each entry shows the actor, the affected entity, and a human-readable timestamp (with the exact time in a tooltip). Older entries can be loaded on demand via the **Load more** button at the bottom of the feed.
+Each entry shows the actor, the affected entity, and a human-readable timestamp (with the exact time in a tooltip). What a connected AI tool has done stands under the name of the person who connected it. Older entries can be loaded on demand via the **Load more** button at the bottom of the feed.
 
 ### Refreshing the feed
 

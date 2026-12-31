@@ -1,3 +1,4 @@
+import { forEachSequential } from '@inkweld/async';
 import { eq, desc, sql, and, between, lt, notInArray } from 'drizzle-orm';
 import type { DatabaseInstance } from '../types/context';
 import {
@@ -6,6 +7,7 @@ import {
   type ActivityEventType,
   type InsertActivityEvent,
 } from '../db/schema/activity-events';
+import type { ElementActivity } from '../utils/element-activity';
 import { logger } from './logger.service';
 
 const log = logger.child('Activity');
@@ -77,6 +79,15 @@ class ActivityService {
         eventType: data.eventType,
       });
     }
+  }
+
+  /** {@link record} what one person has done, in this order. Never throws either. */
+  async recordAll(
+    db: DatabaseInstance,
+    who: { projectId: string; userId: string },
+    events: ElementActivity[]
+  ): Promise<void> {
+    await forEachSequential(events, (event) => this.record(db, { ...event, ...who }));
   }
 
   /**
