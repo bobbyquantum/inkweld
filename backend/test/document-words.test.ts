@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'bun:test';
 import * as Y from 'yjs';
+import { countXmlWords } from '@inkweld/prosemirror/xml';
 import { countDocumentWords, countWords } from '../src/utils/document-words';
+import { yjsFragmentToXml } from '../src/utils/xml-utils';
 
 /** A block that holds these parts: text, text with marks, or other nodes. */
 function block(name: string, ...parts: (string | [string, object] | Y.XmlElement)[]): Y.XmlElement {
@@ -119,5 +121,21 @@ describe('countDocumentWords', () => {
     ).toBe(8);
     // As another program may have written it
     expect(wordsIn(block('list_item', 'five', block('paragraph', 'six'), 'seven'))).toBe(3);
+  });
+
+  it('finds as many words as an assistant is told that there are', () => {
+    const doc = new Y.Doc();
+    const mira = inline('elementRef', { elementId: 'char-1', displayText: 'Mira of Kell' });
+    const link = { link: { href: 'https://example.com/a door', title: 'Three more words' } };
+    doc
+      .getXmlFragment('prosemirror')
+      .push([
+        block('heading', 'The return of ', mira),
+        block('paragraph', ['The old', link], ' door', inline('hard_break', {}), 'creaked.'),
+        block('bullet_list', block('list_item', block('paragraph', 'one'))),
+        block('speech', block('parenthetical', 'quietly'), block('dialogue', 'Come in.')),
+      ]);
+    expect(countDocumentWords(doc)).toBe(14);
+    expect(countXmlWords(yjsFragmentToXml(doc.getXmlFragment('prosemirror')))).toBe(14);
   });
 });

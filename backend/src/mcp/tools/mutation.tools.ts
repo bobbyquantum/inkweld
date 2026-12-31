@@ -71,7 +71,7 @@ import {
   readTabKey,
   replaceProseTab,
 } from './element-tabs';
-import { countDocumentWords, countWords } from '../../utils/document-words';
+import { countDocumentWords } from '../../utils/document-words';
 import { withProseTabs } from '../../utils/prose-tabs';
 
 const mcpMutLog = logger.child('MCP-Mutation');
@@ -136,10 +136,10 @@ import {
   findParentByPosition,
   TreeError,
 } from './tree-helpers';
-import { describeUnreadableXml } from '@inkweld/prosemirror/xml';
-import { xmlContentToText, yjsFragmentToXml } from '../../utils/xml-utils';
+import { countXmlWords, describeUnreadableXml } from '@inkweld/prosemirror/xml';
+import { yjsFragmentToXml } from '../../utils/xml-utils';
 import { schemaContentHash } from '../../utils/schema-hash';
-import { countXmlWords, markdownInputToXml } from './document-sections';
+import { markdownInputToXml } from './document-sections';
 import { DESTRUCTIVE_TOOL, IDEMPOTENT_WRITE_TOOL, WRITE_TOOL } from '../tool-annotations';
 import { LibraryToolError, resolveRow } from './library-store';
 
@@ -1837,7 +1837,7 @@ The content replaces the entire document. To change one part of a long document,
       );
 
       // Calculate word count from the new content
-      const wordCount = countWords(xmlContentToText(xmlContent));
+      const wordCount = countXmlWords(xmlContent);
       const wordsDelta = wordCount - preWordCount;
 
       await activityService.recordOrCoalesceEdit(db, {

@@ -8,11 +8,7 @@ import {
   validateSnapshotPayloadForPersistence,
 } from '../src/mcp/tools/mutation.tools';
 import { expandDimensionOptions } from '../src/services/fal-model-metadata.service';
-import {
-  decodeXmlEntities,
-  xmlContentToText,
-  skipTopLevelWhitespace,
-} from '../src/utils/xml-utils';
+import { decodeXmlEntities, skipTopLevelWhitespace } from '../src/utils/xml-utils';
 import { contentDisposition, sanitizeFilename } from '../src/utils/content-disposition';
 import { escapeHtml } from '../src/routes/document.routes';
 
@@ -25,21 +21,6 @@ describe('decodeXmlEntities', () => {
     expect(decodeXmlEntities('&lt;div class=&quot;test&quot;&gt;&#65;&#x42;&lt;/div&gt;')).toBe(
       '<div class="test">AB</div>'
     );
-  });
-});
-
-describe('xmlContentToText', () => {
-  it('should strip inline tags entirely', () => {
-    expect(xmlContentToText('<paragraph>Hello <hard_break/>world</paragraph>')).toBe('Hello world');
-  });
-
-  it('should handle heading closing tags as newlines', () => {
-    const xml = '<heading level="1">Title</heading><paragraph>Body</paragraph>';
-    expect(xmlContentToText(xml)).toBe('Title\nBody');
-  });
-
-  it('should return empty string for empty XML', () => {
-    expect(xmlContentToText('<paragraph></paragraph>')).toBe('');
   });
 });
 
