@@ -14,7 +14,6 @@ describe('RestoreSnapshotDialogComponent', () => {
   let component: RestoreSnapshotDialogComponent;
   let fixture: ComponentFixture<RestoreSnapshotDialogComponent>;
   let dialogRefMock: MockedObject<MatDialogRef<RestoreSnapshotDialogComponent>>;
-  let dialogData: RestoreSnapshotDialogData;
 
   const mockSnapshot: UnifiedSnapshot = {
     id: 'snap-1',
@@ -27,32 +26,51 @@ describe('RestoreSnapshotDialogComponent', () => {
     isSynced: false,
   };
 
-  beforeEach(async () => {
+  /** Opens the window for a chapter; `data` is what differs from that. */
+  const open = (data: Partial<RestoreSnapshotDialogData> = {}) => {
     dialogRefMock = {
       close: vi.fn(),
     } as unknown as MockedObject<MatDialogRef<RestoreSnapshotDialogComponent>>;
 
-    dialogData = {
-      snapshot: mockSnapshot,
-      currentWordCount: 1500,
-    };
-
-    await TestBed.configureTestingModule({
+    TestBed.configureTestingModule({
       imports: [translocoTestProvider(), RestoreSnapshotDialogComponent],
       providers: [
         provideZonelessChangeDetection(),
         { provide: MatDialogRef, useValue: dialogRefMock },
-        { provide: MAT_DIALOG_DATA, useValue: dialogData },
+        {
+          provide: MAT_DIALOG_DATA,
+          useValue: {
+            snapshot: mockSnapshot,
+            currentWordCount: 1500,
+            canUndo: true,
+            ...data,
+          } satisfies RestoreSnapshotDialogData,
+        },
       ],
-    }).compileComponents();
+    });
 
     fixture = TestBed.createComponent(RestoreSnapshotDialogComponent);
     component = fixture.componentInstance;
     fixture.detectChanges();
+  };
+
+  const shownText = () => (fixture.nativeElement as HTMLElement).textContent;
+
+  it.each([
+    ['says that Undo brings the text of a chapter back', true],
+    ['warns when the restore is final, as for a character', false],
+  ])('%s', (_name, canUndo) => {
+    open({ canUndo });
+
+    expect(shownText().includes('Undo brings your current text back')).toBe(
+      canUndo
+    );
+    expect(shownText().includes('This action cannot be undone')).toBe(!canUndo);
   });
 
   describe('onConfirm', () => {
     it('should close dialog with true', () => {
+      open();
       component.onConfirm();
 
       expect(dialogRefMock.close).toHaveBeenCalledWith(true);
@@ -61,6 +79,7 @@ describe('RestoreSnapshotDialogComponent', () => {
 
   describe('onCancel', () => {
     it('should close dialog with false', () => {
+      open();
       component.onCancel();
 
       expect(dialogRefMock.close).toHaveBeenCalledWith(false);
@@ -69,6 +88,7 @@ describe('RestoreSnapshotDialogComponent', () => {
 
   describe('formatDate', () => {
     it('should format date string correctly', () => {
+      open();
       const result = component.formatDate('2024-01-15T10:30:00Z');
 
       // The exact format depends on locale
@@ -76,6 +96,7 @@ describe('RestoreSnapshotDialogComponent', () => {
     });
 
     it('should handle invalid date gracefully', () => {
+      open();
       const result = component.formatDate('invalid-date');
 
       // Invalid date should return "Invalid Date" string
@@ -84,27 +105,10 @@ describe('RestoreSnapshotDialogComponent', () => {
   });
 
   describe('with undefined currentWordCount', () => {
-    it('should handle undefined current word count', async () => {
-      TestBed.resetTestingModule();
-      await TestBed.configureTestingModule({
-        imports: [translocoTestProvider(), RestoreSnapshotDialogComponent],
-        providers: [
-          provideZonelessChangeDetection(),
-          { provide: MatDialogRef, useValue: dialogRefMock },
-          {
-            provide: MAT_DIALOG_DATA,
-            useValue: { snapshot: mockSnapshot } as RestoreSnapshotDialogData,
-          },
-        ],
-      }).compileComponents();
+    it('should handle undefined current word count', () => {
+      open({ currentWordCount: undefined });
 
-      fixture = TestBed.createComponent(RestoreSnapshotDialogComponent);
-      component = fixture.componentInstance;
-      fixture.detectChanges();
-
-      expect(fixture.nativeElement.textContent).not.toContain(
-        'Current document:'
-      );
+      expect(shownText()).not.toContain('Current document:');
     });
   });
 });

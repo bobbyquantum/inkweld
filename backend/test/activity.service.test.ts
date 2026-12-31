@@ -346,6 +346,64 @@ describe('ActivityService – recordOrCoalesceEdit', () => {
     expect(rows).toHaveLength(2);
   });
 
+  describe('for an edit that is only told afterwards', () => {
+    const NOON = Date.UTC(2026, 11, 24, 12);
+    const MINUTE_MS = 60_000;
+
+    /** Ten words in ten minutes of writing, over this many minutes after noon. */
+    const edit = (minutes: number) =>
+      activityService.recordOrCoalesceEdit(db, {
+        projectId: PROJECT_A,
+        userId: USER_ID,
+        entityId: 'el-later',
+        entityName: 'Chapter Two',
+        wordsDelta: 10,
+        endWordCount: 100 + minutes,
+        durationMs: 10 * MINUTE_MS,
+        at: NOON + minutes * MINUTE_MS,
+      });
+
+    const feed = async () => {
+      const rows = await db
+        .select()
+        .from(activityEvents)
+        .where(eq(activityEvents.projectId, PROJECT_A))
+        .orderBy(activityEvents.createdAt);
+      return rows.map(({ createdAt, metadata }) => [
+        (createdAt - NOON) / MINUTE_MS,
+        (metadata as { wordsDelta: number }).wordsDelta,
+      ]);
+    };
+
+    it('stands in the feed at the time when it was made', async () => {
+      await edit(0);
+      expect(await feed()).toEqual([[0, 10]]);
+    });
+
+    it.each([
+      ['it goes on after', [0, 10], [[10, 20]]],
+      ['it begins five minutes after', [0, 15], [[15, 20]]],
+      // Over two connections, of which the one that closed first is told last
+      ['was over five minutes later', [5, 0], [[5, 20]]],
+    ])('joins an edit that %s', async (_when, times, expected) => {
+      await edit(times[0]);
+      await edit(times[1]);
+      expect(await feed()).toEqual(expected);
+    });
+
+    it.each([
+      ['earlier', [0, 16]],
+      ['later', [16, 0]],
+    ])('stays apart from one that was made more than five minutes %s', async (_when, times) => {
+      await edit(times[0]);
+      await edit(times[1]);
+      expect(await feed()).toEqual([
+        [0, 10],
+        [16, 10],
+      ]);
+    });
+  });
+
   it('does not coalesce edits by different users on the same element', async () => {
     const OTHER_USER_ID = crypto.randomUUID();
     await db.insert(users).values({

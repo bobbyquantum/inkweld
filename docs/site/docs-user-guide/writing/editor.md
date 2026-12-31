@@ -96,8 +96,8 @@ Click the paragraph style dropdown to choose:
 | Table            | Insert a table, or edit the rows and columns of the one you are in                              |
 | Horizontal rule  | Insert a scene break line                                                                       |
 | Clear formatting | Remove inline formatting (bold, italic, links and so on) from the selection                     |
-| Undo             | Undo last action (`Ctrl/Cmd + Z`)                                                               |
-| Redo             | Redo undone action (`Ctrl/Cmd + Y` on Windows/Linux, `Cmd + Shift + Z` on macOS)                |
+| Undo             | Take back what you did last (`Ctrl/Cmd + Z`)                                                    |
+| Redo             | Do it again (`Ctrl/Cmd + Y` or `Ctrl/Cmd + Shift + Z`)                                          |
 
 When the window is narrow, some groups of buttons collapse into a **More formatting options** menu at the end of the toolbar.
 
@@ -222,10 +222,16 @@ With the setting on, the editor also tidies punctuation as you type:
 
 ## Undo and Redo
 
-You can undo everything you have typed since you opened the document. To go back further, restore a [snapshot](./snapshots).
+Step by step, you can take back everything you have done to the text since you opened the document. What you type in one place without a rest is one step.
 
-- **Undo**: `Ctrl/Cmd + Z` — Reverse the last action
-- **Redo**: `Ctrl + Y` on Windows/Linux, `Cmd + Shift + Z` on macOS — Restore undone action
+- **Undo**: `Ctrl/Cmd + Z` — Take back the last step
+- **Redo**: `Ctrl/Cmd + Y` or `Ctrl/Cmd + Shift + Z` — Do it again
+
+The two buttons in the toolbar do the same. They are greyed out while there is nothing to take back or to do again.
+
+Undo takes back your own changes in this window, and nothing else. What a co-author writes in the meantime stays, even in the middle of your text, and so does what you write in another window or on another device. [Zen Mode](#zen-mode) and the tab of the document have the same steps.
+
+Closing the document forgets its steps. To go back further, restore a [snapshot](./snapshots).
 
 ## Copy, Cut, and Paste
 

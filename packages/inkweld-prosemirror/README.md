@@ -19,7 +19,7 @@ Before this package, the schema lived in `frontend/src/app/components/{element-r
 ```text
 src/
 ├── schema/      Schema specs (nodes + marks) + createExtendedSchemaSpec({ baseNodes, baseMarks })
-├── xml/         Canonical Yjs <-> XML string conversion (parser, serializer, mark/node tag tables), document sections
+├── xml/         Canonical Yjs <-> XML string conversion (parser, serializer, mark/node tag tables), document sections, plain text
 ├── markdown/    XML <-> Markdown conversion (lossy marks preserved as HTML spans)
 ├── uri/         inkweld:// URI codec for elementRef nodes
 └── runtime/     Placeholder; nothing here yet

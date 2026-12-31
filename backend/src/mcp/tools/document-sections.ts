@@ -15,6 +15,7 @@ import { proseFragmentName } from '@inkweld/project-library';
 import { markdownToXml, xmlToMarkdown } from '@inkweld/prosemirror/markdown';
 import { decodeInkweldUri, encodeInkweldUri } from '@inkweld/prosemirror/uri';
 import {
+  countXmlWords,
   outlineSections,
   readSectionBlocks,
   sectionXml,
@@ -23,7 +24,7 @@ import {
   type SectionBlock,
 } from '@inkweld/prosemirror/xml';
 import { openEditableDocument, type EditableDocument } from '../../services/yjs-document-access';
-import { xmlContentToText, yjsNodeToXml } from '../../utils/xml-utils';
+import { yjsNodeToXml } from '../../utils/xml-utils';
 import type { McpContext } from '../mcp.types';
 
 /** The `section` / `sectionIndex` arguments, shared with get_document_content. */
@@ -109,13 +110,6 @@ export function summarizeSection(blocks: SectionBlock[], section: DocumentSectio
     blockCount: section.end - section.start,
     wordCount: countXmlWords(sectionXml(blocks, section)),
   };
-}
-
-/** Words in a ProseMirror XML string, counted like every other document tool. */
-export function countXmlWords(xml: string): number {
-  return xmlContentToText(xml)
-    .split(/\s+/)
-    .filter((word) => word.length > 0).length;
 }
 
 /**

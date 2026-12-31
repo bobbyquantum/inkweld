@@ -11,7 +11,7 @@ Snapshots let you save point-in-time copies of your documents and worldbuilding 
 
 ## What Is a Snapshot?
 
-A snapshot captures the full content of a document or worldbuilding element at a specific moment. Unlike undo/redo (which only goes back within a single session), snapshots persist across sessions and can be restored at any time.
+A snapshot captures the full content of a document or worldbuilding element at a specific moment. Unlike undo/redo (which only goes back to when you opened the document), snapshots stay after you close it and can be restored at any time.
 
 Each snapshot stores:
 
@@ -52,7 +52,9 @@ Good times to create a snapshot:
 5. Click **Restore Snapshot** to confirm
 
 :::caution
-Restoring a snapshot replaces the current content of your document. Consider creating a new snapshot of the current state before restoring an older one, so you don't lose your latest work.
+Restoring a snapshot replaces the current text of your document. As long as you keep the document open, [Undo](./editor#undo-and-redo) brings your text back.
+
+The fields of a worldbuilding element don't come back with Undo. Create a new snapshot of the current state before you restore an older one there, so you don't lose your latest work.
 :::
 
 ## Deleting a Snapshot

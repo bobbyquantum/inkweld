@@ -1,7 +1,5 @@
 import { describe, it, expect } from 'bun:test';
 import {
-  countWords,
-  extractTextContent,
   filterMoveRootIds,
   moveRequestedElements,
   parseMoveElementsArgs,
@@ -10,11 +8,7 @@ import {
   validateSnapshotPayloadForPersistence,
 } from '../src/mcp/tools/mutation.tools';
 import { expandDimensionOptions } from '../src/services/fal-model-metadata.service';
-import {
-  decodeXmlEntities,
-  xmlContentToText,
-  skipTopLevelWhitespace,
-} from '../src/utils/xml-utils';
+import { decodeXmlEntities, skipTopLevelWhitespace } from '../src/utils/xml-utils';
 import { contentDisposition, sanitizeFilename } from '../src/utils/content-disposition';
 import { escapeHtml } from '../src/routes/document.routes';
 
@@ -27,21 +21,6 @@ describe('decodeXmlEntities', () => {
     expect(decodeXmlEntities('&lt;div class=&quot;test&quot;&gt;&#65;&#x42;&lt;/div&gt;')).toBe(
       '<div class="test">AB</div>'
     );
-  });
-});
-
-describe('xmlContentToText', () => {
-  it('should strip inline tags entirely', () => {
-    expect(xmlContentToText('<paragraph>Hello <hard_break/>world</paragraph>')).toBe('Hello world');
-  });
-
-  it('should handle heading closing tags as newlines', () => {
-    const xml = '<heading level="1">Title</heading><paragraph>Body</paragraph>';
-    expect(xmlContentToText(xml)).toBe('Title\nBody');
-  });
-
-  it('should return empty string for empty XML', () => {
-    expect(xmlContentToText('<paragraph></paragraph>')).toBe('');
   });
 });
 
@@ -292,28 +271,6 @@ describe('toErrorResult', () => {
   });
 });
 
-describe('countWords', () => {
-  it('returns 0 for empty string', () => {
-    expect(countWords('')).toBe(0);
-  });
-
-  it('returns 0 for whitespace-only string', () => {
-    expect(countWords('   \t\n  ')).toBe(0);
-  });
-
-  it('returns 1 for single word', () => {
-    expect(countWords('hello')).toBe(1);
-  });
-
-  it('counts words separated by various whitespace', () => {
-    expect(countWords('one two  three\tfour\nfive')).toBe(5);
-  });
-
-  it('handles leading and trailing whitespace', () => {
-    expect(countWords('  hello world  ')).toBe(2);
-  });
-});
-
 describe('moveRequestedElements', () => {
   const makeElement = (id: string, name: string, type: string, level: number, order: number) => ({
     id,
@@ -361,53 +318,6 @@ describe('moveRequestedElements', () => {
     expect(result.movedElements).toEqual([]);
     expect(result.errors).toEqual([]);
     expect(result.currentElements).toEqual([item]);
-  });
-});
-
-describe('extractTextContent', () => {
-  it('extracts text from a simple node with toString', () => {
-    const fragment = {
-      toString: () => 'Hello world',
-    };
-    expect(extractTextContent(fragment)).toBe('Hello world');
-  });
-
-  it('skips nodes whose toString starts with <', () => {
-    const fragment = {
-      toString: () => '<paragraph>',
-      toArray: () => [{ toString: () => 'child text' }],
-    };
-    expect(extractTextContent(fragment)).toBe('child text');
-  });
-
-  it('traverses nested children via toArray', () => {
-    const fragment = {
-      toString: () => '<doc>',
-      toArray: () => [
-        { toString: () => 'first' },
-        {
-          toString: () => '<p>',
-          toArray: () => [{ toString: () => 'second' }],
-        },
-      ],
-    };
-    expect(extractTextContent(fragment)).toBe('first second');
-  });
-
-  it('returns empty string for null fragment', () => {
-    expect(extractTextContent(null)).toBe('');
-  });
-
-  it('handles fragment with no toArray by using toString', () => {
-    // Plain objects have toString() returning "[object Object]" which is non-XML, so treated as text
-    expect(extractTextContent({})).toBe('[object Object]');
-  });
-
-  it('trims whitespace from result', () => {
-    const fragment = {
-      toString: () => '  hello  ',
-    };
-    expect(extractTextContent(fragment)).toBe('hello');
   });
 });
 

@@ -31,9 +31,9 @@ export interface ShortcutSheetGroup {
 /**
  * Build the keyboard shortcut sheet from the places shortcuts are defined:
  * the editor shortcut definitions (which the editor keymap is built from),
- * the display-only editor shortcuts ngx-editor binds (undo, redo; shown with
- * this platform's key) and the shortcuts of registered commands. Nothing is
- * listed by hand, so the sheet always shows what is bound.
+ * the display-only editor shortcuts (undo, redo; shown with this platform's
+ * key) and the shortcuts of registered commands. Nothing is listed by hand, so
+ * the sheet always shows what is bound.
  *
  * A command shortcut that is only displayed (`shortcutBinding: 'display'`)
  * because the editor binds it is left out, so it isn't listed twice. Groups

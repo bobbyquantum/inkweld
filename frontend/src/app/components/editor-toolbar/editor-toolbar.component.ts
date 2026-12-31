@@ -30,7 +30,6 @@ import { TooltipAriaLabelDirective } from '@directives/tooltip-aria-label.direct
 import { TranslocoModule } from '@jsverse/transloco';
 import { SystemConfigService } from '@services/core/system-config.service';
 import { toggleMark } from 'prosemirror-commands';
-import { redo, undo } from 'prosemirror-history';
 import { type MarkType, type NodeType } from 'prosemirror-model';
 import { type EditorState, type Transaction } from 'prosemirror-state';
 import {
@@ -49,6 +48,7 @@ import {
 } from 'prosemirror-tables';
 import { type Subscription } from 'rxjs';
 
+import { canRedo, canUndo, redo, undo } from '../editor-history';
 import {
   clearFormatting,
   insertBlock,
@@ -174,6 +174,8 @@ export class EditorToolbarComponent implements AfterViewInit, OnDestroy {
     orderedList: false,
     blockquote: false,
     inTable: false,
+    canUndo: false,
+    canRedo: false,
   });
 
   /**
@@ -486,6 +488,10 @@ export class EditorToolbarComponent implements AfterViewInit, OnDestroy {
   /** Computed active state for blockquote */
   isBlockquote = computed(() => this.selectionState().blockquote);
 
+  /** Whether there is a step to take back, and one to do again */
+  canUndo = computed(() => this.selectionState().canUndo);
+  canRedo = computed(() => this.selectionState().canRedo);
+
   /**
    * Returns true if the given group name is currently in the overflow menu.
    */
@@ -562,6 +568,8 @@ export class EditorToolbarComponent implements AfterViewInit, OnDestroy {
         orderedList,
         blockquote,
         inTable,
+        canUndo: canUndo(state),
+        canRedo: canRedo(state),
       });
     }, 50);
   }
@@ -875,12 +883,19 @@ export class EditorToolbarComponent implements AfterViewInit, OnDestroy {
 
   /** Undo last change */
   undo(): void {
-    this.execCommand(undo);
+    this.takeStep(undo);
   }
 
   /** Redo last undone change */
   redo(): void {
-    this.execCommand(redo);
+    this.takeStep(redo);
+  }
+
+  private takeStep(step: typeof undo): void {
+    const view = this.editor?.view;
+    if (this.disabled || !view) return;
+    step(view);
+    this.refocusEditor();
   }
 
   // ========== Link Commands ==========

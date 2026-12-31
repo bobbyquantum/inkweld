@@ -1583,10 +1583,12 @@ describe('YjsElementSyncProvider', () => {
       ).toEqual(['seed']);
     });
 
-    it('mirrors the canvas onto its element after the drawing pauses', () => {
-      vi.useFakeTimers();
-      try {
-        const doc = attachDoc();
+    describe('the copy on its element', () => {
+      let doc: Y.Doc;
+
+      beforeEach(() => {
+        vi.useFakeTimers();
+        doc = attachDoc();
         doc.getArray<Element>('elements').insert(0, [
           {
             id: 'canvas-1',
@@ -1600,59 +1602,56 @@ describe('YjsElementSyncProvider', () => {
             metadata: {},
           },
         ]);
+      });
 
+      afterEach(() => vi.useRealTimers());
+
+      const draw = (id: string) =>
         provider.applyCanvasEdit('canvas-1', {
           layers,
-          upserts: [makePath('a')],
+          upserts: [makePath(id)],
         });
 
-        // Nothing written while the pen is still moving.
-        expect(
-          doc.getArray<Element>('elements').get(0).metadata?.['canvasConfig']
-        ).toBeUndefined();
-
-        vi.advanceTimersByTime(5000);
-
-        const snapshot = doc.getArray<Element>('elements').get(0).metadata?.[
-          'canvasConfig'
-        ];
-        expect(snapshot).toBeDefined();
-        expect(JSON.parse(snapshot).objects).toHaveLength(1);
-      } finally {
-        vi.useRealTimers();
+      /** The ids of the strokes it holds, or null when there is no copy yet. */
+      function copied(): string[] | null {
+        const [element] = doc.getArray<Element>('elements').toArray();
+        const copy = element.metadata['canvasConfig'];
+        if (!copy) return null;
+        const { objects } = JSON.parse(copy) as { objects: { id: string }[] };
+        return objects.map(({ id }) => id);
       }
-    });
 
-    it('writes a pending snapshot out on disconnect', () => {
-      vi.useFakeTimers();
-      try {
-        const doc = attachDoc();
-        doc.getArray<Element>('elements').insert(0, [
-          {
-            id: 'canvas-1',
-            name: 'Canvas',
-            type: ElementType.Canvas,
-            parentId: null,
-            order: 0,
-            level: 0,
-            expandable: false,
-            version: 1,
-            metadata: {},
-          },
-        ]);
-        provider.applyCanvasEdit('canvas-1', {
-          layers,
-          upserts: [makePath('a')],
-        });
+      it('is written once nobody has drawn for half a minute', () => {
+        // Someone draws for two minutes, with a break of 20 seconds at most.
+        for (const id of ['a', 'b', 'c', 'd', 'e', 'f']) {
+          draw(id);
+          vi.advanceTimersByTime(20_000);
+        }
+        expect(copied()).toBeNull();
+
+        vi.advanceTimersByTime(10_000);
+
+        expect(copied()).toEqual(['a', 'b', 'c', 'd', 'e', 'f']);
+      });
+
+      it('is written again when the drawing goes on after a rest', () => {
+        draw('a');
+        vi.advanceTimersByTime(30_000);
+        draw('b');
+        expect(copied()).toEqual(['a']);
+
+        vi.advanceTimersByTime(30_000);
+
+        expect(copied()).toEqual(['a', 'b']);
+      });
+
+      it('is written at once when the project is left', () => {
+        draw('a');
 
         provider.disconnect();
 
-        expect(
-          doc.getArray<Element>('elements').get(0).metadata?.['canvasConfig']
-        ).toBeDefined();
-      } finally {
-        vi.useRealTimers();
-      }
+        expect(copied()).toEqual(['a']);
+      });
     });
   });
 

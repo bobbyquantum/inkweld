@@ -219,6 +219,7 @@ release-please cuts releases (`.github/workflows/release-please.yml`,
 | Template (schema) editor, prose and canvas tabs of elements | `frontend/src/app/components/worldbuilding/AGENTS.md` |
 | Editor schema and tables | `frontend/src/app/components/element-ref/AGENTS.md` |
 | Markdown input rules | `frontend/src/app/components/editor-input-rules/AGENTS.md` |
+| Undo and Redo in documents | `frontend/src/app/components/editor-history/AGENTS.md` |
 | Conversations (speech-bubble documents) | `frontend/src/app/components/conversation/AGENTS.md` |
 | Shared ProseMirror specs | `packages/inkweld-prosemirror/AGENTS.md` |
 | Architecture, real-time layer, bulk sync design | `docs/site/docs/developer/architecture.md` |

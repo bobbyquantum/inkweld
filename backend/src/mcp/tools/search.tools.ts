@@ -23,7 +23,7 @@ import {
   uniqueRows,
   withPlanTexts,
 } from '@inkweld/project-library';
-import { decodeXmlEntities, yjsFragmentToXml } from '../../utils/xml-utils';
+import { yjsFragmentToXml } from '../../utils/xml-utils';
 import { YjsWorkerService, rethrowDocumentReadError } from '../../services/yjs-worker.service';
 import { getStorageService } from '../../services/storage.service';
 import { projectService } from '../../services/project.service';
@@ -42,10 +42,12 @@ import { jsonResult, resolveFilter, textResult } from './library-store';
 import { withRelationshipFieldValues } from './worldbuilding-fields';
 import { presentTag, tagsForElement } from './tag-store';
 import {
+  countXmlWords,
   describeSection,
   findSection,
   sectionXml,
   type SectionAddress,
+  xmlContentToText,
 } from '@inkweld/prosemirror/xml';
 import { canvasIdsInMetadata, canvasMetadataKey } from '@inkweld/canvas';
 import { readProseTabs, type ProseTabSource } from '../../utils/prose-tabs';
@@ -53,7 +55,6 @@ import { logger } from '../../services/logger.service';
 import { firstResultSequential } from '@inkweld/async';
 import { mapWithConcurrency } from '../../utils/concurrency';
 import {
-  countXmlWords,
   openSectionedDocument,
   parseSectionAddress,
   sectionAddressProperties,
@@ -330,7 +331,7 @@ function proseTabTexts(schema: unknown, content: WorldbuildingContent): Record<s
   return Object.fromEntries(
     tabsOfSchema(schema)
       .filter((tab) => tab.type === 'prose' && Object.hasOwn(content.proseTabs, tab.key))
-      .map((tab) => [tab.key, extractTextFromXmlString(content.proseTabs[tab.key]).trim()])
+      .map((tab) => [tab.key, xmlContentToText(content.proseTabs[tab.key])])
   );
 }
 
@@ -1357,12 +1358,7 @@ registerTool({
         };
       }
 
-      // Extract text content - works with both real XmlFragment and our wrapper
-      // On CF Workers, we get a string wrapper, so we parse the XML to extract text
-      const textContent = isCloudflareWorkers(ctx)
-        ? extractTextFromXmlString(xmlString)
-        : extractTextFromXmlFragment(xmlFragment);
-
+      const textContent = xmlContentToText(xmlString);
       return {
         content: [
           {
@@ -1373,7 +1369,7 @@ registerTool({
         structuredContent: {
           ...identity,
           format: 'text',
-          wordCount: textContent.split(/\s+/).filter((w) => w.length > 0).length,
+          wordCount: countXmlWords(xmlString),
           content: textContent,
         },
       };
@@ -1415,7 +1411,7 @@ async function readDocumentSection(
 
     let content = xml;
     if (format === 'markdown') content = xmlToMarkdownOutput(xml, username, slug);
-    else if (format === 'text') content = extractTextFromXmlString(xml);
+    else if (format === 'text') content = xmlContentToText(xml);
 
     return {
       content: [{ type: 'text', text: content || `(${describeSection(section)} is empty)` }],
@@ -1440,167 +1436,6 @@ async function readDocumentSection(
       isError: true,
     };
   }
-}
-
-/**
- * Extract plain text from a Yjs XmlFragment (ProseMirror content)
- */
-interface XmlNodeLike {
-  nodeType?: number;
-  toString?: () => string;
-  _content?: unknown;
-  content?: unknown;
-  toArray?: () => unknown[];
-}
-
-function extractTextFromXmlFragment(fragment: unknown): string {
-  const parts: string[] = [];
-
-  function traverse(value: unknown) {
-    if (!value) return;
-    const node = value as XmlNodeLike;
-
-    // Handle text nodes
-    if (node.nodeType === 3 || typeof node.toString === 'function') {
-      const text = node.toString?.() ?? '';
-      // Yjs text nodes may be wrapped in XML-like syntax
-      if (text && !text.startsWith('<')) {
-        parts.push(text);
-      }
-    }
-
-    // Handle element nodes with children
-    if (node._content || node.content) {
-      const content = node._content || node.content;
-      if (Array.isArray(content)) {
-        for (const child of content) {
-          traverse(child);
-        }
-      }
-    }
-
-    // Handle Y.XmlFragment and Y.XmlElement
-    if (typeof node.toArray === 'function') {
-      const children = node.toArray();
-      for (const child of children) {
-        traverse(child);
-      }
-    }
-  }
-
-  traverse(fragment);
-
-  return parts.join('\n').trim();
-}
-
-/**
- * Block-level element names whose closing tag should produce a newline when
- * extracting plain text from ProseMirror XML.
- */
-const BLOCK_CLOSE_TAGS = new Set(['paragraph', 'heading', 'blockquote', 'listitem']);
-
-/**
- * Characters that terminate an XML tag name (whitespace, `/`, or `>`).
- * Used by {@link scanTagName} to find the end of the tag name.
- */
-const TAG_NAME_TERMINATORS = new Set([0x09, 0x0a, 0x0d, 0x20, 0x2f, 0x3e]);
-
-/**
- * Find the end index of the tag name starting at `start` in `xmlString`.
- * Returns the index of the first whitespace, `/`, or `>` character at or
- * after `start`, or `xmlString.length` if none is found.
- */
-function scanTagName(xmlString: string, start: number): number {
-  const len = xmlString.length;
-  let end = start;
-  while (end < len && !TAG_NAME_TERMINATORS.has(xmlString.codePointAt(end) as number)) {
-    end++;
-  }
-  return end;
-}
-
-/**
- * Find the index of the closing `>` of a tag whose name ended at `nameEnd`.
- *
- * Honors quoted attribute values (both `"` and `'`) so a `>` inside quotes
- * doesn't terminate the tag early. Returns `-1` if the tag is never closed.
- */
-function scanTagEnd(xmlString: string, nameEnd: number): number {
-  const len = xmlString.length;
-  let j = nameEnd;
-  while (j < len) {
-    const c = xmlString[j];
-    if (c === '"' || c === "'") {
-      // Skip the quoted attribute value verbatim.
-      const quote = c;
-      j++;
-      while (j < len && xmlString[j] !== quote) {
-        j++;
-      }
-      j++; // consume closing quote (safe if at end — we'll exit below)
-      continue;
-    }
-    if (c === '>') {
-      return j;
-    }
-    j++;
-  }
-  return -1;
-}
-
-/**
- * Extract plain text from a ProseMirror XML string (for Cloudflare Workers).
- *
- * ProseMirror uses a simple XML format: `<doc><paragraph>text</paragraph></doc>`.
- * We strip every tag and decode a handful of common entities, inserting a
- * newline at the close of block-level elements so search text roughly
- * preserves paragraph boundaries.
- *
- * This is a single-pass linear-time scanner. We can't use a generic regex
- * such as `/<[^<>]+>/g` to strip tags because attribute values may legally
- * contain `>` (e.g. `<link title="a > b">`); such a regex would stop at the
- * `>` inside the quotes and leave a tag fragment in the output. Instead we
- * walk the string and skip over quoted attribute values when scanning for
- * the end of each tag.
- */
-export function extractTextFromXmlString(xmlString: string): string {
-  let out = '';
-  let i = 0;
-  const len = xmlString.length;
-
-  while (i < len) {
-    if (xmlString[i] !== '<') {
-      out += xmlString[i];
-      i++;
-      continue;
-    }
-
-    // We're at the start of a tag. Find its name and end, honoring quoted
-    // attribute values so a `>` inside quotes doesn't terminate the tag early.
-    const isClosing = xmlString[i + 1] === '/';
-    const nameStart = i + (isClosing ? 2 : 1);
-    const nameEnd = scanTagName(xmlString, nameStart);
-    const tagName = xmlString.slice(nameStart, nameEnd).toLowerCase();
-    const tagEnd = scanTagEnd(xmlString, nameEnd);
-
-    if (tagEnd === -1) {
-      // Unterminated tag — emit nothing and stop.
-      break;
-    }
-
-    if (isClosing && BLOCK_CLOSE_TAGS.has(tagName)) {
-      out += '\n';
-    }
-    i = tagEnd + 1;
-  }
-
-  // Decode the XML entities (the canonical serializer writes &apos; and
-  // &quot; in text). It decodes &amp; last, so &amp;lt; stays &lt;.
-  out = decodeXmlEntities(out);
-
-  // Collapse 3+ newlines to 2. {3,} is a fixed repetition on a single
-  // character class — no backtracking risk.
-  return out.replaceAll(/\n{3,}/g, '\n\n').trim();
 }
 
 // ============================================

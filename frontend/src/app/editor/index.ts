@@ -19,6 +19,7 @@ export {
 } from '@components/conversation';
 export { createClipboardPlugin } from '@components/editor-clipboard/clipboard-plugin';
 export { createCopyPlugin } from '@components/editor-clipboard/copy-plugin';
+export { createHistoryPlugin } from '@components/editor-history';
 export { createUndoInputRulePlugin } from '@components/editor-input-rules/undo-input-rule-plugin';
 export { nextCellOrNewRow } from '@components/editor-shortcuts/editor-commands';
 export { createKeyboardShortcutsPlugin } from '@components/editor-shortcuts/editor-shortcuts-plugin';

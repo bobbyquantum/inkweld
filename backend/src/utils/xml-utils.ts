@@ -9,11 +9,7 @@
 import * as Y from 'yjs';
 import { serializeYjsFragmentToXml, serializeYjsNodeToXml } from '@inkweld/prosemirror/xml';
 
-export {
-  decodeXmlEntities,
-  skipTopLevelWhitespace,
-  xmlContentToText,
-} from '@inkweld/prosemirror/xml';
+export { decodeXmlEntities, skipTopLevelWhitespace } from '@inkweld/prosemirror/xml';
 
 /**
  * Serialize a document's `prosemirror` fragment to Inkweld XML.

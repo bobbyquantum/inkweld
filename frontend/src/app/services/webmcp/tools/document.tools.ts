@@ -2,6 +2,7 @@ import type { Injector } from '@angular/core';
 import { markdownToXml, xmlToMarkdown } from '@inkweld/prosemirror/markdown';
 import { decodeInkweldUri, encodeInkweldUri } from '@inkweld/prosemirror/uri';
 import {
+  countXmlWords,
   SECTION_OPERATIONS,
   sectionEditRange,
   sectionXml,
@@ -15,7 +16,6 @@ import {
 
 import { DocumentAccess } from './document-access';
 import {
-  countWords,
   parseSectionContent,
   readSections,
   requireReadableXml,
@@ -147,7 +147,7 @@ export function documentTools(
           ...tabKeyResult(tabKey),
           format,
           conversation: isConversation(element.metadata),
-          wordCount: countWords(read.documentXml),
+          wordCount: countXmlWords(read.documentXml),
           ...(read.section ? { section: read.section } : {}),
           content,
         };
@@ -178,7 +178,7 @@ Use it before get_document_content or update_document_section with a section, to
             name: element.name,
             ...tabKeyResult(tabKey),
             blockCount: blocks.length,
-            wordCount: countWords(xml),
+            wordCount: countXmlWords(xml),
             sections: sections.map(section =>
               summarizeSection(blocks, section)
             ),
@@ -229,11 +229,11 @@ Use it before get_document_content or update_document_section with a section, to
         let previousWords = 0;
         if (mode !== 'replace') {
           const current = await access.readXml(documentId);
-          previousWords = countWords(current);
+          previousWords = countXmlWords(current);
           xml = mode === 'append' ? current + addition : addition + current;
         }
         await access.writeXml(documentId, xml);
-        const wordCount = countWords(xml);
+        const wordCount = countXmlWords(xml);
         return {
           elementId: element.id,
           name: element.name,
@@ -309,8 +309,8 @@ Content uses the same formats as update_document_content: "markdown" (default; "
           if (nodes.length > 0) fragment.insert(index, nodes);
 
           const after = readSections(fragment);
-          const previousWordCount = countWords(before.xml);
-          const wordCount = countWords(after.xml);
+          const previousWordCount = countXmlWords(before.xml);
+          const wordCount = countXmlWords(after.xml);
           const notes = sectionEditNotes(
             section,
             operation,
