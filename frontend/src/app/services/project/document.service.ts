@@ -574,6 +574,11 @@ export class DocumentService {
     return null;
   }
 
+  /** Whether an editor shows this document, so that Undo knows its text. */
+  isInEditor(documentId: string): boolean {
+    return !!this.connections.get(documentId)?.editors?.size;
+  }
+
   /**
    * The token a document socket authenticates with: `public-view` while
    * browsing a public project, otherwise the session for `url`'s server

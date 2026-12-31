@@ -317,6 +317,53 @@ describe('what Undo leaves of a table', () => {
     }
   );
 
+  it.each<[string, Node, Command, string, string[], object]>([
+    [
+      'column',
+      nodes['table'].create(null, [
+        row(cell('a', { colspan: 2, colwidth: [80, 90] }), cell('b')),
+        row(cell('c'), cell('d'), cell('e')),
+      ]),
+      addColumnAfter,
+      'c',
+      ['a b', 'c hers d e'],
+      { colspan: 3, colwidth: [80, 0, 90] },
+    ],
+    [
+      'row',
+      nodes['table'].create(null, [
+        row(cell('a', { rowspan: 2 }), cell('b')),
+        row(cell('d')),
+        row(cell('e'), cell('f')),
+      ]),
+      addRowAfter,
+      'b',
+      ['a b', 'hers', 'd', 'e f'],
+      { rowspan: 3 },
+    ],
+  ])(
+    'keeps a joined cell beside a new %s that they have written in',
+    (_name, joined, command, beside, left, attrs) => {
+      open(joined);
+      clickAfter(view, beside);
+      run(view, command);
+      writeHers(1, 1);
+      const before = stored();
+
+      undo(view);
+      expect(rows()).toEqual(left);
+      expect(stored().firstChild!.firstChild!.firstChild!.attrs).toMatchObject(
+        attrs
+      );
+      expect(view.state.doc.toJSON()).toEqual(stored().toJSON());
+      expect(mara.state.doc.toJSON()).toEqual(stored().toJSON());
+      redoAll();
+      expect(stored().toJSON()).toEqual(before.toJSON());
+      undo(view);
+      expect(rows()).toEqual(left);
+    }
+  );
+
   it('has an empty cell in a row that has lost all the others', () => {
     open(table('a', 'c'));
     click(view, 0, 0);

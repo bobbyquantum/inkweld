@@ -53,7 +53,10 @@ describe('UnifiedSnapshotService', () => {
     canWrite: ReturnType<typeof signal<boolean>>;
     isOwner: ReturnType<typeof signal<boolean>>;
   };
-  let documentService: { getYDoc: ReturnType<typeof vi.fn> };
+  let documentService: {
+    getYDoc: ReturnType<typeof vi.fn>;
+    isInEditor: ReturnType<typeof vi.fn>;
+  };
   let localSnapshots: {
     createSnapshot: ReturnType<typeof vi.fn>;
     listSnapshotsForDocument: ReturnType<typeof vi.fn>;
@@ -147,6 +150,7 @@ describe('UnifiedSnapshotService', () => {
 
     documentService = {
       getYDoc: vi.fn().mockResolvedValue(new Y.Doc()),
+      isInEditor: vi.fn(),
     };
 
     localSnapshots = {
@@ -613,9 +617,13 @@ describe('UnifiedSnapshotService', () => {
 
   describe('canUndoRestore', () => {
     it.each([
-      ['a chapter', ElementType.Item, true],
-      ['a character or a place', ElementType.Worldbuilding, false],
-    ])('is right for %s', (_name, type, canUndo) => {
+      ['a chapter', ElementType.Item, true, true],
+      ['a chapter that is still loading', ElementType.Item, false, false],
+      ['a character or a place', ElementType.Worldbuilding, true, false],
+    ])('is right for %s', (_name, type, isInEditor, canUndo) => {
+      documentService.isInEditor.mockImplementation(
+        id => isInEditor && id === 'testuser:test-project:mara'
+      );
       elementsSignal.set([createElement('mara', 'Mara', type)]);
 
       expect(service.canUndoRestore('mara')).toBe(canUndo);

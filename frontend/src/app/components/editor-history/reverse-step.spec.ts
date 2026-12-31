@@ -331,6 +331,54 @@ describe('a node that comes back', () => {
     undo();
     expect(now()).toBe('<paragraph l="3">One</paragraph>');
   });
+
+  it('leaves an attribute away that a co-author has removed since', () => {
+    open(paragraph('One'));
+    mine.line(0).setAttribute('l', '1');
+    mine.step(() => mine.line(0).setAttribute('l', '2'));
+    exchange();
+    hers.line(0).setAttribute('l', '3');
+    hers.line(0).removeAttribute('l');
+    exchange();
+    undo();
+    expect(now()).toBe('<paragraph>One</paragraph>');
+  });
+
+  it('leaves an attribute away that a co-author has taken from it', () => {
+    open(paragraph('One'));
+    mine.line(0).setAttribute('l', '1');
+    mine.step(() => mine.line(0).setAttribute('l', '2'));
+    exchange();
+    hers.line(0).removeAttribute('l');
+    exchange();
+    undo();
+    expect(now()).toBe('<paragraph>One</paragraph>');
+  });
+
+  it('gets an attribute back that the writer has removed', () => {
+    open(paragraph('One'));
+    mine.line(0).setAttribute('l', '1');
+    mine.step(() => mine.line(0).setAttribute('l', '2'));
+    mine.step(() => mine.line(0).removeAttribute('l'));
+    undo();
+    expect(now()).toBe('<paragraph l="2">One</paragraph>');
+    undo();
+    expect(now()).toBe('<paragraph l="1">One</paragraph>');
+    redo();
+    redo();
+    expect(now()).toBe('<paragraph>One</paragraph>');
+    mine.undoAll();
+    expect(now()).toBe('<paragraph l="1">One</paragraph>');
+  });
+
+  it('gets an attribute back that was set and removed in one step', () => {
+    open(paragraph('One'));
+    mine.line(0).setAttribute('l', '1');
+    mine.step(() => mine.line(0).setAttribute('l', '2'));
+    mine.goOn(() => mine.line(0).removeAttribute('l'));
+    undo();
+    expect(now()).toBe('<paragraph l="1">One</paragraph>');
+  });
 });
 
 describe('texts side by side', () => {

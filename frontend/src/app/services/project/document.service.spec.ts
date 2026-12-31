@@ -1924,7 +1924,10 @@ describe('DocumentService', () => {
       });
       onTestFinished(() => view.destroy());
       const editor = { view } as unknown as Editor;
-      await service.setupCollaboration(editor, testDocumentId);
+      const opening = service.setupCollaboration(editor, testDocumentId);
+      expect(service.isInEditor(testDocumentId)).toBe(false);
+      await opening;
+      expect(service.isInEditor(testDocumentId)).toBe(true);
       type(view, 'The ferry left.');
 
       // The connection comes up, and with it what a co-author has written.

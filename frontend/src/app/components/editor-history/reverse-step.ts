@@ -45,7 +45,8 @@ export function reverseStep(
   }
 
   const renewal = new Renewal(transaction, back);
-  for (const item of returning) renewal.bringBack(item);
+  const removed = Y.mergeDeleteSets([deleted, transaction.deleteSet]);
+  for (const item of returning) renewal.bringBack(item, removed);
 
   // Yjs notes where it has last looked into a text.
   for (const type of [...transaction.changed.keys()] as unknown[]) {

@@ -430,10 +430,13 @@ export class UnifiedSnapshotService {
 
   /**
    * Whether Undo in the open document brings back what a restore has replaced.
-   * It does for a chapter, but not for the fields of a character or a place.
+   * It does for a chapter, but not while that is still loading, and not for the
+   * fields of a character or a place.
    */
   canUndoRestore(documentId: string): boolean {
-    return !this.isWorldbuildingElement(this.elementIdOf(documentId));
+    if (this.isWorldbuildingElement(this.elementIdOf(documentId))) return false;
+    const fullId = this.fullDocumentId(documentId);
+    return !!fullId && this.documentService.isInEditor(fullId);
   }
 
   /** The element of a document's id, which may carry the project's address. */
@@ -816,18 +819,20 @@ export class UnifiedSnapshotService {
    *   - Full document ID (e.g., 'username:slug:char-elara')
    */
   private getDocumentYDoc(documentId: string): Promise<Y.Doc | null> {
+    const fullId = this.fullDocumentId(documentId);
+    return fullId
+      ? this.documentService.getYDoc(fullId)
+      : Promise.resolve(null);
+  }
+
+  /** The id that holds the project's address, null while no project is open. */
+  private fullDocumentId(documentId: string): string | null {
     const project = this.projectState.project();
-    if (!project) {
-      return Promise.resolve(null);
-    }
-
-    // Check if documentId already has the full prefix
-    const expectedPrefix = `${project.username}:${project.slug}:`;
-    const fullDocId = documentId.startsWith(expectedPrefix)
+    if (!project) return null;
+    const prefix = `${project.username}:${project.slug}:`;
+    return documentId.startsWith(prefix)
       ? documentId
-      : `${expectedPrefix}${documentId}`;
-
-    return this.documentService.getYDoc(fullDocId);
+      : `${prefix}${documentId}`;
   }
 
   /**

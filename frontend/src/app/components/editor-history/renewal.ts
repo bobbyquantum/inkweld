@@ -22,16 +22,19 @@ export class Renewal {
     private readonly back: Ids
   ) {}
 
-  /** Bring something back to the place where it was. */
-  bringBack(item: Y.Item): void {
+  /**
+   * Bring something back to the place where it was. `removed` is what this step
+   * or its reversal has deleted.
+   */
+  bringBack(item: Y.Item, removed: Ids): void {
     const parent = item.parent as SharedType;
     if (item.parentSub === null) {
       this.renew(item, parent, item.left, item);
       return;
     }
-    // If somebody else has set the attribute meanwhile, that counts.
+    // If somebody else has set or removed the attribute meanwhile, that counts.
     const value = parent._map.get(item.parentSub)!;
-    if (value.deleted) this.renew(item, parent, value, null);
+    if (Y.isDeleted(removed, value.id)) this.renew(item, parent, value, null);
   }
 
   /** Bring back what stood in a node or a text, at the end of another one. */

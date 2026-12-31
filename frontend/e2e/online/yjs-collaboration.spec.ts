@@ -244,11 +244,11 @@ test.describe('Yjs Collaboration Regressions', () => {
       await expect(textOf(pageA)).toHaveText(both);
 
       await textOf(pageA).click();
-      await pageA.keyboard.press('Control+z');
+      await pageA.keyboard.press('ControlOrMeta+z');
       for (const page of [pageA, pageB]) {
         await expect(textOf(page)).toHaveText('Nobody saw it.');
       }
-      await pageA.keyboard.press('Control+Shift+Z');
+      await pageA.keyboard.press('ControlOrMeta+Shift+Z');
       for (const page of [pageA, pageB]) {
         await expect(textOf(page)).toHaveText(both);
       }

@@ -25,11 +25,11 @@ function isElement(type: unknown): type is Y.XmlElement {
   return type instanceof Y.XmlElement;
 }
 
-/** The table that this is, or of which it is a row. */
+/** The table that this is, or of which it is a row or a cell. */
 function tableOf(element: Y.XmlElement): Y.XmlElement | null {
   if (element.nodeName === 'table') return element;
-  return element.nodeName === 'table_row'
-    ? (element.parent as Y.XmlElement)
+  return element.nodeName.startsWith('table_')
+    ? tableOf(element.parent as Y.XmlElement)
     : null;
 }
 
@@ -47,6 +47,7 @@ function evenOut(
     id.clock >= (beforeState.get(id.client) ?? 0);
   const isGone = (item: Y.Item) =>
     !isNew(item) && Y.isDeleted(deletions, item.id);
+  keepSpans(rows, columns, most, isGone);
   // Where the step has put cells into rows that stood there before.
   const added = rows
     .filter(row => !isNew(row._item!))
@@ -67,14 +68,75 @@ function evenOut(
   });
 }
 
+/**
+ * Let a joined cell stay as large as it was before the step where a row or a
+ * column stays beside it. An empty cell in its place would move the others.
+ */
+function keepSpans(
+  rows: readonly Y.XmlElement[],
+  columns: number[],
+  most: number,
+  isGone: (item: Y.Item) => boolean
+): void {
+  const widen = (from: number, to: number, by: number) => {
+    const isFree =
+      to <= rows.length &&
+      columns.slice(from, to).every(count => count + by <= most);
+    for (let i = from; isFree && i < to; i++) columns[i] += by;
+    return isFree;
+  };
+  rows.forEach((row, first) => {
+    for (const cell of row.toArray() as Y.XmlElement[]) {
+      const width = spanOf(cell, 'colspan');
+      const height = spanOf(cell, 'rowspan');
+      const oldWidth = Number(valueBefore(cell, 'colspan', isGone) ?? 1);
+      const oldHeight = Number(valueBefore(cell, 'rowspan', isGone) ?? 1);
+      const isWider =
+        oldWidth > width && widen(first, first + height, oldWidth - width);
+      if (isWider) {
+        restore(cell, 'colspan', isGone);
+        restore(cell, 'colwidth', isGone);
+      }
+      const isHigher =
+        oldHeight > height &&
+        widen(first + height, first + oldHeight, isWider ? oldWidth : width);
+      if (isHigher) restore(cell, 'rowspan', isGone);
+    }
+  });
+}
+
+/** The value of an attribute that the step has replaced or taken away. */
+function valueBefore(
+  cell: Y.XmlElement,
+  name: string,
+  isGone: (item: Y.Item) => boolean
+): unknown {
+  let item = cell._map.get(name) ?? null;
+  while (item && !isGone(item)) item = item.left;
+  return item?.content.getContent()[0];
+}
+
+function restore(
+  cell: Y.XmlElement,
+  name: string,
+  isGone: (item: Y.Item) => boolean
+): void {
+  const value = valueBefore(cell, name, isGone);
+  if (value !== undefined) cell.setAttribute(name, value as string);
+}
+
+function spanOf(cell: Y.XmlElement, name: 'colspan' | 'rowspan'): number {
+  return Number(cell.getAttribute(name) ?? 1);
+}
+
 /** How many columns each row of a table fills. */
 function columnsIn(rows: readonly Y.XmlElement[]): number[] {
   const columns = rows.map(() => 0);
   rows.forEach((row, first) => {
     for (const cell of row.toArray() as Y.XmlElement[]) {
-      const end = first + Number(cell.getAttribute('rowspan') ?? 1);
+      const end = first + spanOf(cell, 'rowspan');
       for (let i = first; i < Math.min(end, rows.length); i++) {
-        columns[i] += Number(cell.getAttribute('colspan') ?? 1);
+        columns[i] += spanOf(cell, 'colspan');
       }
     }
   });

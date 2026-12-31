@@ -133,14 +133,14 @@ export const test = base.extend<LocalTestFixtures>({
     // Track API requests
     const apiRequests: string[] = [];
 
-    // Block ALL API requests
-    await page.route('**/api/**', async route => {
+    // Block ALL API requests, also those of other windows that a test opens
+    await page.context().route('**/api/**', async route => {
       const url = route.request().url();
       apiRequests.push(url);
       await route.abort('failed');
     });
 
-    await page.route('**/ws/**', async route => {
+    await page.context().route('**/ws/**', async route => {
       const url = route.request().url();
       apiRequests.push(url);
       await route.abort('failed');
@@ -149,7 +149,7 @@ export const test = base.extend<LocalTestFixtures>({
     // Override navigator.platform so the Angular app always checks ctrlKey.
     // This avoids macOS Chromium intercepting Cmd+P (print) and Cmd+Shift+F
     // (find-in-page) at the browser level before they reach JavaScript.
-    await page.addInitScript(() => {
+    await page.context().addInitScript(() => {
       Object.defineProperty(navigator, 'platform', {
         get: () => 'Linux x86_64',
       });
