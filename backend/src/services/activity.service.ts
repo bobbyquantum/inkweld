@@ -1,4 +1,4 @@
-import { eq, desc, sql, and, gte, lt, notInArray } from 'drizzle-orm';
+import { eq, desc, sql, and, between, lt, notInArray } from 'drizzle-orm';
 import type { DatabaseInstance } from '../types/context';
 import {
   activityEvents,
@@ -82,11 +82,11 @@ class ActivityService {
   /**
    * Emit a `document_edit` event, coalescing with the most recent matching
    * event for the same `(projectId, userId|actorLabel, entityId)` if it
-   * occurred within `windowMs` (default 5 min). On coalesce we accumulate
-   * `wordsDelta` and `durationMs`, replace `endWordCount` with the latest
-   * value, refresh `entityName` (in case the document was renamed), and bump
-   * `createdAt` so the event re-surfaces at the top of feeds. Otherwise we
-   * insert a new row.
+   * occurred within `windowMs` (default 5 min) of this one, which began
+   * `durationMs` before it is over. On coalesce we accumulate `wordsDelta` and
+   * `durationMs`, replace `endWordCount` with the latest value, refresh
+   * `entityName` (in case the document was renamed), and bump `createdAt` so
+   * the event re-surfaces at the top of feeds. Otherwise we insert a new row.
    *
    * Either `userId` or `actorLabel` must be provided (same contract as
    * {@link record}).
@@ -105,6 +105,8 @@ class ActivityService {
       endWordCount: number;
       durationMs: number;
       windowMs?: number;
+      /** When the edit was made (epoch ms), if it is only told afterwards. Default: now. */
+      at?: number;
       /**
        * Extra metadata merged into the event row (e.g. `{ source: 'mcp',
        * format: 'markdown' }`). The coalesce accumulator preserves these
@@ -116,8 +118,7 @@ class ActivityService {
     }
   ): Promise<void> {
     const windowMs = data.windowMs ?? DEFAULT_EDIT_COALESCE_WINDOW_MS;
-    const now = Date.now();
-    const windowStart = now - windowMs;
+    const at = data.at ?? Date.now();
 
     // Build actor filter: match on userId when set, otherwise on actorLabel.
     const actorFilter = data.userId
@@ -136,7 +137,7 @@ class ActivityService {
             actorFilter,
             eq(activityEvents.eventType, 'document_edit'),
             eq(activityEvents.entityId, data.entityId),
-            gte(activityEvents.createdAt, windowStart)
+            between(activityEvents.createdAt, at - data.durationMs - windowMs, at + windowMs)
           )
         )
         .orderBy(desc(activityEvents.createdAt))
@@ -161,7 +162,7 @@ class ActivityService {
           .set({
             entityName: data.entityName ?? prev.entityName,
             metadata: mergedMetadata,
-            createdAt: now,
+            createdAt: Math.max(prev.createdAt, at),
           })
           .where(eq(activityEvents.id, prev.id));
         return;
@@ -182,7 +183,7 @@ class ActivityService {
             endWordCount: data.endWordCount,
             durationMs: data.durationMs,
           },
-          createdAt: now,
+          createdAt: at,
         })
       );
     } catch (err) {

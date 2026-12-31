@@ -73,14 +73,18 @@ describe('Profile Routes', () => {
       .where(eq(users.id, ownerId));
   }
 
-  async function seedSession(delta: number, sessionEnd: number): Promise<void> {
+  async function seedSession(
+    delta: number,
+    sessionEnd: number,
+    sessionStart = sessionEnd - 60_000
+  ): Promise<void> {
     const db = getDatabase();
     await db.insert(writingSessions).values({
       id: crypto.randomUUID(),
       projectId,
       elementId: 'el-1',
       userId: ownerId,
-      sessionStart: sessionEnd - 60_000,
+      sessionStart,
       sessionEnd,
       startWordCount: 0,
       endWordCount: Math.max(delta, 0),
@@ -294,13 +298,38 @@ describe('Profile Routes', () => {
       expect(body.days[0].day).toBe(`${year}-01-01`);
 
       const mar3 = body.days.find((x) => x.day === `${year}-03-03`);
-      expect(mar3).toEqual({ day: `${year}-03-03`, words: 150, sessions: 2 });
+      expect(mar3).toEqual({ day: `${year}-03-03`, words: 150, sessions: 1 });
       expect(body.days.find((x) => x.day === `${year}-03-06`)?.words).toBe(0);
       expect(body.totalWords).toBe(375);
       expect(body.activeDays).toBe(3);
       expect(body.longestStreak).toBe(3);
       expect(body.availableYears).toContain(year);
       expect(body.availableYears[0]).toBeGreaterThanOrEqual(year);
+    });
+
+    it('counts how often somebody sat down, not how often their writing was recorded', async () => {
+      const year = new Date().getUTCFullYear();
+      const at = (day: number, hour: number, minute: number) =>
+        Date.UTC(year, 2, day, hour, minute);
+      // An evening that lasts past midnight …
+      await seedSession(10, at(4, 0, 10), at(4, 0, 0));
+      await seedSession(10, at(3, 23, 55), at(3, 23, 40));
+      await seedSession(10, at(4, 0, 50), at(4, 0, 40));
+      // … and three quarters of an hour in the morning before it, in two chapters.
+      await seedSession(100, at(3, 8, 45), at(3, 8, 45));
+      await seedSession(100, at(3, 8, 15), at(3, 8, 0));
+      await seedSession(20, at(3, 8, 20), at(3, 8, 10));
+      // Half an hour and a minute later
+      await seedSession(10, at(3, 9, 30), at(3, 9, 16));
+
+      const { json } = await ownerClient.request(
+        `/api/v1/users/${OWNER}/activity?year=${year}&tz=UTC`
+      );
+      const { days } = (await json()) as ActivityDto;
+      expect(days.filter(({ words }) => words > 0)).toEqual([
+        { day: `${year}-03-03`, words: 240, sessions: 3 },
+        { day: `${year}-03-04`, words: 20, sessions: 1 },
+      ]);
     });
 
     it('buckets days in the requested timezone', async () => {

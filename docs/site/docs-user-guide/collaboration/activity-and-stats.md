@@ -17,6 +17,16 @@ Activity and writing statistics are recorded server-side and require a hosted In
 The writing-statistics widget is only shown to you. The project Activity tab is for people with access to the project, unless the owner has turned on a [public link](./sharing#public-project-link) with **Show activity**. The profile activity grid follows two settings of its owner: [profile visibility](../settings/user-settings.md#public-profile) and the separate level for writing activity below it. Only when both are public can anyone see it, including visitors who are not signed in.
 :::
 
+## What Is Counted
+
+All the figures on this page come from one record of who has written how many words, where and when:
+
+- **Words are counted as in the [status bar](../writing/editor#the-status-bar)** of the editor. A link, a comment or a suggestion on a sentence adds nothing.
+- **Every word belongs to the person who wrote it.** What a co-author writes while you have the same chapter open is theirs, and a second window or device of yours counts nothing twice.
+- **What a connected AI tool writes belongs to nobody.** The [feed](#project-activity-tab) still shows what the tool has done.
+- **Deleting never lowers your figures.** Only words that you take out again soon after writing them, within a quarter of an hour or so, are left out.
+- **New words appear once you close the chapter**, and about every quarter of an hour while you go on writing.
+
 ## Writing Statistics Widget
 
 A summary card appears on your own profile page (visit `/<your-username>`, e.g. by clicking your avatar). It shows, for the last 30 days:
@@ -36,13 +46,13 @@ If the statistics endpoint is unreachable the widget hides itself rather than sh
 Your profile page also shows a year-at-a-glance grid of your writing, one square per day, shaded by how many words you wrote. It works like the contribution graph on code-hosting sites:
 
 - **Darker squares** mean more words. Shading is relative to your own year, so a light square on a prolific year may still be a good day.
-- **Hover a square** to see the exact word count and how many writing sessions it came from.
+- **Hover a square** to see the exact word count and how many writing sessions it came from. A session lasts until you stop writing for half an hour.
 - **Pick a year** from the list beside the grid to look back at earlier years. The list runs from the first year you wrote in Inkweld to the current one.
 - **Active days**, **day streak** (consecutive days ending today or yesterday) and **longest streak** are summarised above the grid.
 
 <ThemedImage src="/img/generated/profile-activity-grid" alt="Profile activity grid" />
 
-Days are counted in your browser's timezone, so a late-night session lands on the day you actually wrote it. Only words you personally wrote are counted, across every project you own or collaborate on — collaborators' words in your projects appear on _their_ grid, not yours.
+Days are counted in your browser's timezone, so a late-night session lands on the day you actually wrote it, and one that lasts past midnight counts for both days. Only words you personally wrote are counted, across every project you own or collaborate on — collaborators' words in your projects appear on _their_ grid, not yours.
 
 Who can see the grid is up to you: see [Public profile](../settings/user-settings.md#public-profile).
 

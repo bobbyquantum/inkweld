@@ -1,121 +1,59 @@
-import { eq, and, isNull, desc, gte, gt, lt, sql } from 'drizzle-orm';
+import { eq, and, desc, gte, gt, lt, sql } from 'drizzle-orm';
 import type { DatabaseInstance } from '../types/context';
 import type { D1DatabaseInstance } from '../db/d1';
-import {
-  writingSessions,
-  type WritingSession,
-  type InsertWritingSession,
-} from '../db/schema/writing-sessions';
-import { forEachSequential } from '@inkweld/async';
+import { writingSessions, type WritingSession } from '../db/schema/writing-sessions';
+import type { WritingStretch } from '../utils/word-ledger';
+import { activityService } from './activity.service';
+
+/** Who has written what, and where. */
+export interface WrittenWords {
+  projectId: string;
+  elementId: string;
+  userId: string;
+  stretch: WritingStretch;
+}
 
 /**
- * Tracks per-user, per-document writing sessions derived from the Yjs
- * WebSocket connection lifecycle.
+ * Stores who has written how many words in which document, and adds them up for
+ * the statistics.
  *
- * The session lifecycle is:
- *   1. `start()` is called when an authenticated WebSocket attaches to a
- *      document. The current word count of the document is captured and
- *      a row is inserted with `sessionEnd`/`endWordCount`/`wordsDelta = NULL`.
- *   2. `finalize()` is called on disconnect. The current word count is
- *      captured again, the difference is computed, and the row is updated.
- *
- * This service is intentionally agnostic about *how* the word count is
- * obtained — callers (the Yjs route) are responsible for sourcing it from
- * the live `Y.Doc`.
+ * One row is one stretch of writing (`utils/word-ledger.ts`). It is written
+ * when the connection to the document ends, or after a quarter of an hour. A
+ * connection over which no words come, such as those of a sync, leaves none.
  */
 class WritingSessionService {
   /**
-   * Open a new writing session for a (user, element) pair.
-   * Returns the inserted session id which the caller should retain so it
-   * can later finalize the session.
+   * Store a stretch of writing, and tell it in the project's activity feed
+   * under the name that `elementName` finds. One that leaves as many words as
+   * before is left out of both.
    */
-  async start(
+  async record(
     db: DatabaseInstance,
-    data: {
-      projectId: string;
-      elementId: string;
-      userId: string;
-      startWordCount: number;
-    }
-  ): Promise<string> {
-    const id = crypto.randomUUID();
-    const row: InsertWritingSession = {
-      id,
-      projectId: data.projectId,
-      elementId: data.elementId,
-      userId: data.userId,
-      sessionStart: Date.now(),
-      sessionEnd: null,
-      startWordCount: data.startWordCount,
-      endWordCount: null,
-      wordsDelta: null,
-    };
-    await db.insert(writingSessions).values(row);
-    return id;
-  }
-
-  /**
-   * Close an open session, recording the ending word count and the
-   * computed delta. No-op if the session is already closed or not found.
-   */
-  async finalize(
-    db: DatabaseInstance,
-    sessionId: string,
-    endWordCount: number
-  ): Promise<{ wordsDelta: number; durationMs: number } | null> {
-    const existing = await db
-      .select()
-      .from(writingSessions)
-      .where(eq(writingSessions.id, sessionId))
-      .limit(1);
-    const session = existing[0];
-    if (!session) return null;
-    if (session.sessionEnd !== null) return null;
-
-    const delta = endWordCount - session.startWordCount;
-    const sessionEnd = Date.now();
-    await db
-      .update(writingSessions)
-      .set({
-        sessionEnd,
-        endWordCount,
-        wordsDelta: delta,
-      })
-      .where(eq(writingSessions.id, sessionId));
-    return { wordsDelta: delta, durationMs: sessionEnd - session.sessionStart };
-  }
-
-  /**
-   * Forcibly close any sessions that were left open (e.g. due to a server
-   * crash before the disconnect hook ran). Called on server start and may
-   * be called periodically. Sessions that were left open have their
-   * `endWordCount` set equal to `startWordCount` (zero delta) since we
-   * cannot reliably reconstruct the state.
-   */
-  async closeStaleSessions(
-    db: DatabaseInstance,
-    olderThanMs = 24 * 60 * 60 * 1000
-  ): Promise<number> {
-    const cutoff = Date.now() - olderThanMs;
-    const stale = await db
-      .select()
-      .from(writingSessions)
-      .where(
-        and(isNull(writingSessions.sessionEnd), sql`${writingSessions.sessionStart} < ${cutoff}`)
-      );
-
-    // Sequential: one row update at a time.
-    await forEachSequential(stale, (s) =>
-      db
-        .update(writingSessions)
-        .set({
-          sessionEnd: s.sessionStart, // attribute to start time so it doesn't pollute future windows
-          endWordCount: s.startWordCount,
-          wordsDelta: 0,
-        })
-        .where(eq(writingSessions.id, s.id))
-    );
-    return stale.length;
+    { projectId, elementId, userId, stretch }: WrittenWords,
+    elementName: () => Promise<string | null>
+  ): Promise<void> {
+    const { startedAt, changedAt, startWordCount, endWordCount, wordsDelta } = stretch;
+    if (wordsDelta === 0) return;
+    await db.insert(writingSessions).values({
+      projectId,
+      elementId,
+      userId,
+      sessionStart: startedAt,
+      sessionEnd: changedAt,
+      startWordCount,
+      endWordCount,
+      wordsDelta,
+    });
+    await activityService.recordOrCoalesceEdit(db, {
+      projectId,
+      userId,
+      entityId: elementId,
+      entityName: await elementName(),
+      wordsDelta,
+      endWordCount,
+      durationMs: changedAt - startedAt,
+      at: changedAt,
+    });
   }
 
   /**
@@ -135,7 +73,11 @@ class WritingSessionService {
       })
       .from(writingSessions)
       .where(
-        and(eq(writingSessions.projectId, projectId), gte(writingSessions.sessionStart, sinceMs))
+        and(
+          eq(writingSessions.projectId, projectId),
+          gte(writingSessions.sessionStart, sinceMs),
+          gt(writingSessions.wordsDelta, 0)
+        )
       );
 
     return aggregateDaily(rows);
@@ -160,7 +102,8 @@ class WritingSessionService {
       .where(
         and(
           sql`${writingSessions.projectId} IN ${projectIds}`,
-          gte(writingSessions.sessionStart, sinceMs)
+          gte(writingSessions.sessionStart, sinceMs),
+          gt(writingSessions.wordsDelta, 0)
         )
       );
 
@@ -182,14 +125,16 @@ class WritingSessionService {
       })
       .from(writingSessions)
       .where(
-        and(eq(writingSessions.projectId, projectId), gte(writingSessions.sessionStart, sinceMs))
+        and(
+          eq(writingSessions.projectId, projectId),
+          gte(writingSessions.sessionStart, sinceMs),
+          gt(writingSessions.wordsDelta, 0)
+        )
       );
 
     const totals = new Map<string, number>();
     for (const r of rows) {
-      const d = r.wordsDelta ?? 0;
-      if (d <= 0) continue;
-      totals.set(r.userId, (totals.get(r.userId) ?? 0) + d);
+      totals.set(r.userId, (totals.get(r.userId) ?? 0) + (r.wordsDelta ?? 0));
     }
     return Array.from(totals.entries()).map(([userId, words]) => ({ userId, words }));
   }
@@ -232,9 +177,9 @@ class WritingSessionService {
   }
 
   /**
-   * Finished sessions with a positive delta for one user across every
-   * project, whose `sessionEnd` falls inside [fromMs, toMs). Used by the
-   * profile activity grid, which buckets the rows by day in the viewer's
+   * Rows with a positive delta for one user across every project, whose
+   * `sessionEnd` falls inside [fromMs, toMs), in no particular order. Used by
+   * the profile activity grid, which buckets the rows by day in the viewer's
    * timezone — so bucketing is left to the caller here.
    */
   async positiveSessionsForUserBetween(
@@ -242,9 +187,10 @@ class WritingSessionService {
     userId: string,
     fromMs: number,
     toMs: number
-  ): Promise<Array<{ sessionEnd: number; wordsDelta: number }>> {
+  ): Promise<Array<{ sessionStart: number; sessionEnd: number; wordsDelta: number }>> {
     const rows = await (db as D1DatabaseInstance)
       .select({
+        sessionStart: writingSessions.sessionStart,
         sessionEnd: writingSessions.sessionEnd,
         wordsDelta: writingSessions.wordsDelta,
       })
@@ -258,7 +204,7 @@ class WritingSessionService {
         )
       );
     return rows.filter(
-      (r): r is { sessionEnd: number; wordsDelta: number } =>
+      (r): r is { sessionStart: number; sessionEnd: number; wordsDelta: number } =>
         r.sessionEnd !== null && r.wordsDelta !== null
     );
   }
@@ -307,10 +253,8 @@ function aggregateDaily(
   const buckets = new Map<string, number>();
   for (const r of rows) {
     if (r.sessionEnd === null) continue;
-    const delta = r.wordsDelta ?? 0;
-    if (delta <= 0) continue;
     const day = new Date(r.sessionEnd).toISOString().slice(0, 10);
-    buckets.set(day, (buckets.get(day) ?? 0) + delta);
+    buckets.set(day, (buckets.get(day) ?? 0) + (r.wordsDelta ?? 0));
   }
   return Array.from(buckets.entries())
     .map(([day, words]) => ({ day, words }))

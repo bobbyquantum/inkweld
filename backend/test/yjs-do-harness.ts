@@ -15,16 +15,21 @@ const SECRET = 'test-database-key-long-enough-for-hmac-32';
 /** Who owns the project, and works on it in these tests. */
 const OWNER = { userId: 'owner-1', username: 'alice' };
 
+/** The project's id in the database. */
+const PROJECT_DB_ID = 'project-1';
+
 /** What the tests use of the Durable Object. */
 export interface ProjectObject {
   fetch(request: Request): Promise<Response>;
   webSocketMessage(ws: unknown, message: ArrayBuffer | string): Promise<void>;
   webSocketClose(ws: unknown): Promise<void>;
+  webSocketError(ws: unknown, error: unknown): Promise<void>;
+  alarm(): Promise<void>;
 }
 
 /** A socket that the runtime kept open while the object hibernated. */
 export class HibernatedSocket {
-  readonly readyState = WebSocket.OPEN;
+  readyState: number = WebSocket.OPEN;
   readonly sent: unknown[] = [];
   readonly closes: { code?: number; reason?: string }[] = [];
   private attachment: unknown;
@@ -34,6 +39,7 @@ export class HibernatedSocket {
       documentId,
       authenticated: true,
       canWrite: true,
+      projectDbId: PROJECT_DB_ID,
       ...OWNER,
       ...attachment,
     };
@@ -45,6 +51,7 @@ export class HibernatedSocket {
 
   close(code?: number, reason?: string): void {
     this.closes.push({ code, reason });
+    this.readyState = WebSocket.CLOSING;
   }
 
   serializeAttachment(attachment: unknown): void {
@@ -81,7 +88,7 @@ export async function yjsDoHarness() {
     spyOn(projectService, 'findByUsernameAndSlug').mockImplementation((_db, _username, slug) =>
       Promise.resolve(
         !addresses.slugs || addresses.slugs.includes(slug)
-          ? ({ id: 'project-1', userId: OWNER.userId } as never)
+          ? ({ id: PROJECT_DB_ID, userId: OWNER.userId } as never)
           : undefined
       )
     ),

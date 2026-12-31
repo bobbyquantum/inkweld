@@ -16,6 +16,8 @@ import { forEachSequential } from '@inkweld/async';
 import { readElementRows, type OrderedRow } from '@inkweld/project-library';
 import { documentProjectKey, parseDocumentId } from '../utils/yjs-document-id';
 import { MAX_YJS_JSON_DEPTH, isYjsMessageWithinLimits } from '../utils/yjs-message-limits';
+import { parseTrackableElementId } from '../utils/yjs-document-utils';
+import { WordLedger } from '../utils/word-ledger';
 import { onSessionsRevoked } from '../utils/session-validity';
 import {
   elementActivityBetween,
@@ -168,7 +170,7 @@ export interface YjsSocket {
   close(code?: number, reason?: string): unknown;
 }
 
-interface WSSharedDoc {
+export interface WSSharedDoc {
   name: string;
   doc: Y.Doc;
   awareness: awarenessProtocol.Awareness;
@@ -196,6 +198,8 @@ interface WSSharedDoc {
    * documents). Keyed by element id; used to diff creates/renames/deletes.
    */
   elementSnapshot?: ElementsSnapshot;
+  /** Credits words to the sockets that bring them. Only for texts that people write. */
+  words?: WordLedger;
 }
 
 /**
@@ -467,6 +471,8 @@ export class YjsService {
     // Set up persistence
     await this.setupPersistence(documentId, ydoc);
 
+    if (parseTrackableElementId(documentId)) sharedDoc.words = new WordLedger(ydoc);
+
     this.docs.set(documentId, sharedDoc);
     return sharedDoc;
   }
@@ -702,6 +708,19 @@ export class YjsService {
     return readElementRows(elementsArray).map((row) =>
       this.normalizeElement(row as unknown as Record<string, unknown>)
     );
+  }
+
+  /**
+   * The name of the element whose text a document holds, or null when there is
+   * none. Also null once the document has been closed because its project was
+   * deleted or got another address: looking there would create an empty store.
+   */
+  async elementNameFor(sharedDoc: WSSharedDoc): Promise<string | null> {
+    const address = parseDocumentId(sharedDoc.name);
+    if (!address || this.docs.get(sharedDoc.name) !== sharedDoc) return null;
+    const elementId = parseTrackableElementId(sharedDoc.name);
+    const elements = await this.getElements(address.projectOwner, address.slug);
+    return elements.find(({ id }) => id === elementId)?.name ?? null;
   }
 
   /**
@@ -1198,6 +1217,8 @@ export class YjsService {
    * Handle disconnection - call this from WebSocket onClose handler
    */
   handleDisconnect(ws: YjsSocket, doc: WSSharedDoc) {
+    doc.words?.leave(ws);
+
     // Remove awareness states controlled by this socket so other peers stop
     // seeing the disconnected user. Without this, refreshing a tab stacks up
     // ghost presence indicators for each previous connection.

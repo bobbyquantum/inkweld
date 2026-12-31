@@ -62,6 +62,12 @@ compacted snapshots. Overview: `docs/site/docs/developer/architecture.md` →
   dropped, the app edited a copy the server never saw while MCP edited the
   server's, and the two whole-array element rewrites merged into duplicated
   folders on refresh (`test/yjs-do-wake-reattach.test.ts`).
+- **What the object knows about a socket has to survive a sleep**, which begins
+  after a few quiet seconds: put it into the socket's attachment, through
+  `updateAttachment`, never only into a map. The words that somebody has
+  written (`WritingStretch`) stand there until they are recorded. Count them
+  when the updates are applied (`WordLedger`), not when the socket closes: the
+  document is seldom in memory then, and a co-author may have changed it.
 - **Revision tokens** (`GET /api/revisions`, used by the sync manifest) are the
   newest `update:*` row key, or, once compaction has removed them all, the
   unique `doc:<id>:revision` marker `compact()` writes with each snapshot

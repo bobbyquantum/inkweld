@@ -66,8 +66,9 @@ a socket's awareness states are removed when the socket closes.
 ## Bun: LevelDB
 
 `yjs.routes.ts` uses Hono's `upgradeWebSocket` from `@hono/bun`. `YjsService`
-keeps one LevelDB instance per project and tracks writing sessions for the
-stats and activity features.
+keeps one LevelDB instance per project. The words that a socket's updates bring
+are counted by the document's `WordLedger` (`utils/word-ledger.ts`), and the
+route records them for the stats and activity features.
 
 Every socket handler in `yjs.routes.ts` catches its own errors, so a problem
 with one socket's input only affects that socket. A binary frame whose message
