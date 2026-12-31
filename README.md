@@ -105,11 +105,11 @@ Then open `http://localhost:8333` in your browser and register; the first accoun
 
 ## Status
 
-### 1.0 beta
+### 1.0 release candidates
 
-- Inkweld is feature complete for 1.0 and in beta: the focus until 1.0.0 is testing and bug fixing. Please report problems on the [issue tracker](https://github.com/bobbyquantum/inkweld/issues).
+- Inkweld is feature complete for 1.0. After a series of betas, the next releases are release candidates (`1.0.0-rc.1` and so on): the focus until 1.0.0 is testing and bug fixing. Please report problems on the [issue tracker](https://github.com/bobbyquantum/inkweld/issues).
 - Releases follow [Semantic Versioning](https://semver.org/), and the [changelog](CHANGELOG.md) lists what changed in each one.
-- Docker images are tagged per release: `ghcr.io/bobbyquantum/inkweld:1.0.0-beta.1` and so on, plus `:beta` for the newest beta. `:latest` follows the betas until 1.0.0 and stable releases after it; `:dev` follows `main`.
+- Docker images are tagged per release: `ghcr.io/bobbyquantum/inkweld:1.0.0-beta.13` and so on, plus `:rc` for the newest release candidate. `:beta` moves to the release candidates too, so an install that uses it keeps getting updates. `:latest` follows the betas and release candidates until 1.0.0 and stable releases after it; `:dev` follows `main`.
 - **From 1.0.0-beta.1 on, there is always an automatic upgrade path.** Any release can be upgraded to any later release without exporting and re-importing your work: the Docker/Bun server migrates its database on start (Cloudflare deployments with `wrangler d1 migrations apply`), the app upgrades the data it keeps on your device, and project archives exported by any release stay importable. Back up before upgrading all the same.
 - Builds from before 1.0.0-beta.1 had no such promise. The database migrations were squashed into a single baseline for 1.0: a database that was fully migrated before the squash (commit `a49deaef`) upgrades cleanly; an older one must first be started on a build from just before the squash so its remaining migrations run, or be reset.
 

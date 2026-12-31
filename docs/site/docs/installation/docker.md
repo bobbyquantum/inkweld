@@ -123,7 +123,7 @@ The `SESSION_SECRET` signs session tokens and encrypts secrets stored in the dat
 :::
 
 :::tip[Pin an image tag in production]
-`:latest` only moves when a release is published (during the 1.0 beta it follows the betas, like `:beta`) and `:dev` follows `main`. For production, pin a specific release tag so an upgrade happens only when you choose.
+`:latest` only moves when a release is published (until 1.0.0 it follows the release candidates, like `:rc` and `:beta`) and `:dev` follows `main`. For production, pin a specific release tag so an upgrade happens only when you choose.
 :::
 
 ### Step 2: Run the Container

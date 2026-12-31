@@ -105,9 +105,8 @@ release-please cuts releases (`.github/workflows/release-please.yml`,
 `docs/site/docs/admin-guide/ci-cd.md`.
 
 - **PR titles are the changelog.** PRs are squash-merged, so the Conventional
-  Commit title decides the bump (`fix` patch, `feat` minor, `!` major; during
-  the 1.0 beta every release is the next `1.0.0-beta.N`) and the CHANGELOG
-  line. `docs`/`refactor`/`test`/`build`/`ci`/`chore`/`style` are hidden and
+  Commit title decides the bump (`fix` patch, `feat` minor, `!` major; until
+  1.0.0 every release is the next `1.0.0-rc.N`) and the CHANGELOG line. `docs`/`refactor`/`test`/`build`/`ci`/`chore`/`style` are hidden and
   never cause a release; Renovate uses `chore(deps)`. `feat`/`fix` titles
   also show up as highlights in the in-app update dialog
   (`frontend/scripts/write-sw-app-data.ts` writes them into `ngsw.json`

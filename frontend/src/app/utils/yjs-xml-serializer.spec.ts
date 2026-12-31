@@ -1,3 +1,4 @@
+import { createEntryDoc } from '@services/worldbuilding/entry-values';
 import { beforeEach, describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
 
@@ -688,7 +689,7 @@ describe('yjs-xml-serializer', () => {
     let dataMap: Y.Map<unknown>;
 
     beforeEach(() => {
-      ydoc = new Y.Doc();
+      ydoc = createEntryDoc();
       dataMap = ydoc.getMap('data');
     });
 

@@ -5,7 +5,7 @@
   "include-v-in-tag": true,
   "versioning": "prerelease",
   "prerelease": true,
-  "prerelease-type": "beta",
+  "prerelease-type": "rc",
   "bootstrap-sha": "db1b1cdc228735babc016d1a22cece984efde8e8",
   "changelog-sections": [
     { "type": "feat", "section": "Features" },
