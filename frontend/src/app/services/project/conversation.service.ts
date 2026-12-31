@@ -56,6 +56,14 @@ export class ConversationService {
     return speaker.name;
   }
 
+  /** What stands above a line, also for somebody without a name. */
+  speakerName(speaker: Speaker): string {
+    return (
+      this.displayName(speaker) ||
+      this.transloco.translate('editor.conversation.unknown')
+    );
+  }
+
   /** Identity image of a linked speaker, resolved to a loadable URL. */
   avatarUrl(speaker: Speaker): Promise<string | null> {
     const project = this.projectState.project();

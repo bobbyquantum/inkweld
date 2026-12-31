@@ -237,6 +237,11 @@
     "undo": "Undo",
     "redo": "Redo"
   },
+  "paste": {
+    "tooLarge": "This text is too large to paste at once ({{size}} KB). Paste it in parts of up to {{limit}} KB.",
+    "imageLeftOutOne": "An image in the text couldn't be pasted. Insert it from its file.",
+    "imagesLeftOut": "{{count}} images in the text couldn't be pasted. Insert them from their files."
+  },
   "zen": {
     "statusLabel": "Zen mode status",
     "words": "{{count}} words",

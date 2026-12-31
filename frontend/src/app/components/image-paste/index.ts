@@ -7,10 +7,7 @@
  * Also provides a NodeView for resolving media: URLs to blob URLs.
  */
 
-export type {
-  ImagePastePluginCallbacks,
-  MediaImageNodeViewOptions,
-} from './image-paste-plugin';
+export type { MediaImageNodeViewOptions } from './image-paste-plugin';
 export {
   base64ToBlob,
   createImagePastePlugin,

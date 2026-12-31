@@ -41,7 +41,7 @@ describe('SetupService', () => {
     });
 
     // Mock fetch for server health checks
-    globalThis.fetch = vi.fn();
+    vi.stubGlobal('fetch', vi.fn());
 
     TestBed.configureTestingModule({
       imports: [translocoTestProvider()],

@@ -819,14 +819,17 @@ export class DocumentElementEditorComponent
   /**
    * Create the ngx-editor instance. Its Markdown input rules (headings, quotes,
    * lists, bold/italic, smart quotes) are opt-in via Settings → General, since
-   * prose commonly starts a line with "#" or "-".
+   * prose commonly starts a line with "#" or "-". Its own links for pasted
+   * text are off: it takes every word with a dot for an address ("9 p.m.") and
+   * replaces the addresses of real links. createClipboardPlugin makes them, and
+   * createOpenLinkPlugin opens them.
    */
   private createEditor(): Editor {
     return new Editor({
       history: true,
       inputRules: this.settingsService.markdownShortcuts(),
       schema: extendedSchema,
-      features: { resizeImage: true },
+      features: { linkOnPaste: false, resizeImage: true },
     });
   }
 

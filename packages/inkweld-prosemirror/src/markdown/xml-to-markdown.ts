@@ -23,6 +23,7 @@
 import type { AstElement, AstNode, AstText } from '../xml/ast';
 import { parseXmlToAst } from '../xml/ast';
 import { MARK_TO_TAG } from '../xml/tags';
+import { speechExtensionLabel } from '../xml/text';
 
 /**
  * Strategy for encoding `<elementRef>` nodes as markdown links. Returns
@@ -142,12 +143,6 @@ function renderBlockElement(node: AstElement, ctx: RenderContext): string {
   }
 }
 
-/** Label suffix for a speech's `extension` attribute. */
-const SPEECH_EXTENSION_LABELS: Record<string, string> = {
-  os: ' (O.S.)',
-  vo: ' (V.O.)',
-};
-
 /**
  * Render a conversation line as `**Name:** *(how)* line`. Markdown has no
  * speech construct, so the line flattens to a paragraph that still reads
@@ -155,7 +150,7 @@ const SPEECH_EXTENSION_LABELS: Record<string, string> = {
  */
 function renderSpeech(node: AstElement, ctx: RenderContext): string {
   const name = stringAttr(node.attrs, 'speakerName')?.trim() || 'Unknown';
-  const extension = SPEECH_EXTENSION_LABELS[stringAttr(node.attrs, 'extension') ?? ''] ?? '';
+  const extension = speechExtensionLabel(node.attrs['extension']);
   const parts = [`**${escapeMarkdownText(name + extension)}:**`];
   for (const child of node.children) {
     if (child.type !== 'element') continue;

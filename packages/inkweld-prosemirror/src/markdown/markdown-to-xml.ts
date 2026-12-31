@@ -33,7 +33,6 @@
  * mark instead.
  */
 import { escapeXmlAttr, escapeXmlText } from '../xml/entities';
-import { parseAttrValue } from '../xml/parser';
 
 /** Decode an `inkweld://…` href into `elementRef` attrs, or `null` to keep as a plain link. */
 export type ElementRefHrefDecoder = (
@@ -693,7 +692,7 @@ interface InlineMarks {
   code?: boolean;
   link?: { href: string; title?: string };
   /** Generic / lossy marks captured from `<span data-mark="…">`. */
-  generic?: Array<{ name: string; attrs: Record<string, unknown> }>;
+  generic?: Array<{ name: string; attrs: Record<string, string> }>;
 }
 
 interface InlineRun {
@@ -801,11 +800,10 @@ function stringifyAttrValue(v: unknown): string {
   return String(v);
 }
 
-function spanAttrs(name: string, attrs: Record<string, unknown>): string {
+function spanAttrs(name: string, attrs: Record<string, string>): string {
   const parts = [`data-mark="${escapeXmlAttr(name)}"`];
   for (const [k, v] of Object.entries(attrs)) {
-    if (v === undefined || v === null) continue;
-    parts.push(`${k}="${escapeXmlAttr(stringifyAttrValue(v))}"`);
+    parts.push(`${k}="${escapeXmlAttr(v)}"`);
   }
   return parts.join(' ');
 }
@@ -1281,13 +1279,8 @@ function applyHtmlTagToMarks(outer: InlineMarks, html: InlineHtmlTag): InlineMar
       m.sub = true;
       break;
     case 'span': {
-      const markName = html.attrs['data-mark'];
+      const { 'data-mark': markName, ...attrs } = html.attrs;
       if (markName) {
-        const attrs: Record<string, unknown> = {};
-        for (const [k, v] of Object.entries(html.attrs)) {
-          if (k === 'data-mark') continue;
-          attrs[k] = parseAttrValue(v);
-        }
         m.generic = [...(m.generic ?? []), { name: markName, attrs }];
       }
       break;

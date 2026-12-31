@@ -13,47 +13,43 @@
  */
 
 import { forEachSequential } from '@inkweld/async';
-import { mediaIdFromReference } from '@utils/media-reference';
-import { type Node as ProseMirrorNode } from 'prosemirror-model';
-import { Plugin, PluginKey } from 'prosemirror-state';
+import { nanoid } from 'nanoid';
+import {
+  Fragment,
+  type Node as ProseMirrorNode,
+  Slice,
+} from 'prosemirror-model';
+import {
+  type EditorState,
+  Plugin,
+  Selection,
+  TextSelection,
+  type Transaction,
+} from 'prosemirror-state';
 import { type EditorView } from 'prosemirror-view';
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Types
-// ─────────────────────────────────────────────────────────────────────────────
+import { extractMediaId, isMediaUrl } from './media-url';
+import {
+  addressOf,
+  holdsMore,
+  imageFilesOf,
+  type ImagePasteHost,
+  imagesIn,
+  ImageStore,
+  markNewImages,
+  type NewImage,
+  storeFiles,
+  withImages,
+} from './pasted-images';
+import {
+  imagePastePluginKey,
+  pasteAt,
+  placesState,
+  rememberPlaces,
+} from './places';
 
-/**
- * Callbacks for saving media and getting URLs
- */
-export interface ImagePastePluginCallbacks {
-  /**
-   * Save an image blob to the media library.
-   * @param blob - The image blob to save
-   * @param mimeType - The MIME type of the image
-   * @returns Promise resolving to the media ID (e.g., "img-{uuid}")
-   */
-  saveImage: (blob: Blob, mimeType: string) => Promise<string>;
-
-  /**
-   * Get a blob URL for a stored media item.
-   * @param mediaId - The media ID (e.g., "img-{uuid}")
-   * @returns Promise resolving to the blob URL, or null if not found
-   */
-  getImageUrl: (mediaId: string) => Promise<string | null>;
-
-  /**
-   * Get the current project key (username/slug format).
-   * @returns The project key or null if no project is active
-   */
-  getProjectKey: () => string | null;
-
-  /**
-   * Called when a text paste exceeds {@link MAX_PASTE_BYTES}. The plugin
-   * prevents the paste; the host should surface a user-visible warning.
-   * When omitted the paste is silently blocked.
-   */
-  onPasteTooLarge?: (byteLength: number) => void;
-}
+export * from './media-url';
+export { imagePastePluginKey } from './places';
 
 /**
  * Maximum clipboard text size (in bytes) allowed for a single paste.
@@ -63,11 +59,6 @@ export interface ImagePastePluginCallbacks {
  * reasonable paste while keeping the sync frame well under 1 MB.
  */
 export const MAX_PASTE_BYTES = 512 * 1024;
-
-/**
- * Plugin key for accessing image paste plugin
- */
-export const imagePastePluginKey = new PluginKey('imagePaste');
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Utility Functions
@@ -93,235 +84,227 @@ export function extractMimeType(dataUrl: string): string {
  */
 export { base64ToBlob } from '@utils/base64-utils';
 
-/**
- * Generate a unique media ID for an image
- */
-export function generateMediaId(): string {
-  return `img-${crypto.randomUUID()}`;
-}
-
 // ─────────────────────────────────────────────────────────────────────────────
-// Media URL Scheme
+// Paste and drop
 // ─────────────────────────────────────────────────────────────────────────────
 
-/**
- * Prefix for media URLs stored in the document.
- * Format: media:{mediaId}
- * Example: media:img-abc123
- */
-export const MEDIA_URL_PREFIX = 'media:';
-
-/**
- * Check if a URL is a media reference URL
- */
-export function isMediaUrl(url: string): boolean {
-  return url?.startsWith(MEDIA_URL_PREFIX) ?? false;
+/** An image that was taken out of a pasted text until it is stored. */
+interface TakenOut {
+  /** The id of its place in the text. */
+  id: string;
+  node: ProseMirrorNode;
+  image: NewImage;
 }
 
 /**
- * Extract the media ID from a media URL.
- *
- * Accepts both schemes used in project data: `media:<id>` (written by the
- * editor's paste and insert-image paths) and `media://<id>.<ext>` (written by
- * worldbuilding, the Media tab and the MCP tools). Both resolve to the id the
- * local media library is keyed by.
- */
-export function extractMediaId(mediaUrl: string): string | null {
-  if (!isMediaUrl(mediaUrl)) return null;
-  if (mediaUrl.startsWith('media://')) {
-    return mediaIdFromReference(mediaUrl) || null;
-  }
-  return mediaUrl.slice(MEDIA_URL_PREFIX.length);
-}
-
-/**
- * Create a media URL from a media ID
- */
-export function createMediaUrl(mediaId: string): string {
-  return `${MEDIA_URL_PREFIX}${mediaId}`;
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Paste/Drop Handlers
-// ─────────────────────────────────────────────────────────────────────────────
-
-/**
- * Handle paste events, processing images from clipboard
- */
-async function handlePaste(
-  view: EditorView,
-  event: ClipboardEvent,
-  callbacks: ImagePastePluginCallbacks
-): Promise<boolean> {
-  const clipboardData = event.clipboardData;
-  if (!clipboardData) return false;
-
-  const projectKey = callbacks.getProjectKey();
-  if (!projectKey) return false;
-
-  // Check for image files in clipboard
-  const imageFiles = Array.from(clipboardData.files).filter(file =>
-    file.type.startsWith('image/')
-  );
-
-  if (imageFiles.length > 0) {
-    event.preventDefault();
-
-    // Sequential: each image is inserted at the current selection, so the
-    // images must land in the order they were pasted.
-    await forEachSequential(imageFiles, async file => {
-      try {
-        const mediaId = await callbacks.saveImage(file, file.type);
-
-        // Insert image node with a persistent media URL
-        // The media:mediaId format survives page refreshes and Yjs sync
-        const imageNode = view.state.schema.nodes['image'].create({
-          src: createMediaUrl(mediaId),
-        });
-
-        const tr = view.state.tr.replaceSelectionWith(imageNode);
-        view.dispatch(tr);
-      } catch (error) {
-        console.error('[ImagePaste] Failed to paste image file:', error);
-      }
-    });
-
-    return true;
-  }
-
-  return false;
-}
-
-/**
- * Handle drop events, processing dropped image files
- */
-async function handleDrop(
-  view: EditorView,
-  event: DragEvent,
-  callbacks: ImagePastePluginCallbacks
-): Promise<boolean> {
-  const dataTransfer = event.dataTransfer;
-  if (!dataTransfer) return false;
-
-  const projectKey = callbacks.getProjectKey();
-  if (!projectKey) return false;
-
-  // Check for image files in drop
-  const imageFiles = Array.from(dataTransfer.files).filter(file =>
-    file.type.startsWith('image/')
-  );
-
-  if (imageFiles.length > 0) {
-    event.preventDefault();
-
-    // Get drop position
-    const dropPos = view.posAtCoords({
-      left: event.clientX,
-      top: event.clientY,
-    });
-
-    if (!dropPos) return false;
-
-    // Sequential: every image is inserted at the same drop position, so the
-    // insertion order decides the final order.
-    await forEachSequential(imageFiles, async file => {
-      try {
-        const mediaId = await callbacks.saveImage(file, file.type);
-
-        // Insert image node with a persistent media URL
-        const imageNode = view.state.schema.nodes['image'].create({
-          src: createMediaUrl(mediaId),
-        });
-
-        const tr = view.state.tr.insert(dropPos.pos, imageNode);
-        view.dispatch(tr);
-      } catch (error) {
-        console.error('[ImagePaste] Failed to drop image file:', error);
-      }
-    });
-
-    return true;
-  }
-
-  return false;
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Plugin Factory
-// ─────────────────────────────────────────────────────────────────────────────
-
-/**
- * Create the image paste plugin
- *
- * @param callbacks - Callbacks for saving and retrieving images
- * @returns A ProseMirror plugin that handles image paste/drop operations
- *
- * @example
- * ```typescript
- * const imagePastePlugin = createImagePastePlugin({
- *   saveImage: async (blob, mimeType) => {
- *     const mediaId = generateMediaId();
- *     await localStorage.saveMedia(projectKey, mediaId, blob);
- *     return mediaId;
- *   },
- *   getImageUrl: async (mediaId) => {
- *     return await localStorage.getMediaUrl(projectKey, mediaId);
- *   },
- *   getProjectKey: () => projectState.project()?.username + '/' + projectState.project()?.slug,
- * });
- * ```
+ * Creates the plugin that stores pasted and dropped images in the project. The
+ * text only gets their addresses. A pasted text arrives at once, and each of
+ * its images as soon as it is stored.
  */
 export function createImagePastePlugin(
-  callbacks: ImagePastePluginCallbacks
+  host: ImagePasteHost,
+  getProjectKey: () => string | null
 ): Plugin {
+  /** One after the other: what was pasted first comes first. */
+  let lastPaste = Promise.resolve();
+
+  /** The new images of what is pasted right now, by their marks. */
+  let newImages = new Map<string, NewImage>();
+
+  /** Images that have just been taken out of the text. */
+  let takenOut: TakenOut[] = [];
+
+  function enqueue(paste: () => Promise<void>): void {
+    lastPaste = lastPaste.then(paste).catch(error => {
+      console.error('[ImagePaste] The images could not be pasted:', error);
+    });
+  }
+
+  /** Store something, and paste it in place of what is selected now. */
+  function pasteLater(
+    view: EditorView,
+    store: () => Promise<Slice | null>
+  ): void {
+    const { tr, selection } = view.state;
+    const id = nanoid();
+    view.dispatch(
+      rememberPlaces(tr, [{ id, bookmark: selection.getBookmark() }])
+    );
+    enqueue(async () => {
+      let slice: Slice | null = null;
+      try {
+        slice = await store();
+      } finally {
+        pasteAt(view, id, slice);
+      }
+    });
+  }
+
+  /**
+   * What to do with something that is pasted or dropped. Returns null for what
+   * the editor can paste by itself.
+   */
+  function pasteOf(
+    data: DataTransfer,
+    slice: Slice
+  ): ((view: EditorView) => void) | null {
+    const files = imageFilesOf(data, slice);
+    if (files.length === 0 && isTooLarge(data)) return () => {};
+
+    const projectKey = getProjectKey();
+    if (!projectKey) return null;
+    if (files.length > 0) {
+      return view => {
+        const { image } = view.state.schema.nodes;
+        pasteLater(view, async () => {
+          const nodes = await storeFiles(files, slice, image, projectKey, host);
+          return nodes.length > 0
+            ? new Slice(Fragment.from(nodes), 0, 0)
+            : null;
+        });
+      };
+    }
+    const isNew = (node: ProseMirrorNode) => newImages.has(addressOf(node));
+    if (holdsMore(slice) || !imagesIn(slice.content).some(isNew)) return null;
+    // Nothing but images: what is selected stays if none of them arrives.
+    const images = newImages;
+    return view =>
+      pasteLater(view, () => storeSlice(slice, images, projectKey));
+  }
+
+  async function storeSlice(
+    { content, openStart, openEnd }: Slice,
+    images: ReadonlyMap<string, NewImage>,
+    projectKey: string
+  ): Promise<Slice | null> {
+    const store = new ImageStore(projectKey, host);
+    const addresses = new Map<string, string | null>();
+    await forEachSequential([...images], async ([mark, image]) => {
+      addresses.set(mark, await store.store(image));
+    });
+    if (store.leftOut > 0) host.sayImagesLeftOut(store.leftOut);
+    const stored = withImages(content, image => {
+      const address = addresses.get(addressOf(image));
+      return address === undefined ? image : withAddress(image, address);
+    });
+    return imagesIn(stored).length > 0
+      ? new Slice(stored, openStart, openEnd)
+      : null;
+  }
+
+  /** Take the new images out of a pasted text before anybody sees them. */
+  function takeOut(state: EditorState): Transaction | null {
+    const { tr } = state;
+    const found: { at: number; node: ProseMirrorNode }[] = [];
+    state.doc.descendants((node, at) => {
+      if (node.type.name === 'image' && newImages.has(addressOf(node))) {
+        found.push({ at, node });
+      }
+    });
+    if (found.length === 0) return null;
+    for (const { at } of found) {
+      const position = tr.mapping.map(at);
+      tr.delete(position, position + 1);
+    }
+    takenOut = found.map(({ node }) => ({
+      id: nanoid(),
+      node,
+      image: newImages.get(addressOf(node))!,
+    }));
+    return rememberPlaces(
+      tr,
+      found.map(({ at }, index) => ({
+        id: takenOut[index].id,
+        bookmark: TextSelection.create(
+          tr.doc,
+          tr.mapping.map(at)
+        ).getBookmark(),
+      }))
+    );
+  }
+
+  /** Store the images of a pasted text, and put each of them in its place. */
+  async function putBack(
+    view: EditorView,
+    images: TakenOut[],
+    projectKey: string
+  ): Promise<void> {
+    const store = new ImageStore(projectKey, host);
+    await forEachSequential(images, async ({ id, node, image }) => {
+      const stored = withAddress(node, await store.store(image));
+      pasteAt(view, id, stored && new Slice(Fragment.from(stored), 0, 0));
+    });
+    if (store.leftOut > 0) host.sayImagesLeftOut(store.leftOut);
+  }
+
+  function isTooLarge(data: DataTransfer): boolean {
+    const text = new TextEncoder().encode(data.getData('text/plain'));
+    if (text.byteLength <= MAX_PASTE_BYTES) return false;
+    host.sayTooLarge(text.byteLength, MAX_PASTE_BYTES);
+    return true;
+  }
+
   return new Plugin({
     key: imagePastePluginKey,
+    state: placesState,
+
+    appendTransaction: (transactions, _before, state) =>
+      newImages.size > 0 && transactions.some(tr => tr.docChanged)
+        ? takeOut(state)
+        : null,
+
+    view: () => ({
+      update(view) {
+        // What was pasted is in the text now.
+        newImages = new Map();
+        const projectKey = getProjectKey();
+        if (takenOut.length === 0 || !projectKey) return;
+        const images = takenOut;
+        takenOut = [];
+        enqueue(() => putBack(view, images, projectKey));
+      },
+    }),
 
     props: {
-      handlePaste(view, event) {
-        const clipboardData = event.clipboardData;
-
-        // Reject oversized text pastes synchronously — a paste larger than
-        // MAX_PASTE_BYTES would produce a Yjs sync frame approaching the DO's
-        // 2 MB per-value storage cap, risking a silent persist failure.
-        if (clipboardData?.files.length === 0) {
-          const text = clipboardData.getData('text/plain');
-          if (text) {
-            const byteLength = new TextEncoder().encode(text).byteLength;
-            if (byteLength > MAX_PASTE_BYTES) {
-              event.preventDefault();
-              callbacks.onPasteTooLarge?.(byteLength);
-              return true;
-            }
-          }
-        }
-
-        // Handle async paste in a non-blocking way
-        void handlePaste(view, event, callbacks).catch(error => {
-          console.error('[ImagePaste] Paste handler error:', error);
-        });
-        // Return false to allow default handling for non-image pastes
-        // The async handler will preventDefault if it handles images
-        return false;
+      transformPastedHTML(html) {
+        newImages = new Map();
+        const projectKey = getProjectKey();
+        if (!projectKey) return html;
+        const marked = markNewImages(html, projectKey);
+        newImages = marked.images;
+        return marked.html;
       },
 
-      handleDrop(view, event) {
-        // Handle async drop in a non-blocking way
-        void handleDrop(view, event, callbacks).catch(error => {
-          console.error('[ImagePaste] Drop handler error:', error);
-        });
-        return false;
+      handlePaste(view, { clipboardData }, slice) {
+        const paste = clipboardData && pasteOf(clipboardData, slice);
+        paste?.(view);
+        return !!paste;
       },
 
-      /**
-       * Transform pasted content - currently a no-op.
-       * We only handle direct image file pastes/drops, not HTML with embedded base64.
-       */
-      transformPasted(slice) {
-        return slice;
+      handleDrop(view, { dataTransfer, clientX, clientY }, slice) {
+        // An image that is dragged inside the text only moves, although the
+        // browser hands over its file as well.
+        if (view.dragging || !dataTransfer) return false;
+        const place = view.posAtCoords({ left: clientX, top: clientY });
+        const paste = place && pasteOf(dataTransfer, slice);
+        if (!paste) return false;
+        const { doc, tr } = view.state;
+        view.focus();
+        view.dispatch(tr.setSelection(Selection.near(doc.resolve(place.pos))));
+        paste(view);
+        return true;
       },
     },
   });
+}
+
+function withAddress(
+  image: ProseMirrorNode,
+  address: string | null
+): ProseMirrorNode | null {
+  return address === null
+    ? null
+    : image.type.create({ ...image.attrs, src: address }, null, image.marks);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

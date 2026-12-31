@@ -7,7 +7,8 @@ import { type PresenceSession } from '@inkweld/presence';
 import { proseTabDocumentId } from '@inkweld/project-library';
 import { generateUserColor } from '@services/presence/user-color';
 import { type Node as ProseMirrorDoc, Schema } from 'prosemirror-model';
-import { type Plugin } from 'prosemirror-state';
+import { EditorState, type Plugin } from 'prosemirror-state';
+import { EditorView } from 'prosemirror-view';
 import { firstValueFrom, of } from 'rxjs';
 import {
   afterEach,
@@ -16,6 +17,7 @@ import {
   expect,
   it,
   type MockInstance,
+  onTestFinished,
   vi,
 } from 'vitest';
 import { type DeepMockProxy } from 'vitest-mock-extended';
@@ -29,6 +31,7 @@ import {
   seedDatabase,
 } from '../../../testing/document-database';
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
+import { extendedSchema } from '../../components/element-ref/extended-schema';
 import { DocumentSyncState } from '../../models/document-sync-state';
 import { AuthTokenService } from '../auth/auth-token.service';
 import { CLOUD_SYNC_ORIGIN } from '../cloud-sync/cloud-sync-origin';
@@ -1805,6 +1808,40 @@ describe('DocumentService', () => {
   });
 
   describe('Collaboration Setup', () => {
+    /** An editor that takes plugins; `types()` are the Yjs types it is bound to. */
+    function makeEditor() {
+      const reconfigure = vi.fn(
+        (_config: { plugins: Plugin[] }): object => ({})
+      );
+      const dom = document.createElement('div');
+      document.createElement('div').appendChild(dom);
+      const editor = {
+        ...mockEditor,
+        view: {
+          ...mockEditor.view,
+          dom,
+          state: {
+            ...mockEditor.view.state,
+            schema: testSchema,
+            plugins: [],
+            reconfigure,
+          },
+          updateState: vi.fn(),
+        },
+      } as unknown as Editor;
+      const plugins = () => reconfigure.mock.calls.flatMap(c => c[0].plugins);
+      const types = () =>
+        plugins()
+          .filter(p => pluginKey(p) === 'y-sync$')
+          .map(p => (p.spec.state!.init({}, null!) as { type: unknown }).type);
+      const hasPresence = () =>
+        plugins().some(p => pluginKey(p).startsWith('remote-presence-'));
+      return { editor, plugins, types, hasPresence };
+    }
+
+    const pluginKey = (plugin: Plugin): string =>
+      (plugin.spec.key as unknown as { key: string } | undefined)?.key ?? '';
+
     it('should add the Yjs sync plugin to the editor', async () => {
       const reconfiguredState = {};
       const reconfigure = vi.fn().mockReturnValue(reconfiguredState);
@@ -1873,43 +1910,43 @@ describe('DocumentService', () => {
       expect(plugins.map(p => p.spec.key?.key)).toContain('y-sync$');
     });
 
+    it('keeps the empty lines of a text that is pasted', async () => {
+      const { editor, plugins } = makeEditor();
+      await service.setupCollaboration(editor, testDocumentId);
+
+      const view = new EditorView(null, {
+        state: EditorState.create({
+          schema: extendedSchema,
+          plugins: plugins().filter(p => p.props.clipboardTextParser),
+        }),
+      });
+      onTestFinished(() => view.destroy());
+      view.pasteText('a\n\nb\nc', new Event('paste') as ClipboardEvent);
+
+      expect(view.state.doc.toString()).toBe(
+        'doc(paragraph("a"), paragraph, paragraph("b"), paragraph("c"))'
+      );
+    });
+
+    it('opens a link with Ctrl+click', async () => {
+      const open = vi.spyOn(globalThis, 'open').mockReturnValue(null);
+      const { editor, plugins } = makeEditor();
+      await service.setupCollaboration(editor, testDocumentId);
+
+      const link = document.createElement('a');
+      link.setAttribute('href', 'https://a.org');
+      const click = new MouseEvent('click', { ctrlKey: true });
+      Object.defineProperty(click, 'target', { value: link });
+      const view = { editable: true } as EditorView;
+      const isHandled = plugins().some(p =>
+        p.props.handleClick?.call(p, view, 1, click)
+      );
+
+      expect(isHandled).toBe(true);
+      expect(open).toHaveBeenCalledOnce();
+    });
+
     describe('with two editors, or none', () => {
-      /** An editor that takes plugins; `types()` are the Yjs types it is bound to. */
-      function makeEditor() {
-        const reconfigure = vi.fn(
-          (_config: { plugins: Plugin[] }): object => ({})
-        );
-        const dom = document.createElement('div');
-        document.createElement('div').appendChild(dom);
-        const editor = {
-          ...mockEditor,
-          view: {
-            ...mockEditor.view,
-            dom,
-            state: {
-              ...mockEditor.view.state,
-              schema: testSchema,
-              plugins: [],
-              reconfigure,
-            },
-            updateState: vi.fn(),
-          },
-        } as unknown as Editor;
-        const plugins = () => reconfigure.mock.calls.flatMap(c => c[0].plugins);
-        const types = () =>
-          plugins()
-            .filter(p => pluginKey(p) === 'y-sync$')
-            .map(
-              p => (p.spec.state!.init({}, null!) as { type: unknown }).type
-            );
-        const hasPresence = () =>
-          plugins().some(p => pluginKey(p).startsWith('remote-presence-'));
-        return { editor, types, hasPresence };
-      }
-
-      const pluginKey = (plugin: Plugin): string =>
-        (plugin.spec.key as unknown as { key: string } | undefined)?.key ?? '';
-
       /** The local copies that are loading, each with what ends the loading. */
       function holdLocalCopies() {
         const copies: {

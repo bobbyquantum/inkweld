@@ -8,6 +8,7 @@
  * them.
  */
 import { type SpeechNodeAttrs } from '@inkweld/prosemirror/schema';
+import { speechExtensionLabel } from '@inkweld/prosemirror/xml';
 import { type Node as PMNode } from 'prosemirror-model';
 import { type EditorView, type NodeView } from 'prosemirror-view';
 
@@ -176,7 +177,7 @@ export class SpeechNodeView implements NodeView {
       chat.textContent = ` · ${this.host.label(attrs.extension === 'vo' ? 'voiceover' : 'offscreen')}`;
       const script = document.createElement('span');
       script.className = 'speech__extension speech__extension--script';
-      script.textContent = attrs.extension === 'vo' ? ' (V.O.)' : ' (O.S.)';
+      script.textContent = speechExtensionLabel(attrs.extension);
       this.nameEl.append(chat, script);
     }
     this.dom.classList.toggle('speech--offscreen', !!attrs.extension);

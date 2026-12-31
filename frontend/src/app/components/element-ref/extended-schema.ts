@@ -29,6 +29,26 @@ import {
 } from 'prosemirror-model';
 import { tableNodes } from 'prosemirror-tables';
 
+/** The most columns and rows that a cell takes, as in browsers. */
+const MAX_SPANS = { colspan: 1000, rowspan: 65_534 };
+
+/**
+ * A cell's span. The library reads `colspan="100%"` as no number at all, and
+ * then adds columns to the table each time the chapter is opened.
+ */
+function cellSpan(name: 'colspan' | 'rowspan') {
+  return {
+    default: 1,
+    validate: 'number',
+    getFromDOM(dom: HTMLElement) {
+      const span = Number(dom.getAttribute(name));
+      return Number.isInteger(span) && span > 0
+        ? Math.min(span, MAX_SPANS[name])
+        : 1;
+    },
+  };
+}
+
 /**
  * Table node specs from `prosemirror-tables`.
  *
@@ -38,9 +58,8 @@ import { tableNodes } from 'prosemirror-tables';
  * (markdown / HTML / EPUB / Typst-PDF) can render sensibly. Restricting
  * cells to paragraphs keeps every export path total.
  *
- * `colwidth` is stored as an array (e.g. `[120, 240]`) and survives the
- * canonical XML wire format because `parseAttrValue` JSON-parses any
- * attribute whose serialized form starts with `[`.
+ * `colwidth` is stored as an array (e.g. `[120, 240]`). It is the one
+ * attribute that `typedNodeAttrs` reads as a list from the canonical XML.
  *
  * The extra `align` cell attribute carries GFM column alignment
  * (`| :--- | :---: | ---: |`). It lives on the cell rather than on the
@@ -53,6 +72,8 @@ const inkweldTableNodes = tableNodes({
   tableGroup: 'block',
   cellContent: 'paragraph+',
   cellAttributes: {
+    colspan: cellSpan('colspan'),
+    rowspan: cellSpan('rowspan'),
     align: {
       default: null,
       getFromDOM(dom: HTMLElement) {
@@ -69,10 +90,11 @@ const inkweldTableNodes = tableNodes({
 });
 
 /**
- * Reads numbers and booleans that a document stores as text, as older versions
- * did after a restore, an import or an edit by an AI tool. y-prosemirror builds
- * the document with these methods and deletes any node they refuse, so without
- * this, opening such a document removes its numbered lists and tables.
+ * Reads numbers and booleans that a document stores as text, and text that it
+ * stores as a list ("[1]"), as older versions did after a restore, an import or
+ * an edit by an AI tool. y-prosemirror builds the document with these methods
+ * and deletes any node they refuse, so without this, opening such a document
+ * removes its numbered lists and tables, or shows a blank page.
  */
 class InkweldSchema extends Schema {
   override node(
@@ -104,7 +126,13 @@ class InkweldSchema extends Schema {
  */
 export function buildInkweldSchema(): Schema {
   const spec = createExtendedSchemaSpec({
-    baseNodes: { ...nodes, ...inkweldTableNodes },
+    baseNodes: {
+      ...nodes,
+      // Line ends in text that keeps them, as chat programs and posts show it,
+      // become line breaks. ProseMirror turns them into spaces otherwise.
+      hard_break: { ...nodes.hard_break, linebreakReplacement: true },
+      ...inkweldTableNodes,
+    },
     baseMarks: marks,
   });
   return new InkweldSchema(spec);

@@ -54,3 +54,17 @@ export function xmlContentToText(xmlContent: string): string {
     .replaceAll('&amp;', '&')
     .trim();
 }
+
+/** How a script marks somebody who is heard and not seen. */
+const SPEECH_EXTENSION_LABELS = new Map<unknown, string>([
+  ['os', ' (O.S.)'],
+  ['vo', ' (V.O.)'],
+]);
+
+/**
+ * What stands behind the speaker's name in front of a line, by the `extension`
+ * of its `<speech>`. Nothing for an ordinary line.
+ */
+export function speechExtensionLabel(extension: unknown): string {
+  return SPEECH_EXTENSION_LABELS.get(extension) ?? '';
+}

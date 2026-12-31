@@ -8,24 +8,24 @@ import {
   signal,
   type WritableSignal,
 } from '@angular/core';
-import { MatSnackBar } from '@angular/material/snack-bar';
 import { type Editor } from '@bobbyquantum/ngx-editor';
 import {
   createAutoReviewPlugin,
+  createClipboardPlugin,
   createCommentPlugin,
   createConversationPlugin,
+  createCopyPlugin,
   createElementRefPlugin,
   createFindPlugin,
   createImagePastePlugin,
   createKeyboardShortcutsPlugin,
+  createOpenLinkPlugin,
   createPasteColorPlugin,
   createUndoInputRulePlugin,
   createWritingModesPlugin,
   ElementRefService,
   extractMediaId,
-  generateMediaId,
   isMediaUrl,
-  MAX_PASTE_BYTES,
   nextCellOrNewRow,
 } from '@editor';
 import { chunk, forEachSequential } from '@inkweld/async';
@@ -77,6 +77,7 @@ import { FindInDocumentService } from '../core/find-in-document.service';
 import { InsertImageService } from '../core/insert-image.service';
 import { InsertLinkService } from '../core/insert-link.service';
 import { LoggerService } from '../core/logger.service';
+import { PasteService } from '../core/paste.service';
 import { PublicProjectContextService } from '../core/public-project-context.service';
 import { SetupService } from '../core/setup.service';
 import { StorageContextService } from '../core/storage-context.service';
@@ -284,6 +285,7 @@ export class DocumentService {
   private readonly appearance = inject(AppearanceService);
   private readonly findInDocumentService = inject(FindInDocumentService);
   private readonly insertImageService = inject(InsertImageService);
+  private readonly pasteService = inject(PasteService);
   private readonly insertLinkService = inject(InsertLinkService);
   private readonly logger = inject(LoggerService);
   private readonly userService = inject(UnifiedUserService);
@@ -293,7 +295,6 @@ export class DocumentService {
   private readonly commentService = inject(CommentService);
   private readonly autoReviewApi = inject(AutoReviewApiService);
   private readonly presenceService = inject(PresenceService);
-  private readonly snackBar = inject(MatSnackBar);
   private readonly worldbuildingService = inject(WorldbuildingService);
 
   /** @internal Wrapped for testability — esbuild inlines local modules, so vi.mock can't intercept them */
@@ -1409,41 +1410,17 @@ export class DocumentService {
     // Store editor view in ElementRefService for context menu operations
     this.elementRefService.setEditorView(view);
 
-    // Add image paste plugin for saving pasted images to media library
-    const imagePastePlugin = createImagePastePlugin({
-      saveImage: async (blob: Blob, _mimeType: string) => {
-        const projectKey = this.getProjectKey();
-        if (!projectKey) {
-          throw new Error('No project key available for saving image');
-        }
-        const mediaId = generateMediaId();
-        if (!(await this.insertImageService.store(projectKey, mediaId, blob))) {
-          throw new Error('The browser refused the image');
-        }
-        this.logger.debug(
-          'DocumentService',
-          `Saved pasted image as ${mediaId} in ${projectKey}`
-        );
-        return mediaId;
-      },
-      getImageUrl: async (mediaId: string) => {
-        const projectKey = this.getProjectKey();
-        if (!projectKey) return null;
-        return await this.localStorage.getMediaUrl(projectKey, mediaId);
-      },
-      getProjectKey: () => this.getProjectKey(),
-      onPasteTooLarge: (byteLength: number) => {
-        const kb = Math.round(byteLength / 1024);
-        const maxKb = Math.round(MAX_PASTE_BYTES / 1024);
-        this.snackBar.open(
-          `Paste too large (${kb} KB). Maximum is ${maxKb} KB per paste. ` +
-            `Split into smaller chunks or insert as a file.`,
-          'Dismiss',
-          { duration: 6000 }
-        );
-      },
-    });
-    plugins.push(imagePastePlugin, createPasteColorPlugin());
+    const getProjectKey = () => this.getProjectKey();
+    plugins.push(
+      createImagePastePlugin(this.pasteService, getProjectKey),
+      createCopyPlugin(view.state.schema, {
+        projectKey: getProjectKey,
+        speakerName: speaker => this.conversationService.speakerName(speaker),
+      }),
+      createClipboardPlugin(),
+      createPasteColorPlugin(),
+      createOpenLinkPlugin()
+    );
 
     // Add word count tracking plugin
     const wordCountPlugin = new Plugin({

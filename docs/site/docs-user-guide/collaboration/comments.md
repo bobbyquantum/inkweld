@@ -56,7 +56,7 @@ A connected AI tool can also read, reply to and resolve comments. See [MCP clien
 
 Comments are stored on the server and appear for every collaborator. New threads and replies show up in the project's [activity feed](./activity-and-stats#project-activity-tab).
 
-In **Browser** and **Cloud Sync** modes, which have no Inkweld server, comments are stored inside the document itself.
+In **Browser** and **Cloud Sync** modes, which have no Inkweld server, comments are stored inside the document itself. Text that you copy into another program doesn't take them along.
 
 Comments are never included in published output (EPUB, PDF, HTML or Markdown).
 

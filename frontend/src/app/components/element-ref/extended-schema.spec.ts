@@ -10,6 +10,8 @@ import {
   type MarkType,
   type NodeType,
 } from 'prosemirror-model';
+import { EditorState } from 'prosemirror-state';
+import { fixTables, TableMap } from 'prosemirror-tables';
 import { describe, expect, it } from 'vitest';
 import { yXmlFragmentToProseMirrorRootNode } from 'y-prosemirror';
 import * as Y from 'yjs';
@@ -39,6 +41,15 @@ describe('extended-schema', () => {
       expect(schema.marks['strong']).toBeDefined();
       expect(schema.marks['em']).toBeDefined();
       expect(schema.marks['link']).toBeDefined();
+    });
+
+    it('should read the line ends of text that keeps them as line breaks', () => {
+      const text = document.createElement('div');
+      text.innerHTML = '<p style="white-space: pre-line">a\nb</p>';
+
+      expect(DOMParser.fromSchema(extendedSchema).parse(text).toString()).toBe(
+        'doc(paragraph("a", hard_break, "b"))'
+      );
     });
   });
 
@@ -91,25 +102,26 @@ describe('extended-schema', () => {
     ).toEqual(['code_block']);
   });
 
+  const element = (
+    name: string,
+    attrs: Record<string, unknown>,
+    children: (Y.XmlElement | Y.XmlText)[]
+  ) => {
+    const node = new Y.XmlElement(name);
+    for (const [key, value] of Object.entries(attrs)) {
+      node.setAttribute(key, value as string);
+    }
+    node.insert(0, children);
+    return node;
+  };
+  const paragraph = (text: string, marks = {}) => {
+    const content = new Y.XmlText();
+    content.insert(0, text, marks);
+    return element('paragraph', {}, [content]);
+  };
+
   // y-prosemirror deletes a node from the document when the schema refuses it.
   it('should keep lists, tables and comments whose attributes are text', () => {
-    const element = (
-      name: string,
-      attrs: Record<string, string>,
-      children: (Y.XmlElement | Y.XmlText)[]
-    ) => {
-      const node = new Y.XmlElement(name);
-      for (const [key, value] of Object.entries(attrs)) {
-        node.setAttribute(key, value);
-      }
-      node.insert(0, children);
-      return node;
-    };
-    const paragraph = (text: string, marks = {}) => {
-      const content = new Y.XmlText();
-      content.insert(0, text, marks);
-      return element('paragraph', {}, [content]);
-    };
     const fragment = new Y.Doc().getXmlFragment('prosemirror');
     fragment.insert(0, [
       element('ordered_list', { order: '3' }, [
@@ -137,6 +149,52 @@ describe('extended-schema', () => {
       resolved: false,
       localOnly: false,
     });
+  });
+
+  // Earlier versions stored `colspan="100%"` of a web page as no number.
+  it('should not let a table grow whose cell was stored without a span', () => {
+    const row = (cells: string[], attrs = {}) =>
+      element(
+        'table_row',
+        {},
+        cells.map(text => element('table_cell', attrs, [paragraph(text)]))
+      );
+    const fragment = new Y.Doc().getXmlFragment('prosemirror');
+    fragment.insert(0, [
+      element('table', {}, [
+        row(['a', 'b', 'c']),
+        row(['all'], { colspan: null }),
+        row(['d', 'e', 'f'], { colspan: Number.NaN }),
+      ]),
+    ]);
+
+    const opened = EditorState.create({
+      doc: yXmlFragmentToProseMirrorRootNode(fragment, extendedSchema),
+    });
+    const filled = opened.apply(fixTables(opened)!);
+
+    expect(TableMap.get(filled.doc.child(0)).width).toBe(3);
+    expect(filled.doc.textContent).toBe('abcalldef');
+    expect(fixTables(filled)).toBeUndefined();
+  });
+
+  // The editor shows a blank page when a node can't be drawn.
+  it('should draw a mention whose text was stored as a list', () => {
+    const paragraph = new Y.XmlElement('paragraph');
+    const mention = new Y.XmlElement('elementRef');
+    mention.setAttribute('elementId', 'e1');
+    mention.setAttribute('displayText', [1] as unknown as string);
+    paragraph.insert(0, [mention]);
+    const fragment = new Y.Doc().getXmlFragment('prosemirror');
+    fragment.insert(0, [paragraph]);
+
+    const doc = yXmlFragmentToProseMirrorRootNode(fragment, extendedSchema);
+    const page = document.createElement('div');
+    page.append(
+      DOMSerializer.fromSchema(extendedSchema).serializeFragment(doc.content)
+    );
+
+    expect(page.textContent).toBe('[1]');
   });
 
   describe('table nodes', () => {
@@ -168,7 +226,7 @@ describe('extended-schema', () => {
       }
     });
 
-    describe('align attribute', () => {
+    describe('cell attributes', () => {
       // prosemirror-tables folds `cellAttributes` into the generated
       // parseDOM/toDOM rather than exposing the callbacks on the attr spec,
       // so alignment is verified through an actual DOM round trip.
@@ -221,6 +279,18 @@ describe('extended-schema', () => {
 
       it('should leave align null when the cell has no alignment', () => {
         expect(parseCellAttrs('<td>x</td>')['align']).toBeNull();
+      });
+
+      it.each([
+        ['2', [2, 2]],
+        ['100%', [1, 1]],
+        ['0', [1, 1]],
+        ['999999999', [1000, 65_534]],
+      ])('should read a span of "%s" as %j', (span, expected) => {
+        const attrs = parseCellAttrs(
+          `<td colspan="${span}" rowspan="${span}">x</td>`
+        );
+        expect([attrs['colspan'], attrs['rowspan']]).toEqual(expected);
       });
 
       it('should write a text-align style for known values', () => {

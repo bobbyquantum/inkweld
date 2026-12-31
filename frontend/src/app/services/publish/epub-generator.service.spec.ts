@@ -509,6 +509,8 @@ describe('EpubGeneratorService', () => {
       content: [{ text: 'Styled', marks: types.map(type => ({ type })) }],
     });
 
+    const linkTo = (href: string) => ({ type: 'link', attrs: { href } });
+
     it.each<[string, unknown, string]>([
       [
         'heading',
@@ -639,6 +641,24 @@ describe('EpubGeneratorService', () => {
           },
         ],
         '<p class="ink-doc-paragraph"></p>',
+      ],
+      [
+        'links, of which a book keeps those that lead elsewhere',
+        [
+          {
+            type: 'paragraph',
+            content: [
+              { text: 'a', marks: [linkTo('www.a.org')] },
+              { text: ' at 9 ' },
+              { text: 'p.m.', marks: [linkTo('p.m.')] },
+              { text: ' ' },
+              { text: 'call', marks: [linkTo('tel:+4940123')] },
+              { text: ' ' },
+              { text: 'above', marks: [linkTo('#top')] },
+            ],
+          },
+        ],
+        '<p class="ink-doc-paragraph"><a class="ink-mark-link" href="https://www.a.org">a</a> at 9 p.m. <a class="ink-mark-link" href="tel:+4940123">call</a> above</p>',
       ],
     ])('should convert %s', async (_label, content, expected) => {
       documentServiceMock.getDocumentContent.mockResolvedValue(content);

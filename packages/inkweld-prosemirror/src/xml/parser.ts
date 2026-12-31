@@ -272,12 +272,7 @@ function parseGenericMarkTag(
   attrs: Record<string, string>,
   marks: MarkMap
 ): ParseResult {
-  const markName = attrs['data-mark'];
-  const markAttrs: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(attrs)) {
-    if (key === 'data-mark') continue;
-    markAttrs[key] = parseAttrValue(value);
-  }
+  const { 'data-mark': markName, ...markAttrs } = attrs;
   const newMarks: MarkMap = { ...marks, [markName]: typedMarkAttrs(markName, markAttrs) };
 
   if (xml[cursor] === '/' && xml[cursor + 1] === '>') {
@@ -294,10 +289,7 @@ function setAttributes(
   tagName: string,
   attrs: Record<string, string>
 ): void {
-  const parsed = Object.fromEntries(
-    Object.entries(attrs).map(([key, value]) => [key, parseAttrValue(value)])
-  );
-  for (const [key, value] of Object.entries(typedNodeAttrs(tagName, parsed))) {
+  for (const [key, value] of Object.entries(typedNodeAttrs(tagName, attrs))) {
     yElement.setAttribute(key, value);
   }
 }
@@ -370,27 +362,4 @@ function parseChildren(
   }
 
   return { children, cursor };
-}
-
-/**
- * Parse an XML attribute value, decoding the JSON-encoded objects and
- * arrays that the serializer is allowed to emit. Pure strings round-trip
- * unchanged.
- *
- * NOTE: We intentionally do NOT coerce numeric- or boolean-looking
- * strings (e.g. `"123"`, `"true"`) into their scalar forms. Element IDs
- * and similar identifiers are frequently numeric strings, and silently
- * turning them into `number` would break round-tripping and downstream
- * type assumptions. Attributes that hold a number or a boolean are listed in
- * `typed-attrs.ts`, which converts them by node and mark name.
- */
-export function parseAttrValue(value: string): unknown {
-  if (value.startsWith('{') || value.startsWith('[')) {
-    try {
-      return JSON.parse(value);
-    } catch {
-      return value;
-    }
-  }
-  return value;
 }

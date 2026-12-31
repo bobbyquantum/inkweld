@@ -462,6 +462,18 @@ describe('DocumentElementEditorComponent', () => {
     });
   });
 
+  it('leaves the links in pasted text to our own plugin', () => {
+    const { options } = (
+      component as unknown as {
+        createEditor: () => {
+          options: { features: { linkOnPaste?: boolean } };
+        };
+      }
+    ).createEditor();
+
+    expect(options.features.linkOnPaste).toBe(false);
+  });
+
   describe('documentId handling', () => {
     it('should set documentId via input', () => {
       component.documentId = 'testuser:test-project:doc-1';

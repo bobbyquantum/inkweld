@@ -14,6 +14,7 @@ import {
 } from '@models/publish-style';
 import { isPublishableByDefault } from '@models/scene-metadata';
 import { trimHyphens } from '@utils/string-utils';
+import { linkTarget } from '@utils/web-addresses';
 import { isWorldbuildingType } from '@utils/worldbuilding.utils';
 import { BehaviorSubject, type Observable, Subject } from 'rxjs';
 
@@ -1524,10 +1525,7 @@ export class HtmlGeneratorService {
     text: string,
     attrs: Record<string, unknown> | undefined
   ): string {
-    const hrefRaw = attrs?.['href'];
-    const safeHref = this.sanitizeUrl(
-      typeof hrefRaw === 'string' ? hrefRaw : ''
-    );
+    const safeHref = linkTarget(attrs?.['href']);
     if (!safeHref) {
       // Empty/disallowed href: drop the link wrapper but keep the text.
       return text;
@@ -1784,21 +1782,6 @@ ${body}
       .replaceAll('<', '&lt;')
       .replaceAll('>', '&gt;')
       .replaceAll('"', '&quot;');
-  }
-
-  /**
-   * Returns the URL unchanged if it uses a safe scheme (http, https,
-   * mailto, tel) or is a relative/anchor reference; otherwise returns
-   * the empty string. This prevents `javascript:`, `data:`, `vbscript:`
-   * and other potentially dangerous schemes from being emitted as the
-   * `href` of a generated `<a>` tag.
-   */
-  private sanitizeUrl(url: string): string {
-    const trimmed = url.trim();
-    if (!trimmed) return '';
-    if (/^(?:#|\/|\.{1,2}\/)/.test(trimmed)) return trimmed;
-    if (/^(?:https?|mailto|tel):/i.test(trimmed)) return trimmed;
-    return '';
   }
 
   private generateFilename(title: string): string {

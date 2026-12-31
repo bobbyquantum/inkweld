@@ -1010,19 +1010,21 @@ describe('render_canvas', () => {
     });
 
     describe('with a GIF too big for the decoder, which would leave a gap', () => {
-      const gif = () =>
-        sharp({
+      let gif: Buffer;
+
+      beforeAll(async () => {
+        // One colour and no dithering: finding a palette for 16 million pixels takes a second.
+        gif = await sharp({
           create: { width: 4000, height: 4000, channels: 3, background: '#ff0000' },
           limitInputPixels: false,
         })
-          .gif()
+          .gif({ colours: 2, effort: 1, dither: 0 })
           .toBuffer();
+      });
 
       it('brings it down to size where sharp is available', async () => {
         spies.push(
-          spyOn(FileStorageService.prototype, 'readProjectFile').mockResolvedValue(
-            (await gif()) as never
-          )
+          spyOn(FileStorageService.prototype, 'readProjectFile').mockResolvedValue(gif as never)
         );
         seed({ frames: [PAGE], background: '#ffffff', upserts: [image('media://big.gif')] });
         const json = await call('render_canvas', { maxSize: 400 });
@@ -1033,9 +1035,7 @@ describe('render_canvas', () => {
       it('shows a grey box where sharp is not', async () => {
         withoutSharp();
         spies.push(
-          spyOn(FileStorageService.prototype, 'readProjectFile').mockResolvedValue(
-            (await gif()) as never
-          )
+          spyOn(FileStorageService.prototype, 'readProjectFile').mockResolvedValue(gif as never)
         );
         seed({ frames: [PAGE], background: '#ffffff', upserts: [image('media://big.gif')] });
         const json = await call('render_canvas', { maxSize: 400 });

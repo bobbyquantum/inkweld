@@ -87,6 +87,13 @@ describe('ConversationService', () => {
     expect(service.displayName({ id: null, name: 'Guard' })).toBe('Guard');
   });
 
+  it('has a word for somebody without a name', () => {
+    expect(service.speakerName({ id: 'el-mara', name: '' })).toBe('Mara Vance');
+    expect(service.speakerName({ id: null, name: '' })).toBe(
+      't:editor.conversation.unknown'
+    );
+  });
+
   it('finds a typed speaker in the cast, then among elements, else unlinked', () => {
     const doc = schema.nodes['doc'].create(null, [
       schema.nodes['speech'].create(
