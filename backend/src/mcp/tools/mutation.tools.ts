@@ -50,6 +50,7 @@ import {
 } from './yjs-runtime';
 import { firstResultSequential } from '@inkweld/async';
 import {
+  compareNames,
   parseRelationshipFieldValue,
   type RelationshipFieldDefinition,
   relationshipFieldLinkErrors,
@@ -1240,7 +1241,7 @@ registerTool({
     name: 'sort_elements',
     title: 'Sort Elements',
     annotations: IDEMPOTENT_WRITE_TOOL,
-    description: `Sort children of a folder alphabetically or by type.
+    description: `Sort children of a folder alphabetically or by type. Numbers count as numbers: "Chapter 2" comes before "Chapter 10".
 
 This properly handles positional hierarchy - subtrees move with their parents.
 It replaces the order people have made by hand. The result names the order from before (previousOrder), folder by folder, which reorder_element can put back.`,
@@ -1311,7 +1312,7 @@ It replaces the order people have made by hand. The result names the order from 
 
         switch (sortBy) {
           case 'name':
-            result = a.name.localeCompare(b.name);
+            result = compareNames(a.name, b.name);
             break;
           case 'type':
             result = (typeOrder[a.type] ?? 99) - (typeOrder[b.type] ?? 99);
@@ -1319,7 +1320,7 @@ It replaces the order people have made by hand. The result names the order from 
           case 'type-then-name':
             result = (typeOrder[a.type] ?? 99) - (typeOrder[b.type] ?? 99);
             if (result === 0) {
-              result = a.name.localeCompare(b.name);
+              result = compareNames(a.name, b.name);
             }
             break;
         }

@@ -1192,6 +1192,7 @@ describe('ProjectStateService', () => {
         'doc',
         'map',
       ]);
+      expect(service.trashedElements().get('doc')).toEqual(tree()[1]);
     });
 
     it('keeps the contents of a folder that came back without them and is trashed again', async () => {

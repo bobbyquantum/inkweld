@@ -1,11 +1,20 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { MatDialog } from '@angular/material/dialog';
-import { GREGORIAN_SYSTEM, type TimeSystem } from '@models/time-system';
+import { UnitEditorDialogComponent } from '@dialogs/unit-editor-dialog/unit-editor-dialog.component';
+import {
+  FANTASY_SEASONS_SYSTEM,
+  GREGORIAN_SYSTEM,
+  TIME_SYSTEM_TEMPLATES,
+  type TimeSystem,
+} from '@models/time-system';
+import { DialogGatewayService } from '@services/core/dialog-gateway.service';
+import { type IElementSyncProvider } from '@services/sync/element-sync-provider.interface';
 import { TimeSystemLibraryService } from '@services/timeline/time-system-library.service';
-import { of } from 'rxjs';
+import { BehaviorSubject } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { closedDialog } from '../../../testing/closed-dialog';
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
 import { TimeSystemEditPageComponent } from './time-system-edit-page.component';
 
@@ -27,8 +36,7 @@ async function createComponent(
   initialSystems: TimeSystem[] = []
 ) {
   const libraryMock = makeLibraryMock(initialSystems);
-  const dialogRef = { afterClosed: vi.fn().mockReturnValue(of(null)) };
-  const dialogMock = { open: vi.fn().mockReturnValue(dialogRef) };
+  const dialogMock = { open: vi.fn().mockReturnValue(closedDialog(null)) };
 
   await TestBed.configureTestingModule({
     imports: [translocoTestProvider(), TimeSystemEditPageComponent],
@@ -398,26 +406,29 @@ describe('TimeSystemEditPageComponent', () => {
     ).units();
     const oldName = unitsBefore[1].name;
 
-    dialogMock.open.mockReturnValueOnce({
-      afterClosed: () =>
-        of({
-          kind: 'save',
-          unit: {
-            name: 'Updated Month',
-            subdivision: 12,
-            allowZero: false,
-            inputMode: 'numeric' as const,
-            aliases: {},
-            subdivisionOverrides: {},
-          },
-        }),
-    });
+    dialogMock.open.mockReturnValueOnce(
+      closedDialog({
+        kind: 'save',
+        unit: {
+          name: 'Updated Month',
+          subdivision: 12,
+          allowZero: false,
+          inputMode: 'numeric' as const,
+          aliases: {},
+          subdivisionOverrides: {},
+        },
+      })
+    );
 
     (component as unknown as { onEditUnit: (i: number) => void }).onEditUnit(1);
     const unitsAfter = (
       component as unknown as { units: () => Array<{ name: string }> }
     ).units();
     expect(unitsAfter[1].name).toBe('Updated Month');
+    expect(dialogMock.open).toHaveBeenCalledWith(
+      UnitEditorDialogComponent,
+      expect.objectContaining({ disableClose: true })
+    );
     expect(oldName).not.toBe('Updated Month');
   });
 
@@ -427,9 +438,7 @@ describe('TimeSystemEditPageComponent', () => {
       component as unknown as { units: () => Array<{ name: string }> }
     ).units();
 
-    dialogMock.open.mockReturnValueOnce({
-      afterClosed: () => of({ kind: 'cancel' }),
-    });
+    dialogMock.open.mockReturnValueOnce(closedDialog({ kind: 'cancel' }));
 
     (component as unknown as { onEditUnit: (i: number) => void }).onEditUnit(1);
     const unitsAfter = (
@@ -444,6 +453,157 @@ describe('TimeSystemEditPageComponent', () => {
       99
     );
     expect(dialogMock.open).not.toHaveBeenCalled();
+  });
+
+  // ─── An existing system, with the real library ─────────────────────────────
+
+  describe('changing an existing system', () => {
+    interface Unit {
+      name: string;
+      subdivision: number | null;
+      allowZero: boolean;
+      inputMode: 'numeric' | 'dropdown';
+      aliases: Record<string, string>;
+      subdivisionOverrides: Record<string, number>;
+    }
+
+    async function editStored(system: TimeSystem, confirmed = true) {
+      const stored = new BehaviorSubject<TimeSystem[]>([system]);
+      const openConfirmationDialog = vi.fn().mockResolvedValue(confirmed);
+      await TestBed.configureTestingModule({
+        imports: [translocoTestProvider(), TimeSystemEditPageComponent],
+        providers: [
+          { provide: MatDialog, useValue: { open: vi.fn() } },
+          {
+            provide: DialogGatewayService,
+            useValue: { openConfirmationDialog },
+          },
+        ],
+      }).compileComponents();
+      TestBed.inject(TimeSystemLibraryService).setSyncProvider({
+        getTimeSystems: () => stored.value,
+        timeSystems$: stored,
+        updateTimeSystems: (next: TimeSystem[]) => stored.next(next),
+      } as unknown as IElementSyncProvider);
+
+      const fixture = TestBed.createComponent(TimeSystemEditPageComponent);
+      fixture.componentRef.setInput('systemId', system.id);
+      fixture.detectChanges();
+      const component = fixture.componentInstance;
+      const done = vi.fn();
+      component.done.subscribe(done);
+      const units = (
+        component as unknown as {
+          units: { update: (change: (list: Unit[]) => Unit[]) => void };
+        }
+      ).units;
+      return {
+        fixture,
+        component,
+        stored,
+        done,
+        openConfirmationDialog,
+        changeUnit: (index: number, change: Partial<Unit>) =>
+          units.update(list =>
+            list.map((unit, i) => (i === index ? { ...unit, ...change } : unit))
+          ),
+        dropLastUnit: () => units.update(list => list.slice(0, -1)),
+        save: async () => {
+          const button = fixture.nativeElement.querySelector(
+            '[data-testid="time-system-edit-save"]'
+          ) as HTMLButtonElement;
+          fixture.detectChanges();
+          button.click();
+          await fixture.whenStable();
+        },
+      };
+    }
+
+    it.each(TIME_SYSTEM_TEMPLATES.map(template => [template.id, template]))(
+      'saves a new name for %s and keeps the rest',
+      async (_id, template) => {
+        const { component, stored, done, openConfirmationDialog, save } =
+          await editStored(template);
+        component.form.name().value.set('Our calendar');
+
+        await save();
+
+        expect(stored.value).toEqual([{ ...template, name: 'Our calendar' }]);
+        expect(openConfirmationDialog).not.toHaveBeenCalled();
+        expect(done).toHaveBeenCalledTimes(1);
+      }
+    );
+
+    it('removes the names of values that no unit has any more', async () => {
+      const { stored, done, changeUnit, save } = await editStored({
+        ...FANTASY_SEASONS_SYSTEM,
+        id: 'own',
+        unitAliases: [undefined, { '1': 'Thaw' }, undefined],
+        unitInputMode: ['numeric', 'dropdown', 'numeric'],
+      });
+      changeUnit(1, { aliases: {}, inputMode: 'numeric' });
+
+      await save();
+
+      expect(done).toHaveBeenCalled();
+      expect(stored.value[0]).not.toHaveProperty('unitAliases');
+      expect(stored.value[0]).not.toHaveProperty('unitInputMode');
+    });
+
+    it('asks before it counts in another way', async () => {
+      const own = { ...GREGORIAN_SYSTEM, id: 'own', name: 'Court Calendar' };
+      const { stored, done, openConfirmationDialog, changeUnit, save } =
+        await editStored(own);
+      changeUnit(2, { subdivision: 28 });
+
+      await save();
+
+      expect(openConfirmationDialog).toHaveBeenCalledWith(
+        expect.objectContaining({
+          title: 'Change how this calendar counts?',
+          message:
+            'Dates that already use "Court Calendar" keep their numbers, so some of them will fall on another day.',
+          confirmText: 'Save changes',
+        })
+      );
+      expect(stored.value[0].subdivisions.at(-1)).toBe(28);
+      expect(done).toHaveBeenCalled();
+    });
+
+    it('says that events go missing when the number of units changes', async () => {
+      const own = { ...GREGORIAN_SYSTEM, id: 'own', name: 'Court Calendar' };
+      const { openConfirmationDialog, dropLastUnit, save } =
+        await editStored(own);
+      dropLastUnit();
+
+      await save();
+
+      expect(openConfirmationDialog.mock.calls[0][0].message).toContain(
+        'With 2, their events are missing from the timelines.'
+      );
+    });
+
+    it('stays open and stores nothing when the question is answered with no', async () => {
+      const own = { ...GREGORIAN_SYSTEM, id: 'own' };
+      const { stored, done, changeUnit, save } = await editStored(own, false);
+      changeUnit(2, { subdivision: 28 });
+
+      await save();
+
+      expect(stored.value).toEqual([own]);
+      expect(done).not.toHaveBeenCalled();
+    });
+
+    it('keeps what is typed when somebody else changes a calendar', async () => {
+      const own = { ...GREGORIAN_SYSTEM, id: 'own' };
+      const { fixture, component, stored } = await editStored(own);
+      component.form.name().value.set('Half typed');
+
+      stored.next([own, { ...FANTASY_SEASONS_SYSTEM, id: 'theirs' }]);
+      fixture.detectChanges();
+
+      expect(component.model().name).toBe('Half typed');
+    });
   });
 
   // ─── previewText edge case ─────────────────────────────────────────────────

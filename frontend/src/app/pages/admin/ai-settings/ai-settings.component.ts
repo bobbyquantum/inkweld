@@ -28,6 +28,7 @@ import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { AdminConfigService } from '@services/admin/admin-config.service';
 import { DialogGatewayService } from '@services/core/dialog-gateway.service';
 import { SystemConfigService } from '@services/core/system-config.service';
+import { openFormDialog } from '@utils/form-dialog';
 import {
   type AdminImageModelProfile,
   AdminImageModelProfileProvider,
@@ -1323,7 +1324,11 @@ export class AdminAiSettingsComponent implements OnInit {
    * Open dialog to create a new image profile.
    */
   openCreateProfileDialog(): void {
-    const dialogRef = this.dialog.open(ImageProfileDialogComponent, {
+    const dialogRef = openFormDialog<
+      ImageProfileDialogComponent,
+      unknown,
+      CreateImageModelProfileRequest
+    >(this.dialog, ImageProfileDialogComponent, {
       width: '600px',
       data: {
         mode: 'create',
@@ -1345,7 +1350,11 @@ export class AdminAiSettingsComponent implements OnInit {
    * Open dialog to edit an existing image profile.
    */
   openEditProfileDialog(profile: AdminImageModelProfile): void {
-    const dialogRef = this.dialog.open(ImageProfileDialogComponent, {
+    const dialogRef = openFormDialog<
+      ImageProfileDialogComponent,
+      unknown,
+      UpdateImageModelProfileRequest
+    >(this.dialog, ImageProfileDialogComponent, {
       width: '600px',
       data: {
         mode: 'edit',

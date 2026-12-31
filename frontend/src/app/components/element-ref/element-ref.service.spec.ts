@@ -252,6 +252,25 @@ describe('ElementRefService', () => {
       expect(results[0].element.type).toBe(ElementType.Worldbuilding);
     });
 
+    it('lists numbered chapters by their numbers', () => {
+      mockProjectState.elements.set(
+        ['Chapter 10', 'Chapter 2', 'Chapter 1'].map((name, order) => ({
+          ...mockElements[0],
+          id: name,
+          name,
+          order,
+        }))
+      );
+
+      service.setSearchQuery('chapter');
+
+      expect(service.searchResults().map(r => r.element.name)).toEqual([
+        'Chapter 1',
+        'Chapter 2',
+        'Chapter 10',
+      ]);
+    });
+
     it('should handle whitespace in queries', () => {
       service.setSearchQuery('   john   ');
       const results = service.searchResults();

@@ -90,12 +90,21 @@ export function isTrashEntryRecord(value: unknown): value is TrashEntryRecord {
   );
 }
 
-/** The ids of every element in the given Trash entries (roots and descendants). */
-export function trashedElementIds(entries: Iterable<unknown>): Set<string> {
-  const ids = new Set<string>();
+/** Every element in the given Trash entries (roots and descendants), by id. */
+export function trashedElements<
+  E extends TrashedElementRecord = TrashedElementRecord,
+>(entries: Iterable<unknown>): Map<string, E> {
+  const elements = new Map<string, E>();
   for (const entry of entries) {
     if (!isTrashEntryRecord(entry)) continue;
-    for (const element of entry.elements) ids.add(element.id);
+    for (const element of entry.elements) {
+      elements.set(element.id, element as E);
+    }
   }
-  return ids;
+  return elements;
+}
+
+/** The ids of every element in the given Trash entries (roots and descendants). */
+export function trashedElementIds(entries: Iterable<unknown>): Set<string> {
+  return new Set(trashedElements(entries).keys());
 }

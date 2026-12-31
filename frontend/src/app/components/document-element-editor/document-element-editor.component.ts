@@ -73,6 +73,7 @@ import { RelationshipService } from '@services/relationship';
 import { DocStatsService } from '@services/sync/doc-stats.service';
 import { TagService } from '@services/tag/tag.service';
 import { focusAt } from '@utils/focus-at';
+import { openFormDialog } from '@utils/form-dialog';
 import { replaceTrimmedText } from '@utils/replace-text';
 import { countDocumentWords } from '@utils/word-count';
 import type { MarkType, ResolvedPos } from 'prosemirror-model';
@@ -1347,7 +1348,8 @@ export class DocumentElementEditorComponent
 
     const { AddCommentDialogComponent } =
       await import('../../dialogs/add-comment-dialog/add-comment-dialog.component');
-    const dialogRef = this.dialog.open<unknown, unknown, string>(
+    const dialogRef = openFormDialog<unknown, unknown, string>(
+      this.dialog,
       AddCommentDialogComponent,
       {
         width: '400px',

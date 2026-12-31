@@ -72,6 +72,7 @@ export function createProjectStateFake(initial: Element[]) {
   return {
     project: signal<Project | undefined>(TEST_PROJECT),
     elements,
+    trashedElements: signal(new Map<string, Element>()),
     canWrite: signal(true),
     isLoading: signal(false),
     error: signal<string | undefined>(undefined),

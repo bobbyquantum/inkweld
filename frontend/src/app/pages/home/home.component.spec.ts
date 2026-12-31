@@ -671,6 +671,21 @@ describe('HomeComponent', () => {
       expect(ids()).toEqual(['b', 'c', 'a']);
     });
 
+    it('sorts numbered volumes by their numbers', () => {
+      const volume = (id: string, title: string) => ({
+        ...sortableProjects[0],
+        id,
+        title,
+      });
+      mockProjectsSignal.set([
+        volume('ten', 'Saga 10'),
+        volume('two', 'Saga 2'),
+        volume('one', 'Saga 1'),
+      ]);
+      component.setSortOrder('title');
+      expect(ids()).toEqual(['one', 'two', 'ten']);
+    });
+
     it('should interleave shared projects according to the sort order', () => {
       mockProjectsSignal.set(sortableProjects);
       component.collaboratedProjects.set([

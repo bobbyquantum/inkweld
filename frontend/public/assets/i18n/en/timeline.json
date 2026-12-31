@@ -163,7 +163,10 @@
     "parseSeparatorAria": "Parse separator",
     "previewLabel": "Preview:",
     "saveChanges": "Save changes",
-    "createSystem": "Create system"
+    "createSystem": "Create system",
+    "changeCountingTitle": "Change how this calendar counts?",
+    "changeCountingMessage": "Dates that already use \"{{name}}\" keep their numbers, so some of them will fall on another day.",
+    "changeUnitsMessage": "Dates that already use \"{{name}}\" were entered with {{before}} units. With {{after}}, their events are missing from the timelines. They aren't deleted: they are back when the calendar has {{before}} units again."
   },
   "timeSystemSettings": {
     "title": "Time Systems",

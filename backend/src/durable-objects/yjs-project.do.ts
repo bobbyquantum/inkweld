@@ -49,6 +49,7 @@ import {
   type OrderedRow,
   proseTabFragmentName,
   readElementRows,
+  TRASH_MAP_KEY,
   writeRows,
 } from '@inkweld/project-library';
 import { parseXmlToYjsNodes } from '@inkweld/prosemirror/xml';
@@ -165,7 +166,7 @@ const projDOLog = logger.child('YjsProjectDO');
 /**
  * Top-level Y.Maps returned by `GET /api/document`: worldbuilding element data
  * (`root`, `identity`, `worldbuilding`, the per-element `schema` copy) and the
- * elements doc's `projectMeta` and the texts of its publish plans.
+ * elements doc's `projectMeta`, the texts of its publish plans and its Trash.
  */
 const HTTP_DOCUMENT_MAPS = [
   'root',
@@ -174,6 +175,7 @@ const HTTP_DOCUMENT_MAPS = [
   'schema',
   'projectMeta',
   PLAN_TEXTS_MAP_KEY,
+  TRASH_MAP_KEY,
 ] as const;
 
 /**

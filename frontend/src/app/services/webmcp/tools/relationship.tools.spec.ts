@@ -14,6 +14,7 @@ import {
   callTool,
   createProjectStateFake,
   element,
+  type ProjectStateFake,
 } from '../../../../testing/webmcp-testing';
 import { ProjectToolContext } from './project-context';
 import { relationshipTools } from './relationship.tools';
@@ -52,9 +53,10 @@ describe('relationship tools', () => {
   let tools: WebMcpToolDefinition[];
   let stored: ElementRelationship[];
   let service: Record<string, ReturnType<typeof vi.fn>>;
+  let state: ProjectStateFake;
 
   beforeEach(() => {
-    const state = createProjectStateFake([
+    state = createProjectStateFake([
       element('elena', 'Elena', ElementType.Worldbuilding, 0, {
         schemaId: 'character',
       }),
@@ -159,6 +161,25 @@ describe('relationship tools', () => {
       targetSchemas: ['character'],
     });
     expect(data.types[1].targetSchemas).toBeUndefined();
+  });
+
+  it('says which linked element is in the Trash, and which is gone', async () => {
+    const [marcus] = state.elements().filter(e => e.id === 'marcus');
+    state.elements.update(all => all.filter(e => e !== marcus));
+
+    const gone = await callTool(tools, 'list_relationships');
+    state.trashedElements.set(new Map([[marcus.id, marcus]]));
+    const trashed = await callTool(tools, 'list_relationships');
+
+    expect(gone.data.relationships[0].target).toEqual({
+      id: 'marcus',
+      name: '(deleted)',
+    });
+    expect(trashed.data.relationships[0].target).toEqual({
+      id: 'marcus',
+      name: 'Marcus',
+      inTrash: true,
+    });
   });
 
   it('lists relationships of an element and of the project', async () => {

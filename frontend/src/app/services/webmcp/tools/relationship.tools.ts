@@ -38,18 +38,25 @@ export function relationshipTools(
 ): WebMcpToolDefinition[] {
   const relationships = injector.get(RelationshipService);
 
+  function linkedElement(id: string): Record<string, unknown> {
+    const element = ctx.elements().find(e => e.id === id);
+    if (element) return { id, name: element.name };
+    const trashed = ctx.state.trashedElements().get(id);
+    return trashed
+      ? { id, name: trashed.name, inTrash: true }
+      : { id, name: '(deleted)' };
+  }
+
   function describe(r: ElementRelationship): Record<string, unknown> {
-    const name = (id: string): string =>
-      ctx.elements().find(e => e.id === id)?.name ?? '(deleted)';
     const type = relationships.getTypeById(r.relationshipTypeId);
     return {
       id: r.id,
-      source: { id: r.sourceElementId, name: name(r.sourceElementId) },
+      source: linkedElement(r.sourceElementId),
       type: {
         id: r.relationshipTypeId,
         name: type?.name ?? r.relationshipTypeId,
       },
-      target: { id: r.targetElementId, name: name(r.targetElementId) },
+      target: linkedElement(r.targetElementId),
       ...(r.note ? { note: r.note } : {}),
       ...(r.documentContext ? { fromDocumentReference: true } : {}),
     };
@@ -82,7 +89,7 @@ export function relationshipTools(
       name: 'list_relationships',
       title: 'List relationships',
       description:
-        'Relationships of one element (outgoing and incoming), or of the whole project when elementId is omitted.',
+        'Relationships of one element (outgoing and incoming), or of the whole project when elementId is omitted. inTrash marks an element that the user can still restore, together with its relationships.',
       inputSchema: schema({
         elementId: { type: 'string' },
         typeId: { type: 'string', description: 'Only this type.' },

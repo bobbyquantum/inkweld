@@ -1,5 +1,10 @@
 import { provideHttpClient, withXhr } from '@angular/common/http';
-import { provideZonelessChangeDetection, signal } from '@angular/core';
+import {
+  computed,
+  provideZonelessChangeDetection,
+  type Signal,
+  signal,
+} from '@angular/core';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import {
   type ElementRelationship,
@@ -28,7 +33,8 @@ describe('MetaPanelComponent', () => {
     openDocument: ReturnType<typeof vi.fn>;
     project: ReturnType<typeof signal>;
     canWrite: ReturnType<typeof signal<boolean>>;
-    trashedElementIds: ReturnType<typeof signal<Set<string>>>;
+    trashedElements: ReturnType<typeof signal<Map<string, object>>>;
+    trashedElementIds: Signal<Set<string>>;
   };
   let relationshipServiceMock: {
     relationships: ReturnType<typeof signal>;
@@ -51,12 +57,14 @@ describe('MetaPanelComponent', () => {
       isTargetFull: vi.fn().mockReturnValue(false),
     };
 
+    const trashedElements = signal(new Map<string, object>());
     projectStateMock = {
       elements: signal([]),
       openDocument: vi.fn(),
       project: signal(null),
       canWrite: signal(true),
-      trashedElementIds: signal(new Set<string>()),
+      trashedElements,
+      trashedElementIds: computed(() => new Set(trashedElements().keys())),
     };
 
     dialogGatewayMock = {
@@ -355,6 +363,20 @@ describe('MetaPanelComponent', () => {
 
     it('should return Unknown for missing element', () => {
       expect(component.getElementName('non-existent')).toBe('Unknown');
+    });
+
+    it('says that an element is in the Trash', () => {
+      projectStateMock.trashedElements.set(
+        new Map([['theron', { id: 'theron', name: 'Theron' }]])
+      );
+
+      expect(component.getElementName('theron')).toBe('Theron (in the Trash)');
+      expect(component.getElementName('user:novel:theron')).toBe(
+        'Theron (in the Trash)'
+      );
+
+      projectStateMock.elements.set([{ id: 'theron', name: 'Theron' }]);
+      expect(component.getElementName('theron')).toBe('Theron');
     });
 
     it('should get element icon based on type', () => {
@@ -799,6 +821,66 @@ describe('MetaPanelComponent', () => {
     });
   });
 
+  describe('a linked element that is in the Trash', () => {
+    const inPanel = (selector: string) =>
+      (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>(
+        selector
+      );
+    const inMenu = (testId: string) =>
+      document.querySelector(`.mat-mdc-menu-panel [data-testid="${testId}"]`);
+
+    const showLinkFrom = async (
+      sourceElementId: string,
+      targetElementId: string
+    ) => {
+      relationshipServiceMock.allTypes.set([
+        {
+          id: 'friend',
+          name: 'Friend of',
+          inverseLabel: 'Friend of',
+          showInverse: true,
+          category: RelationshipCategory.Social,
+          isBuiltIn: true,
+          sourceEndpoint: { allowedSchemas: [] },
+          targetEndpoint: { allowedSchemas: [] },
+        },
+      ]);
+      relationshipServiceMock.relationships.set([
+        {
+          id: 'rel-1',
+          sourceElementId,
+          targetElementId,
+          relationshipTypeId: 'friend',
+        },
+      ]);
+      projectStateMock.trashedElements.set(
+        new Map([['theron', { id: 'theron', name: 'Theron' }]])
+      );
+      component.isExpanded.set(true);
+      await fixture.whenStable();
+    };
+
+    it('can be unlinked, but not opened', async () => {
+      await showLinkFrom('test-doc-id', 'theron');
+
+      expect(inPanel('.item-button')?.textContent).toContain(
+        'Theron (in the Trash)'
+      );
+      expect(inPanel('.item-button')?.disabled).toBe(true);
+      inPanel('[data-testid="relationship-menu-button"]')?.click();
+      await fixture.whenStable();
+      expect(inMenu('delete-relationship-button')).not.toBeNull();
+      expect(inMenu('go-to-element-button')).toBeNull();
+    });
+
+    it('has no menu when the link is its own', async () => {
+      await showLinkFrom('theron', 'test-doc-id');
+
+      expect(inPanel('.item-button')?.disabled).toBe(true);
+      expect(inPanel('[data-testid="relationship-menu-button"]')).toBeNull();
+    });
+  });
+
   describe('adding and removing', () => {
     const link = {
       id: 'rel-1',
@@ -832,7 +914,7 @@ describe('MetaPanelComponent', () => {
       const backlink = { ...link, sourceElementId: 'author' };
       expect(component['canRemove'](backlink, true)).toBe(true);
 
-      projectStateMock.trashedElementIds.set(new Set(['author']));
+      projectStateMock.trashedElements.set(new Map([['author', {}]]));
       expect(component['canRemove'](backlink, true)).toBe(false);
       const mention = { ...link, sourceElementId: 'user:novel:author' };
       expect(component['canRemove'](mention, true)).toBe(false);

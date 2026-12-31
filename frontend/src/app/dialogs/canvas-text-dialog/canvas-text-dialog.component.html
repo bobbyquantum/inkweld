@@ -6,6 +6,7 @@
     subscriptSizing="dynamic">
     <mat-label>{{ 'canvas.textDialog.textLabel' | transloco }}</mat-label>
     <textarea
+      #textInput
       matInput
       id="canvas-text-input"
       [attr.aria-label]="'canvas.textDialog.textAria' | transloco"

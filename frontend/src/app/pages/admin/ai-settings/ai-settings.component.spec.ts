@@ -27,7 +27,7 @@ import {
   AIImageGenerationService,
   AIProvidersService,
 } from 'api-client';
-import { type Observable, of, Subject, throwError } from 'rxjs';
+import { NEVER, type Observable, of, throwError } from 'rxjs';
 import { type MockedObject, vi } from 'vitest';
 
 import { translocoTestProvider } from '../../../../testing/transloco-test-provider';
@@ -273,7 +273,8 @@ describe('AdminAiSettingsComponent', () => {
 
     mockDialog = {
       open: vi.fn().mockReturnValue({
-        afterClosed: () => new Subject().asObservable(),
+        afterClosed: () => NEVER,
+        keydownEvents: () => NEVER,
       }),
     } as unknown as MockedObject<MatDialog>;
 
@@ -1277,6 +1278,7 @@ describe('AdminAiSettingsComponent', () => {
           expect.anything(),
           expect.objectContaining({
             width: '600px',
+            disableClose: true,
             data: expect.objectContaining({
               mode: 'create',
             }),
@@ -1315,6 +1317,7 @@ describe('AdminAiSettingsComponent', () => {
           expect.anything(),
           expect.objectContaining({
             width: '600px',
+            disableClose: true,
             data: expect.objectContaining({
               mode: 'edit',
               profile,

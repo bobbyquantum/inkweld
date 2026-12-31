@@ -20,6 +20,7 @@ import {
   type TagEditDialogResult,
 } from '@dialogs/tag-edit-dialog/tag-edit-dialog.component';
 import { TooltipAriaLabelDirective } from '@directives/tooltip-aria-label.directive';
+import { compareNames } from '@inkweld/project-library';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { type TagIndexEntry } from '@models/tag.model';
 import { DialogGatewayService } from '@services/core/dialog-gateway.service';
@@ -27,6 +28,7 @@ import { ProjectSearchService } from '@services/core/project-search.service';
 import { ProjectStateService } from '@services/project/project-state.service';
 import { TagService } from '@services/tag/tag.service';
 import { contrastText } from '@utils/color';
+import { openFormDialog } from '@utils/form-dialog';
 import { firstValueFrom } from 'rxjs';
 
 /**
@@ -142,7 +144,7 @@ export class TagsTabComponent {
     }));
 
     // Sort by name
-    views.sort((a, b) => a.name.localeCompare(b.name));
+    views.sort((a, b) => compareNames(a.name, b.name));
 
     this.tags.set(views);
   }
@@ -159,11 +161,11 @@ export class TagsTabComponent {
    */
   async createTag(): Promise<void> {
     if (!this.canWrite()) return;
-    const dialogRef = this.dialog.open<
+    const dialogRef = openFormDialog<
       TagEditDialogComponent,
       unknown,
       TagEditDialogResult | undefined
-    >(TagEditDialogComponent, {
+    >(this.dialog, TagEditDialogComponent, {
       data: { isNew: true, otherNames: this.otherTagNames() },
       width: '500px',
     });
@@ -201,11 +203,11 @@ export class TagsTabComponent {
    */
   async editTag(tag: TagView): Promise<void> {
     if (!this.canWrite()) return;
-    const dialogRef = this.dialog.open<
+    const dialogRef = openFormDialog<
       TagEditDialogComponent,
       unknown,
       TagEditDialogResult | undefined
-    >(TagEditDialogComponent, {
+    >(this.dialog, TagEditDialogComponent, {
       data: {
         isNew: false,
         otherNames: this.otherTagNames(tag.id),

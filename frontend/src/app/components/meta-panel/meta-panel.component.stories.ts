@@ -1,3 +1,5 @@
+import { inject } from '@angular/core';
+import { ProjectStateService } from '@services/project/project-state.service';
 import {
   componentWrapperDecorator,
   type Meta,
@@ -40,6 +42,25 @@ export const Collapsed: Story = {
 export const Expanded: Story = {
   decorators: [storyApp({ project: 'worldbuilding-demo' })],
   play: expand,
+};
+
+/** Her friend is in the Trash, and can be restored with this relationship. */
+export const FriendInTrash: Story = {
+  decorators: [
+    storyApp({
+      project: 'worldbuilding-demo',
+      setup: async () => {
+        await inject(ProjectStateService).moveToTrash('char-theron');
+      },
+    }),
+  ],
+  play: async context => {
+    await expand(context);
+    const friend = await context.canvas.findByRole('button', {
+      name: /Theron Blackwood \(in the Trash\)/,
+    });
+    await expect(friend).toBeDisabled();
+  },
 };
 
 /** An element that nothing is related to. */

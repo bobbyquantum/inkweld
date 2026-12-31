@@ -116,6 +116,7 @@
     "removeRelationship": "Remove relationship",
     "alreadyLinked": "These elements already have that relationship.",
     "unknownElement": "Unknown",
+    "elementInTrash": "{{name}} (in the Trash)",
     "backlink": "(backlink)",
     "mentions": "Mentions",
     "andMore": "...and {{count}} more",

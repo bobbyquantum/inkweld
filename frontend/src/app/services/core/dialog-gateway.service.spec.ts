@@ -445,7 +445,7 @@ describe('DialogGatewayService', () => {
       ImageGenerationDialogComponent,
       expect.objectContaining({
         data: {},
-        disableClose: false,
+        disableClose: true,
         width: '700px',
       })
     );
@@ -689,6 +689,7 @@ describe('DialogGatewayService', () => {
           }),
       ],
       ['file upload', () => service.openFileUploadDialog()],
+      ['image generation', () => service.openImageGenerationDialog()],
       [
         'scene details',
         () =>

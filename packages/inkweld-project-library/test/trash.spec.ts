@@ -4,6 +4,7 @@ import {
   isTrashEntryRecord,
   type TrashEntryRecord,
   trashedElementIds,
+  trashedElements,
 } from '../src/trash';
 
 const entry = (id: string, childIds: string[] = []): TrashEntryRecord => ({
@@ -81,6 +82,23 @@ describe('trash', () => {
       ['a root that is not first', { ...entry('a'), id: 'b' }],
     ])('rejects %s', (_label, value) => {
       expect(isTrashEntryRecord(value)).toBe(false);
+    });
+  });
+
+  describe('trashedElements', () => {
+    it('gives every element of the valid entries by its id, as it was', () => {
+      const folder = { id: 'a', level: 0, parentId: null, name: 'Cast' };
+      const elara = { id: 'b', level: 1, parentId: 'a', name: 'Elara' };
+
+      const found = trashedElements([
+        { ...entry('a'), elements: [folder, elara] },
+        { ...entry('c'), siblingIndex: -1 },
+      ]);
+
+      expect([...found]).toEqual([
+        ['a', folder],
+        ['b', elara],
+      ]);
     });
   });
 

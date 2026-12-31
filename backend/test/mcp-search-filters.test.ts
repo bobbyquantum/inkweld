@@ -46,7 +46,7 @@ const elements = [
 
 const spies: Array<{ mockRestore: () => void }> = [];
 
-function seedProject(parts: { schemas?: object[]; types?: object[] } = {}) {
+function seedProject(parts: { schemas?: object[]; types?: object[]; trash?: object[] } = {}) {
   const docs = new Map<string, Y.Doc>();
   const docFor = (id: string) => {
     const doc = docs.get(id) ?? new Y.Doc();
@@ -76,6 +76,16 @@ function seedProject(parts: { schemas?: object[]; types?: object[] } = {}) {
   project
     .getArray('relationships')
     .push([link('parent', 'Elara lamp'), link('friend', 'Elara barge'), link('knows', 'gone')]);
+  if (parts.trash) {
+    project.getMap('trash').set('cast', {
+      id: 'cast',
+      trashedAt: '2026-01-01T00:00:00.000Z',
+      elements: parts.trash,
+      parentId: null,
+      previousSiblingId: null,
+      siblingIndex: 0,
+    });
+  }
   spies.push(
     spyOn(yjsService, 'getDocument').mockImplementation(((docId: string) =>
       Promise.resolve({ doc: docFor(docId) })) as never)
@@ -227,6 +237,38 @@ describe('search filters', () => {
     expect(await linked('PARENT OF')).toEqual(['Parent of: Elara lamp']);
     expect(await linked('friend')).toEqual(['Friend: Elara barge']);
     expect(await linked('knows')).toEqual(['knows: Unknown']);
+  });
+
+  it('says which linked element is in the Trash, and which is gone', async () => {
+    seedProject({
+      trash: [
+        row('cast', 'FOLDER'),
+        { ...row('gone', 'WORLDBUILDING', 'character-v1'), name: 'Theron', level: 1 },
+      ],
+    });
+    const inTrash = { targetName: 'Theron', targetType: 'WORLDBUILDING', targetInTrash: true };
+
+    const ofElara = await call('search_relationships', { elementId: 'Elara' });
+    const ofTheron = await call('search_relationships', { elementId: 'gone' });
+    const graph = await call('get_relationships_graph', { includeElementDetails: true });
+
+    const [parent, friend, knows] = ofElara.structuredContent?.relationships as object[];
+    expect(knows).toMatchObject({ sourceName: 'Elara', ...inTrash });
+    expect([parent, friend, knows].filter((r) => 'targetInTrash' in r)).toEqual([knows]);
+    expect(ofElara.text).not.toContain('sourceInTrash');
+    expect(ofTheron.structuredContent?.relationships).toMatchObject([inTrash]);
+    expect(graph.structuredContent?.nodes).toEqual([
+      { id: 'Elara', name: 'Elara', type: 'WORLDBUILDING', schemaId: 'character-v1' },
+      { id: 'Elara lamp', name: 'Elara lamp', type: 'WORLDBUILDING', schemaId: 'wb-item-v1' },
+      { id: 'Elara barge', name: 'Elara barge', type: 'WORLDBUILDING', schemaId: 'ship-1' },
+      {
+        id: 'gone',
+        name: 'Theron',
+        type: 'WORLDBUILDING',
+        schemaId: 'character-v1',
+        inTrash: true,
+      },
+    ]);
   });
 
   it.each([

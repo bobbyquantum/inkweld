@@ -7,7 +7,9 @@ import {
   type WritableSignal,
 } from '@angular/core';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
+import { MatDialog, type MatDialogRef } from '@angular/material/dialog';
 import { type Editor } from '@bobbyquantum/ngx-editor';
+import { AddCommentDialogComponent } from '@dialogs/add-comment-dialog/add-comment-dialog.component';
 import { type InsertLinkDialogResult } from '@dialogs/insert-link-dialog/insert-link-dialog.component';
 import { type Element, type Project } from '@inkweld/index';
 import { proseTabDocumentId } from '@inkweld/project-library';
@@ -46,6 +48,7 @@ import {
 import { Subject } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { closedDialog } from '../../../testing/closed-dialog';
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
 import { DocumentSyncState } from '../../models/document-sync-state';
 import { AutoReviewPopoverService } from '../auto-review-panel/auto-review-popover.service';
@@ -1020,6 +1023,23 @@ describe('DocumentElementEditorComponent', () => {
 
       closeZenMode();
       expect(tab.editor.view.hasFocus()).toBe(false);
+    });
+
+    it('asks for a comment in a window that stays on a click beside it', async () => {
+      const openWindow = vi
+        .spyOn(TestBed.inject(MatDialog), 'open')
+        .mockReturnValue(closedDialog() as MatDialogRef<unknown>);
+      const { view } = tab.editor;
+      view.dispatch(
+        view.state.tr.setSelection(TextSelection.create(view.state.doc, 1, 4))
+      );
+
+      await tab.addComment();
+
+      expect(openWindow).toHaveBeenCalledExactlyOnceWith(
+        AddCommentDialogComponent,
+        expect.objectContaining({ disableClose: true })
+      );
     });
 
     it('leaves the cursor of the tab alone when it closes before it was ready', () => {

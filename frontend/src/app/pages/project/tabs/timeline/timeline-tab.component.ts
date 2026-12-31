@@ -64,6 +64,7 @@ import { ElementNavigationService } from '@services/project/element-navigation.s
 import { ProjectStateService } from '@services/project/project-state.service';
 import { TimeSystemLibraryService } from '@services/timeline/time-system-library.service';
 import { TimelineService } from '@services/timeline/timeline.service';
+import { openFormDialog } from '@utils/form-dialog';
 import { type DragKind, dragRange } from '@utils/timeline/drag';
 import {
   CLUSTER_WIDTH,
@@ -1058,11 +1059,11 @@ export class TimelineTabComponent implements OnInit, OnDestroy {
   private openEventDialog(
     data: TimelineEventDialogData
   ): Promise<TimelineEventDialogResult | undefined> {
-    const ref = this.dialog.open<
+    const ref = openFormDialog<
       TimelineEventDialogComponent,
       TimelineEventDialogData,
       TimelineEventDialogResult
-    >(TimelineEventDialogComponent, { data });
+    >(this.dialog, TimelineEventDialogComponent, { data });
     return firstValueFrom(ref.afterClosed());
   }
 
@@ -1152,11 +1153,11 @@ export class TimelineTabComponent implements OnInit, OnDestroy {
     data: TimelineEraDialogData
   ): Promise<TimelineEraDialogResult | undefined> {
     const params = this.route.snapshot.paramMap;
-    const ref = this.dialog.open<
+    const ref = openFormDialog<
       TimelineEraDialogComponent,
       TimelineEraDialogData,
       TimelineEraDialogResult
-    >(TimelineEraDialogComponent, {
+    >(this.dialog, TimelineEraDialogComponent, {
       data: {
         ...data,
         username: params.get('username') ?? undefined,

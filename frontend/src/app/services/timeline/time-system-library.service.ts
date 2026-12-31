@@ -131,7 +131,11 @@ export class TimeSystemLibraryService {
     return system;
   }
 
-  /** Update mutable fields of an existing system (name, labels, etc.). */
+  /**
+   * Update mutable fields of an existing system (name, labels, etc.). What is
+   * left out stays as it is. An extra that no unit uses any more (aliases,
+   * allow zero, input mode, overrides) goes when it is given as `undefined`.
+   */
   updateSystem(
     id: string,
     updates: Partial<Omit<TimeSystem, 'id' | 'isBuiltIn'>>
@@ -140,31 +144,26 @@ export class TimeSystemLibraryService {
     if (!current.some(s => s.id === id)) return;
     const next = current.map(s => {
       if (s.id !== id) return s;
-      const mergedUnitAliases = updates.unitAliases ?? s.unitAliases;
-      const mergedAllowZero = updates.unitAllowZero ?? s.unitAllowZero;
-      const mergedInputMode = updates.unitInputMode ?? s.unitInputMode;
-      const mergedSubdivisionOverrides =
-        updates.unitSubdivisionOverrides ?? s.unitSubdivisionOverrides;
+      const {
+        unitAliases,
+        unitAllowZero,
+        unitInputMode,
+        unitSubdivisionOverrides,
+        ...rest
+      } = { ...s, ...updates };
       const merged: TimeSystem = {
-        ...s,
-        ...updates,
+        ...rest,
         id,
         isBuiltIn: s.isBuiltIn,
-        unitLabels: updates.unitLabels
-          ? [...updates.unitLabels]
-          : [...s.unitLabels],
-        subdivisions: updates.subdivisions
-          ? [...updates.subdivisions]
-          : [...s.subdivisions],
-        ...(mergedUnitAliases
-          ? { unitAliases: cloneUnitAliases(mergedUnitAliases) }
-          : {}),
-        ...(mergedAllowZero ? { unitAllowZero: [...mergedAllowZero] } : {}),
-        ...(mergedInputMode ? { unitInputMode: [...mergedInputMode] } : {}),
-        ...(mergedSubdivisionOverrides
+        unitLabels: [...rest.unitLabels],
+        subdivisions: [...rest.subdivisions],
+        ...(unitAliases ? { unitAliases: cloneUnitAliases(unitAliases) } : {}),
+        ...(unitAllowZero ? { unitAllowZero: [...unitAllowZero] } : {}),
+        ...(unitInputMode ? { unitInputMode: [...unitInputMode] } : {}),
+        ...(unitSubdivisionOverrides
           ? {
               unitSubdivisionOverrides: cloneUnitSubdivisionOverrides(
-                mergedSubdivisionOverrides
+                unitSubdivisionOverrides
               ),
             }
           : {}),

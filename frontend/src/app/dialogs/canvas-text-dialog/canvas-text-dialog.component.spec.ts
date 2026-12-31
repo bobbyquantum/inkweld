@@ -18,6 +18,7 @@ describe('CanvasTextDialogComponent', () => {
   let component: CanvasTextDialogComponent;
   let fixture: ComponentFixture<CanvasTextDialogComponent>;
   let mockDialogRef: MockedObject<MatDialogRef<CanvasTextDialogComponent>>;
+  let data: CanvasTextDialogData;
 
   const mockData: CanvasTextDialogData = {
     title: 'Add Text',
@@ -29,6 +30,7 @@ describe('CanvasTextDialogComponent', () => {
   };
 
   beforeEach(async () => {
+    data = { ...mockData };
     mockDialogRef = {
       close: vi.fn(),
     } as Partial<MatDialogRef<CanvasTextDialogComponent>> as MockedObject<
@@ -44,13 +46,36 @@ describe('CanvasTextDialogComponent', () => {
       providers: [
         provideZonelessChangeDetection(),
         { provide: MatDialogRef, useValue: mockDialogRef },
-        { provide: MAT_DIALOG_DATA, useValue: mockData },
+        { provide: MAT_DIALOG_DATA, useValue: data },
       ],
     }).compileComponents();
 
     fixture = TestBed.createComponent(CanvasTextDialogComponent);
     component = fixture.componentInstance;
     fixture.detectChanges();
+  });
+
+  describe('the text field', () => {
+    /** The part of the text that typing would replace. */
+    async function selectedText(isSample: boolean): Promise<string> {
+      fixture.destroy();
+      data.isSample = isSample;
+      fixture = TestBed.createComponent(CanvasTextDialogComponent);
+      await fixture.whenStable();
+      const { value, selectionStart, selectionEnd } = (
+        fixture.nativeElement as HTMLElement
+      ).querySelector('textarea')!;
+      expect(value).toBe('Hello');
+      return value.slice(selectionStart, selectionEnd);
+    }
+
+    it('selects a sample, so that typing replaces it', async () => {
+      expect(await selectedText(true)).toBe('Hello');
+    });
+
+    it('does not select a text that somebody wrote', async () => {
+      expect(await selectedText(false)).toBe('');
+    });
   });
 
   it('should initialize text control with provided text', () => {

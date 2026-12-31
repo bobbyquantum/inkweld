@@ -12,7 +12,14 @@ import { withProseTabs } from '../../utils/prose-tabs';
 import { type SchemaLike } from '../../utils/schema-hash';
 import type { McpContext } from '../mcp.types';
 import { type Element } from '../../schemas/element.schemas';
-import { readElementRows, uniqueRows, writeElementRows, writeRows } from '@inkweld/project-library';
+import {
+  readElementRows,
+  TRASH_MAP_KEY,
+  trashedElements,
+  uniqueRows,
+  writeElementRows,
+  writeRows,
+} from '@inkweld/project-library';
 import { parseXmlToYjsNodes } from '@inkweld/prosemirror/xml';
 import { xmlContentToText, yjsFragmentToXml } from '../../utils/xml-utils';
 import { YjsWorkerService, type YjsWorkerContext } from '../../services/yjs-worker.service';
@@ -414,6 +421,48 @@ export function getRelationshipTypes(
   return getProjectRows<RelationshipType>(ctx, username, slug, 'customRelationshipTypes');
 }
 
+/**
+ * Every element in the project's Trash, by id (works on both runtimes). The
+ * writer deleted them, and can still restore them with their relationships.
+ */
+export async function getTrashedElements(
+  ctx: McpContext,
+  username: string,
+  slug: string
+): Promise<Map<string, Element>> {
+  const doc = await getElementsDoc(ctx, username, slug);
+  return trashedElements<Element>(valuesOf(doc.getMap(TRASH_MAP_KEY)));
+}
+
+/** A list or map of a document, as both runtimes give it. */
+interface StoredValues {
+  forEach: (callback: (value: unknown) => void) => void;
+}
+
+function valuesOf(stored: StoredValues): unknown[] {
+  const values: unknown[] = [];
+  stored.forEach((value) => values.push(value));
+  return values;
+}
+
+/** The project's elements document, for reading. */
+async function getElementsDoc(
+  ctx: McpContext,
+  username: string,
+  slug: string
+): Promise<Record<'getArray' | 'getMap', (name: string) => StoredValues>> {
+  const docId = `${username}:${slug}:elements/`;
+  if (isCloudflareWorkers(ctx)) {
+    const workerService = new YjsWorkerService({
+      env: ctx.env as { YJS_PROJECTS: NonNullable<NonNullable<typeof ctx.env>['YJS_PROJECTS']> },
+      authToken: ctx.authToken ?? '',
+    });
+    return (await workerService.getDocument(docId)).doc;
+  }
+  const { yjsService } = await import('../../services/yjs.service');
+  return (await yjsService.getDocument(docId)).doc;
+}
+
 /** The rows of a list in the project's elements document, one per id. */
 async function getProjectRows<T extends { id: string }>(
   ctx: McpContext,
@@ -421,31 +470,10 @@ async function getProjectRows<T extends { id: string }>(
   slug: string,
   arrayName: string
 ): Promise<T[]> {
-  const docId = `${username}:${slug}:elements/`;
-
   const isRow = (value: unknown): value is T =>
     !!value && typeof value === 'object' && typeof (value as { id?: unknown }).id === 'string';
-  const collect = (array: { forEach: (cb: (value: unknown) => void) => void }): T[] => {
-    const rows: T[] = [];
-    array.forEach((value) => {
-      if (isRow(value)) rows.push(value);
-    });
-    return uniqueRows(rows);
-  };
-
-  if (isCloudflareWorkers(ctx)) {
-    const workerCtx: YjsWorkerContext = {
-      env: ctx.env as { YJS_PROJECTS: NonNullable<NonNullable<typeof ctx.env>['YJS_PROJECTS']> },
-      authToken: ctx.authToken ?? '',
-    };
-    const workerService = new YjsWorkerService(workerCtx);
-    const doc = await workerService.getDocument(docId);
-    return collect(doc.doc.getArray(arrayName));
-  } else {
-    const { yjsService } = await import('../../services/yjs.service');
-    const sharedDoc = await yjsService.getDocument(docId);
-    return collect(sharedDoc.doc.getArray(arrayName));
-  }
+  const doc = await getElementsDoc(ctx, username, slug);
+  return uniqueRows(valuesOf(doc.getArray(arrayName)).filter(isRow));
 }
 
 /**

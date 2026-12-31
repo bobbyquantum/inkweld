@@ -23,13 +23,15 @@ the project elements Yjs document, next to schemas and tags.
 - **Trash** (`trash.ts`): the shape of the project Trash, the `trash` Y.Map
   of the elements document holding deleted subtrees until they are restored
   or deleted for good (`TrashEntryRecord`, `isTrashEntryRecord`,
-  `trashedElementIds`).
+  `trashedElements`, `trashedElementIds`).
 - **Element tags** (`element-tag.ts`): `taggedElementId` gives the bare
   element id of a stored tag assignment. Older builds stored tags put on a
   document under `username:slug:elementId`.
 - **Worldbuilding tabs** (`worldbuilding-tab.ts`): what a template's tab holds
   (`worldbuildingTabType`: fields, prose or a canvas) and the Yjs fragment a
   prose tab's text is stored in (`proseTabFragmentName`).
+- **Names** (`names.ts`): `compareNames` sorts names in reading order, with
+  numbers as numbers ("Chapter 2" before "Chapter 10").
 - **Rows** (`rows.ts`): how every list in the elements document (`elements`,
   `relationships`, `schemas`, `publishPlans`, tags, ...) is read and written.
   `writeRows` / `writeElementRows` write only the rows that changed, so

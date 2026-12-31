@@ -275,6 +275,19 @@ describe('tree tools while others change the tree', () => {
     );
   });
 
+  it.each([
+    [{}, ['c', 'Chapter 1', 'Chapter 2', 'Chapter 10', 'd']],
+    [{ sortBy: 'type-then-name' }, ['c', 'Chapter 1', 'Chapter 2', 'Chapter 10', 'd']],
+    [{ descending: true }, ['d', 'Chapter 10', 'Chapter 2', 'Chapter 1', 'c']],
+  ])('sorts numbered chapters by their numbers (%p)', async (args, expected) => {
+    const project = seedProject();
+    project.add(row('Chapter 10', 6), row('Chapter 2', 7), row('Chapter 1', 8));
+
+    await call('sort_elements', args);
+
+    expect(project.paths().slice(-5)).toEqual(expected);
+  });
+
   it('writes no entry for an element whose parent does not exist', async () => {
     const project = seedProject();
 

@@ -368,7 +368,9 @@
           <p>{{ 'relationships.chart.emptyCuratedBody' | transloco }}</p>
           @if (!sidebarOpen()) {
             <button mat-stroked-button (click)="toggleSidebar()">
-              <mat-icon>side_navigation</mat-icon>
+              <mat-icon fontSet="material-symbols-outlined"
+                >left_panel_open</mat-icon
+              >
               {{ 'relationships.chart.openSidebar' | transloco }}
             </button>
           }

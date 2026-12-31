@@ -634,7 +634,10 @@ test.describe('Canvas Tab', () => {
     await test.step('place a text', async () => {
       await toolbar.getByTestId('text-tool').click();
       await stage.click({ position: { x: 300, y: 200 } });
-      await textInput.fill('Riverrun');
+      await expect(textInput).toBeFocused();
+      // Typing replaces the sample text
+      await page.keyboard.type('Riverrun');
+      await expect(textInput).toHaveValue('Riverrun');
       await page.getByTestId('canvas-text-confirm').click();
       await expect(objects).toContainText('Riverrun');
     });

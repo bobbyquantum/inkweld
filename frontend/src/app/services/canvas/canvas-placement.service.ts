@@ -27,6 +27,7 @@ import { InsertImageService } from '@services/core/insert-image.service';
 import { LocalStorageService } from '@services/local/local-storage.service';
 import { ProjectStateService } from '@services/project/project-state.service';
 import { RelationshipService } from '@services/relationship/relationship.service';
+import { openFormDialog } from '@utils/form-dialog';
 import { nanoid } from 'nanoid';
 
 import { createPinRelationship } from '../../pages/project/tabs/canvas/canvas-pin-helpers';
@@ -90,7 +91,11 @@ export class CanvasPlacementService {
       label: this.transloco.translate('canvas.pinDialog.newPin'),
       color: '#E53935',
     };
-    const dialogRef = this.dialog.open(CanvasPinDialogComponent, {
+    const dialogRef = openFormDialog<
+      CanvasPinDialogComponent,
+      CanvasPinDialogData,
+      CanvasPinDialogResult
+    >(this.dialog, CanvasPinDialogComponent, {
       data,
       width: '420px',
     });
@@ -133,6 +138,7 @@ export class CanvasPlacementService {
     const data: CanvasTextDialogData = {
       title: this.transloco.translate('canvas.textDialog.addTitle'),
       text: this.transloco.translate('canvas.textDialog.textLabel'),
+      isSample: true,
       // Text takes the drawing colour, not the shape fill — the fill defaults
       // to white, which put invisible labels on the canvas.
       color: settings.stroke,
@@ -140,7 +146,11 @@ export class CanvasPlacementService {
       fontStyle: 'normal',
       fontSize: settings.fontSize,
     };
-    const dialogRef = this.dialog.open(CanvasTextDialogComponent, {
+    const dialogRef = openFormDialog<
+      CanvasTextDialogComponent,
+      CanvasTextDialogData,
+      CanvasTextDialogResult
+    >(this.dialog, CanvasTextDialogComponent, {
       data,
       width: '450px',
     });
@@ -241,7 +251,11 @@ export class CanvasPlacementService {
       lineHeight: obj.lineHeight,
       letterSpacing: obj.letterSpacing,
     };
-    const dialogRef = this.dialog.open(CanvasTextDialogComponent, {
+    const dialogRef = openFormDialog<
+      CanvasTextDialogComponent,
+      CanvasTextDialogData,
+      CanvasTextDialogResult
+    >(this.dialog, CanvasTextDialogComponent, {
       data,
       width: '450px',
     });
@@ -274,7 +288,11 @@ export class CanvasPlacementService {
       linkedElementId: obj.linkedElementId,
       linkedElementName: linkedElement?.name,
     };
-    const dialogRef = this.dialog.open(CanvasPinDialogComponent, {
+    const dialogRef = openFormDialog<
+      CanvasPinDialogComponent,
+      CanvasPinDialogData,
+      CanvasPinDialogResult
+    >(this.dialog, CanvasPinDialogComponent, {
       data,
       width: '420px',
     });

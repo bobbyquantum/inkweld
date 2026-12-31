@@ -21,6 +21,7 @@ import {
   type EditRelationshipTypeDialogResult,
 } from '@dialogs/edit-relationship-type-dialog/edit-relationship-type-dialog.component';
 import { TooltipAriaLabelDirective } from '@directives/tooltip-aria-label.directive';
+import { compareNames } from '@inkweld/project-library';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { DocumentSyncState } from '@models/document-sync-state';
 import {
@@ -33,6 +34,7 @@ import { DialogGatewayService } from '@services/core/dialog-gateway.service';
 import { ProjectStateService } from '@services/project/project-state.service';
 import { RelationshipService } from '@services/relationship/relationship.service';
 import { WorldbuildingService } from '@services/worldbuilding/worldbuilding.service';
+import { openFormDialog } from '@utils/form-dialog';
 import { firstValueFrom } from 'rxjs';
 
 /**
@@ -105,7 +107,7 @@ export class RelationshipsTabComponent {
       if (a.category !== b.category) {
         return a.categoryLabel.localeCompare(b.categoryLabel);
       }
-      return a.name.localeCompare(b.name);
+      return compareNames(a.name, b.name);
     });
   });
 
@@ -193,17 +195,15 @@ export class RelationshipsTabComponent {
     data: EditRelationshipTypeDialogData
   ): Promise<EditRelationshipTypeDialogResult | null> {
     return firstValueFrom(
-      this.dialog
-        .open<
-          EditRelationshipTypeDialogComponent,
-          EditRelationshipTypeDialogData,
-          EditRelationshipTypeDialogResult
-        >(EditRelationshipTypeDialogComponent, {
-          data,
-          width: '640px',
-          maxHeight: '90vh',
-        })
-        .afterClosed()
+      openFormDialog<
+        EditRelationshipTypeDialogComponent,
+        EditRelationshipTypeDialogData,
+        EditRelationshipTypeDialogResult
+      >(this.dialog, EditRelationshipTypeDialogComponent, {
+        data,
+        width: '640px',
+        maxHeight: '90vh',
+      }).afterClosed()
     ).then(result => result ?? null);
   }
 

@@ -3,8 +3,14 @@ import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { MatDialog } from '@angular/material/dialog';
 import { ActivatedRoute, Router } from '@angular/router';
 import { type AutoBuildCandidate } from '@dialogs/timeline-auto-build-dialog/timeline-auto-build-dialog.models';
-import { type TimelineEraDialogData } from '@dialogs/timeline-era-dialog/timeline-era-dialog.component';
-import { type TimelineEventDialogData } from '@dialogs/timeline-event-dialog/timeline-event-dialog.component';
+import {
+  TimelineEraDialogComponent,
+  type TimelineEraDialogData,
+} from '@dialogs/timeline-era-dialog/timeline-era-dialog.component';
+import {
+  TimelineEventDialogComponent,
+  type TimelineEventDialogData,
+} from '@dialogs/timeline-event-dialog/timeline-event-dialog.component';
 import {
   RELATIVE_YEARS_SYSTEM,
   type TimePoint,
@@ -25,9 +31,10 @@ import {
   TimelineService,
 } from '@services/timeline/timeline.service';
 import { WorldbuildingService } from '@services/worldbuilding/worldbuilding.service';
-import { of, Subject } from 'rxjs';
+import { Subject } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { closedDialog } from '../../../../../testing/closed-dialog';
 import { translocoTestProvider } from '../../../../../testing/transloco-test-provider';
 import { TimelineTabComponent } from './timeline-tab.component';
 
@@ -226,9 +233,7 @@ describe('TimelineTabComponent', () => {
     routeParams['tabId'] = 'time';
     dialogResult = undefined;
     narrow = false;
-    dialog.open.mockImplementation(() => ({
-      afterClosed: () => of(dialogResult),
-    }));
+    dialog.open.mockImplementation(() => closedDialog(dialogResult));
     // No gliding, so the view is where it's going at once.
     vi.stubGlobal('matchMedia', (media: string) => ({
       matches:
@@ -1115,7 +1120,10 @@ describe('TimelineTabComponent', () => {
         new MouseEvent('dblclick', { bubbles: true })
       );
       await settle();
-      expect(dialog.open).toHaveBeenCalledTimes(1);
+      expect(dialog.open).toHaveBeenCalledExactlyOnceWith(
+        TimelineEventDialogComponent,
+        expect.objectContaining({ disableClose: true })
+      );
       expect(query('timeline-event-born')).toBeNull();
     });
 
@@ -1132,6 +1140,10 @@ describe('TimelineTabComponent', () => {
         },
       };
       await click('timeline-add-era');
+      expect(dialog.open).toHaveBeenCalledWith(
+        TimelineEraDialogComponent,
+        expect.objectContaining({ disableClose: true })
+      );
       const data = dialogData() as TimelineEraDialogData;
       expect(data).toMatchObject({ username: 'ann', slug: 'book', era: null });
       expect(Number(data.defaultStart?.units[0])).toBeLessThan(
