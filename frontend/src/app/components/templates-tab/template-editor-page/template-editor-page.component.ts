@@ -24,6 +24,7 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { WorldbuildingEditorComponent } from '@components/worldbuilding/worldbuilding-editor.component';
 import { ElementType } from '@inkweld/index';
+import { changesOnTop } from '@inkweld/project-library';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { type ElementAppearance } from '@models/element-appearance';
 import {
@@ -235,19 +236,17 @@ export class TemplateEditorPageComponent
   /**
    * The template can change while it is open: on another device, by somebody
    * else, or because one of its snapshots was restored. Show that, or the next
-   * save, which writes the whole template, would undo it. Only what was edited
-   * here and isn't saved yet stays as it is.
+   * save, which writes the whole template, would undo it. What was edited here
+   * and isn't saved yet goes on top.
    */
   private takeOver(schema: ElementTypeSchema): void {
     const { known, clean } = this;
     if (!known || !clean) return;
     if (isSame(schemaContent(schema), schemaContent(known))) return;
 
-    const unsaved = Object.entries(this.read()).filter(
-      ([part, value]) => !isSame(value, clean[part as keyof TemplateParts])
-    );
+    const edited = this.read();
     this.load(schema);
-    this.write({ ...this.read(), ...Object.fromEntries(unsaved) });
+    this.write(changesOnTop(clean, edited, this.read()));
   }
 
   private read(): TemplateParts {
@@ -272,12 +271,16 @@ export class TemplateEditorPageComponent
     // Deep clone tabs to avoid mutating the original schema
     const tabs: TabSchema[] = structuredClone(schema.tabs);
 
-    // Ensure all fields have IDs for tracking
+    // Ensure all fields have IDs for tracking, and keep those they got before
+    const known = new Map(
+      this.clean?.tabs.flatMap(tab =>
+        tab.fields.map(({ key, id }) => [`${tab.key}/${key}`, id])
+      )
+    );
     tabs.forEach(tab => {
       tab.fields.forEach(field => {
-        if (!field.id) {
-          field.id = this.createUniqueKey('field');
-        }
+        field.id ||=
+          known.get(`${tab.key}/${field.key}`) ?? this.createUniqueKey('field');
       });
     });
 

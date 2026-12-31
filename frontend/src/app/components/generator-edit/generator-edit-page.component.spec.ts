@@ -28,6 +28,7 @@ function makeGenerator(overrides: Partial<Generator> = {}): Generator {
 /** The component's protected surface, as the tests drive it. */
 interface EditorApi {
   name: ReturnType<typeof signal<string>>;
+  description: ReturnType<typeof signal<string>>;
   template: ReturnType<typeof signal<string>>;
   rules: ReturnType<
     typeof signal<{ _id: number; key: string; entriesText: string }[]>
@@ -110,7 +111,8 @@ describe('GeneratorEditPageComponent', () => {
     it('adds the generator through the library on save', async () => {
       const { api, libraryMock } = await createComponent(null);
       api.name.set('  Places  ');
-      api.template.set('#town#');
+      api.description.set(' Towns by the river ');
+      api.template.set(' #town# ');
       api.rules.set([
         { _id: 1, key: 'town', entriesText: 'Riverwyn\nAshford | 2' },
       ]);
@@ -121,6 +123,7 @@ describe('GeneratorEditPageComponent', () => {
       expect(libraryMock.addGenerator).toHaveBeenCalledWith(
         expect.objectContaining({
           name: 'Places',
+          description: 'Towns by the river',
           template: '#town#',
           rules: [
             {
@@ -265,6 +268,58 @@ describe('GeneratorEditPageComponent', () => {
       await fixture.whenStable();
 
       expect(api.name()).toBe('Half-typed name');
+    });
+
+    it('saves on top of what a collaborator saved meanwhile', async () => {
+      const { api, libraryMock } = await createComponent('gen-1', [
+        makeGenerator(),
+      ]);
+      const [first, last] = makeGenerator().rules;
+      const [firstDraft] = api.rules();
+      api.onRuleEntriesChange(firstDraft._id, 'Aldric\nBrynn\nMine');
+      libraryMock.generatorsSignal.set([
+        makeGenerator({
+          name: 'Theirs',
+          icon: 'star',
+          rules: [
+            { ...first, entries: [...first.entries, { text: 'Theirs' }] },
+            last,
+            { key: 'nick', entries: [{ text: 'Red' }] },
+          ],
+        }),
+      ]);
+      api.onSave();
+
+      expect(libraryMock.updateGenerator).toHaveBeenCalledTimes(1);
+      const [id, saved] = libraryMock.updateGenerator.mock.lastCall as [
+        string,
+        Generator,
+      ];
+      expect(id).toBe('gen-1');
+      expect(saved).toMatchObject({ name: 'Theirs', icon: 'star' });
+      expect(
+        saved.rules.map(({ key, entries }) => [
+          key,
+          entries.map(({ text }) => text).sort(),
+        ])
+      ).toEqual([
+        ['first', ['Aldric', 'Brynn', 'Mine', 'Theirs']],
+        ['last', ['Stonehelm']],
+        ['nick', ['Red']],
+      ]);
+    });
+
+    it('keeps what was typed when a collaborator deleted the generator', async () => {
+      const { api, libraryMock } = await createComponent('gen-1', [
+        makeGenerator(),
+      ]);
+      api.name.set('Mine');
+      libraryMock.generatorsSignal.set([]);
+      api.onSave();
+
+      expect(libraryMock.addGenerator).toHaveBeenCalledWith(
+        expect.objectContaining({ name: 'Mine', rules: makeGenerator().rules })
+      );
     });
 
     it('fills in when the generator arrives after the editor opened', async () => {

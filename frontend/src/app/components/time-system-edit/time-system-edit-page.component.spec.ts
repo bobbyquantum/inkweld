@@ -604,6 +604,37 @@ describe('TimeSystemEditPageComponent', () => {
 
       expect(component.model().name).toBe('Half typed');
     });
+
+    it('saves on top of what somebody else changed meanwhile', async () => {
+      const own = { ...GREGORIAN_SYSTEM, id: 'own' };
+      const { component, stored, openConfirmationDialog, save } =
+        await editStored(own);
+      component.form.name().value.set('Court Calendar');
+      const [years, , ...others] = own.subdivisions;
+      const theirs = { ...own, subdivisions: [years, 28, ...others] };
+      stored.next([theirs]);
+
+      await save();
+
+      expect(stored.value).toEqual([{ ...theirs, name: 'Court Calendar' }]);
+      expect(openConfirmationDialog).not.toHaveBeenCalled();
+    });
+
+    it('keeps what was typed when somebody else deleted the calendar', async () => {
+      const own = { ...GREGORIAN_SYSTEM, id: 'own' };
+      const { component, stored, done, save } = await editStored(own);
+      component.form.name().value.set('Court Calendar');
+      stored.next([]);
+
+      await save();
+
+      expect(stored.value).toHaveLength(1);
+      expect(stored.value[0]).toMatchObject({
+        name: 'Court Calendar',
+        unitLabels: own.unitLabels,
+      });
+      expect(done).toHaveBeenCalledTimes(1);
+    });
   });
 
   // ─── previewText edge case ─────────────────────────────────────────────────
