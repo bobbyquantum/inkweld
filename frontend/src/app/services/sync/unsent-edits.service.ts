@@ -1,4 +1,4 @@
-import { inject, Injectable } from '@angular/core';
+import { inject, Injectable, signal } from '@angular/core';
 import {
   debounceTime,
   filter,
@@ -16,12 +16,14 @@ import {
 
 import { DocumentSyncState } from '../../models/document-sync-state';
 import { LoggerService } from '../core/logger.service';
+import { StorageContextService } from '../core/storage-context.service';
 import { BackgroundSyncService } from '../local/background-sync.service';
 import { ProjectSyncService } from '../local/project-sync.service';
 import { LiveDocumentRegistryService } from '../project/live-document-registry.service';
 import { WorldbuildingService } from '../worldbuilding/worldbuilding.service';
 import { DocumentSyncStateService } from './document-sync-state.service';
 import { type IElementSyncProvider } from './element-sync-provider.interface';
+import { type RefusedDocument } from './project-upload.service';
 
 /** How often the edits of a document are noted while somebody writes in it. */
 const NOTE_INTERVAL_MS = 10_000;
@@ -60,7 +62,16 @@ export class UnsentEditsService {
   private readonly syncState = inject(DocumentSyncStateService);
   private readonly projectSync = inject(ProjectSyncService);
   private readonly backgroundSync = inject(BackgroundSyncService);
+  private readonly storageContext = inject(StorageContextService);
   private readonly logger = inject(LoggerService);
+
+  private readonly refusedDocuments = signal<readonly RefusedDocument[]>([]);
+
+  /**
+   * What the user wrote in the open project and the server refuses, because
+   * they may only read the project by now. It is on this device only.
+   */
+  readonly refused = this.refusedDocuments.asReadonly();
 
   /**
    * Follow an open project until the subscription ends: note which documents
@@ -113,10 +124,31 @@ export class UnsentEditsService {
           filter(connection => connection === DocumentSyncState.Synced)
         )
         .subscribe(() => {
-          void this.backgroundSync.sendChanges(projectKey);
+          void this.backgroundSync.sendChanges(projectKey).then(refused => {
+            if (refused && !following.closed) {
+              this.refusedDocuments.set(refused);
+            }
+          });
         })
     );
+    following.add(() => this.refusedDocuments.set([]));
     return following;
+  }
+
+  /** Whether a chapter or entry has edits that the server refuses. */
+  isRefused(documentId: string): boolean {
+    return this.refused().some(document => document.documentId === documentId);
+  }
+
+  /**
+   * Delete this device's copies of what the server refuses. The page has to be
+   * loaded again after that, which gets the server's.
+   */
+  async discardRefused(projectKey: string): Promise<void> {
+    const documentIds = this.refused().map(({ documentId }) => documentId);
+    await this.storageContext.deleteDocumentDatabases(documentIds);
+    await Promise.all(documentIds.map(id => this.syncState.delete(id)));
+    await this.projectSync.setContentPending(projectKey, false);
   }
 
   private async note(documentId: string, editedAt: string): Promise<void> {

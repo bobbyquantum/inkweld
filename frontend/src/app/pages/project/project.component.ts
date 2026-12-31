@@ -39,7 +39,7 @@ import { ProjectTreeComponent } from '@components/project-tree/project-tree.comp
 import { UnreadableNoticeComponent } from '@components/unreadable-notice/unreadable-notice.component';
 import { UserMenuComponent } from '@components/user-menu/user-menu.component';
 import { TooltipAriaLabelDirective } from '@directives/tooltip-aria-label.directive';
-import { type Element, ElementType } from '@inkweld/index';
+import { type Element, ElementType, type ProjectAccess } from '@inkweld/index';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { LoggerService } from '@services/core/logger.service';
 import { PopoutService } from '@services/core/popout.service';
@@ -706,6 +706,18 @@ export class ProjectComponent implements OnInit, OnDestroy, AfterViewInit {
     globalThis.location.replace(appUrl(url));
   }
 
+  /** Say so when somebody changed the user's role. */
+  private sayNewAccess({ canRead, canWrite }: ProjectAccess): void {
+    let text = 'project.snackbar.viewOnly';
+    if (canWrite) text = 'project.snackbar.canEdit';
+    else if (!canRead) text = 'project.snackbar.accessLost';
+    this.snackBar.open(
+      this.transloco.translate(text),
+      this.transloco.translate('close'),
+      { duration: 10_000 }
+    );
+  }
+
   /** Say why the address isn't the one that was opened. */
   private sayNewAddress(projectKey: string): void {
     if (sessionStorage.getItem(NEW_ADDRESS_KEY) !== projectKey) return;
@@ -762,6 +774,10 @@ export class ProjectComponent implements OnInit, OnDestroy, AfterViewInit {
         buildProjectCommands(this.createCommandHost())
       )
     );
+
+    this.projectState.accessChange$
+      .pipe(takeUntil(this.destroy$))
+      .subscribe(access => this.sayNewAccess(access));
 
     this.projectCopies.moves$
       .pipe(takeUntil(this.destroy$))

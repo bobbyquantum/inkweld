@@ -10,6 +10,9 @@ const SYNC_STEP_2 = 1;
 /** Sync step 1 with an empty state vector: a request for everything. */
 const REQUEST_EVERYTHING = Uint8Array.of(MESSAGE_SYNC, 0, 1, 0);
 
+/** The server answered, and lacks something that this device has. */
+export class NotKeptError extends Error {}
+
 /** Whether `copy` has all of `doc`: every insertion and every deletion. */
 function containsAll(copy: Y.Doc, doc: Y.Doc): boolean {
   const theirs = Y.snapshot(copy);

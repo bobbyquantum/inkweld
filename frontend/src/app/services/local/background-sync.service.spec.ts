@@ -791,8 +791,11 @@ describe('BackgroundSyncService', () => {
       );
     });
 
-    it('sends what the server lacks of a project', async () => {
-      await service.sendChanges('alice/novel');
+    it('sends what the server lacks, and says what it refuses', async () => {
+      const refused = [{ documentId: 'alice:novel:one', name: 'Chapter One' }];
+      mockProjectUpload.sendChanges.mockResolvedValueOnce(refused);
+
+      await expect(service.sendChanges('alice/novel')).resolves.toBe(refused);
 
       expect(mockProjectUpload.sendChanges).toHaveBeenCalledExactlyOnceWith(
         'alice/novel'
@@ -805,7 +808,7 @@ describe('BackgroundSyncService', () => {
         configurable: true,
       });
 
-      await service.sendChanges('alice/novel');
+      await expect(service.sendChanges('alice/novel')).resolves.toBeNull();
 
       expect(mockProjectUpload.sendChanges).not.toHaveBeenCalled();
     });
@@ -813,7 +816,7 @@ describe('BackgroundSyncService', () => {
     it('does nothing while nobody is signed in', async () => {
       signedIn.mockReturnValue(false);
 
-      await service.sendChanges('alice/novel');
+      await expect(service.sendChanges('alice/novel')).resolves.toBeNull();
 
       expect(mockProjectUpload.sendChanges).not.toHaveBeenCalled();
     });
@@ -823,7 +826,7 @@ describe('BackgroundSyncService', () => {
         new Error('no chunk')
       );
 
-      await expect(service.sendChanges('alice/novel')).resolves.toBeUndefined();
+      await expect(service.sendChanges('alice/novel')).resolves.toBeNull();
       expect(mockLoggerService.warn).toHaveBeenCalled();
     });
   });

@@ -9,7 +9,12 @@ import {
   untracked,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { type Element, ElementType, type Project } from '@inkweld/index';
+import {
+  type Element,
+  ElementType,
+  type Project,
+  type ProjectAccess,
+} from '@inkweld/index';
 import { trashedElementIds, trashedElements } from '@inkweld/project-library';
 import {
   type CanvasFrame,
@@ -45,6 +50,7 @@ import {
   firstValueFrom,
   type Observable,
   pairwise,
+  Subject,
   type Subscription,
   switchMap,
 } from 'rxjs';
@@ -175,6 +181,14 @@ export class ProjectStateService implements OnDestroy {
   private readonly backgroundSyncService = inject(BackgroundSyncService);
   private readonly unsentEdits = inject(UnsentEditsService);
   private readonly projectService = inject(ProjectService);
+
+  private readonly accessChanges = new Subject<ProjectAccess>();
+
+  /**
+   * What the user may do in the open project from now on. Only when that is
+   * something else than they could do before, here or when it was last open.
+   */
+  readonly accessChange$ = this.accessChanges.asObservable();
 
   // Current sync provider (set when project is loaded)
   private syncProviderValue: IElementSyncProvider | null = null;
@@ -528,6 +542,13 @@ export class ProjectStateService implements OnDestroy {
     // Owners keep their own project even when the server has lost it.
     if (!access.isOwner && this.isCurrentUserProjectOwner()) return;
     this.project.set({ ...current, access });
+    const before = current.access;
+    if (
+      before &&
+      (before.canWrite !== access.canWrite || before.canRead !== access.canRead)
+    ) {
+      this.accessChanges.next(access);
+    }
   }
 
   // ─────────────────────────────────────────────────────────────────────────────

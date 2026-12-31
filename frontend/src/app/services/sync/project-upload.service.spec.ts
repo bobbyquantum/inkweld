@@ -32,6 +32,7 @@ import {
   type ServerProject,
 } from './document-sync-planner.service';
 import { ProjectUploadService } from './project-upload.service';
+import { NotKeptError } from './server-copy';
 
 const KEY = 'ada/road';
 const TREE = 'ada:road:elements';
@@ -66,6 +67,10 @@ describe('ProjectUploadService', () => {
     projectIdOf: vi.fn<ProjectActivationService['projectIdOf']>(),
   };
   const sendDocuments = vi.fn();
+  const compareChapter = vi.fn<DocumentService['syncDocumentToServer']>();
+  const compareEntry = vi.fn<DocumentService['syncWorldbuildingToServer']>();
+  /** Documents that were edited here since the server confirmed them */
+  let edited: Set<string>;
   const readServerCopy = vi.fn();
   /** Whether the server project is known to have held the tree */
   let wasHeld: boolean;
@@ -114,6 +119,7 @@ describe('ProjectUploadService', () => {
     doubtful = new Set();
     connected = [];
     refused = new Set();
+    edited = new Set();
     databases = [];
     wasHeld = true;
     confirmedBy = [];
@@ -133,6 +139,12 @@ describe('ProjectUploadService', () => {
       const kept = ids.filter(id => !refused.has(id));
       return Promise.resolve({ digests: new Map(kept.map(id => [id, 'd'])) });
     });
+    const compare = (id: string) =>
+      refused.has(id)
+        ? Promise.reject(new NotKeptError(id))
+        : Promise.resolve('d');
+    compareChapter.mockImplementation(compare);
+    compareEntry.mockImplementation(compare);
 
     TestBed.configureTestingModule({
       imports: [translocoTestProvider()],
@@ -171,6 +183,8 @@ describe('ProjectUploadService', () => {
               Promise.resolve(ids.filter(id => !held.has(id))),
             findDoubtful: (ids: string[]) =>
               Promise.resolve(ids.filter(id => doubtful.has(id))),
+            findEdited: (ids: string[]) =>
+              Promise.resolve(ids.filter(id => edited.has(id))),
             confirm: (server: ServerProject, digests: Map<string, string>) => {
               confirmedBy.push(server);
               for (const id of digests.keys()) held.add(id);
@@ -185,6 +199,8 @@ describe('ProjectUploadService', () => {
           useValue: {
             getConnectedDocumentIds: () => connected,
             readServerCopy,
+            syncDocumentToServer: compareChapter,
+            syncWorldbuildingToServer: compareEntry,
             syncDocumentsToServer: sendDocuments,
             syncWorldbuildingToServerBatch: sendDocuments,
           },
@@ -633,7 +649,7 @@ describe('ProjectUploadService', () => {
     it('sends what the server lacks, by name', async () => {
       doubtful = new Set([document('two'), entry('hero')]);
 
-      await service.sendChanges(KEY);
+      await expect(service.sendChanges(KEY)).resolves.toEqual([]);
 
       expect(sent()).toEqual([entry('hero'), document('two')]);
       expect(sendDocuments.mock.calls[0][4].get(entry('hero'))).toBe('Mira');
@@ -660,15 +676,58 @@ describe('ProjectUploadService', () => {
       expect(sent()).toEqual([]);
     });
 
-    it('sends nothing for somebody who may only read', async () => {
-      doubtful = new Set([document('one')]);
-      const access = { canRead: true, canWrite: false };
-      projectsApi.getProject.mockReturnValue(of({ id: 'p1', access }));
+    describe('for somebody who may only read', () => {
+      beforeEach(() => {
+        const access = { canRead: true, canWrite: false };
+        projectsApi.getProject.mockReturnValue(of({ id: 'p1', access }));
+      });
 
-      await service.sendChanges(KEY);
+      it('asks for nothing when they wrote nothing', async () => {
+        doubtful = new Set([document('one')]);
 
-      expect(manifest.getManifest).not.toHaveBeenCalled();
-      expect(sent()).toEqual([]);
+        await expect(service.sendChanges(KEY)).resolves.toEqual([]);
+
+        expect(manifest.getManifest).not.toHaveBeenCalled();
+        expect(compareChapter).not.toHaveBeenCalled();
+        expect(sent()).toEqual([]);
+        expect(snapshots.sendPendingSnapshots).not.toHaveBeenCalled();
+      });
+
+      it('names what they wrote and the server refuses', async () => {
+        edited = new Set([entry('hero'), document('one'), document('two')]);
+        refused = new Set([entry('hero'), document('two')]);
+
+        await expect(service.sendChanges(KEY)).resolves.toEqual([
+          { documentId: document('two'), name: 'Chapter Two' },
+          { documentId: entry('hero'), name: 'Mira' },
+        ]);
+
+        // The server has all of it, so it isn't asked again
+        expect(held).toEqual(new Set([document('one')]));
+        expect(compareChapter.mock.calls.every(call => call[4])).toBe(true);
+        expect(compareEntry.mock.calls[0][4]).toBe('Mira');
+      });
+
+      it('looks at the tree as well when an edit may not have been sent', async () => {
+        refused = new Set([TREE]);
+        await expect(service.sendChanges(KEY)).resolves.toEqual([]);
+
+        state.update(s => ({ ...s, contentPending: true }));
+        await expect(service.sendChanges(KEY)).resolves.toEqual([
+          { documentId: TREE, name: TREE_NAME },
+        ]);
+      });
+
+      it('passes over what can not be compared', async () => {
+        edited = new Set([document('one'), document('two')]);
+        refused = new Set([document('two')]);
+        compareChapter.mockRejectedValueOnce(new Error('Sync timeout'));
+
+        await expect(service.sendChanges(KEY)).resolves.toEqual([
+          { documentId: document('two'), name: 'Chapter Two' },
+        ]);
+        expect(held).toEqual(new Set());
+      });
     });
 
     it('sends nothing to another project than the one this is a copy of', async () => {
@@ -696,7 +755,7 @@ describe('ProjectUploadService', () => {
         doubtful = new Set([document('one')]);
         serverAnswers(status);
 
-        await expect(service.sendChanges(KEY)).resolves.toBeUndefined();
+        await expect(service.sendChanges(KEY)).resolves.toBeNull();
         expect(sent()).toEqual([]);
       }
     );
@@ -705,7 +764,7 @@ describe('ProjectUploadService', () => {
       doubtful = new Set([document('one')]);
       manifest.getManifest.mockResolvedValue(null);
 
-      await expect(service.sendChanges(KEY)).resolves.toBeUndefined();
+      await expect(service.sendChanges(KEY)).resolves.toBeNull();
       expect(sent()).toEqual([]);
     });
 

@@ -2,6 +2,7 @@ import { provideZonelessChangeDetection } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { DocumentSyncState } from '@models/document-sync-state';
 import { LoggerService } from '@services/core/logger.service';
+import { StorageContextService } from '@services/core/storage-context.service';
 import { BackgroundSyncService } from '@services/local/background-sync.service';
 import { ProjectSyncService } from '@services/local/project-sync.service';
 import { LiveDocumentRegistryService } from '@services/project/live-document-registry.service';
@@ -15,9 +16,17 @@ import { UnsentEditsService } from './unsent-edits.service';
 const START = '2026-12-26T10:00:00.000Z';
 
 describe('UnsentEditsService', () => {
-  const syncState = { noteEdit: vi.fn() };
+  const syncState = {
+    noteEdit: vi.fn(),
+    delete: vi.fn<DocumentSyncStateService['delete']>(),
+  };
   const projectSync = { setContentPending: vi.fn() };
-  const backgroundSync = { sendChanges: vi.fn() };
+  const backgroundSync = {
+    sendChanges: vi.fn<BackgroundSyncService['sendChanges']>(),
+  };
+  const deleteDocumentDatabases =
+    vi.fn<StorageContextService['deleteDocumentDatabases']>();
+  let service: UnsentEditsService;
   const logger = { warn: vi.fn() };
   let chapterEdit$: Subject<string>;
   let entryEdit$: Subject<string>;
@@ -30,7 +39,9 @@ describe('UnsentEditsService', () => {
     vi.useFakeTimers({ now: new Date(START) });
     syncState.noteEdit.mockResolvedValue(undefined);
     projectSync.setContentPending.mockResolvedValue(undefined);
-    backgroundSync.sendChanges.mockResolvedValue(undefined);
+    backgroundSync.sendChanges.mockResolvedValue([]);
+    syncState.delete.mockResolvedValue();
+    deleteDocumentDatabases.mockResolvedValue();
     chapterEdit$ = new Subject();
     entryEdit$ = new Subject();
     treeEdit$ = new Subject();
@@ -49,10 +60,15 @@ describe('UnsentEditsService', () => {
         { provide: DocumentSyncStateService, useValue: syncState },
         { provide: ProjectSyncService, useValue: projectSync },
         { provide: BackgroundSyncService, useValue: backgroundSync },
+        {
+          provide: StorageContextService,
+          useValue: { deleteDocumentDatabases },
+        },
         { provide: LoggerService, useValue: logger },
       ],
     });
-    following = TestBed.inject(UnsentEditsService).follow('ada/road', {
+    service = TestBed.inject(UnsentEditsService);
+    following = service.follow('ada/road', {
       syncState$: connection$,
       localEdit$: treeEdit$,
     });
@@ -205,6 +221,73 @@ describe('UnsentEditsService', () => {
 
       vi.advanceTimersByTime(5_000);
       expect(backgroundSync.sendChanges).toHaveBeenCalledOnce();
+    });
+  });
+
+  describe('what the server refuses', () => {
+    const one = { documentId: 'ada:road:one', name: 'Chapter One' };
+    const hero = { documentId: 'worldbuilding:ada:road:hero', name: 'Mira' };
+    const connect = async () => {
+      connection$.next(DocumentSyncState.Synced);
+      await vi.advanceTimersByTimeAsync(5_000);
+    };
+
+    beforeEach(() => backgroundSync.sendChanges.mockResolvedValue([one, hero]));
+
+    it('is known once the project has been compared', async () => {
+      expect(service.refused()).toEqual([]);
+      await connect();
+
+      expect(service.refused()).toEqual([one, hero]);
+      expect(service.isRefused('ada:road:one')).toBe(true);
+      expect(service.isRefused('ada:road:two')).toBe(false);
+    });
+
+    it('stays as it was when that could not be found out', async () => {
+      await connect();
+      backgroundSync.sendChanges.mockResolvedValue(null);
+      await connect();
+      expect(service.refused()).toEqual([one, hero]);
+
+      // Their role was changed back, and everything has arrived
+      backgroundSync.sendChanges.mockResolvedValue([]);
+      await connect();
+      expect(service.refused()).toEqual([]);
+    });
+
+    it('is forgotten with the project', async () => {
+      await connect();
+      following.unsubscribe();
+      expect(service.refused()).toEqual([]);
+    });
+
+    it('does not turn up after the project was left', async () => {
+      let answer!: (refused: [typeof one]) => void;
+      backgroundSync.sendChanges.mockReturnValue(
+        new Promise(resolve => (answer = resolve))
+      );
+      await connect();
+      following.unsubscribe();
+      answer([one]);
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(service.refused()).toEqual([]);
+    });
+
+    it('can be replaced by what the server has', async () => {
+      await connect();
+
+      await service.discardRefused('ada/road');
+
+      const documentIds = [one.documentId, hero.documentId];
+      expect(deleteDocumentDatabases).toHaveBeenCalledExactlyOnceWith(
+        documentIds
+      );
+      expect(syncState.delete.mock.calls.flat()).toEqual(documentIds);
+      expect(projectSync.setContentPending).toHaveBeenLastCalledWith(
+        'ada/road',
+        false
+      );
     });
   });
 

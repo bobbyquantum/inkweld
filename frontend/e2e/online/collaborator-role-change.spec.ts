@@ -3,13 +3,23 @@
  *
  * The app opens a project from its local cache, so a role the owner changed
  * must still reach the collaborator: on the first reload when they were away,
- * and without a reload while they have the project open.
+ * and without a reload while they have the project open. What they wrote before
+ * that and the server refuses since then has to be named.
  */
-import { type Page } from '@playwright/test';
+import { type Browser, type Page } from '@playwright/test';
 
 import { generateUniqueSlug } from '../common';
 import { TEST_PASSWORDS } from '../common/test-credentials';
-import { expect, test } from './fixtures';
+import {
+  ARRIVAL,
+  chapter,
+  downloadFromGrid,
+  ON_THE_TRAIN,
+  TITLE,
+  writeAtEnd,
+  writeChapter,
+} from '../common/two-devices';
+import { controlServer, createProject, expect, test } from './fixtures';
 
 type ApiCall = <T>(
   method: string,
@@ -50,14 +60,24 @@ async function createApi(page: Page): Promise<{ url: string; call: ApiCall }> {
   return { url, call };
 }
 
-test('a changed role reaches the collaborator without a second reload', async ({
-  authenticatedPage: page,
-  browser,
-}) => {
-  test.slow();
+/**
+ * Invites a new user to a project of the page's owner. They are signed in in a
+ * browser of their own.
+ */
+async function invite(
+  page: Page,
+  browser: Browser,
+  projectUrl: string,
+  role: 'viewer' | 'editor'
+) {
   const { url, call } = await createApi(page);
   const ownerToken = await page.evaluate(() =>
     localStorage.getItem('srv:server-1:auth_token')
+  );
+  const project = await call<{ id: string }>(
+    'GET',
+    `/projects${projectUrl}`,
+    ownerToken
   );
 
   const username = `collab-${Date.now()}`;
@@ -67,15 +87,8 @@ test('a changed role reaches the collaborator without a second reload', async ({
     null,
     { username, password: TEST_PASSWORDS.USER }
   );
-  const slug = generateUniqueSlug('role-change');
-  const project = await call<{ id: string; username: string }>(
-    'POST',
-    '/projects',
-    ownerToken,
-    { slug, title: 'Role Change Test' }
-  );
-  const collaborators = `/collaboration/${project.username}/${slug}/collaborators`;
-  await call('POST', collaborators, ownerToken, { username, role: 'viewer' });
+  const collaborators = `/collaboration${projectUrl}/collaborators`;
+  await call('POST', collaborators, ownerToken, { username, role });
   await call('POST', `/collaboration/invitations/${project.id}/accept`, token);
   const members = await call<Array<{ userId: string; username: string }>>(
     'GET',
@@ -86,34 +99,69 @@ test('a changed role reaches the collaborator without a second reload', async ({
   const setRole = (role: 'viewer' | 'editor') =>
     call('PATCH', memberPath, ownerToken, { role });
 
-  const context = await browser.newContext();
+  const context = await browser.newContext({
+    viewport: { width: 1600, height: 900 },
+  });
+  await context.addInitScript(
+    ({ token, url }) => {
+      localStorage.setItem(
+        'inkweld-app-config',
+        JSON.stringify({
+          version: 2,
+          activeConfigId: 'server-1',
+          configurations: [
+            {
+              id: 'server-1',
+              type: 'server',
+              displayName: 'Test Server',
+              serverUrl: url,
+              addedAt: 1,
+              lastUsedAt: 1,
+            },
+          ],
+        })
+      );
+      localStorage.setItem('srv:server-1:auth_token', token);
+      localStorage.setItem('inkweld-tutorial-autostart', 'off');
+    },
+    { token, url }
+  );
+  return {
+    url,
+    call,
+    ownerToken,
+    username,
+    token,
+    project,
+    collaborators,
+    memberPath,
+    setRole,
+    context,
+  };
+}
+
+test('a changed role reaches the collaborator without a second reload', async ({
+  authenticatedPage: page,
+  browser,
+}) => {
+  test.slow();
+  const slug = generateUniqueSlug('role-change');
+  const projectUrl = `/${page.testCredentials.username}/${slug}`;
+  await createProject(page, 'Role Change Test', slug);
+  const {
+    url,
+    call,
+    ownerToken,
+    username,
+    token,
+    project,
+    collaborators,
+    memberPath,
+    setRole,
+    context,
+  } = await invite(page, browser, projectUrl, 'viewer');
   try {
-    await context.addInitScript(
-      ({ token, url }) => {
-        localStorage.setItem(
-          'inkweld-app-config',
-          JSON.stringify({
-            version: 2,
-            activeConfigId: 'server-1',
-            configurations: [
-              {
-                id: 'server-1',
-                type: 'server',
-                displayName: 'Test Server',
-                serverUrl: url,
-                addedAt: 1,
-                lastUsedAt: 1,
-              },
-            ],
-          })
-        );
-        localStorage.setItem('srv:server-1:auth_token', token);
-        localStorage.setItem('inkweld-tutorial-autostart', 'off');
-      },
-      { token, url }
-    );
     const collaborator = await context.newPage();
-    const projectUrl = `/${project.username}/${slug}`;
     const tree = collaborator.getByTestId('project-tree');
     // Only shown to people who can edit the project
     const createButton = collaborator.getByTestId('create-new-element');
@@ -196,6 +244,71 @@ test('a changed role reaches the collaborator without a second reload', async ({
       await call('DELETE', `/projects${projectUrl}`, ownerToken);
       await expect(createButton).toBeHidden();
     });
+  } finally {
+    await context.close();
+  }
+});
+
+test('what somebody wrote before they were made a viewer is named', async ({
+  authenticatedPage: owner,
+  browser,
+}) => {
+  test.slow();
+  const slug = generateUniqueSlug('made-a-viewer');
+  await createProject(owner, TITLE, slug);
+  await writeChapter(owner, 'Arrival', ARRIVAL);
+  const { setRole, context } = await invite(
+    owner,
+    browser,
+    `/${owner.testCredentials.username}/${slug}`,
+    'editor'
+  );
+  try {
+    const coAuthor = await context.newPage();
+    const server = await controlServer(coAuthor);
+    const bar = coAuthor.getByTestId('not-saved-bar');
+    const status = coAuthor.getByTestId('document-sync-status');
+
+    /** They write on the train, and are made a viewer meanwhile. */
+    const writeAway = async (text: string) => {
+      await server.takeDown();
+      await coAuthor.reload();
+      await expect(chapter(coAuthor)).toContainText(ARRIVAL);
+      await writeAtEnd(coAuthor, text);
+      await setRole('viewer');
+      await server.bringUp();
+      await coAuthor.reload();
+      await expect(coAuthor.locator('mat-snack-bar-container')).toContainText(
+        'You can only view this project now'
+      );
+      await expect(bar).toContainText('only on this device');
+      await expect(status).toContainText('Not in the project');
+      await expect(chapter(coAuthor)).toContainText(text);
+    };
+
+    await coAuthor.goto('/');
+    await downloadFromGrid(coAuthor, TITLE);
+    await coAuthor.getByTestId('element-Arrival').click();
+    await expect(chapter(coAuthor)).toContainText(ARRIVAL);
+
+    await writeAway(ON_THE_TRAIN);
+    await expect(chapter(owner)).not.toContainText(ON_THE_TRAIN);
+
+    // Allowed to write again, it gets there without anything being done
+    await setRole('editor');
+    await expect(chapter(owner)).toContainText(ON_THE_TRAIN);
+    await expect(bar).toBeHidden();
+    await expect(status).toContainText('Document synced');
+
+    await writeAway(' And something else.');
+    await coAuthor.getByTestId('not-saved-details').click();
+    const dialog = coAuthor.getByTestId('confirmation-dialog');
+    await expect(dialog).toContainText('Arrival');
+    await dialog.getByRole('button', { name: 'Discard my changes' }).click();
+    await expect(chapter(coAuthor)).toContainText(ON_THE_TRAIN);
+    await expect(chapter(coAuthor)).not.toContainText('something else');
+    await expect(status).toContainText('Document synced');
+    await expect(bar).toBeHidden();
   } finally {
     await context.close();
   }

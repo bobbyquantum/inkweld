@@ -286,6 +286,12 @@ export class DocumentSyncPlannerService {
     };
   }
 
+  /** Those that were edited here since a server last confirmed them. */
+  async findEdited(documentIds: string[]): Promise<string[]> {
+    const records = await this.readRecords(documentIds);
+    return documentIds.filter(id => records.get(id)?.editedAt !== undefined);
+  }
+
   /** Whether this server project ever held the document as it was here. */
   async wasHeldBy(projectId: string, documentId: string): Promise<boolean> {
     const records = await this.readRecords([documentId]);

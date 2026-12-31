@@ -569,6 +569,37 @@ describe('ProjectStateService', () => {
       expect(service.canWrite()).toBe(false);
     });
 
+    it('announces what the user may do from now on, only when that changes', async () => {
+      const announced: ProjectAccess[] = [];
+      service.accessChange$.subscribe(access => announced.push(access));
+      mockUnifiedProjectService.getProject.mockResolvedValue({
+        ...shared,
+        access: editor,
+      });
+      await service.loadProject('alice', shared.slug);
+
+      report({ ...editor });
+      report({ ...editor, canAdmin: true, role: ProjectAccessRole.Admin });
+      expect(announced).toEqual([]);
+
+      report(viewer);
+      const removed = { ...viewer, canRead: false, role: null };
+      report(removed);
+      expect(announced).toEqual([viewer, removed]);
+    });
+
+    it('announces nothing for a project whose access was not known', () => {
+      const announced = vi.fn();
+      service.accessChange$.subscribe(announced);
+      const { access: _, ...unknown } = shared;
+      service.project.set(unknown);
+
+      report(viewer);
+
+      expect(service.canWrite()).toBe(false);
+      expect(announced).not.toHaveBeenCalled();
+    });
+
     it('takes only the access, keeping newer local details', () => {
       service.project.set({ ...shared, title: 'Renamed', access: viewer });
 

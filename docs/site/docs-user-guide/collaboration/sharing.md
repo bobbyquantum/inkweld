@@ -39,8 +39,17 @@ The invited person sees the invitation under **Pending Invitations** on their bo
 
 The Collaboration section lists everyone invited, with a count of those who have joined and a badge for invitations still **Pending**. Each row shows who they are, when they joined (or when and by whom they were invited), and lets you:
 
-- **Change their role** using the dropdown on the row. The change takes effect straight away, even for people who have the project open.
+- **Change their role** using the dropdown on the row. The change takes effect straight away, even for people who have the project open, and they see a short message about it.
 - **Remove them** with the remove button (person icon) to revoke access immediately.
+
+### When someone wrote offline and is a Viewer now
+
+If you make someone a Viewer while they are writing without a connection, the project doesn't take those changes any more. Nothing is lost: what they wrote stays on their device. When they are back online, a bar at the top of the page tells them that it is only there, and **Show** lists the documents.
+
+- If you want their text, make them an Editor again. It is added while they have the project open on that device.
+- If they don't need it, they can choose **Discard my changes** in the list. They then see the project as everyone else does.
+
+### Connected apps
 
 AI apps that someone has connected through OAuth/MCP appear separately under **Connected apps**, with the person who authorised them and the role granted. Use **Manage apps** to review or revoke them under your Authorized Apps settings.
 

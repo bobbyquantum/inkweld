@@ -37,6 +37,7 @@ import { DocumentService } from '@services/project/document.service';
 import { ProjectStateService } from '@services/project/project-state.service';
 import { ZenModeService } from '@services/project/zen-mode.service';
 import { RelationshipService } from '@services/relationship';
+import { UnsentEditsService } from '@services/sync/unsent-edits.service';
 import { TagService } from '@services/tag/tag.service';
 import { type Node } from 'prosemirror-model';
 import {
@@ -71,6 +72,8 @@ describe('DocumentElementEditorComponent', () => {
   let settingsServiceMock: Partial<SettingsService>;
   let dialogGatewayMock: Partial<DialogGatewayService>;
   let wordCountSignal: ReturnType<typeof signal<number>>;
+  /** The documents whose edits the server refuses */
+  const refusedIds = signal<string[]>([]);
   let syncStatusSignal: ReturnType<typeof signal<DocumentSyncState>>;
   let canWriteSignal: ReturnType<typeof signal<boolean>>;
   let showCommentsSignal: ReturnType<typeof signal<boolean>>;
@@ -141,8 +144,13 @@ describe('DocumentElementEditorComponent', () => {
         { provide: ProjectStateService, useValue: projectStateServiceMock },
         { provide: SettingsService, useValue: settingsServiceMock },
         { provide: DialogGatewayService, useValue: dialogGatewayMock },
+        {
+          provide: UnsentEditsService,
+          useValue: { isRefused: (id: string) => refusedIds().includes(id) },
+        },
       ],
     }).compileComponents();
+    refusedIds.set([]);
 
     fixture = TestBed.createComponent(DocumentElementEditorComponent);
     component = fixture.componentInstance;
@@ -512,6 +520,20 @@ describe('DocumentElementEditorComponent', () => {
       fixture.detectChanges();
 
       expect(component.syncTooltip()).toBe('Document synced');
+    });
+
+    it('does not call a chapter synced whose edits the server refuses', () => {
+      component.documentId = 'testuser:test-project:doc-1';
+      refusedIds.set(['testuser:test-project:doc-1']);
+      fixture.detectChanges();
+
+      expect(component.syncTooltip()).toBe(
+        'Not in the project: you can only view it now'
+      );
+      const dot = (fixture.nativeElement as HTMLElement).querySelector(
+        '[data-testid="document-sync-dot"]'
+      )!;
+      expect(dot.classList).toContain('unavailable');
     });
 
     it('should return syncing tooltip when syncing', () => {

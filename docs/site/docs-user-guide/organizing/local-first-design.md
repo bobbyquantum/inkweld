@@ -236,6 +236,8 @@ With a Server profile the bar only comes while the server can't be reached eithe
 
 A bar that says **Another window renamed or removed this project** is about something else: you deleted or renamed the project in another window or tab, or removed its copy from this device. This page still shows the project, but keeps nothing you write from then on. Copy what you wrote since, and go back to the **Bookshelf**.
 
+A bar that says **You can only view this project now** means that you were made a Viewer before everything you wrote had reached the project. **Show** lists the documents. Your text stays on this device, and is [added if you may edit again](../collaboration/sharing#when-someone-wrote-offline-and-is-a-viewer-now).
+
 ### When Something Can't Be Opened
 
 If the browser can't read what it has stored, Inkweld says **This browser can't open this project right now** (or this document, or this entry) instead of showing it empty. Nothing has been deleted. Close other Inkweld windows, free some disk space or restart the browser, and choose **Try Again**. With a Server profile it also opens once you're connected.

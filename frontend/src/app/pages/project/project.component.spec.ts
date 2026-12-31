@@ -18,7 +18,12 @@ import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { MatDialog } from '@angular/material/dialog';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { ActivatedRoute, NavigationEnd, Router } from '@angular/router';
-import { type Element, ElementType, type Project } from '@inkweld/index';
+import {
+  type Element,
+  ElementType,
+  type Project,
+  type ProjectAccess,
+} from '@inkweld/index';
 import { type CoverSource } from '@models/cover-source';
 import { CloudSyncEngineService } from '@services/cloud-sync/cloud-sync-engine.service';
 import { type SyncFailures } from '@services/cloud-sync/cloud-sync-failures';
@@ -145,6 +150,7 @@ describe('ProjectComponent', () => {
   let recentFilesService: Partial<RecentFilesService>;
   let breakpointObserver: Partial<BreakpointObserver>;
   let snackBar: Partial<MatSnackBar>;
+  let accessChange$: Subject<ProjectAccess>;
   let router: Partial<Router>;
   let projectService: Partial<UnifiedProjectService>;
   let dialogGateway: Partial<DialogGatewayService>;
@@ -245,7 +251,9 @@ describe('ProjectComponent', () => {
       slug: 'test-project',
     });
 
+    accessChange$ = new Subject();
     projectStateService = {
+      accessChange$,
       project: projectSignal,
       canWrite: signal(true),
       isOwner: isOwnerSignal,
@@ -1598,6 +1606,26 @@ describe('ProjectComponent', () => {
         );
       });
       expect(router.navigate).not.toHaveBeenCalledWith(['/']);
+    });
+  });
+
+  describe('when somebody changes the role of the user', () => {
+    const access = (canRead: boolean, canWrite: boolean) =>
+      ({ canRead, canWrite }) as ProjectAccess;
+
+    it.each([
+      ['You can only view this project now.', access(true, false)],
+      ['You can edit this project now', access(true, true)],
+      ['You no longer have access to this project.', access(false, false)],
+    ])('says "%s"', (text, change) => {
+      fixture.detectChanges();
+      accessChange$.next(change);
+
+      expect(snackBar.open).toHaveBeenCalledExactlyOnceWith(
+        expect.stringContaining(text),
+        'Close',
+        { duration: 10_000 }
+      );
     });
   });
 

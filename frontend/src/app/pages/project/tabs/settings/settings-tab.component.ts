@@ -897,7 +897,7 @@ export class SettingsTabComponent implements OnDestroy {
    * Delete a single IndexedDB database
    */
   private deleteDatabase(name: string): Promise<void> {
-    this.storageContext.databaseRemoval$.next({ prefix: name });
+    this.storageContext.databaseRemoval$.next({ name });
     return new Promise((resolve, reject) => {
       const request = indexedDB.deleteDatabase(name);
       request.onsuccess = () => resolve();

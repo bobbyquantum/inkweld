@@ -803,12 +803,17 @@ function documentPrefixes(
 }
 
 /** Databases that go, or move to other names */
-export interface DatabaseRemoval {
-  /** What the names of all of them begin with */
-  prefix: string;
-  /** What takes its place, when they move */
-  newPrefix?: string;
-}
+export type DatabaseRemoval =
+  | {
+      /** The only one that goes */
+      name: string;
+    }
+  | {
+      /** What the names of all of them begin with */
+      prefix: string;
+      /** What takes its place, when they move */
+      newPrefix?: string;
+    };
 
 /** Databases with files and snapshots of all of a profile's projects */
 const PROJECT_CONTENT_DATABASES = ['inkweld-media', 'inkweld-snapshots'];
@@ -2186,6 +2191,13 @@ export class StorageContextService implements OnDestroy {
     for (const prefix of documentPrefixes(storagePrefix, username, slug)) {
       this.databaseRemoval$.next({ prefix });
     }
+    await Promise.all(names.map(name => deleteDatabase(name)));
+  }
+
+  /** Delete the databases of some chapters, entries or trees of this profile. */
+  async deleteDocumentDatabases(documentIds: string[]): Promise<void> {
+    const names = documentIds.map(id => this.prefixDocumentId(id));
+    for (const name of names) this.databaseRemoval$.next({ name });
     await Promise.all(names.map(name => deleteDatabase(name)));
   }
 

@@ -82,7 +82,7 @@
         <app-zen-status-overlay
           [wordCount]="wordCount()"
           [sessionWords]="zenSessionWords()"
-          [syncState]="syncState()"
+          [syncState]="dotState()"
           [syncLabel]="syncTooltip()"></app-zen-status-overlay>
       } @else {
         <div class="editor-status-bar">
@@ -132,7 +132,7 @@
             [matTooltip]="syncTooltip()"
             (mouseenter)="onDocSyncHover()">
             <span
-              class="sync-dot {{ syncState() }}"
+              class="sync-dot {{ dotState() }}"
               data-testid="document-sync-dot"></span>
             <span class="cdk-visually-hidden">{{ syncTooltip() }}</span>
           </span>

@@ -72,6 +72,7 @@ import { ProjectStateService } from '@services/project/project-state.service';
 import { ZenModeService } from '@services/project/zen-mode.service';
 import { RelationshipService } from '@services/relationship';
 import { DocStatsService } from '@services/sync/doc-stats.service';
+import { UnsentEditsService } from '@services/sync/unsent-edits.service';
 import { TagService } from '@services/tag/tag.service';
 import { focusAt } from '@utils/focus-at';
 import { openFormDialog } from '@utils/form-dialog';
@@ -304,6 +305,7 @@ export class DocumentElementEditorComponent
   private readonly docStatsService = inject(DocStatsService);
   private readonly storageContext = inject(StorageContextService);
   private readonly documentStorage = inject(DocumentStorageService);
+  private readonly unsentEdits = inject(UnsentEditsService);
   private readonly transloco = inject(TranslocoService);
   private readonly zenModeService = inject(ZenModeService);
   private readonly environmentInjector = inject(EnvironmentInjector);
@@ -330,8 +332,21 @@ export class DocumentElementEditorComponent
     });
   }
 
+  /** The user may only read this by now, and the server lacks their edits. */
+  private readonly isRefused = computed(() =>
+    this.unsentEdits.isRefused(this.documentIdSignal())
+  );
+
+  /** What the dot shows: as if there was no connection for refused edits. */
+  protected readonly dotState = computed(() =>
+    this.isRefused() ? DocumentSyncState.Unavailable : this.syncState()
+  );
+
   readonly syncTooltip = computed(() => {
     void this.transloco.activeLang();
+    if (this.isRefused()) {
+      return this.transloco.translate('editor.document.syncRefused');
+    }
     const stats = this.docStatsTooltip();
     let base: string;
     switch (this.syncState()) {
