@@ -152,7 +152,8 @@ function note(
   if (sameValue(before, after, kind)) return known;
   // Something new says so part by part: another device can make the same thing
   // at the same time, and what is missing here is no news for that one.
-  const division = divide(before ?? emptyLike(after), after, kind);
+  const notedParts = [...notesOf(known).keys()];
+  const division = divide(before ?? emptyLike(after), after, kind, notedParts);
   // Later than all that is noted there, whatever the clocks of other devices
   // say: this change was made with the others in sight.
   if (!division) return Math.max(now, latest(known, since) + 1);
@@ -231,7 +232,8 @@ function join(a: Copy, b: Copy, kind: Kind, since: number): Joined {
     const changes = laterOf(a.changes, b.changes);
     return { value: a.value, changes, isA: true, isB: true };
   }
-  const division = divide(a.value, b.value, kind);
+  const noted = [...namesOf(notesOf(a.changes), notesOf(b.changes))];
+  const division = divide(a.value, b.value, kind, noted);
   return division ? joinParts(a, b, division, since) : laterCopy(a, b);
 }
 
@@ -364,13 +366,21 @@ interface Division {
   toValue: (parts: Parts) => unknown;
 }
 
-/** The parts of two values, or undefined if they are one value each. */
-function divide(a: unknown, b: unknown, kind: Kind): Division | undefined {
+/**
+ * The parts of two values, or undefined if they are one value each. `noted`
+ * names the parts that something is noted for.
+ */
+function divide(
+  a: unknown,
+  b: unknown,
+  kind: Kind,
+  noted: readonly string[] = [],
+): Division | undefined {
   if (kind === 'together') return undefined;
   if (Array.isArray(a) && Array.isArray(b)) return divideLists(a, b);
   if (typeof a === 'string' && typeof b === 'string') return divideTexts(a, b);
   if (!isPlainObject(a) || !isPlainObject(b)) return undefined;
-  if (kind === 'thing') return divideThings(a, b);
+  if (kind === 'thing') return divideThings(a, b, noted);
   if (kind === 'value' && (isOneValue(a) || isOneValue(b))) return undefined;
   if (kind === 'row' && (isCalendar(a) || isCalendar(b))) {
     return divideBy(a, b, ['name']);
@@ -451,9 +461,18 @@ function byIdentity(
   return things;
 }
 
-/** Two things from a list: only the lists in them are parts of their own. */
-function divideThings(a: Row, b: Row): Division | undefined {
-  const names = new Set([...Object.keys(a), ...Object.keys(b)]);
+/**
+ * Two things from a list: only the lists in them are parts of their own. A list
+ * that is gone from both still is one, if its removal is noted: otherwise that
+ * would count as a change of all the rest.
+ */
+function divideThings(
+  a: Row,
+  b: Row,
+  noted: readonly string[],
+): Division | undefined {
+  const names = new Set([...Object.keys(a), ...Object.keys(b), ...noted]);
+  for (const name of [WHOLE, SEQUENCE, TOGETHER]) names.delete(name);
   const lists = [...names].filter((name) => {
     const [first, second] = [a[name] ?? [], b[name] ?? []];
     return (
@@ -483,7 +502,11 @@ function divideBy(
     isList: false,
     kindOf: (name) => (name === TOGETHER ? 'together' : 'value'),
     toValue: (parts) => {
-      const { [TOGETHER]: rest, ...others } = Object.fromEntries(parts);
+      const { [TOGETHER]: rest, ...others } = Object.fromEntries(
+        [...parts].filter(
+          ([name]) => name === TOGETHER || name in a || name in b,
+        ),
+      );
       return { ...(rest as Row), ...others };
     },
   };

@@ -398,6 +398,31 @@ describe.each([[[1, 2]], [[2, 1]]])(
       ).toEqual({ age: 'How old', job: 'Work', eyes: 'Eyes', hair: 'Hair' });
     });
 
+    it.each([
+      ['removes', undefined],
+      ['empties', []],
+    ])('keeps a new label when the other also %s the choices', (_, options) => {
+      const field = { key: 'mood', type: 'select', label: 'Mood' };
+      const row = {
+        id: 't',
+        tabs: [{ key: 'main', fields: [{ ...field, options: ['glad'] }] }],
+      };
+      const withField = (next: object) => (old: Row) => ({
+        ...old,
+        tabs: [{ key: 'main', fields: [next] }],
+      });
+      const joined = apart(
+        clients,
+        row,
+        withField({ ...field, label: 'Feeling' }),
+        withField(options ? { ...field, options } : field),
+      );
+      const [tab] = joined['tabs'] as { fields: Row[] }[];
+      expect(tab.fields).toHaveLength(1);
+      expect(tab.fields[0]).toMatchObject({ label: 'Feeling' });
+      expect(tab.fields[0]['options'] ?? []).toEqual([]);
+    });
+
     it('has the choices that each device added to a field', () => {
       const offering = (...values: string[]): Row => ({
         id: 'character',
@@ -822,7 +847,7 @@ describe('an object in a text', () => {
   it('is one value if it goes deeper, and takes no time', () => {
     for (const depth of [65, 100_000]) {
       const { text, second } = joined(depth);
-      expect(text === second).toBe(true);
+      expect(text).toBe(second);
     }
   });
 });

@@ -143,6 +143,8 @@ What isn't running text is merged piece by piece: timelines, canvases, scene det
 
 When both of you change the _same_ piece before your devices have synced, the later change counts. A piece is, for example, one event of a timeline, one object on a canvas, one field of a template, one chapter of a plan or one setting. The same goes for something that one of you deletes and the other changes.
 
+A whole template, plan, tag, generator or calendar is different. When one of you deletes it and the other changes it before your devices have synced, it stays, whichever came last. Delete it again if nobody needs it.
+
 Canvases in a project on a server are the exception. When both of you change the _same_ object of such a canvas before your devices have synced, one of the two changes stays, but not always the later one.
 
 ### Edge Cases
