@@ -211,18 +211,8 @@ main[tabindex='-1']:focus {
   }
 }
 
-// Safari on an iPhone enlarges the page when a field with letters smaller than
-// 16px takes the cursor, and leaves it like that. So a field with small letters
-// gives their size as `max(14px, var(--least-field-letters))`.
-:root {
-  --least-field-letters: 0px;
-
-  @media (pointer: coarse) {
-    --least-field-letters: 16px;
-  }
-}
-
-// The same for the colour picker, a library with sizes of its own.
+// `--least-field-letters` below, for the colour picker: a library with sizes of
+// its own.
 :is(ngx-input-color, ngx-input-gradient) :is(input, select) {
   @media (pointer: coarse) {
     font-size: 16px !important;
@@ -295,6 +285,15 @@ main[tabindex='-1']:focus {
     --app-height-offset-50: calc(100dvh - 50px);
     --app-height-offset-82: calc(100dvh - 82px);
     --app-height-offset-130: calc(100dvh - 130px);
+  }
+
+  // Safari on an iPhone enlarges the page when a field with letters smaller than
+  // 16px takes the cursor, and leaves it like that. So a field with small letters
+  // gives their size as `max(14px, var(--least-field-letters))`.
+  --least-field-letters: 0px;
+
+  @media (pointer: coarse) {
+    --least-field-letters: 16px;
   }
 
   // The app's own warning bars (app.component.html) take rows above the page.

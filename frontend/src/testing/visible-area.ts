@@ -27,8 +27,8 @@ export function placeOf(element: HTMLElement) {
   const { style } = element;
   return {
     above: style.translate === '0px -100%',
-    left: parseFloat(style.left),
-    edge: parseFloat(style.top),
-    room: parseFloat(style.maxHeight),
+    left: Number.parseFloat(style.left),
+    edge: Number.parseFloat(style.top),
+    room: Number.parseFloat(style.maxHeight),
   };
 }

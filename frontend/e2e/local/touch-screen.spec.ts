@@ -230,7 +230,11 @@ test.describe('On a tablet', () => {
     await test.step('a finger that rests first takes the row along', async () => {
       const start = await centreOf(rows.nth(3));
       const end = await centreOf(rows.nth(1));
-      await finger.drag(start, end, () => page.waitForTimeout(600));
+      // The CDK goes by the clock of the page
+      const down = await page.evaluate(() => Date.now());
+      await finger.drag(start, end, async () => {
+        await page.waitForFunction(at => Date.now() - at > 600, down);
+      });
       await expect(names.nth(1)).toHaveText(order[3]);
     });
 
