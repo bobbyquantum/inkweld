@@ -2,8 +2,10 @@ name: Release
 
 # Builds and publishes the multi-arch (amd64 + arm64) Docker image for a
 # release tag: ghcr.io/<owner>/inkweld:{X.Y.Z, X.Y, X, latest} for a stable
-# release, :{X.Y.Z-beta.N, beta} for a pre-release. Until the first stable
-# release exists, pre-releases also move :latest, which the docs point at.
+# release, :{X.Y.Z-beta.N, beta} for a pre-release. A release candidate moves
+# :rc and also :beta, so that an install on :beta goes on getting updates.
+# Until the first stable release exists, pre-releases also move :latest, which
+# the docs point at.
 #
 # - release-please.yml calls this after it creates a release. Tags that
 #   release-please pushes with GITHUB_TOKEN never trigger other workflows, so
@@ -53,6 +55,7 @@ jobs:
     outputs:
       tag: ${{ steps.tag.outputs.tag }}
       floating: ${{ steps.tag.outputs.floating }}
+      rc_beta: ${{ steps.tag.outputs.rc_beta }}
       prerelease_latest: ${{ steps.tag.outputs.prerelease_latest }}
     steps:
       - name: Validate release tag
@@ -72,7 +75,14 @@ jobs:
           # stable release, the channel for a pre-release (v1.0.0-beta.2 -> beta).
           if [[ "$RELEASE_TAG" == *-* ]]; then
             channel="${RELEASE_TAG#*-}"
-            echo "floating=${channel%%.*}" >> "$GITHUB_OUTPUT"
+            channel="${channel%%.*}"
+            echo "floating=$channel" >> "$GITHUB_OUTPUT"
+            # A release candidate follows the betas, so :beta moves to it too.
+            if [[ "$channel" == rc ]]; then
+              echo "rc_beta=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "rc_beta=false" >> "$GITHUB_OUTPUT"
+            fi
             # Until there is a stable vX.Y.Z tag, :latest follows pre-releases.
             stable_tags="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/git/matching-refs/tags/v" \
               --jq '.[].ref | select(test("^refs/tags/v[0-9]+\\.[0-9]+\\.[0-9]+$"))')"
@@ -83,6 +93,7 @@ jobs:
             fi
           else
             echo "floating=latest" >> "$GITHUB_OUTPUT"
+            echo "rc_beta=false" >> "$GITHUB_OUTPUT"
             echo "prerelease_latest=false" >> "$GITHUB_OUTPUT"
           fi
 
@@ -207,7 +218,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     needs: [prepare, image]
-    # One release at a time moves the floating tags (beta, latest, X.Y, X),
+    # One release at a time moves the floating tags (rc, beta, latest, X.Y, X),
     # so two releases close together can't interleave their manifests.
     concurrency:
       group: release-manifest
@@ -240,8 +251,8 @@ jobs:
           images: ${{ env.IMAGE }}
           # v1.2.3 -> 1.2.3, 1.2, 1 and latest. A pre-release such as
           # v1.3.0-beta.2 gets its full version (semver skips the short forms
-          # itself) and its channel (beta), plus latest only while no stable
-          # release exists.
+          # itself) and its channel (beta; a release candidate gets rc and
+          # beta), plus latest only while no stable release exists.
           flavor: |
             latest=false
           tags: |
@@ -249,6 +260,7 @@ jobs:
             type=semver,pattern={{major}}.{{minor}},value=${{ needs.prepare.outputs.tag }}
             type=semver,pattern={{major}},value=${{ needs.prepare.outputs.tag }}
             type=raw,value=${{ needs.prepare.outputs.floating }}
+            type=raw,value=beta,enable=${{ needs.prepare.outputs.rc_beta == 'true' }}
             type=raw,value=latest,enable=${{ needs.prepare.outputs.prerelease_latest == 'true' }}
 
       - name: Create and push manifest list

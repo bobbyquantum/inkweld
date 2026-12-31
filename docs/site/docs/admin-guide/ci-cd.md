@@ -88,9 +88,11 @@ release does not trigger it.
 For `v1.2.3`: `1.2.3`, `1.2`, `1` and `latest`.
 
 For a pre-release such as `v1.0.0-beta.2`: `1.0.0-beta.2` and the channel
-`beta`. Until the first stable `vX.Y.Z` tag exists, a pre-release also moves
-`latest`, so the documented `ghcr.io/bobbyquantum/inkweld:latest` works
-during the 1.0 beta. After that, `latest` only follows stable releases.
+`beta`. A release candidate such as `v1.0.0-rc.1` moves both `rc` and `beta`,
+so an install on `beta` goes on getting updates when the betas end. Until the
+first stable `vX.Y.Z` tag exists, a pre-release also moves `latest`, so the
+documented `ghcr.io/bobbyquantum/inkweld:latest` works before 1.0.0. After
+that, `latest` only follows stable releases.
 
 ### Cloudflare deploys (`deploy-cloudflare*.yml`)
 
@@ -271,8 +273,8 @@ driven by squash-merged PR titles, which must be
 | `perf: …`, `revert: …`                                      | patch        | Performance, Reverts |
 | `docs`, `refactor`, `test`, `build`, `ci`, `chore`, `style` | none         | hidden               |
 
-During the 1.0 beta every release is the next beta instead (see
-[1.0 beta](#10-beta)).
+Until 1.0.0 every release is the next release candidate instead (see
+[1.0 release candidates](#10-release-candidates)).
 
 Renovate titles every dependency update `chore(deps): …`, so dependency bumps
 stay out of the changelog and never cut a release on their own. Retitle a
@@ -336,8 +338,8 @@ removed) into the `appData` of `ngsw.json`. Every frontend build that runs
 `copy-licenses.mjs` runs it too. When the service worker finds the new build,
 the update dialog in the open app reads that `appData`:
 
-- The title says what kind of update it is: a beta, a stable release, or a
-  major, minor or patch update.
+- The title says what kind of update it is: a beta, a release candidate, a
+  stable release, or a major, minor or patch update.
 - It lists the highlights of every release since the version the user is
   running, then "…and N more changes".
 - A preview build between releases keeps the released version, and a build
@@ -360,26 +362,33 @@ release-please writes the new section into `CHANGELOG.md` in the release PR,
 merging it pushes to `main` and deploys the preview, and every install copies
 the file into the frontend (`frontend/scripts/copy-changelog.mjs`).
 
-### 1.0 beta
+### 1.0 release candidates
 
-Inkweld is feature complete for 1.0, and the betas are for testing and bug
-fixing. `release-please-config.json` sets `"versioning": "prerelease"`,
-`"prerelease": true` and `"prerelease-type": "beta"`, so every release PR
-during the beta is the next beta (`1.0.0-beta.1` → `1.0.0-beta.2`), whatever
-the commit types, and its GitHub release is marked as a pre-release.
+Inkweld is feature complete for 1.0. The betas ended with 1.0.0-beta.13, and
+the release candidates are for testing and bug fixing.
+`release-please-config.json` sets `"versioning": "prerelease"` and
+`"prerelease": true`, so every release PR is the next release candidate
+(`1.0.0-rc.1` → `1.0.0-rc.2`), whatever the commit types, and its GitHub
+release is marked as a pre-release.
+
+`"prerelease-type"` does not rename a series that is running: release-please
+only counts up the number at the end of the last version. It took a
+`Release-As: 1.0.0-rc.1` footer to go from the betas to the release candidates
+(see [Forcing a version](#forcing-a-version)).
 
 #### Releasing 1.0.0
 
-When the beta is done, merge a PR that sets `"prerelease": false` in
-`release-please-config.json` (leave `"versioning": "prerelease"` in place).
-The release PR then proposes `1.0.0` instead of the next beta (if nothing
-user-facing has merged since the last beta, put a `Release-As: 1.0.0` footer
-in that PR's squash commit message so the release PR opens). Before merging
-that release PR, edit its CHANGELOG entry into an overview of 1.0.0 (the beta
-entries stay below it). From then on, versions bump normally (`fix` →
-1.0.1, `feat` → 1.1.0). To run another beta series later, set
+When the release candidates are done, merge a PR that sets
+`"prerelease": false` in `release-please-config.json` (leave
+`"versioning": "prerelease"` in place). The release PR then proposes `1.0.0`
+instead of the next release candidate. If nothing user-facing has merged since
+the last one, also put a `Release-As: 1.0.0` footer in that PR, so that the
+release PR opens (see [Forcing a version](#forcing-a-version)). Before merging
+that release PR, edit its CHANGELOG entry into an overview of 1.0.0 (the
+pre-release entries stay below it). From then on, versions bump normally
+(`fix` → 1.0.1, `feat` → 1.1.0). To run a beta series later, set
 `"prerelease": true` again and add a `Release-As: 1.1.0-beta.1` footer to the
-commit that starts it.
+PR that starts it.
 
 ### Making a release
 
@@ -394,8 +403,24 @@ The release PR is opened with `GITHUB_TOKEN`, so pull-request workflows (CI,
 PR title validation) do not run on it. It only changes version strings and
 `CHANGELOG.md`, and the merge to `main` runs CI as usual.
 
-To force a specific version, add a `Release-As: X.Y.Z` footer to a commit
-merged to `main`.
+### Forcing a version
+
+A commit on `main` with a `Release-As: X.Y.Z` footer sets the version of the
+next release. A squash merge here keeps only the PR title, so put the footer in
+the PR description instead, in a block that release-please reads in place of the
+commit message:
+
+```text
+BEGIN_COMMIT_OVERRIDE
+chore: start the release candidates for 1.0
+
+Release-As: 1.0.0-rc.1
+END_COMMIT_OVERRIDE
+```
+
+The block has to be in the description when the PR is merged. Its first line
+appears in the changelog, whatever its type, and it opens the release PR even
+if nothing else user-facing has merged. It counts for one release only.
 
 ### Where the version lives
 
