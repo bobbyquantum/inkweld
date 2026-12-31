@@ -80,7 +80,12 @@ export async function yjsDoHarness() {
       ) {}
     },
   }));
-  (globalThis as Record<string, unknown>).WebSocketRequestResponsePair = class {};
+  (globalThis as Record<string, unknown>).WebSocketRequestResponsePair = class {
+    constructor(
+      readonly request: string,
+      readonly response: string
+    ) {}
+  };
 
   const { projectService } = await import('../src/services/project.service');
   const { userService } = await import('../src/services/user.service');

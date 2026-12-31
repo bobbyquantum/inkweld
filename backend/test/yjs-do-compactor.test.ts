@@ -151,7 +151,8 @@ describe('DocCompactor', () => {
   });
 
   it('has nothing to finish before the first', async () => {
-    const { compactor } = setUp();
+    const { compactor, compactions } = setUp();
     await compactor.finished();
+    expect(compactions).toEqual([]);
   });
 });

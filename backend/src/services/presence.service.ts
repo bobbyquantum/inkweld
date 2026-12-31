@@ -38,7 +38,6 @@ import * as decoding from 'lib0/decoding';
 import {
   PRESENCE_MSG_HELLO,
   PRESENCE_MSG_UPDATE,
-  Y_MESSAGE_PRESENCE,
   encodePresenceFrame,
   readPresenceMessage,
   writeHello,
@@ -356,7 +355,7 @@ export const presenceService = new ProjectPresenceService();
 
 // Re-export the constants the WS handler needs so it doesn't have to import
 // the @inkweld/presence package directly.
-export { Y_MESSAGE_PRESENCE };
+export { Y_MESSAGE_PRESENCE } from '@inkweld/presence';
 
 /**
  * Convenience: parse a raw incoming frame, returning both the decoder

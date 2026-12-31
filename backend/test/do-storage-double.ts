@@ -57,7 +57,9 @@ export class StorageDouble implements DoStorage {
 
   /** The stored keys that begin with `prefix`, in order. */
   keys(prefix = ''): string[] {
-    return [...this.rows.keys()].filter((key) => key.startsWith(prefix)).sort();
+    return [...this.rows.keys()]
+      .filter((key) => key.startsWith(prefix))
+      .sort((a, b) => (a < b ? -1 : 1));
   }
 
   /** Bytes that the rows with these keys take up together. */
@@ -104,8 +106,11 @@ export class StorageDouble implements DoStorage {
     });
   }
 
-  async deleteAll(): Promise<void> {
-    this.write(() => this.rows.clear());
+  deleteAll(): Promise<void> {
+    return new Promise((resolve) => {
+      this.write(() => this.rows.clear());
+      resolve();
+    });
   }
 
   private async turnOf(keys: string[]): Promise<void> {
