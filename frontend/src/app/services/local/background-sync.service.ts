@@ -233,12 +233,15 @@ export class BackgroundSyncService implements OnDestroy {
     // Titles and covers go to an address, whatever project is there by now
     const queued = await this.findQueuedChanges(isWanted);
     if (!(await this.projectCopies.check(queued))) return false;
+    const isInPlace = (key: string) =>
+      isWanted(key) && !this.projectCopies.isMisplaced(key);
+    allSuccess = queued.every(isInPlace) && allSuccess;
 
     // Sync pending metadata updates
-    allSuccess = (await this.syncPendingMetadata(isWanted)) && allSuccess;
+    allSuccess = (await this.syncPendingMetadata(isInPlace)) && allSuccess;
 
     // Sync covers saved while the server was unreachable
-    allSuccess = (await this.syncPendingCoverUploads(isWanted)) && allSuccess;
+    allSuccess = (await this.syncPendingCoverUploads(isInPlace)) && allSuccess;
 
     return allSuccess;
   }
@@ -559,8 +562,10 @@ export class BackgroundSyncService implements OnDestroy {
       let allSuccess = true;
 
       // Sequential: metadata updates are sent to the server one at a time.
-      await forEachSequential(projectsWithMetadata, async state => {
-        const { projectKey, pendingMetadata } = state;
+      await forEachSequential(projectsWithMetadata, async ({ projectKey }) => {
+        // Somebody may have changed it while the others were sent
+        const state = await this.projectSync.getLoadedSyncState(projectKey);
+        const { pendingMetadata } = state();
         if (!pendingMetadata) return;
 
         try {
@@ -588,7 +593,10 @@ export class BackgroundSyncService implements OnDestroy {
           }
 
           // Clear pending metadata on success
-          await this.projectSync.clearPendingMetadata(projectKey);
+          await this.projectSync.clearPendingMetadata(
+            projectKey,
+            pendingMetadata
+          );
 
           this.logger.info(
             'BackgroundSync',

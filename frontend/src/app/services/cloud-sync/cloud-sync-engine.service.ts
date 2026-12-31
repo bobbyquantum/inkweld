@@ -1055,7 +1055,11 @@ export class CloudSyncEngineService {
     // As in adoptRemoteEntries: without this file it's still being uploaded
     const jsonPath = projectJsonPath(username, slug);
     const isThere = files?.has(jsonPath) ?? !!(await store.stat(jsonPath));
-    if (isThere) await this.adoptRemoteEntry(store, entry, project, null);
+    if (!isThere) return;
+    // Another window may have made a project there meanwhile
+    this.localProjects.reloadProjects();
+    if (this.localProjects.getProject(username, slug)) return;
+    await this.adoptRemoteEntry(store, entry, project, null);
   }
 
   /** Not injected: it's only needed when a project goes. */

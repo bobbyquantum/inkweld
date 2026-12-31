@@ -28,6 +28,7 @@ import {
 } from './cloud-sync-layout';
 import { CloudSyncStateService } from './cloud-sync-state.service';
 import { elementDocument } from './element-document';
+import { NoFreeAddressError } from './project-origin';
 import { type AcquiredDoc, YDocAccessService } from './ydoc-access.service';
 
 /**
@@ -110,7 +111,7 @@ export class CloudCopiesService {
         return isTaken ? undefined : key;
       }
     );
-    if (!free) throw new Error(`No free address for ${username}/${slug}`);
+    if (!free) throw new NoFreeAddressError(projectKeyOf(username, slug));
     return free;
   }
 

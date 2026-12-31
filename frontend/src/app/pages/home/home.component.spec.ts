@@ -1806,6 +1806,36 @@ describe('HomeComponent', () => {
         );
         expect(localProjectData.removeDeleted).not.toHaveBeenCalled();
       });
+
+      it('asks again when the project has another address by now', async () => {
+        mockActivationService.isActivated.mockReturnValue(true);
+        mockActivationService.isActivationRequired.mockReturnValue(true);
+        const answers: ((confirmed: boolean) => void)[] = [];
+        matDialog.open.mockReturnValue({
+          afterClosed: () => ({
+            subscribe: (answer: (confirmed: boolean) => void) => {
+              answers.push(answer);
+            },
+          }),
+        } as unknown as MatDialogRef<unknown>);
+        const moved = { ...mockProjects[0], slug: 'new-address' };
+
+        component.onProjectDeactivateRequested(mockProjects[0]);
+        vi.spyOn(
+          component as unknown as { listed: () => Project },
+          'listed'
+        ).mockReturnValue(moved);
+        answers[0](true);
+
+        expect(mockActivationService.deactivate).not.toHaveBeenCalled();
+        expect(matDialog.open).toHaveBeenCalledTimes(2);
+        answers[1](true);
+        await vi.waitFor(() =>
+          expect(
+            mockActivationService.deactivate
+          ).toHaveBeenCalledExactlyOnceWith('testuser/new-address')
+        );
+      });
     });
 
     describe('onProjectDeleteRequested', () => {
@@ -1926,14 +1956,6 @@ describe('HomeComponent', () => {
         expect(mockActivationService.activate).toHaveBeenCalledWith(
           'testuser/new-address',
           renamed.id
-        );
-      });
-
-      it('is dropped at its new address', async () => {
-        await answer('drop', [renamed]);
-        expect(localProjectData.removeContent).toHaveBeenCalledWith(
-          'testuser',
-          'new-address'
         );
       });
 

@@ -1130,7 +1130,7 @@ export class SettingsTabComponent implements OnDestroy {
         { projects: [renamed], askedAt },
         { from, to }
       );
-      if (!this.projectCopies.has(to)) {
+      if (!this.projectCopies.has(to, renamed.id)) {
         // The bookshelf has it at its new address, and tries to move the copy
         globalThis.location.assign(appUrl('/'));
       }

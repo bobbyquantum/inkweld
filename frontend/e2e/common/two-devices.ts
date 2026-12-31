@@ -93,10 +93,18 @@ export async function expectRemoved(page: Page, slug: string): Promise<void> {
   );
   await expect(card(page, TITLE)).toHaveCount(0);
   await expect(page.getByTestId('left-copy')).toHaveCount(0);
-  const stored = await page.evaluate(async () =>
-    (await indexedDB.databases()).map(({ name }) => name)
-  );
-  expect(stored.filter(name => name?.includes(`:${slug}:`))).toEqual([]);
+  // The message comes before the content goes
+  await expect
+    .poll(() =>
+      page.evaluate(
+        async part =>
+          (await indexedDB.databases()).filter(({ name }) =>
+            name?.includes(part)
+          ).length,
+        `:${slug}:`
+      )
+    )
+    .toBe(0);
 }
 
 /**

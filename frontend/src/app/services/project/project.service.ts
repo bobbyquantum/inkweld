@@ -40,7 +40,10 @@ import {
 } from '../core/storage-context.service';
 import { LocalProjectService } from '../local/local-project.service';
 import { LocalStorageService } from '../local/local-storage.service';
-import { ProjectSyncService } from '../local/project-sync.service';
+import {
+  type PendingMetadata,
+  ProjectSyncService,
+} from '../local/project-sync.service';
 import { StorageService } from '../local/storage.service';
 import { getQuotaExceeded } from '../user/storage-usage.service';
 import {
@@ -437,6 +440,8 @@ export class ProjectService {
         await this.projectCopies.check([cacheKey], { found: project });
         return;
       }
+      // A later refresh may have answered while the copy was looked up
+      if (!this.isLatestAnswer(cacheKey, refresh)) return;
       if (project.access) {
         this.accessUpdatesSubject.next({
           username,
@@ -495,6 +500,27 @@ export class ProjectService {
           );
       await this.setProjects(moved, []);
     });
+  }
+
+  /** What waits to be sent of the fields that an update contains. */
+  private async queuedAmong(
+    projectKey: string,
+    update: Partial<Pick<Project, keyof PendingMetadata>>
+  ): Promise<PendingMetadata> {
+    try {
+      const state = await this.projectSync.getLoadedSyncState(projectKey);
+      const queued = state().pendingMetadata ?? {};
+      return {
+        ...(update.title !== undefined && { title: queued.title }),
+        ...(update.description !== undefined && {
+          description: queued.description,
+        }),
+        ...(update.isPublic !== undefined && { isPublic: queued.isPublic }),
+      };
+    } catch {
+      // The browser can't read its notes. The update can be sent all the same
+      return {};
+    }
   }
 
   /** False when a refresh that started later has already been answered. */
@@ -706,6 +732,7 @@ export class ProjectService {
         publicComments: Project.publicComments,
         publicActivity: Project.publicActivity,
       };
+      const sent = await this.queuedAmong(`${username}/${slug}`, Project);
       try {
         const project = await firstValueFrom(
           this.projectApi.updateProject(username, slug, updateRequest).pipe(
@@ -723,8 +750,11 @@ export class ProjectService {
         // Update the project in the projects list if it exists
         await this.replaceInProjectList(username, slug, project);
 
-        // Clear any pending metadata for this project on success
-        await this.projectSync.clearPendingMetadata(`${username}/${slug}`);
+        // What was queued since, or isn't part of this, still has to be sent
+        await this.projectSync.clearPendingMetadata(
+          `${username}/${slug}`,
+          sent
+        );
         return project;
       } catch (e) {
         const formatted =

@@ -152,6 +152,23 @@ export function planMoves(
   return inOrder(moves, copies);
 }
 
+/**
+ * Of the copies whose projects a server has listed, those that aren't where it
+ * says: something else that is only on this device has the address.
+ */
+export function findMisplaced(
+  copies: readonly ProjectCopy[],
+  { projects, askedAt }: ServerList
+): string[] {
+  const keyOfId = new Map(projects.map(p => [p.id, addressKey(p)]));
+  return copies
+    .filter(({ projectId, projectKey, activatedAt }) => {
+      const listedKey = projectId && keyOfId.get(projectId);
+      return listedKey && listedKey !== projectKey && activatedAt < askedAt;
+    })
+    .map(({ projectKey }) => projectKey);
+}
+
 function inOrder(
   moves: CopyMove[],
   copies: readonly ProjectCopy[]

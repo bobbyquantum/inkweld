@@ -23,7 +23,7 @@ export type StoredActivation = ProjectCopy;
  * Whether other devices know a project by this id. Until a server has a
  * project, and in Cloud Sync, each device makes an id of its own.
  */
-function isSharedId(id: string | undefined): id is string {
+export function isSharedId(id: string | undefined): id is string {
   return !!id && !/^(?:local|cloud)-/.test(id);
 }
 
@@ -171,6 +171,11 @@ export class ProjectActivationService {
     return this.copies().some(
       ({ isArriving, movedFrom }) => isArriving && movedFrom === projectKey
     );
+  }
+
+  /** Whether some of the copy at an address may still be at its old one. */
+  isArriving(projectKey: string): boolean {
+    return !!this.records().get(projectKey)?.isArriving;
   }
 
   /**

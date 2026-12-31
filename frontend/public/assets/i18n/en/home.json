@@ -209,7 +209,8 @@
     "olderTitle": "{{title}} (older copy)",
     "remove": "Delete from this device",
     "removeTitle": "Delete this copy?",
-    "removeMessage": "This may be the only copy of \"{{title}}\". If you delete the one on this device, it can't be brought back."
+    "removeMessage": "This may be the only copy of \"{{title}}\". If you delete the one on this device, it can't be brought back.",
+    "removeRefused": "\"{{title}}\" wasn't deleted, because it is just being kept as a new project."
   },
   "installBanner": {
     "title": "Install Inkweld",

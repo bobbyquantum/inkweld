@@ -181,6 +181,7 @@ export class MediaAutoSyncService implements OnDestroy {
         'MediaAutoSync',
         `Skipping ${trigger} sync — already syncing`
       );
+      if (trigger === 'after-upload') await this.noteUnsentFile();
       return;
     }
 
@@ -214,12 +215,18 @@ export class MediaAutoSyncService implements OnDestroy {
       );
       // Don't rethrow — sync failures shouldn't break the app
       if (trigger === 'after-upload') {
-        // The file is sent with the rest, also if the project isn't opened again
-        await this.projectSync.setContentPending(projectKey, true);
+        await this.noteUnsentFile(projectKey);
       }
     } finally {
       this.isSyncing = false;
     }
+  }
+
+  /** The file is sent with the rest, also if the project isn't opened again. */
+  private async noteUnsentFile(
+    projectKey = this.activeProjectKey
+  ): Promise<void> {
+    if (projectKey) await this.projectSync.setContentPending(projectKey, true);
   }
 
   // ─────────────────────────────────────────────────────────────────────────────

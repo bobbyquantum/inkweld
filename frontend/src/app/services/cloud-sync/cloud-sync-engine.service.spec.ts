@@ -108,6 +108,7 @@ describe('CloudSyncEngineService', () => {
     getProject: (username: string, slug: string) => Project | null;
     importProjects: ReturnType<typeof vi.fn>;
     deleteProject: ReturnType<typeof vi.fn>;
+    reloadProjects: Mock<() => void>;
   };
   let localProjectData: MockProxy<LocalProjectDataService>;
   let activation: {
@@ -223,6 +224,7 @@ describe('CloudSyncEngineService', () => {
       deleteProject: vi.fn((_u: string, slug: string) =>
         projects.update(list => list.filter(p => p.slug !== slug))
       ),
+      reloadProjects: vi.fn<() => void>(),
     };
     localProjectData = mock<LocalProjectDataService>();
     localProjectData.removeDeleted.mockResolvedValue(undefined);
@@ -992,6 +994,18 @@ describe('CloudSyncEngineService', () => {
 
       expect(mirror.syncProject.mock.calls.map(c => c[2])).toEqual(['novel-2']);
       expect(listedAsNovel()).toMatchObject([{ title: 'The other one' }]);
+    });
+
+    it('is not listed over one that another window made there meanwhile', async () => {
+      const newest = { ...project('novel'), id: 'local-newest' };
+      localProjects.reloadProjects.mockImplementation(() => {
+        if (makeWay.mock.calls.length === 0) return;
+        projects.update(list => [...list, newest]);
+      });
+
+      await engine.syncProject('bobby/novel');
+
+      expect(listedAsNovel()).toEqual([newest]);
     });
 
     it('does not drive a project out that was deleted here meanwhile', async () => {

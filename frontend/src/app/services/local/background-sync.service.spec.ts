@@ -71,7 +71,10 @@ describe('BackgroundSyncService', () => {
     activate: vi.fn().mockResolvedValue(undefined),
   };
 
-  const mockProjectCopies = { check: vi.fn<ProjectCopiesService['check']>() };
+  const mockProjectCopies = {
+    check: vi.fn<ProjectCopiesService['check']>(),
+    isMisplaced: vi.fn<ProjectCopiesService['isMisplaced']>(),
+  };
 
   const mockSetupService = {
     getMode: vi.fn(),
@@ -94,6 +97,7 @@ describe('BackgroundSyncService', () => {
     mockProjectsApi.checkTombstones.mockReturnValue(of({ tombstones: [] }));
     mockLocalProjectService.getMigratedProjectsInConfig.mockReturnValue([]);
     mockProjectCopies.check.mockReset().mockResolvedValue(true);
+    mockProjectCopies.isMisplaced.mockReset().mockReturnValue(false);
     mockUserService.isAuthenticated.set(true);
 
     // Mock navigator.onLine
@@ -386,6 +390,57 @@ describe('BackgroundSyncService', () => {
       await expect(
         projectSyncService.getProjectsWithPendingChanges()
       ).resolves.toContain('bob/novel');
+    });
+
+    it('holds back only what belongs to a project that is elsewhere', async () => {
+      mockProjectCopies.isMisplaced.mockImplementation(
+        key => key === 'bob/novel'
+      );
+
+      await expect(service.syncPendingItems()).resolves.toBe(false);
+
+      expect(mockProjectService.updateProject).not.toHaveBeenCalled();
+      expect(
+        mockProjectService.syncPendingCoverUpload
+      ).toHaveBeenCalledExactlyOnceWith('bob/essay');
+      await expect(
+        projectSyncService.getProjectsWithPendingChanges()
+      ).resolves.toContain('bob/novel');
+    });
+
+    it('sends the title that a project has when its turn comes', async () => {
+      await projectSyncService.markPendingMetadata('bob/poem', {
+        title: 'Early',
+      });
+      const titles: unknown[] = [];
+      mockProjectService.updateProject.mockImplementation(
+        async (_: string, slug: string, { title }: { title: string }) => {
+          titles.push([slug, title]);
+          const other = slug === 'novel' ? 'bob/poem' : 'bob/novel';
+          if (titles.length === 1) {
+            await projectSyncService.markPendingMetadata(other, {
+              title: 'Late',
+            });
+          }
+        }
+      );
+
+      await service.syncPendingItems();
+
+      expect(titles).toHaveLength(2);
+      expect((titles[1] as string[])[1]).toBe('Late');
+    });
+
+    it('leaves a title in the queue that was changed while it was sent', async () => {
+      mockProjectService.updateProject.mockImplementation(() =>
+        projectSyncService.markPendingMetadata('bob/novel', { title: 'Newest' })
+      );
+
+      await service.syncPendingItems();
+
+      expect(
+        projectSyncService.getSyncState('bob/novel')().pendingMetadata
+      ).toEqual({ title: 'Newest' });
     });
 
     it('sends a title to the address that its project has by now', async () => {

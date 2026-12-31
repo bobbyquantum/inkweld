@@ -1618,6 +1618,39 @@ describe('StorageContextService', () => {
       });
     }
 
+    it('says when the list of published files does not fit, and moves it later', async () => {
+      mockStorage['local:a/novel:published-files'] =
+        '[{"id":"f1","projectId":"a/novel"}]';
+      const setItem = vi.spyOn(localStorage, 'setItem');
+      setItem.mockImplementationOnce(() => {
+        throw new Error('quota exceeded');
+      });
+
+      const { errors } = await move('a/novel', 'a/my-novel');
+      expect(errors).toEqual([expect.stringContaining('quota exceeded')]);
+      expect(mockStorage['local:a/novel:published-files']).toBeDefined();
+
+      await expect(move('a/novel', 'a/my-novel')).resolves.toMatchObject({
+        errors: [],
+      });
+      expect(
+        JSON.parse(mockStorage['local:a/my-novel:published-files'])
+      ).toEqual([{ id: 'f1', projectId: 'a/my-novel' }]);
+    });
+
+    it('is not held up by a list of published files that is damaged', async () => {
+      mockStorage['local:a/novel:published-files'] = '[{"id":"f1"}]';
+      mockStorage['local:a/my-novel:published-files'] = '{damaged';
+
+      await expect(move('a/novel', 'a/my-novel')).resolves.toMatchObject({
+        errors: [],
+      });
+
+      expect(
+        JSON.parse(mockStorage['local:a/my-novel:published-files'])
+      ).toEqual([{ id: 'f1' }]);
+    });
+
     it('tells which databases it is about to move or delete', async () => {
       const removals: DatabaseRemoval[] = [];
       service.databaseRemoval$.subscribe(removal => removals.push(removal));

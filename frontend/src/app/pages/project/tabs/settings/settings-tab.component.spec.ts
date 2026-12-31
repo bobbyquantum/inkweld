@@ -1470,7 +1470,10 @@ describe('SettingsTabComponent', () => {
           { projects: [renamed], askedAt: '2026-12-31T00:00:00.000Z' },
           { from: 'testuser/test-project', to: 'testuser/new-slug' }
         );
-        expect(projectCopies.has).toHaveBeenCalledWith('testuser/new-slug');
+        expect(projectCopies.has).toHaveBeenCalledWith(
+          'testuser/new-slug',
+          'p1'
+        );
         expect(assign).not.toHaveBeenCalled();
         expect(component['renameError']()).toBeNull();
       });

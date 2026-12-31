@@ -13,8 +13,13 @@ import * as Y from 'yjs';
 import { LoggerService } from '../core/logger.service';
 import { SetupService } from '../core/setup.service';
 import { StorageContextService } from '../core/storage-context.service';
+import { addressKey } from '../local/copy-plan';
 import { DocumentStorageService } from '../local/document-storage.service';
 import { MediaSyncService } from '../local/media-sync.service';
+import {
+  isSharedId,
+  ProjectActivationService,
+} from '../local/project-activation.service';
 import { DocumentService } from '../project/document.service';
 import { DocumentSyncPlannerService } from './document-sync-planner.service';
 import { initialConnectDenialReason } from './reconnect-scheduler';
@@ -86,6 +91,7 @@ function failureReason(err: unknown): string | undefined {
   providedIn: 'root',
 })
 export class SyncQueueService {
+  private readonly activation = inject(ProjectActivationService);
   private readonly logger = inject(LoggerService);
   private readonly setupService = inject(SetupService);
   private readonly projectsApi = inject(ProjectsService);
@@ -268,7 +274,7 @@ export class SyncQueueService {
     const processNext = async (): Promise<void> => {
       if (this.queue.length === 0 || !this.queueState().isActive) return;
       const next = this.queue.shift()!;
-      const projectKey = `${next.username}/${next.slug}`;
+      const projectKey = this.currentAddress(next);
 
       this.queueState.update(s => ({
         ...s,
@@ -295,6 +301,14 @@ export class SyncQueueService {
       'SyncQueueService',
       `Sync complete: ${finalState.completedProjects} succeeded, ${finalState.failedProjects} failed`
     );
+  }
+
+  /** Where a project is by now: its copy may have moved since it was queued. */
+  private currentAddress(project: Project): string {
+    const copy = this.activation
+      .copies()
+      .find(({ projectId, aside }) => projectId === project.id && !aside);
+    return copy?.projectKey ?? addressKey(project);
   }
 
   /**
@@ -327,6 +341,18 @@ export class SyncQueueService {
       // Stage 1: Metadata
       updateStatus(SyncStage.Metadata, 0);
       const project = await this.syncMetadata(projectKey);
+      if (isSharedId(id) && project.id !== id) {
+        this.logger.warn(
+          'SyncQueueService',
+          `Another project is at ${projectKey} by now`
+        );
+        updateStatus(SyncStage.Failed, 0);
+        this.queueState.update(s => ({
+          ...s,
+          failedProjects: s.failedProjects + 1,
+        }));
+        return;
+      }
       updateStatus(SyncStage.Metadata, 100);
 
       // Stage 2: Elements (project structure)

@@ -558,7 +558,10 @@ export class ProjectComponent implements OnInit, OnDestroy, AfterViewInit {
     }
     const projectKey = `${username}/${slug}`;
     const isHere = await this.isOnThisDevice(projectKey);
-    if (!isHere && !(await this.bringHere(projectKey))) return;
+    const isReady = isHere
+      ? await this.finishMove(projectKey)
+      : await this.bringHere(projectKey);
+    if (!isReady) return;
     this.sayNewAddress(projectKey);
 
     this.logger.debug(
@@ -592,6 +595,27 @@ export class ProjectComponent implements OnInit, OnDestroy, AfterViewInit {
       return true;
     }
     return this.activationService.isActivated(projectKey);
+  }
+
+  /**
+   * Some of the project may still be at the address that it had before, if its
+   * move was cut short. Without that, chapters would seem to be missing.
+   * Resolves to whether the page still has to show it.
+   */
+  private async finishMove(projectKey: string): Promise<boolean> {
+    if (!this.activationService.isArriving(projectKey)) return true;
+    this.isLocating.set(true);
+    try {
+      await this.projectCopies.finishMoves();
+    } catch (error) {
+      this.logger.warn(
+        'ProjectComponent',
+        `Could not bring along the rest of ${projectKey}`,
+        error
+      );
+    }
+    this.isLocating.set(false);
+    return isUrlOfProject(this.router.url, addressOf(projectKey));
   }
 
   /**
@@ -634,16 +658,23 @@ export class ProjectComponent implements OnInit, OnDestroy, AfterViewInit {
    * and it starts over there: whatever is open belongs to the old one.
    */
   private async followMove({ from, to, done }: CopyMoving): Promise<void> {
-    const isShown = isUrlOfProject(this.router.url, addressOf(from));
-    if (!isShown || this.publicContext.active()) return;
+    const isShown = () => isUrlOfProject(this.router.url, addressOf(from));
+    if (!isShown() || this.publicContext.active()) return;
     this.isMoving.set(true);
     this.documentService.disconnect();
     this.projectState.disconnectSync();
-    await done;
+    // What isn't there after a failure is brought along when the project is
+    // opened at its new address
+    await done.catch(() => undefined);
     // The browser would ask before it closes a page with something unsaved
     const stored = this.documentStorage.storeAll();
     const limit = new Promise(resolve => setTimeout(resolve, STORING_LIMIT_MS));
     await Promise.race([stored, limit]);
+    // Somebody may have left the page meanwhile
+    if (!isShown()) {
+      this.isMoving.set(false);
+      return;
+    }
 
     if (isAside(to)) {
       globalThis.location.replace(appUrl('/'));

@@ -64,6 +64,7 @@ import {
 } from '@services/core/storage-context.service';
 import { StoragePersistenceService } from '@services/core/storage-persistence.service';
 import { TutorialService } from '@services/core/tutorial.service';
+import { addressKey } from '@services/local/copy-plan';
 import { LocalProjectDataService } from '@services/local/local-project-data.service';
 import { ProjectActivationService } from '@services/local/project-activation.service';
 import {
@@ -902,7 +903,12 @@ export class HomeComponent implements OnInit, OnDestroy {
           resolve();
           return;
         }
-        void this.deactivateProject(listed).finally(() => resolve());
+        // What was looked at is not what would be deleted now, so ask again
+        const hasMoved = addressKey(listed) !== addressKey(project);
+        const answered = hasMoved
+          ? this.promptDeactivate(listed)
+          : this.deactivateProject(listed);
+        void answered.finally(() => resolve());
       });
     });
   }

@@ -5,7 +5,6 @@ import { TranslocoService } from '@jsverse/transloco';
 import { CloudSyncEngineService } from '@services/cloud-sync/cloud-sync-engine.service';
 import { LoggerService } from '@services/core/logger.service';
 import { SetupService } from '@services/core/setup.service';
-import { BackgroundSyncService } from '@services/local/background-sync.service';
 import {
   addressesLike,
   addressKey,
@@ -54,7 +53,6 @@ export interface LeftCopy {
 @Injectable({ providedIn: 'root' })
 export class LeftCopiesService {
   private readonly activation = inject(ProjectActivationService);
-  private readonly backgroundSync = inject(BackgroundSyncService);
   private readonly cloudSync = inject(CloudSyncEngineService);
   private readonly localProjectData = inject(LocalProjectDataService);
   private readonly localSnapshots = inject(LocalSnapshotService);
@@ -137,7 +135,7 @@ export class LeftCopiesService {
   }
 
   /** Whether the server is known to have had all that is in a copy. */
-  private async isKnownAsSent(projectKey: string): Promise<boolean> {
+  async isKnownAsSent(projectKey: string): Promise<boolean> {
     try {
       const state = await this.projectSync.readStored(projectKey);
       const isWaiting =
@@ -174,6 +172,10 @@ export class LeftCopiesService {
    * copy couldn't be brought there, the next try goes on with the same project.
    */
   async keep(copy: AsideCopy): Promise<Project> {
+    // First, since it can fail, and then no project was created for nothing
+    if (!this.isCloud()) {
+      await this.localSnapshots.markAllUnsent(copy.projectKey);
+    }
     const project =
       this.findCreated(copy) ?? (await this.createProject(copy.aside));
     if (this.isCloud()) {
@@ -200,13 +202,12 @@ export class LeftCopiesService {
     project: Project
   ): Promise<void> {
     const [cached] = await this.projectCopies.cachedProjects(copy.projectKey);
-    await this.localSnapshots.markAllUnsent(copy.projectKey);
     await this.projectCopies.bringBack(copy, project);
     const cover = cached?.coverImage?.replace(/\.[^.]+$/, '');
     if (cover) {
       await this.projectSync.markPendingUpload(addressKey(project), cover);
     }
-    void this.backgroundSync.syncPendingItems();
+    void this.projectUpload.send(addressKey(project));
   }
 
   private async createProject(aside: SetAside): Promise<Project> {

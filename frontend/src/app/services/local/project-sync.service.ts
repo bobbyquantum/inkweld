@@ -33,6 +33,13 @@ export interface PendingProjectCreation {
   };
 }
 
+/** What was changed of a project's record and still has to be sent. */
+export interface PendingMetadata {
+  title?: string;
+  description?: string;
+  isPublic?: boolean;
+}
+
 /**
  * Sync state for a project
  */
@@ -44,11 +51,7 @@ export interface ProjectSyncState {
   /** Media IDs that were created/modified offline and need uploading */
   pendingUploads: string[];
   /** Pending metadata fields to sync (e.g., title/description) */
-  pendingMetadata?: {
-    title?: string;
-    description?: string;
-    isPublic?: boolean;
-  };
+  pendingMetadata?: PendingMetadata;
   /** Pending project creation (project created offline, not yet synced to server) */
   pendingCreation?: PendingProjectCreation;
   /**
@@ -421,7 +424,7 @@ export class ProjectSyncService {
    */
   async markPendingMetadata(
     projectKey: string,
-    metadata: NonNullable<ProjectSyncState['pendingMetadata']>
+    metadata: PendingMetadata
   ): Promise<void> {
     await this.change(projectKey, current => ({
       ...current,
@@ -431,14 +434,27 @@ export class ProjectSyncService {
   }
 
   /**
-   * Clear any pending metadata fields after successful sync.
+   * Take what was sent out of the queue. A field that was changed since stays.
    */
-  async clearPendingMetadata(projectKey: string): Promise<void> {
-    await this.change(projectKey, current => ({
-      ...current,
-      pendingMetadata: undefined,
-      status: current.pendingUploads.length === 0 ? 'synced' : current.status,
-    }));
+  async clearPendingMetadata(
+    projectKey: string,
+    sent: PendingMetadata
+  ): Promise<void> {
+    await this.change(projectKey, current => {
+      const left: PendingMetadata = { ...current.pendingMetadata };
+      for (const field of ['title', 'description', 'isPublic'] as const) {
+        if (left[field] === sent[field]) delete left[field];
+      }
+      const isEmpty = Object.keys(left).length === 0;
+      return {
+        ...current,
+        pendingMetadata: isEmpty ? undefined : left,
+        status:
+          isEmpty && current.pendingUploads.length === 0
+            ? 'synced'
+            : current.status,
+      };
+    });
   }
 
   /**

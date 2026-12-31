@@ -545,6 +545,30 @@ describe('ProjectService', () => {
       expect(store.put).not.toHaveBeenCalled();
     });
 
+    it('writes nothing over the answer to a later refresh', async () => {
+      const older = { ...BASE[0], title: 'Older' };
+      const newer = { ...BASE[0], title: 'Newer' };
+      let look!: (isOther: boolean) => void;
+      copies.isOfAnother.mockReturnValueOnce(
+        new Promise(resolve => (look = resolve))
+      );
+      api.getProject
+        .mockReturnValueOnce(apiOk(older))
+        .mockReturnValueOnce(apiOk(newer));
+
+      const first = service.refreshProject('alice', 'project-1');
+      await vi.waitFor(() => expect(copies.isOfAnother).toHaveBeenCalled());
+      await service.refreshProject('alice', 'project-1');
+      look(false);
+      await first;
+
+      const titles = store.put.mock.calls.flatMap(([, , value]) =>
+        (value as Project).title ? [(value as Project).title] : []
+      );
+      expect(titles).toContain('Newer');
+      expect(titles).not.toContain('Older');
+    });
+
     describe('after a refusal', () => {
       const access: ProjectAccess = {
         isOwner: false,
@@ -1349,6 +1373,35 @@ describe('ProjectService', () => {
 
       // Result should match the API response
       expect(result).toEqual(updatedProject);
+    });
+
+    it('takes only what it sent out of the queue', async () => {
+      projectSync.getLoadedSyncState.mockResolvedValue(
+        signal({
+          projectKey: 'alice/project-1',
+          pendingUploads: [],
+          pendingMetadata: { title: 'Queued', description: 'Queued too' },
+        } as unknown as ReturnType<
+          Awaited<ReturnType<ProjectSyncService['getLoadedSyncState']>>
+        >)
+      );
+      api.updateProject.mockReturnValue(apiOk(BASE[0]));
+
+      await service.updateProject('alice', 'project-1', { title: 'Newer' });
+
+      expect(projectSync.clearPendingMetadata).toHaveBeenCalledExactlyOnceWith(
+        'alice/project-1',
+        { title: 'Queued' }
+      );
+    });
+
+    it('goes on when the queue can not be read', async () => {
+      projectSync.getLoadedSyncState.mockRejectedValue(new Error('no storage'));
+      api.updateProject.mockReturnValue(apiOk(BASE[0]));
+
+      await expect(
+        service.updateProject('alice', 'project-1', { title: 'Newer' })
+      ).resolves.toEqual(BASE[0]);
     });
 
     it('handles API errors correctly', async () => {

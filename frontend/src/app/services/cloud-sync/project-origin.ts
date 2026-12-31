@@ -18,6 +18,13 @@ export class OtherProjectError extends Error {
   }
 }
 
+/** A project has to leave its address, and all like it are taken. */
+export class NoFreeAddressError extends Error {
+  constructor(projectKey: string) {
+    super(`No free address for ${projectKey}`);
+  }
+}
+
 /**
  * Whether the elements that the cloud has at a project's address are those of
  * another project. An address says nothing about that: a project can have been

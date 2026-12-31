@@ -28,7 +28,7 @@ describe('LeftCopiesComponent', () => {
   const path = copyOf('The Path', 'replaced');
   const asideCopies = signal<AsideCopy[]>([]);
   const keep = vi.fn<LeftCopiesService['keep']>();
-  const remove = vi.fn<ProjectCopiesService['remove']>();
+  const removeAside = vi.fn<ProjectCopiesService['removeAside']>();
   const openConfirmationDialog =
     vi.fn<DialogGatewayService['openConfirmationDialog']>();
   const say = vi.fn<(message: string) => void>();
@@ -55,7 +55,10 @@ describe('LeftCopiesComponent', () => {
       providers: [
         provideZonelessChangeDetection(),
         { provide: LeftCopiesService, useValue: { keep } },
-        { provide: ProjectCopiesService, useValue: { asideCopies, remove } },
+        {
+          provide: ProjectCopiesService,
+          useValue: { asideCopies, removeAside },
+        },
         { provide: DialogGatewayService, useValue: { openConfirmationDialog } },
         { provide: MatSnackBar, useValue: { open: say } },
         { provide: LoggerService, useValue: { error: vi.fn() } },
@@ -120,12 +123,24 @@ describe('LeftCopiesComponent', () => {
     const question = openConfirmationDialog.mock.calls[0][0];
     expect(question.message).toContain('the only copy of "The Path"');
     expect(question.requireConfirmationText).toBe('DELETE');
-    expect(remove).not.toHaveBeenCalled();
+    expect(removeAside).not.toHaveBeenCalled();
 
     openConfirmationDialog.mockResolvedValueOnce(true);
+    removeAside.mockResolvedValue(true);
     button(1, 'remove').click();
     await fixture.whenStable();
 
-    expect(remove).toHaveBeenCalledExactlyOnceWith(path.projectKey);
+    expect(removeAside).toHaveBeenCalledExactlyOnceWith(path);
+    expect(say).not.toHaveBeenCalled();
+  });
+
+  it('says so when another window is just keeping the copy', async () => {
+    openConfirmationDialog.mockResolvedValue(true);
+    removeAside.mockResolvedValue(false);
+
+    button(0, 'remove').click();
+    await fixture.whenStable();
+
+    expect(say.mock.calls[0][0]).toContain('"The Road" wasn\'t deleted');
   });
 });

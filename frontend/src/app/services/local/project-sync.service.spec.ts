@@ -74,9 +74,30 @@ describe('ProjectSyncService', () => {
       expect(await service.getProjectsWithPendingChanges()).toContain(
         TEST_PROJECT_KEY
       );
-      await service.clearPendingMetadata(TEST_PROJECT_KEY);
+      await service.clearPendingMetadata(TEST_PROJECT_KEY, { isPublic: false });
       expect(service.hasPendingChanges(TEST_PROJECT_KEY)).toBe(false);
     });
+
+    it('keeps what was changed since, or was not sent', async () => {
+      await service.markPendingMetadata(TEST_PROJECT_KEY, {
+        title: 'Newer',
+        description: 'Long',
+        isPublic: true,
+      });
+
+      await service.clearPendingMetadata(TEST_PROJECT_KEY, {
+        title: 'Older',
+        isPublic: true,
+      });
+
+      const state = service.getSyncState(TEST_PROJECT_KEY)();
+      expect(state.pendingMetadata).toEqual({
+        title: 'Newer',
+        description: 'Long',
+      });
+      expect(state.status).toBe('pending');
+    });
+
     it('should return false for new project', () => {
       expect(service.hasPendingChanges(TEST_PROJECT_KEY)).toBe(false);
     });

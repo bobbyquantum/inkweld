@@ -319,5 +319,25 @@ describe('MediaAutoSyncService', () => {
       // The upload trigger should have been skipped
       expect(mockMediaSyncService.fullSync).toHaveBeenCalledTimes(1);
     });
+
+    it('should note a file that the running sync may not have listed', async () => {
+      let finish!: () => void;
+      mockMediaSyncService.fullSync.mockReturnValue(
+        new Promise<void>(resolve => (finish = resolve))
+      );
+      const starting = service.startAutoSync('alice/novel');
+      await vi.waitFor(() =>
+        expect(mockMediaSyncService.fullSync).toHaveBeenCalled()
+      );
+
+      await service.triggerSyncAfterUpload();
+
+      expect(setContentPending).toHaveBeenCalledExactlyOnceWith(
+        'alice/novel',
+        true
+      );
+      finish();
+      await starting;
+    });
   });
 });

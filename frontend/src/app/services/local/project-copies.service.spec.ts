@@ -58,6 +58,7 @@ describe('ProjectCopiesService', () => {
   const close = vi.fn<LocalProjectDataService['close']>();
   const removeDeleted = vi.fn<LocalProjectDataService['removeDeleted']>();
   const judge = vi.fn<LeftCopiesService['judge']>();
+  const isKnownAsSent = vi.fn<LeftCopiesService['isKnownAsSent']>();
   const warn = vi.fn<LoggerService['warn']>();
 
   /** Everything happens a second after what was before. */
@@ -148,6 +149,7 @@ describe('ProjectCopiesService', () => {
   beforeEach(async () => {
     vi.useFakeTimers({ toFake: ['Date'], now: Date.UTC(2026, 9, 1) });
     vi.resetAllMocks();
+    isKnownAsSent.mockResolvedValue(true);
     localStorage.clear();
     sessionStorage.clear();
     mode = 'server';
@@ -182,7 +184,7 @@ describe('ProjectCopiesService', () => {
           provide: LocalProjectDataService,
           useValue: { clearForNewProject, close, removeDeleted },
         },
-        { provide: LeftCopiesService, useValue: { judge } },
+        { provide: LeftCopiesService, useValue: { judge, isKnownAsSent } },
         {
           provide: LoggerService,
           useValue: { debug: vi.fn(), info: vi.fn(), warn, error: vi.fn() },
@@ -294,6 +296,47 @@ describe('ProjectCopiesService', () => {
       expect(judge).not.toHaveBeenCalled();
     });
 
+    it('names the last address at once when a copy only steps aside', async () => {
+      await putCopy(ROAD, 'p1');
+      await putCopy(PATH, 'p2');
+      const texts: Promise<string | null>[] = [];
+      service.moves$.subscribe(({ from, to, done }) => {
+        if (from === PATH) texts.push(done.then(() => textOf(to)));
+      });
+
+      await service.follow(list(project('p1', PATH), project('p2', ROAD)));
+
+      expect(moves[0]).toEqual({ from: PATH, to: ROAD });
+      expect(texts).toHaveLength(1);
+      await expect(texts[0]).resolves.toBe('text of p2');
+    });
+
+    it('says which copy can not follow, until it does', async () => {
+      await putCopy(ROAD, 'p1');
+      // A project that only this device has
+      await putCopy(PATH);
+      await projectSync.markPendingCreation(PATH, {
+        title: 'Path',
+        slug: 'path',
+      });
+      const listed = () => list(project('p1', PATH), project('p2', ROAD));
+
+      await expect(service.follow(listed())).resolves.toBe(true);
+      expect(here()).toEqual({ [ROAD]: 'p1', [PATH]: undefined });
+      expect(service.isMisplaced(ROAD)).toBe(true);
+      expect(service.isMisplaced(PATH)).toBe(false);
+      expect(service.has(PATH)).toBe(true);
+      expect(service.has(PATH, 'p1')).toBe(false);
+      // Says nothing about it
+      await service.follow({ projects: [], askedAt: later() });
+      expect(service.isMisplaced(ROAD)).toBe(true);
+
+      await activation.deactivate(PATH);
+      await service.follow(listed());
+      expect(service.has(PATH, 'p1')).toBe(true);
+      expect(service.isMisplaced(ROAD)).toBe(false);
+    });
+
     it('joins it with a copy that is there already', async () => {
       await putCopy(ROAD, 'p1', 'older ');
       await putCopy(PATH, 'p1', 'newer ');
@@ -354,8 +397,8 @@ describe('ProjectCopiesService', () => {
       await expect(service.follow(list(project('p1', PATH)))).resolves.toBe(
         false
       );
-      // Whoever shows the copy doesn't wait for ever
-      await expect(done).resolves.toBeUndefined();
+      // Whoever shows the copy hears that some of it is missing
+      await expect(done).rejects.toThrow('disk is full');
       // What is written now goes to the new address already
       expect(here()).toEqual({ [ROAD]: 'p1', [PATH]: 'p1' });
       await write(PATH, 'More ');
@@ -757,6 +800,50 @@ describe('ProjectCopiesService', () => {
       next.forgetRemoved();
       expect(next.removedTitles()).toEqual([]);
       expect(sessionStorage.getItem('inkweld-removed-copies')).toBe('[]');
+    });
+
+    it('keeps the copy when something is written before it has gone', async () => {
+      await putCopy(ROAD, 'p1');
+      judge.mockResolvedValue(new Map([[ROAD, { aside, mayGo: true }]]));
+      isKnownAsSent.mockImplementation(() => {
+        // The page that shows it closes first
+        expect(moves).toEqual([{ from: ROAD, to: ASIDE }]);
+        return Promise.resolve(false);
+      });
+
+      await expect(service.follow(list())).resolves.toBe(true);
+
+      expect(removeDeleted).not.toHaveBeenCalled();
+      expect(service.removedTitles()).toEqual([]);
+      expect(service.asideCopies()).toEqual([
+        expect.objectContaining({ projectKey: ASIDE, aside }),
+      ]);
+      expect(await textOf(ASIDE)).toBe('text of p1');
+    });
+
+    it('removes a copy that was set aside when the writer says so', async () => {
+      await putCopy(ROAD, 'p1');
+      judge.mockResolvedValue(new Map([[ROAD, { aside, mayGo: false }]]));
+      await service.follow(list());
+      const [copy] = service.asideCopies();
+
+      await expect(service.removeAside(copy)).resolves.toBe(true);
+
+      expect(removeDeleted).toHaveBeenCalledExactlyOnceWith('ada', '~p1');
+    });
+
+    it('does not remove a copy while another window makes a project of it', async () => {
+      await putCopy(ROAD, 'p1');
+      judge.mockResolvedValue(new Map([[ROAD, { aside, mayGo: false }]]));
+      await service.follow(list());
+      const [copy] = service.asideCopies();
+      await inAnotherWindow(other =>
+        other.activateMoved(ASIDE, ROAD, { projectId: 'p5' })
+      );
+
+      await expect(service.removeAside(copy)).resolves.toBe(false);
+
+      expect(removeDeleted).not.toHaveBeenCalled();
     });
 
     it('sets the copy aside otherwise, where nobody gets into it', async () => {

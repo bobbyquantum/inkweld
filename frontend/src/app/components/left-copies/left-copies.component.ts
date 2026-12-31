@@ -58,7 +58,8 @@ export class LeftCopiesComponent {
     }
   }
 
-  protected async remove({ projectKey, aside }: AsideCopy): Promise<void> {
+  protected async remove(copy: AsideCopy): Promise<void> {
+    const { projectKey, aside } = copy;
     if (this.keeping() === projectKey) return;
     const isConfirmed = await this.dialogGateway.openConfirmationDialog({
       title: this.text('removeTitle'),
@@ -67,7 +68,8 @@ export class LeftCopiesComponent {
       cancelText: this.transloco.translate('cancel'),
       requireConfirmationText: TYPED_ANSWER,
     });
-    if (isConfirmed) await this.projectCopies.remove(projectKey);
+    if (!isConfirmed || (await this.projectCopies.removeAside(copy))) return;
+    this.say('removeRefused', aside.title);
   }
 
   private text(key: string, title?: string): string {

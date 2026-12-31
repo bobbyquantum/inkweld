@@ -6,6 +6,7 @@ import {
   addressOf,
   asideKey,
   type CopyMove,
+  findMisplaced,
   isAside,
   type ListedProject,
   planMoves,
@@ -347,5 +348,26 @@ describe('planMoves', () => {
         expect(key).toBe(at.get(id!) ?? `alice/~${id}`);
       }
     }
+  });
+});
+
+describe('findMisplaced', () => {
+  it('names the copies that are not where the server has their projects', () => {
+    const copies = [
+      copy('alice/old', 'p1'),
+      copy('alice/new'),
+      copy('alice/there', 'p2'),
+      copy('alice/unlisted', 'p3'),
+      copy('alice/newer', 'p4', NOW),
+    ];
+    const projects = [
+      project('alice/new', 'p1'),
+      project('alice/there', 'p2'),
+      project('alice/elsewhere', 'p4'),
+    ];
+
+    expect(findMisplaced(copies, { projects, askedAt: ASKED })).toEqual([
+      'alice/old',
+    ]);
   });
 });

@@ -268,7 +268,8 @@
       "storageFull": "Your cloud storage is full.",
       "forbidden": "Your cloud storage doesn’t allow it.",
       "damaged": "The file in your cloud storage is damaged.",
-      "keepsChanging": "Another device keeps changing it."
+      "keepsChanging": "Another device keeps changing it.",
+      "noFreeAddress": "Another project has its address, and all similar addresses are taken too."
     },
     "cloudDisconnected": "Cloud Sync · reconnect needed",
     "cloudPaused": "Cloud Sync · paused, sync now to resume",

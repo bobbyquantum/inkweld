@@ -10,7 +10,6 @@ import {
 import { CloudSyncEngineService } from '@services/cloud-sync/cloud-sync-engine.service';
 import { LoggerService } from '@services/core/logger.service';
 import { SetupService } from '@services/core/setup.service';
-import { BackgroundSyncService } from '@services/local/background-sync.service';
 import {
   type CopyMove,
   type ProjectCopy,
@@ -77,7 +76,7 @@ describe('LeftCopiesService', () => {
   const markAllUnsent = vi.fn<LocalSnapshotService['markAllUnsent']>();
   const bringBack = vi.fn<ProjectCopiesService['bringBack']>();
   const hasContent = vi.fn<LocalProjectDataService['hasContent']>();
-  const syncPendingItems = vi.fn<BackgroundSyncService['syncPendingItems']>();
+  const send = vi.fn<ProjectUploadService['send']>();
 
   function deletedAt(...tombstones: [string, string][]): void {
     checkTombstones.mockReturnValue(
@@ -151,7 +150,6 @@ describe('LeftCopiesService', () => {
           provide: ProjectActivationService,
           useValue: { copies: () => copies },
         },
-        { provide: BackgroundSyncService, useValue: { syncPendingItems } },
         { provide: CloudSyncEngineService, useValue: { syncProject } },
         { provide: SetupService, useValue: { getMode: () => mode } },
         {
@@ -175,7 +173,10 @@ describe('LeftCopiesService', () => {
           provide: ProjectSyncService,
           useValue: { readStored, markPendingUpload },
         },
-        { provide: ProjectUploadService, useValue: { findUnsentDocuments } },
+        {
+          provide: ProjectUploadService,
+          useValue: { findUnsentDocuments, send },
+        },
         { provide: PublishedFilesService, useValue: { countDeviceOnly } },
         { provide: UnifiedSnapshotService, useValue: { findUnsentSnapshots } },
         {
@@ -384,7 +385,7 @@ describe('LeftCopiesService', () => {
 
       await service.keep(copy);
 
-      const order = [markAllUnsent, bringBack, syncPendingItems].map(
+      const order = [markAllUnsent, createProject, bringBack, send].map(
         step => step.mock.invocationCallOrder[0]
       );
       expect(order).toEqual([...order].sort((a, b) => a - b));
@@ -393,7 +394,7 @@ describe('LeftCopiesService', () => {
         ROAD,
         'cover-abc'
       );
-      expect(syncPendingItems).toHaveBeenCalledOnce();
+      expect(send).toHaveBeenCalledExactlyOnceWith(ROAD);
     });
 
     it('finds another address when something else is there', async () => {
@@ -433,8 +434,15 @@ describe('LeftCopiesService', () => {
       await expect(service.keep(copy)).rejects.toThrow('offline');
 
       expect(createProject).toHaveBeenCalledOnce();
-      expect(markAllUnsent).not.toHaveBeenCalled();
       expect(bringBack).not.toHaveBeenCalled();
+    });
+
+    it('creates no project for a copy that it can not read', async () => {
+      markAllUnsent.mockRejectedValue(new Error('disk is full'));
+
+      await expect(service.keep(copy)).rejects.toThrow('disk is full');
+
+      expect(createProject).not.toHaveBeenCalled();
     });
 
     it('gives up when no address is free', async () => {
@@ -504,7 +512,7 @@ describe('LeftCopiesService', () => {
         );
         // There is no server that has to get it
         expect(createProject).not.toHaveBeenCalled();
-        expect(syncPendingItems).not.toHaveBeenCalled();
+        expect(send).not.toHaveBeenCalled();
       });
 
       it('does not sync what could not be brought there', async () => {

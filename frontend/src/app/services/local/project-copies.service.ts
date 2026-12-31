@@ -29,6 +29,7 @@ import {
   addressOf,
   asideKey,
   type CopyMove,
+  findMisplaced,
   isAside,
   type ListedProject,
   planMoves,
@@ -63,7 +64,10 @@ type Move = NewAddress & Pick<ProjectCopy, 'projectId'>;
  * at the old one any more.
  */
 export interface CopyMoving extends NewAddress {
-  /** Resolves once the copy can be used at the new address. */
+  /**
+   * Resolves once the copy can be used at the new address. Rejects when some of
+   * it couldn't be brought there, which is tried again later.
+   */
   done: Promise<void>;
 }
 
@@ -161,6 +165,9 @@ export class ProjectCopiesService {
    */
   readonly removedTitles = this.removed.asReadonly();
 
+  /** See {@link isMisplaced} */
+  private readonly misplaced = new Set<string>();
+
   /** The last comparison, which the next waits for */
   private lastTurn: Promise<unknown> = Promise.resolve();
 
@@ -172,11 +179,23 @@ export class ProjectCopiesService {
     return this.setupService.getMode() === 'cloud';
   }
 
-  /** Whether this device has a copy at an address. */
-  has(projectKey: string): boolean {
+  /** Whether this device has a copy at an address, or one of this project. */
+  has(projectKey: string, projectId?: string): boolean {
     return this.activation
       .copies()
-      .some(copy => copy.projectKey === projectKey);
+      .some(
+        copy =>
+          copy.projectKey === projectKey &&
+          (!projectId || copy.projectId === projectId)
+      );
+  }
+
+  /**
+   * Whether the project of the copy at an address is known to be at another
+   * one, where the copy can't follow yet. Nothing may be sent to its address.
+   */
+  isMisplaced(projectKey: string): boolean {
+    return this.misplaced.has(projectKey);
   }
 
   /** Whether the copy that was at an address waits for a decision. */
@@ -223,6 +242,7 @@ export class ProjectCopiesService {
       if (isUnfinished || planMoves(copies, list).length > 0) {
         await this.inTurn(() => this.moveAll(list));
       }
+      this.noteMisplaced(list);
       return true;
     } catch (error) {
       this.logger.warn(
@@ -234,10 +254,22 @@ export class ProjectCopiesService {
     }
   }
 
+  private noteMisplaced(list: ServerList): void {
+    const listed = new Set(list.projects.map(({ id }) => id));
+    const copies = this.activation.copies();
+    for (const key of this.misplaced) {
+      const copy = copies.find(({ projectKey }) => projectKey === key);
+      if (!copy?.projectId || listed.has(copy.projectId)) {
+        this.misplaced.delete(key);
+      }
+    }
+    for (const key of findMisplaced(copies, list)) this.misplaced.add(key);
+  }
+
   /**
    * Ask the server where the projects at these addresses are by now, and let
-   * the copies follow. Resolves to whether they are where it says: if not,
-   * nothing may be sent to these addresses.
+   * the copies follow. Resolves to whether that worked: if not, nothing may be
+   * sent to these addresses, nor to one that {@link isMisplaced}.
    */
   async check(
     projectKeys: readonly string[],
@@ -346,6 +378,22 @@ export class ProjectCopiesService {
       unfinished = await this.finishAll(profileId);
     });
     return unfinished;
+  }
+
+  /**
+   * Remove a copy that was set aside, as the writer has decided. Resolves to
+   * whether it could go: not while another window makes a project of it, which
+   * would lack what is gone by then.
+   */
+  async removeAside({ projectKey }: AsideCopy): Promise<boolean> {
+    let isRemoved = false;
+    await this.inTurn(async () => {
+      await this.findMovedElsewhere();
+      if (this.activation.isBeingLeft(projectKey)) return;
+      if (this.has(projectKey)) await this.remove(projectKey);
+      isRemoved = true;
+    });
+    return isRemoved;
   }
 
   /** Whether this device still lists a project of Cloud Sync. */
@@ -484,11 +532,26 @@ export class ProjectCopiesService {
     const left = await this.judge(moves, list.owner);
     // Sequential, and only as long as each succeeds: the next may need the
     // address that it leaves.
-    await forEachSequential(moves, async move => {
-      const copy = left.get(move.from);
-      if (copy?.mayGo) await this.removeOne(move, copy.aside.title, profileId);
-      else await this.moveOne(move, profileId, copy?.aside);
-    });
+    const all: Promise<void> = Promise.resolve().then(() =>
+      forEachSequential(moves, async move => {
+        const copy = left.get(move.from);
+        if (copy?.mayGo) {
+          await this.removeOne(move, copy.aside.title, profileId, copy);
+          return;
+        }
+        // One that only steps aside for another goes on from there
+        const last = moves
+          .filter(({ projectId }) => projectId === move.projectId)
+          .at(-1)!;
+        await this.moveOne(
+          move,
+          profileId,
+          copy?.aside,
+          last === move ? undefined : { to: last.to, done: all }
+        );
+      })
+    );
+    await all;
   }
 
   /** What becomes of the copies whose projects aren't on the server. */
@@ -576,7 +639,8 @@ export class ProjectCopiesService {
   private async moveOne(
     move: Move,
     profileId: string,
-    aside?: SetAside
+    aside?: SetAside,
+    goal?: Omit<CopyMoving, 'from'>
   ): Promise<void> {
     const { projectId, from, to } = move;
     this.requireProfile(profileId);
@@ -585,22 +649,37 @@ export class ProjectCopiesService {
     // its new address, and the record says that the rest has to be brought
     // along.
     await this.activation.activateMoved(from, to, { projectId, aside });
-    await this.tell(move, () => this.carryOver(move, profileId));
+    await this.tell(move, () => this.carryOver(move, profileId), goal);
     this.logger.info('ProjectCopies', `Moved ${from} to ${to}`);
   }
 
   private async removeOne(
-    { from, to }: NewAddress,
+    move: Move,
     title: string,
-    profileId: string
+    profileId: string,
+    copy?: LeftCopy
   ): Promise<void> {
+    const { from, to } = move;
     this.requireProfile(profileId);
-    // Before the page that shows it leaves for the bookshelf
-    this.setRemoved([...this.removed(), title]);
-    const removal = this.remove(from);
+    // Not before the page that shows the copy has closed it. Whatever was
+    // written there since somebody looked at the copy is noted by then.
+    const removal = Promise.resolve().then(async () => {
+      if (copy && !(await this.isStillSent(from))) {
+        await this.moveOne(move, profileId, copy.aside);
+        return;
+      }
+      // Before that page leaves for the bookshelf
+      this.setRemoved([...this.removed(), title]);
+      await this.remove(from);
+      this.logger.info('ProjectCopies', `Removed ${from}, deleted elsewhere`);
+    });
     this.movesSubject.next({ from, to, done: removal });
     await removal;
-    this.logger.info('ProjectCopies', `Removed ${from}, deleted elsewhere`);
+  }
+
+  private async isStillSent(projectKey: string): Promise<boolean> {
+    const { LeftCopiesService } = await import('../sync/left-copies.service');
+    return this.injector.get(LeftCopiesService).isKnownAsSent(projectKey);
   }
 
   /** Remove everything that this device has of a copy. Never rejects. */
@@ -620,13 +699,17 @@ export class ProjectCopiesService {
 
   private async tell(
     { from, to }: NewAddress,
-    move: () => Promise<void>
+    move: () => Promise<void>,
+    goal?: Omit<CopyMoving, 'from'>
   ): Promise<void> {
     // What is open is stored at the new address from now on, before anybody
     // closes it
     this.storageContext.announceMove(addressOf(from), addressOf(to));
     const moving = move();
-    this.movesSubject.next({ from, to, done: moving.catch(() => undefined) });
+    const done = goal?.done ?? moving;
+    // Maybe nobody listens. Whoever waits for it hears of a failure anyway.
+    done.catch(() => undefined);
+    this.movesSubject.next({ from, to: goal?.to ?? to, done });
     await moving;
   }
 

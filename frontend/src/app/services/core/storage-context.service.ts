@@ -604,18 +604,25 @@ function movePublishedFiles(
   oldKey: string,
   newKey: string
 ): void {
-  const read = (projectKey: string): { id: string; projectId: string }[] => {
+  const read = (
+    projectKey: string
+  ): { id: string; projectId: string }[] | null => {
     const list = localStorage.getItem(`${prefix}${projectKey}:published-files`);
-    return list
-      ? (JSON.parse(list) as { id: string; projectId: string }[])
-      : [];
+    try {
+      return JSON.parse(list ?? '[]') as { id: string; projectId: string }[];
+    } catch {
+      return null;
+    }
   };
-  const moved = read(oldKey).map(file =>
+  const files = read(oldKey);
+  // Unparseable, now and at the next try: it stays where it is
+  if (!files) return;
+  const moved = files.map(file =>
     // In place of an id, the address says that only this device has the file
     file.projectId === oldKey ? { ...file, projectId: newKey } : file
   );
   if (moved.length > 0) {
-    const others = read(newKey).filter(
+    const others = (read(newKey) ?? []).filter(
       ({ id }) => !moved.some(file => file.id === id)
     );
     localStorage.setItem(
@@ -2122,8 +2129,10 @@ export class StorageContextService implements OnDestroy {
     }
     try {
       movePublishedFiles(prefix, oldKey, newKey);
-    } catch {
-      // Unparseable, or the storage is full: the list stays where it is
+    } catch (error) {
+      // The storage is full: the list stays where it is until the next try
+      const message = error instanceof Error ? error.message : String(error);
+      result.errors.push(`Failed to move the published files: ${message}`);
     }
 
     return result;
