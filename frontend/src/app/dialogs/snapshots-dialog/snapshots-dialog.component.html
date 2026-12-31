@@ -37,8 +37,15 @@
     </div>
   }
 
+  @if (!loading() && !error() && !isComplete()) {
+    <app-retry-notice
+      class="incomplete-notice"
+      [message]="'dialogs.snapshots.incomplete' | transloco"
+      (retry)="loadSnapshots()" />
+  }
+
   <!-- Empty State -->
-  @if (!loading() && !error() && snapshots().length === 0) {
+  @if (!loading() && !error() && isComplete() && snapshots().length === 0) {
     <div class="empty-state">
       <mat-icon>photo_library</mat-icon>
       <h3>{{ 'dialogs.snapshots.noSnapshots' | transloco }}</h3>

@@ -16,6 +16,7 @@ import {
 } from '@inkweld/index';
 import { appUrl, isHomeAssistantIngress } from '@utils/app-base';
 import { takeReturnUrl, takeReturnUrlForNewProfile } from '@utils/return-url';
+import { waitAtMost } from '@utils/wait-at-most';
 import {
   catchError,
   firstValueFrom,
@@ -68,6 +69,8 @@ const REMEMBERED_USER_WAIT_MS = 4_000;
 const UNKNOWN_USER_WAIT_MS = 15_000;
 /** A re-check without an answer gives up, so that the next one can start. */
 const RECHECK_WAIT_MS = 30_000;
+/** Signing out doesn't wait any longer for what is done before it. */
+const LOGOUT_TASKS_WAIT_MS = 3_000;
 /** How long someone found to have no picture is not asked about again */
 const MISSING_AVATAR_MS = 5 * 60_000;
 /**
@@ -90,6 +93,9 @@ export class UserService {
   private readonly authTokenService = inject(AuthTokenService);
   private readonly storageContext = inject(StorageContextService);
   private readonly destroyRef = inject(DestroyRef);
+
+  /** What is done before a sign-out, see {@link beforeLogout} */
+  private readonly logoutTasks = new Set<() => Promise<void>>();
 
   /** Avatar requests under way, and the answers for people without one */
   private readonly avatarRequests = new Map<
@@ -224,6 +230,7 @@ export class UserService {
 
   private async fetchAndRefreshUser(cachedUser?: User): Promise<void> {
     const remembered = !!cachedUser && cachedUser.username !== 'anonymous';
+    const token = this.authTokenService.getToken();
     try {
       const user = await firstValueFrom(
         this.userAPI.getCurrentUser().pipe(
@@ -252,7 +259,7 @@ export class UserService {
       );
       this.logger.debug('UserService', 'User result', user);
       if (user) {
-        await this.processUserResult(user);
+        await this.processUserResult(user, token);
       }
     } catch (refreshErr) {
       // If refresh failed but we have cache (network issue), that's OK
@@ -266,7 +273,7 @@ export class UserService {
         );
         this.startSessionRecheck();
       } else if (!canRecover) {
-        if (await this.recoverFromRejectedSession(refreshErr)) return;
+        if (await this.recoverFromRejectedSession(refreshErr, token)) return;
         throw refreshErr;
       }
     }
@@ -293,11 +300,12 @@ export class UserService {
     if (!this.isAuthenticated() || !this.authTokenService.getToken()) {
       return 'stop';
     }
+    const token = this.authTokenService.getToken();
     try {
       const user = await firstValueFrom(
         this.userAPI.getCurrentUser().pipe(timeout(RECHECK_WAIT_MS))
       );
-      await this.processUserResult(user);
+      await this.processUserResult(user, token);
       return 'connected';
     } catch (error) {
       const userError = this.formatError(error);
@@ -308,7 +316,7 @@ export class UserService {
         return 'retry';
       }
       this.error.set(userError);
-      await this.recoverFromRejectedSession(userError);
+      await this.recoverFromRejectedSession(userError, token);
       return 'stop';
     }
   }
@@ -320,17 +328,22 @@ export class UserService {
    * in: isAuthenticated() stayed true and the auth guard let the navigation
    * through. Clear token and cache so the next check sees an anonymous user.
    *
-   * Returns true when the session was replaced: behind HA ingress a rejected
+   * Returns true when the session was replaced: by one that began after the
+   * request with `token` went out, or behind HA ingress, where a rejected
    * token (expired, or another HA user's on a shared browser) is swapped for
    * the current HA user's rather than ending in a sign-out.
    */
-  private async recoverFromRejectedSession(err: unknown): Promise<boolean> {
+  private async recoverFromRejectedSession(
+    err: unknown,
+    token: string | null
+  ): Promise<boolean> {
     if (
       !(err instanceof UserServiceError) ||
       (err.code !== 'SESSION_EXPIRED' && err.code !== 'ACCESS_DENIED')
     ) {
       return false;
     }
+    if (await this.followNewSession(token)) return true;
     if (err.code === 'SESSION_EXPIRED' && isHomeAssistantIngress()) {
       // Drop only the token: the profile stays bound to its user, so the
       // sign-in below can move a different HA user to their own profile.
@@ -344,11 +357,26 @@ export class UserService {
     return false;
   }
 
-  private async processUserResult(user: User): Promise<void> {
-    if (user.username === 'anonymous' && (await this.signInThroughIngress())) {
-      return;
-    }
+  /**
+   * The answer to a request that went out with `token` (none when signed out)
+   * says nothing about somebody who has signed in since, here or in another
+   * tab. Asks the server about that session, and returns false if there is none.
+   */
+  private async followNewSession(token: string | null): Promise<boolean> {
+    const current = this.authTokenService.getToken();
+    if (!current || current === token) return false;
+    this.error.set(undefined);
+    await this.fetchAndRefreshUser();
+    return true;
+  }
+
+  private async processUserResult(
+    user: User,
+    token: string | null
+  ): Promise<void> {
     if (user.username === 'anonymous') {
+      if (await this.followNewSession(token)) return;
+      if (await this.signInThroughIngress()) return;
       this.logger.debug(
         'UserService',
         'Received anonymous user - not authenticated'
@@ -550,12 +578,34 @@ export class UserService {
     });
   }
 
+  /**
+   * Have `task` done when the person signs out, while the sign-in is still
+   * there. It must not wait for the server, which may be out of reach.
+   *
+   * @returns The function that takes the task back.
+   */
+  beforeLogout(task: () => Promise<void>): () => void {
+    this.logoutTasks.add(task);
+    return () => this.logoutTasks.delete(task);
+  }
+
+  /**
+   * Sign out on this device. The server keeps no sessions, so it is told, but
+   * not waited for: a computer that others use too must not stay signed in
+   * because the server can't be reached.
+   */
   async logout(): Promise<void> {
     this.isLoading.set(true);
     this.error.set(undefined);
 
     try {
-      await firstValueFrom(this.authenticationService.logout());
+      const tasks = [...this.logoutTasks].map(task => task());
+      await waitAtMost(Promise.allSettled(tasks), LOGOUT_TASKS_WAIT_MS);
+      // Carries the sign-in that is removed next
+      this.authenticationService.logout().subscribe({
+        error: error =>
+          this.logger.warn('UserService', 'Could not tell the server', error),
+      });
       await this.clearCurrentUser();
       if (isHomeAssistantIngress()) {
         this.setIngressSignedOut(true);

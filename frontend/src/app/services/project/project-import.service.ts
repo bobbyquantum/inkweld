@@ -215,11 +215,7 @@ export class ProjectImportService {
           55,
           'Importing worldbuilding data...'
         );
-        await this.importWorldbuilding(
-          archive.worldbuilding,
-          project.username,
-          project.slug
-        );
+        await this.importWorldbuilding(archive, project.username, project.slug);
 
         // Phase 8: Import additional project data
         this.updateProgress(
@@ -738,7 +734,7 @@ export class ProjectImportService {
    * Import worldbuilding data.
    */
   private async importWorldbuilding(
-    worldbuilding: ArchiveWorldbuildingData[],
+    { worldbuilding, schemas }: ProjectArchive,
     username: string,
     slug: string
   ): Promise<void> {
@@ -754,7 +750,12 @@ export class ProjectImportService {
         worldbuilding.length
       );
 
-      await this.documentImport.writeWorldbuildingData(wb, username, slug);
+      await this.documentImport.writeWorldbuildingData(
+        wb,
+        username,
+        slug,
+        schemas
+      );
     });
   }
 

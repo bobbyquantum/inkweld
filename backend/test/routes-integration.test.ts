@@ -4,7 +4,7 @@
  */
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'bun:test';
 import { getDatabase } from '../src/db/index';
-import { users, projects, announcements } from '../src/db/schema/index';
+import { activityEvents, users, projects, announcements } from '../src/db/schema/index';
 import { eq } from 'drizzle-orm';
 import * as bcrypt from 'bcryptjs';
 import {
@@ -616,6 +616,51 @@ describe('Snapshot Routes', () => {
     const data = await json();
     expect(data.name).toBe('Test Snapshot');
     snapshotId = data.id;
+  });
+
+  describe('one that was taken earlier', () => {
+    const send = async (createdAt: string, name = 'On the train') => {
+      const { response, json } = await client.request(
+        '/api/v1/snapshots/routeuser/snap-test-project',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ documentId: 'doc-late', name, createdAt }),
+        }
+      );
+      return { status: response.status, data: await json() };
+    };
+    const TAKEN = '2026-01-02T03:04:05.678Z';
+
+    it('should keep the time it was taken', async () => {
+      const { status, data } = await send(TAKEN);
+      expect(status).toBe(201);
+      expect(data.createdAt).toBe(TAKEN);
+    });
+
+    it('should store one that is sent again only once', async () => {
+      const countEvents = () =>
+        db.$count(activityEvents, eq(activityEvents.eventType, 'snapshot_created'));
+      const first = await send(TAKEN);
+      const events = await countEvents();
+
+      const again = await send(TAKEN);
+      expect(again.status).toBe(201);
+      expect(again.data).toEqual(first.data);
+      expect(await countEvents()).toBe(events);
+
+      const other = await send(TAKEN, 'Another name');
+      expect(other.data.id).not.toBe(first.data.id);
+    });
+
+    it('should not take a time in the future', async () => {
+      const { data } = await send('2999-01-01T00:00:00.000Z');
+      expect(Date.parse(data.createdAt)).toBeLessThanOrEqual(Date.now());
+    });
+
+    it('should refuse what is not a time', async () => {
+      expect((await send('yesterday')).status).toBe(400);
+    });
   });
 
   it('should get a single snapshot', async () => {

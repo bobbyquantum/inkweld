@@ -228,4 +228,84 @@ test.describe('Local Project Export and Import', () => {
 
     fs.unlinkSync(backup);
   });
+
+  test('a backup keeps the description of an entry beside its fields', async ({
+    localPageWithProject: page,
+  }) => {
+    const description = page.locator('#identity-panel-description-input');
+    const openEntry = async (name: string) => {
+      await page.getByTestId(`element-${name}`).click();
+      await page.getByTestId('nav-identity').click();
+      await expect(description).toBeVisible();
+    };
+    // Their templates have a group of fields and a field called "description".
+    const vales = page
+      .getByTestId('field-description.overview')
+      .locator('textarea');
+    const brassKey = page.getByTestId('field-description').locator('textarea');
+    const exportEntries = async () => {
+      const { filePath } = await exportToTempFile(page, 'entries');
+      const zip = await JSZip.loadAsync(fs.readFileSync(filePath));
+      const entries = await zip.file('worldbuilding.json')!.async('string');
+      return { filePath, entries };
+    };
+
+    await openProject(page);
+    for (const [template, name, text] of [
+      ['region-v1', 'Vales', 'Where Ada grew up'],
+      ['wb-item-v1', 'Brass key', 'Opens the lighthouse'],
+      ['character-v1', 'Ada', 'A first idea of Ada'],
+    ]) {
+      await page.getByTestId('toolbar-home-button').click();
+      await page.getByTestId('create-new-element').click();
+      await page.getByTestId(`element-type-${template}`).click();
+      await page.getByTestId('element-name-input').fill(name);
+      await page.getByTestId('create-element-button').click();
+      await expect(page.locator('mat-dialog-container')).toBeHidden();
+      await openEntry(name);
+      await description.fill(text);
+      await description.blur();
+    }
+    await openEntry('Vales');
+    await page.getByTestId('nav-description').click();
+    await vales.fill('Fertile land');
+    await openEntry('Brass key');
+    await page.getByTestId('nav-basic').click();
+    await brassKey.fill('Small, green with age');
+    await brassKey.blur();
+
+    await test.step('all of it is in the copy', async () => {
+      const { filePath } = await exportEntries();
+      await openActionsTab(page);
+      await page.getByTestId('import-project-button').click();
+      await page.getByTestId('import-file-input').setInputFiles(filePath);
+      await page.getByTestId('import-slug-input').fill('the-copy');
+      await page.getByTestId('import-start-button').click();
+      await expect(page.getByTestId('import-success')).toBeVisible();
+      fs.unlinkSync(filePath);
+      await page.goto('/testuser/the-copy');
+
+      await openEntry('Vales');
+      await expect(description).toHaveValue('Where Ada grew up');
+      await page.getByTestId('nav-description').click();
+      await expect(vales).toHaveValue('Fertile land');
+      await openEntry('Brass key');
+      await expect(description).toHaveValue('Opens the lighthouse');
+      await page.getByTestId('nav-basic').click();
+      await expect(brassKey).toHaveValue('Small, green with age');
+    });
+
+    await test.step('a backup of the copy has what was written since', async () => {
+      await openEntry('Ada');
+      await expect(description).toHaveValue('A first idea of Ada');
+      await description.fill('Ada after months of work');
+      await description.blur();
+
+      const { filePath, entries } = await exportEntries();
+
+      expect(entries).toContain('Ada after months of work');
+      expect(entries).not.toContain('A first idea of Ada');
+      fs.unlinkSync(filePath);
+    });
+  });
 });

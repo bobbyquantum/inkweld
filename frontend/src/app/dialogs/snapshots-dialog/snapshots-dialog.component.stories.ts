@@ -1,5 +1,6 @@
 import { inject } from '@angular/core';
 import { LocalSnapshotService } from '@services/local/local-snapshot.service';
+import { UnifiedSnapshotService } from '@services/project/unified-snapshot.service';
 import { type Meta, type StoryObj } from '@storybook/angular-vite';
 import { expect, screen, userEvent } from 'storybook/test';
 
@@ -94,6 +95,20 @@ export const Empty: Story = snapshotsDialog({ project: 'novel-empty' });
 
 /** The snapshots couldn't be read. */
 export const LoadFailed: Story = snapshotsDialog({});
+
+/** The list while the server doesn't say which snapshots it has. */
+export const ServerListMissing: Story = snapshotsDialog({
+  project: 'novel-demo',
+  setup: () => {
+    const service = inject(UnifiedSnapshotService);
+    const list = service.listSnapshots.bind(service);
+    service.listSnapshots = async id => ({
+      ...(await list(id)),
+      isComplete: false,
+    });
+    return addSnapshots();
+  },
+});
 
 /** The list on a phone. */
 export const Phone: Story = {

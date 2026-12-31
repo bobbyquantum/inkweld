@@ -25,6 +25,7 @@ import { DocumentSyncState } from '../../models/document-sync-state';
 import {
   type ArchiveManifest,
   type ArchiveProject,
+  type ArchiveWorldbuildingData,
   ExportPhase,
   ProjectArchiveError,
   ProjectArchiveErrorType,
@@ -220,6 +221,7 @@ describe('ProjectExportService', () => {
     syncFactory.isLocalMode.mockReturnValue(true);
     syncFactory.isCloudMode.mockReturnValue(false);
     openProject = mockDeep<IElementSyncProvider>();
+    openProject.getSchemas.mockReturnValue([]);
     openProject.getRelationships.mockReturnValue([]);
     openProject.getElementTags.mockReturnValue([]);
     openProject.getMediaTags.mockReturnValue([]);
@@ -1439,23 +1441,62 @@ describe('ProjectExportService', () => {
       expect(worldbuilding[0]).not.toHaveProperty('appearance');
     });
 
-    it('should not overwrite existing description from worldbuilding data', async () => {
-      const wbData = { name: 'Hero', description: 'Original description' };
-      worldbuildingService.getWorldbuildingData.mockResolvedValue(wbData);
-      worldbuildingService.getIdentityData.mockResolvedValue({
-        description: 'Identity description',
+    it('should keep the identity apart from a field with the same name', async () => {
+      const identity = { description: 'Identity description' };
+      worldbuildingService.getWorldbuildingData.mockResolvedValue({
+        name: 'Hero',
+        description: 'Original description',
       });
+      worldbuildingService.getIdentityData.mockResolvedValue(identity);
 
       await service.exportProject();
 
-      const worldbuilding =
-        await readJsonFromZip<
-          Array<{ elementId: string; data: Record<string, unknown> }>
-        >('worldbuilding.json');
-      expect(worldbuilding[0].data).toHaveProperty(
-        'description',
-        'Original description'
-      );
+      const [entry] =
+        await readJsonFromZip<ArchiveWorldbuildingData[]>('worldbuilding.json');
+      expect(entry.data['description']).toBe('Original description');
+      expect(entry.identity).toEqual(identity);
     });
+
+    it.each(['the project', 'its own copy'])(
+      'should replace old copies of the identity by the template of %s',
+      async where => {
+        const template: ElementTypeSchema = {
+          id: 'hero-v1',
+          name: 'Hero',
+          icon: 'person',
+          description: '',
+          version: 1,
+          tabs: [],
+        };
+        if (where === 'the project') {
+          localElements.schemas.mockReturnValue([template]);
+        } else {
+          worldbuildingService.getElementSchemaCopy.mockResolvedValue({
+            schema: template,
+            baseHash: 'hash',
+          });
+        }
+        worldbuildingService.getWorldbuildingData.mockResolvedValue({
+          schemaId: 'hero-v1',
+          description: 'From the day it was imported',
+          image: 'media://taken-off',
+        });
+        worldbuildingService.getIdentityData.mockResolvedValue({
+          description: 'Rewritten since',
+        });
+
+        await service.exportProject();
+
+        const [entry] =
+          await readJsonFromZip<ArchiveWorldbuildingData[]>(
+            'worldbuilding.json'
+          );
+        expect(entry.data).toEqual({
+          schemaId: 'hero-v1',
+          description: 'Rewritten since',
+        });
+        expect(entry.identity).toEqual({ description: 'Rewritten since' });
+      }
+    );
   });
 });

@@ -12,6 +12,7 @@ import { LocalProjectService } from '@services/local/local-project.service';
 import {
   LocalSnapshotService,
   snapshotElementId,
+  snapshotUuid,
   type StoredSnapshot,
 } from '@services/local/local-snapshot.service';
 import {
@@ -85,11 +86,6 @@ interface RemoteSnapshotJson {
   wordCount?: number;
   metadata?: Record<string, unknown>;
   createdAt: string;
-}
-
-/** Last segment of a local composite snapshot key "projectKey:documentId:snapshotId" */
-function snapshotIdOf(compositeId: string): string {
-  return compositeId.slice(compositeId.lastIndexOf(':') + 1);
 }
 
 /** Whether this device knows a file's type or name, and the media index doesn't */
@@ -842,10 +838,8 @@ export class CloudProjectMirrorService {
   private async syncSnapshots(ctx: ProjectSyncContext): Promise<void> {
     const { store, username, slug, files, summary } = ctx;
     const projectKey = projectKeyOf(username, slug);
-    const local = await this.snapshots.getSnapshotsForExport(projectKey);
-    const localBySnapshotId = new Map(
-      local.map(snap => [snapshotIdOf(snap.id), snap] as const)
-    );
+    const local = await this.snapshots.listIdsForProject(projectKey);
+    const localIds = new Map(local.map(id => [snapshotUuid(id), id] as const));
     const remotePaths = new Map(
       remoteEntriesOfKind(files, username, slug, 'snapshot').map(
         p => [p.snapshotId!, p.path] as const
@@ -854,8 +848,10 @@ export class CloudProjectMirrorService {
 
     // Sequential: remote uploads are rate limited, and pushes finish before
     // pulls start.
-    await forEachSequential(localBySnapshotId, async ([snapshotId, snap]) => {
+    await forEachSequential(localIds, async ([snapshotId, id]) => {
       if (remotePaths.has(snapshotId)) return;
+      const snap = await this.snapshots.getSnapshotById(id);
+      if (!snap) return;
       const path = snapshotPath(
         username,
         slug,
@@ -874,7 +870,7 @@ export class CloudProjectMirrorService {
     });
 
     await forEachSequential(remotePaths, async ([snapshotId, path]) => {
-      if (localBySnapshotId.has(snapshotId)) return;
+      if (localIds.has(snapshotId)) return;
       const part: SyncPart = { path, kind: 'snapshot', isDownload: true };
       await this.syncPart(ctx, part, async () => {
         const parsed = await this.readRemoteSnapshot(store, path);

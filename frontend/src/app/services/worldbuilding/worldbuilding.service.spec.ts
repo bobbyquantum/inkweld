@@ -450,6 +450,28 @@ describe('WorldbuildingService', () => {
       expect(data.appearance?.content?.dark).toContain('linear-gradient');
     });
 
+    it('shows nothing for a description that is not text', async () => {
+      // An older import put a group of fields with that name there.
+      const doc = await service.openElementDocument('region', username, slug);
+      const seen: WorldbuildingIdentity[] = [];
+      await service.observeIdentityChanges(
+        'region',
+        identity => seen.push(identity),
+        username,
+        slug
+      );
+      const identityMap = doc!.ydoc.getMap<unknown>('identity');
+
+      identityMap.set('description', { overview: 'Fertile land' });
+
+      const identity = await service.getIdentityData('region', username, slug);
+      expect(identity.description).toBeUndefined();
+      expect(seen.map(({ description }) => description)).toEqual([undefined]);
+
+      identityMap.set('description', 'Where Ada grew up');
+      expect(seen.at(-1)?.description).toBe('Where Ada grew up');
+    });
+
     it('should not overwrite sibling regions when saving one region', async () => {
       const elementId = 'test-element-appearance-merge';
 

@@ -46,6 +46,7 @@ import {
   EMPTY,
   firstValueFrom,
   type Observable,
+  pairwise,
   type Subscription,
   switchMap,
 } from 'rxjs';
@@ -914,6 +915,17 @@ export class ProjectStateService implements OnDestroy {
           this.closeTabsForTrashed();
         });
       }),
+      // Templates: one that was deleted, here or by a collaborator, loses its
+      // editor, whose next save would bring it back
+      this.syncProvider.schemas$
+        .pipe(pairwise())
+        .subscribe(([before, schemas]) => {
+          // The provider empties its lists when it disconnects
+          if (!schemas.length && !this.syncProvider?.isConnected()) return;
+          const ids = new Set(schemas.map(({ id }) => id));
+          const deleted = before.filter(({ id }) => !ids.has(id));
+          this.ngZone.run(() => this.closeSchemaEditors(deleted));
+        }),
       // Publish plans changes
       this.syncProvider.publishPlans$.subscribe(plans => {
         this.ngZone.run(() => {
@@ -1917,9 +1929,9 @@ export class ProjectStateService implements OnDestroy {
     return { index: result.index, wasCreated: result.wasCreated };
   }
 
-  /** Keep an open schema editor tab's title in step with its template. */
-  renameSchemaEditorTab(schemaId: string, name: string): void {
-    if (this.tabManager.renameSchemaEditorTab(schemaId, name)) {
+  /** Keep an open schema editor tab in step with its saved template. */
+  updateSchemaEditorTab(schema: ElementTypeSchema): void {
+    if (this.tabManager.updateSchemaEditorTab(schema)) {
       void this.saveOpenedDocumentsToCache();
     }
   }
@@ -1943,15 +1955,11 @@ export class ProjectStateService implements OnDestroy {
     }
   }
 
-  /**
-   * Close the schema-editor tab for a template, if one is open. Called when a
-   * template is deleted so the editor tab doesn't resurrect it via autosave.
-   */
-  closeSchemaEditor(schemaId: string): void {
-    const closed = this.tabManager.closeTabById(`schema-${schemaId}`);
-    if (closed) {
-      void this.saveOpenedDocumentsToCache();
-    }
+  private closeSchemaEditors(schemas: ElementTypeSchema[]): void {
+    const closed = schemas.filter(({ id }) =>
+      this.tabManager.closeTabById(`schema-${id}`)
+    );
+    if (closed.length > 0) void this.saveOpenedDocumentsToCache();
   }
 
   closeDocument(index: number): void {

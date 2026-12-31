@@ -849,6 +849,21 @@ describe('WorldbuildingEditorComponent', () => {
     });
   });
 
+  it('should offer snapshots only with write access', async () => {
+    const button = () =>
+      (fixture.nativeElement as HTMLElement).querySelector(
+        '[data-testid="toolbar-snapshots"]'
+      );
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(button()).toBeTruthy();
+    });
+
+    mockProjectState.canWrite.set(false);
+    fixture.detectChanges();
+    expect(button()).toBeNull();
+  });
+
   describe('list fields', () => {
     it('cannot be changed without write access', () => {
       component.patchValue({ aliases: ['Strider'] });

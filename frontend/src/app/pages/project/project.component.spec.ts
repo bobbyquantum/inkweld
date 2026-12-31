@@ -4,9 +4,12 @@ import {
   ChangeDetectionStrategy,
   Component,
   EventEmitter,
+  type IdleService,
+  Injectable,
   Input,
   NO_ERRORS_SCHEMA,
   Output,
+  provideIdleServiceWith,
   provideZonelessChangeDetection,
   signal,
   type WritableSignal,
@@ -52,6 +55,18 @@ import { DialogGatewayService } from '../../services/core/dialog-gateway.service
 import { PopoutService } from '../../services/core/popout.service';
 import { ProjectComponent } from './project.component';
 import { TabInterfaceComponent } from './tabs/tab-interface.component';
+
+/** One that has to draw a moving background on a slow computer, for example. */
+@Injectable({ providedIn: 'root' })
+class NeverIdleBrowser implements IdleService {
+  requestOnIdle(run: () => void, options?: IdleRequestOptions): number {
+    return options?.timeout ? window.setTimeout(run) : 0;
+  }
+
+  cancelOnIdle(id: number): void {
+    clearTimeout(id);
+  }
+}
 
 // Mock child components to avoid their dependencies
 @Component({
@@ -312,6 +327,7 @@ describe('ProjectComponent', () => {
     await TestBed.configureTestingModule({
       imports: [translocoTestProvider(), ProjectComponent],
       providers: [
+        provideIdleServiceWith(NeverIdleBrowser),
         {
           provide: CloudSyncEngineService,
           useValue: {
@@ -419,6 +435,40 @@ describe('ProjectComponent', () => {
       component.ngOnDestroy();
       expect(registry.isInContext(PROJECT_COMMAND_CONTEXT)).toBe(false);
       expect(registry.get('project.toggleZenMode')).toBeUndefined();
+    });
+  });
+
+  describe('in a browser that is never idle', () => {
+    const isShown = async (selector: string) => {
+      fixture.detectChanges();
+      await vi.waitFor(() => {
+        const page = fixture.nativeElement as HTMLElement;
+        expect(page.querySelector(selector)).not.toBeNull();
+      });
+    };
+
+    it.each([
+      ['on a computer', false, '.desktop-sidebar'],
+      ['on a phone', true, '.mobile-sidenav'],
+    ])('shows the project tree %s', async (_device, isPhone, sidebar) => {
+      component.isMobile.set(isPhone);
+
+      await isShown(`${sidebar} app-project-tree`);
+      await isShown(`${sidebar} app-connection-status`);
+    });
+
+    it('shows the state of the connection beside a collapsed tree', async () => {
+      component.sidebarCollapsed.set(true);
+
+      await isShown('.collapsed-sidebar-bottom app-connection-status');
+    });
+
+    it('shows the editor in zen mode', async () => {
+      vi.spyOn(component, 'canEnableZenMode').mockReturnValue(true);
+      vi.spyOn(component, 'getCurrentDocumentId').mockReturnValue('doc-1');
+      component.isZenMode.set(true);
+
+      await isShown('.zen-mode-overlay app-document-element-editor');
     });
   });
 

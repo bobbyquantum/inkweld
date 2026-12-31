@@ -1,6 +1,12 @@
 <h2 mat-dialog-title>{{ 'dialogs.templateSnapshots.title' | transloco }}</h2>
 
 <mat-dialog-content class="snapshots-content">
+  @if (!loading() && !error() && !isComplete()) {
+    <app-retry-notice
+      class="incomplete-notice"
+      [message]="'dialogs.snapshots.incomplete' | transloco"
+      (retry)="loadSnapshots()" />
+  }
   @if (loading()) {
     <div class="loading-state">
       <mat-progress-spinner
@@ -10,10 +16,12 @@
   } @else if (error(); as error) {
     <div class="error-state">{{ error }}</div>
   } @else if (snapshots().length === 0) {
-    <div class="empty-state">
-      <mat-icon>photo_library</mat-icon>
-      <p>{{ 'dialogs.snapshots.noSnapshots' | transloco }}</p>
-    </div>
+    @if (isComplete()) {
+      <div class="empty-state">
+        <mat-icon>photo_library</mat-icon>
+        <p>{{ 'dialogs.snapshots.noSnapshots' | transloco }}</p>
+      </div>
+    }
   } @else {
     <div class="snapshot-list">
       @for (snapshot of snapshots(); track snapshot.id) {

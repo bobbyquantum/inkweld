@@ -135,7 +135,7 @@ describe('PublishedFilesService', () => {
 
       expect(files).toHaveLength(1);
       expect(files[0].id).toBe('file-1');
-      expect(service.loading()).toBe(false);
+      expect(service.listState()).toBe('complete');
     });
 
     it('should return empty array when no files stored', async () => {
@@ -270,6 +270,29 @@ describe('PublishedFilesService', () => {
       // Should still work with empty result
       const files = await service.loadFiles(mockProjectKey);
       expect(files).toHaveLength(0);
+      expect(service.listState()).toBe('incomplete');
+    });
+
+    it('should call the list complete only when the server has answered', async () => {
+      setupService.getMode.mockReturnValue('server');
+      let answer!: (response: unknown) => void;
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(() => new Promise(resolve => (answer = resolve)))
+      );
+
+      const slow = service.loadFiles('testuser/slow');
+      const answerSlow = answer;
+      const files = service.loadFiles(mockProjectKey);
+      expect(service.listState()).toBe('loading');
+      // About a project that isn't open any more
+      answerSlow({ ok: false, status: 500 });
+      await slow;
+      expect(service.listState()).toBe('loading');
+
+      answer({ ok: true, json: () => Promise.resolve([]) });
+      await files;
+      expect(service.listState()).toBe('complete');
     });
 
     it('returns a book that was finished while the server did not answer', async () => {
@@ -1301,7 +1324,7 @@ describe('PublishedFilesService', () => {
       vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false }));
 
       expect(await service.loadFiles(mockProjectKey)).toEqual([]);
-      expect(service.error()).toBe('Failed to load published files');
+      expect(service.listState()).toBe('incomplete');
     });
 
     it('downloads a file from the server, never the local copy', async () => {

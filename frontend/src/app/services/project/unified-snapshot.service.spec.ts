@@ -9,7 +9,7 @@ import {
 } from '@inkweld/index';
 import { readProseTabs, writeProseTabs } from '@utils/prose-tabs';
 import { xmlFragmentToXmlString } from '@utils/yjs-xml-serializer';
-import { of, throwError } from 'rxjs';
+import { of, Subject, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   prosemirrorToYXmlFragment,
@@ -19,7 +19,9 @@ import * as Y from 'yjs';
 
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
 import { extendedSchema } from '../../components/element-ref/extended-schema';
+import { REQUEST_AUTH_TOKEN } from '../../interceptors/auth.interceptor';
 import { type ProjectElement } from '../../models/project-element';
+import { AuthTokenService } from '../auth/auth-token.service';
 import { LoggerService } from '../core/logger.service';
 import {
   LocalSnapshotService,
@@ -46,17 +48,17 @@ describe('UnifiedSnapshotService', () => {
   let projectState: {
     project: ReturnType<typeof signal<Project | undefined>>;
     elements: ReturnType<typeof signal<ProjectElement[]>>;
+    canWrite: ReturnType<typeof signal<boolean>>;
+    isOwner: ReturnType<typeof signal<boolean>>;
   };
   let documentService: { getYDoc: ReturnType<typeof vi.fn> };
   let localSnapshots: {
     createSnapshot: ReturnType<typeof vi.fn>;
     listSnapshotsForDocument: ReturnType<typeof vi.fn>;
-    listSnapshotsForProject: ReturnType<typeof vi.fn>;
     getSnapshotById: ReturnType<typeof vi.fn>;
     deleteSnapshotById: ReturnType<typeof vi.fn>;
     getUnsyncedSnapshots: ReturnType<typeof vi.fn>;
     getSnapshotsForExport: ReturnType<typeof vi.fn>;
-    importSnapshot: ReturnType<typeof vi.fn>;
     markSynced: ReturnType<typeof vi.fn>;
   };
   let syncFactory: { isLocalMode: ReturnType<typeof vi.fn> };
@@ -137,6 +139,8 @@ describe('UnifiedSnapshotService', () => {
     projectState = {
       project: projectSignal,
       elements: elementsSignal,
+      canWrite: signal(true),
+      isOwner: signal(true),
     };
 
     documentService = {
@@ -146,13 +150,11 @@ describe('UnifiedSnapshotService', () => {
     localSnapshots = {
       createSnapshot: vi.fn().mockResolvedValue(mockStoredSnapshot),
       listSnapshotsForDocument: vi.fn().mockResolvedValue([mockSnapshotInfo]),
-      listSnapshotsForProject: vi.fn().mockResolvedValue([mockSnapshotInfo]),
       getSnapshotById: vi.fn().mockResolvedValue(mockStoredSnapshot),
       deleteSnapshotById: vi.fn().mockResolvedValue(undefined),
       getUnsyncedSnapshots: vi.fn().mockResolvedValue([]),
       getSnapshotsForExport: vi.fn().mockResolvedValue([mockStoredSnapshot]),
-      importSnapshot: vi.fn().mockResolvedValue(mockStoredSnapshot),
-      markSynced: vi.fn().mockResolvedValue(undefined),
+      markSynced: vi.fn().mockResolvedValue(true),
     };
 
     syncFactory = {
@@ -204,10 +206,6 @@ describe('UnifiedSnapshotService', () => {
   describe('initial state', () => {
     it('should be created', () => {
       expect(service).toBeTruthy();
-    });
-
-    it('should initialize isSyncing as false', () => {
-      expect(service.isSyncing()).toBe(false);
     });
   });
 
@@ -276,19 +274,43 @@ describe('UnifiedSnapshotService', () => {
       expect(snapshotsApi.createProjectSnapshot).toHaveBeenCalledTimes(1);
     });
 
+    it('should send with the sign-in of the moment it was made', async () => {
+      const tokens = TestBed.inject(AuthTokenService);
+      vi.spyOn(tokens, 'getToken').mockReturnValueOnce('session');
+      documentService.getYDoc.mockResolvedValue(new Y.Doc());
+      localSnapshots.createSnapshot.mockResolvedValue(mockStoredSnapshot);
+      localSnapshots.getUnsyncedSnapshots.mockResolvedValue([
+        mockStoredSnapshot,
+      ]);
+
+      // Signed out before its turn comes
+      await service.createSnapshot('doc-123', 'Test Snapshot');
+      await vi.waitFor(() =>
+        expect(snapshotsApi.createProjectSnapshot).toHaveBeenCalled()
+      );
+
+      const [, , , , , options] = snapshotsApi.createProjectSnapshot.mock
+        .calls[0] as Parameters<SnapshotsService['createProjectSnapshot']>;
+      expect(options?.context?.get(REQUEST_AUTH_TOKEN)).toBe('session');
+    });
+
     it('should not send what a running pass has sent already', async () => {
       documentService.getYDoc.mockResolvedValue(new Y.Doc());
       localSnapshots.createSnapshot.mockResolvedValue(mockStoredSnapshot);
-      localSnapshots.getUnsyncedSnapshots
-        .mockResolvedValueOnce([mockStoredSnapshot])
-        .mockResolvedValue([]);
+      localSnapshots.getUnsyncedSnapshots.mockResolvedValue([
+        mockStoredSnapshot,
+      ]);
+      localSnapshots.getSnapshotById.mockResolvedValue({
+        ...mockStoredSnapshot,
+        synced: true,
+      });
 
       await Promise.all([
         service.sendPendingSnapshots('testuser/test-project'),
         service.createSnapshot('doc-123', 'Test Snapshot'),
       ]);
       await vi.waitFor(() =>
-        expect(localSnapshots.getUnsyncedSnapshots).toHaveBeenCalledTimes(2)
+        expect(localSnapshots.getSnapshotById).toHaveBeenCalledOnce()
       );
 
       expect(snapshotsApi.createProjectSnapshot).toHaveBeenCalledTimes(1);
@@ -444,11 +466,12 @@ describe('UnifiedSnapshotService', () => {
         of([mockServerSnapshot])
       );
 
-      const result = await service.listSnapshots('doc-123');
+      const { snapshots, isComplete } = await service.listSnapshots('doc-123');
 
-      expect(result).toHaveLength(2);
-      expect(result[0].isLocal).toBe(false); // Server is newer
-      expect(result[1].isLocal).toBe(true);
+      expect(snapshots).toHaveLength(2);
+      expect(snapshots[0].isLocal).toBe(false); // Server is newer
+      expect(snapshots[1].isLocal).toBe(true);
+      expect(isComplete).toBe(true);
     });
 
     it('should return only local snapshots when offline', async () => {
@@ -457,25 +480,34 @@ describe('UnifiedSnapshotService', () => {
         mockSnapshotInfo,
       ]);
 
-      const result = await service.listSnapshots('doc-123');
+      const { snapshots, isComplete } = await service.listSnapshots('doc-123');
 
-      expect(result).toHaveLength(1);
-      expect(result[0].isLocal).toBe(true);
+      expect(snapshots).toHaveLength(1);
+      expect(snapshots[0].isLocal).toBe(true);
+      expect(isComplete).toBe(true);
       expect(snapshotsApi.listProjectSnapshots).not.toHaveBeenCalled();
     });
 
-    it('should handle server fetch failure gracefully', async () => {
-      localSnapshots.listSnapshotsForDocument.mockResolvedValue([
-        mockSnapshotInfo,
-      ]);
+    it("should say that the server's may be missing when it does not answer", async () => {
       snapshotsApi.listProjectSnapshots.mockReturnValue(
         throwError(() => new Error('Network error'))
       );
 
-      const result = await service.listSnapshots('doc-123');
+      const { snapshots, isComplete } = await service.listSnapshots('doc-123');
 
-      expect(result).toHaveLength(1);
+      expect(snapshots).toHaveLength(1);
+      expect(isComplete).toBe(false);
       expect(logger.warn).toHaveBeenCalled();
+    });
+
+    it('should ask the server only for the owner, who alone has snapshots there', async () => {
+      projectState.isOwner.set(false);
+
+      const { snapshots, isComplete } = await service.listSnapshots('doc-123');
+
+      expect(snapshots.map(s => s.isLocal)).toEqual([true]);
+      expect(isComplete).toBe(true);
+      expect(snapshotsApi.listProjectSnapshots).not.toHaveBeenCalled();
     });
 
     it('should filter server snapshots to requested document', async () => {
@@ -488,10 +520,9 @@ describe('UnifiedSnapshotService', () => {
         of([mockServerSnapshot, otherDocSnapshot])
       );
 
-      const result = await service.listSnapshots('doc-123');
+      const { snapshots } = await service.listSnapshots('doc-123');
 
-      expect(result).toHaveLength(1);
-      expect(result[0].documentId).toBe('doc-123');
+      expect(snapshots.map(s => s.documentId)).toEqual(['doc-123']);
     });
 
     it("finds the server's snapshots under any id of the element", async () => {
@@ -508,62 +539,9 @@ describe('UnifiedSnapshotService', () => {
       );
 
       for (const documentId of ['doc-123', 'ann:tides:doc-123']) {
-        const result = await service.listSnapshots(documentId);
-        expect(result.map(s => s.documentId)).toEqual(ids);
+        const { snapshots } = await service.listSnapshots(documentId);
+        expect(snapshots.map(s => s.documentId)).toEqual(ids);
       }
-    });
-  });
-
-  describe('listProjectSnapshots', () => {
-    it('should list all snapshots for project', async () => {
-      localSnapshots.listSnapshotsForProject.mockResolvedValue([
-        mockSnapshotInfo,
-      ]);
-      snapshotsApi.listProjectSnapshots.mockReturnValue(
-        of([mockServerSnapshot])
-      );
-
-      const result = await service.listProjectSnapshots();
-
-      expect(result).toHaveLength(2);
-      expect(localSnapshots.listSnapshotsForProject).toHaveBeenCalledWith(
-        'testuser/test-project'
-      );
-    });
-
-    it('should return only local snapshots when offline', async () => {
-      syncFactory.isLocalMode.mockReturnValue(true);
-      localSnapshots.listSnapshotsForProject.mockResolvedValue([
-        mockSnapshotInfo,
-      ]);
-
-      const result = await service.listProjectSnapshots();
-
-      expect(result).toHaveLength(1);
-      expect(result[0].isLocal).toBe(true);
-      expect(snapshotsApi.listProjectSnapshots).not.toHaveBeenCalled();
-    });
-
-    it('should throw when no active project', async () => {
-      projectSignal.set(undefined);
-
-      await expect(service.listProjectSnapshots()).rejects.toThrow(
-        'No active project'
-      );
-    });
-
-    it('should handle server fetch failure gracefully', async () => {
-      localSnapshots.listSnapshotsForProject.mockResolvedValue([
-        mockSnapshotInfo,
-      ]);
-      snapshotsApi.listProjectSnapshots.mockReturnValue(
-        throwError(() => new Error('Network error'))
-      );
-
-      const result = await service.listProjectSnapshots();
-
-      expect(result).toHaveLength(1);
-      expect(logger.warn).toHaveBeenCalled();
     });
   });
 
@@ -632,6 +610,18 @@ describe('UnifiedSnapshotService', () => {
   });
 
   describe('restoreFromSnapshot', () => {
+    it('should leave the copy of somebody who can only read alone', async () => {
+      const ydoc = new Y.Doc();
+      documentService.getYDoc.mockResolvedValue(ydoc);
+      projectState.canWrite.set(false);
+
+      await expect(
+        service.restoreFromSnapshot('doc-123', mockStoredSnapshot.id)
+      ).rejects.toThrow('write access');
+
+      expect(ydoc.getXmlFragment('prosemirror')).toHaveLength(0);
+    });
+
     it('should throw if snapshot not found', async () => {
       localSnapshots.getSnapshotById.mockResolvedValue(undefined);
       syncFactory.isLocalMode.mockReturnValue(true);
@@ -1158,55 +1148,16 @@ describe('UnifiedSnapshotService', () => {
       );
     });
 
-    it("deletes a named project's snapshot after the user left it", async () => {
-      projectSignal.set(undefined);
-      localSnapshots.getSnapshotById.mockResolvedValue({
-        ...mockStoredSnapshot,
-        synced: true,
-        serverId: 'server-123',
-      });
-
-      await service.deleteSnapshot(mockStoredSnapshot.id, {
-        username: 'testuser',
-        slug: 'left-project',
-      });
-
-      expect(snapshotsApi.deleteProjectSnapshot).toHaveBeenCalledWith(
-        'testuser',
-        'left-project',
-        'server-123'
-      );
-    });
-
-    it('should delete from local storage', async () => {
-      localSnapshots.getSnapshotById.mockResolvedValue(mockStoredSnapshot);
-
+    it('should delete one that only this device has without the server', async () => {
       await service.deleteSnapshot(mockStoredSnapshot.id);
 
       expect(localSnapshots.deleteSnapshotById).toHaveBeenCalledWith(
         mockStoredSnapshot.id
       );
+      expect(snapshotsApi.deleteProjectSnapshot).not.toHaveBeenCalled();
     });
 
-    it('should delete from server if synced and online', async () => {
-      const syncedSnapshot: StoredSnapshot = {
-        ...mockStoredSnapshot,
-        synced: true,
-        serverId: 'server-123',
-      };
-      localSnapshots.getSnapshotById.mockResolvedValue(syncedSnapshot);
-
-      await service.deleteSnapshot(syncedSnapshot.id);
-
-      expect(snapshotsApi.deleteProjectSnapshot).toHaveBeenCalledWith(
-        'testuser',
-        'test-project',
-        'server-123'
-      );
-    });
-
-    describe('when the server copy has to go too', () => {
-      const project = { username: 'testuser', slug: 'test-project' };
+    describe('when the server has it too', () => {
       beforeEach(() => {
         localSnapshots.getSnapshotById.mockResolvedValue({
           ...mockStoredSnapshot,
@@ -1215,115 +1166,139 @@ describe('UnifiedSnapshotService', () => {
         });
       });
 
-      it('keeps the local record when the server refuses', async () => {
-        snapshotsApi.deleteProjectSnapshot.mockReturnValue(
-          throwError(() => new Error('unreachable'))
-        );
-        await expect(
-          service.deleteSnapshot(mockStoredSnapshot.id, project, true)
-        ).rejects.toThrow('unreachable');
-        expect(localSnapshots.deleteSnapshotById).not.toHaveBeenCalled();
-      });
+      it('should delete it in both places', async () => {
+        await service.deleteSnapshot(mockStoredSnapshot.id);
 
-      it('drops it when the server has none any more', async () => {
-        snapshotsApi.deleteProjectSnapshot.mockReturnValue(
-          throwError(() => new HttpErrorResponse({ status: 404 }))
-        );
-        await service.deleteSnapshot(mockStoredSnapshot.id, project, true);
+        const [username, slug, id] =
+          snapshotsApi.deleteProjectSnapshot.mock.calls[0];
+        expect([username, slug, id]).toEqual([
+          'testuser',
+          'test-project',
+          'server-123',
+        ]);
         expect(localSnapshots.deleteSnapshotById).toHaveBeenCalledWith(
           mockStoredSnapshot.id
         );
       });
+
+      it('should keep it when the server does not delete it', async () => {
+        snapshotsApi.deleteProjectSnapshot.mockReturnValue(
+          throwError(() => new Error('unreachable'))
+        );
+
+        await expect(
+          service.deleteSnapshot(mockStoredSnapshot.id)
+        ).rejects.toThrow('unreachable');
+
+        expect(localSnapshots.deleteSnapshotById).not.toHaveBeenCalled();
+      });
+
+      it('should delete it when the server has none any more', async () => {
+        snapshotsApi.deleteProjectSnapshot.mockReturnValue(
+          throwError(() => new HttpErrorResponse({ status: 404 }))
+        );
+
+        await service.deleteSnapshot(mockStoredSnapshot.id);
+
+        expect(localSnapshots.deleteSnapshotById).toHaveBeenCalledWith(
+          mockStoredSnapshot.id
+        );
+      });
+
+      it('should not ask the server without one', async () => {
+        syncFactory.isLocalMode.mockReturnValue(true);
+
+        await service.deleteSnapshot(mockStoredSnapshot.id);
+
+        expect(snapshotsApi.deleteProjectSnapshot).not.toHaveBeenCalled();
+        expect(localSnapshots.deleteSnapshotById).toHaveBeenCalled();
+      });
+
+      it('should find it when the user has left the project', async () => {
+        projectSignal.set(undefined);
+
+        await service.deleteSnapshot(mockStoredSnapshot.id, {
+          username: 'testuser',
+          slug: 'left-project',
+        });
+
+        expect(snapshotsApi.deleteProjectSnapshot.mock.calls[0]).toEqual(
+          expect.arrayContaining(['left-project', 'server-123'])
+        );
+      });
     });
 
-    it('should not delete from server if offline', async () => {
-      syncFactory.isLocalMode.mockReturnValue(true);
-      const syncedSnapshot: StoredSnapshot = {
-        ...mockStoredSnapshot,
-        synced: true,
-        serverId: 'server-123',
-      };
-      localSnapshots.getSnapshotById.mockResolvedValue(syncedSnapshot);
-
-      await service.deleteSnapshot(syncedSnapshot.id);
-
-      expect(snapshotsApi.deleteProjectSnapshot).not.toHaveBeenCalled();
-    });
-
-    it('should try to delete server-only snapshot', async () => {
+    it('should delete one that only the server has', async () => {
       localSnapshots.getSnapshotById.mockResolvedValue(undefined);
 
       await service.deleteSnapshot('server-only-id');
 
-      expect(snapshotsApi.deleteProjectSnapshot).toHaveBeenCalledWith(
-        'testuser',
-        'test-project',
+      expect(snapshotsApi.deleteProjectSnapshot.mock.calls[0]).toContain(
         'server-only-id'
       );
     });
 
-    it('should handle server delete failure gracefully', async () => {
-      const syncedSnapshot: StoredSnapshot = {
+    describe('while snapshots are being sent', () => {
+      let answer: Subject<DocumentSnapshot>;
+      const next = {
         ...mockStoredSnapshot,
-        synced: true,
-        serverId: 'server-123',
+        id: 'testuser/test-project:doc-123:snap-2',
+        createdAt: '2025-01-02T00:00:00.000Z',
       };
-      localSnapshots.getSnapshotById.mockResolvedValue(syncedSnapshot);
-      snapshotsApi.deleteProjectSnapshot.mockReturnValue(
-        throwError(() => new Error('Server error'))
-      );
 
-      await service.deleteSnapshot(syncedSnapshot.id);
+      beforeEach(async () => {
+        answer = new Subject();
+        snapshotsApi.createProjectSnapshot.mockReturnValue(answer);
+        localSnapshots.getUnsyncedSnapshots.mockResolvedValue([
+          mockStoredSnapshot,
+          next,
+        ]);
+        void service.sendPendingSnapshots('testuser/test-project');
+        await vi.waitFor(() =>
+          expect(snapshotsApi.createProjectSnapshot).toHaveBeenCalled()
+        );
+      });
 
-      expect(logger.warn).toHaveBeenCalled();
-    });
-  });
+      it('should delete the one that is on its way once it has arrived', async () => {
+        await service.deleteSnapshot(mockStoredSnapshot.id);
+        expect(snapshotsApi.deleteProjectSnapshot).not.toHaveBeenCalled();
 
-  describe('syncPendingSnapshots', () => {
-    it('should do nothing in offline mode', async () => {
-      syncFactory.isLocalMode.mockReturnValue(true);
+        answer.next(mockServerSnapshot);
+        answer.complete();
 
-      await service.syncPendingSnapshots();
+        await vi.waitFor(() =>
+          expect(snapshotsApi.deleteProjectSnapshot).toHaveBeenCalledOnce()
+        );
+        expect(snapshotsApi.deleteProjectSnapshot.mock.calls[0]).toContain(
+          mockServerSnapshot.id
+        );
+      });
 
-      expect(localSnapshots.getUnsyncedSnapshots).not.toHaveBeenCalled();
-    });
+      it('should delete one that was deleted in another window meanwhile', async () => {
+        localSnapshots.markSynced.mockResolvedValueOnce(false);
 
-    it('should do nothing without active project', async () => {
-      projectSignal.set(undefined);
+        answer.next(mockServerSnapshot);
+        answer.complete();
 
-      await service.syncPendingSnapshots();
+        await vi.waitFor(() =>
+          expect(snapshotsApi.deleteProjectSnapshot).toHaveBeenCalledOnce()
+        );
+        expect(snapshotsApi.deleteProjectSnapshot.mock.calls[0]).toContain(
+          mockServerSnapshot.id
+        );
+      });
 
-      expect(localSnapshots.getUnsyncedSnapshots).not.toHaveBeenCalled();
-    });
+      it('should not send one that was deleted before its turn', async () => {
+        await service.deleteSnapshot(next.id);
 
-    it('should sync unsynced snapshots for current project', async () => {
-      const unsynced: StoredSnapshot[] = [
-        {
-          ...mockStoredSnapshot,
-          id: 'testuser/test-project:doc-123:snap-1',
-        },
-        {
-          ...mockStoredSnapshot,
-          id: 'other/project:doc-456:snap-2',
-        },
-      ];
-      localSnapshots.getUnsyncedSnapshots.mockResolvedValue(unsynced);
+        answer.next(mockServerSnapshot);
+        answer.complete();
+        localSnapshots.getUnsyncedSnapshots.mockResolvedValue([]);
+        await service.sendPendingSnapshots('testuser/test-project');
 
-      await service.syncPendingSnapshots();
-
-      expect(snapshotsApi.createProjectSnapshot).toHaveBeenCalledTimes(1);
-    });
-
-    it('should set isSyncing during sync', async () => {
-      localSnapshots.getUnsyncedSnapshots.mockResolvedValue([]);
-
-      expect(service.isSyncing()).toBe(false);
-
-      const promise = service.syncPendingSnapshots();
-
-      await promise;
-
-      expect(service.isSyncing()).toBe(false);
+        expect(snapshotsApi.createProjectSnapshot).toHaveBeenCalledOnce();
+        expect(snapshotsApi.deleteProjectSnapshot).not.toHaveBeenCalled();
+      });
     });
   });
 
@@ -1340,13 +1315,15 @@ describe('UnifiedSnapshotService', () => {
       localSnapshots.getUnsyncedSnapshots.mockResolvedValue([
         closedBook('second', '2024-02-02T00:00:00.000Z'),
         closedBook('first', '2024-02-01T00:00:00.000Z'),
-        { ...mockStoredSnapshot, id: 'testuser/test-project:doc-123:open' },
       ]);
 
       await expect(
         service.sendPendingSnapshots('testuser/closed-book')
       ).resolves.toEqual([]);
 
+      expect(localSnapshots.getUnsyncedSnapshots).toHaveBeenCalledWith(
+        'testuser/closed-book'
+      );
       expect(
         snapshotsApi.createProjectSnapshot.mock.calls.map(
           ([username, slug, body]) => [
@@ -1360,6 +1337,24 @@ describe('UnifiedSnapshotService', () => {
         ['testuser', 'closed-book', 'second'],
       ]);
     });
+
+    it.each([
+      ['2024-02-01T00:00:00.000Z', '2024-02-01T00:00:00.000Z'],
+      ['2024-02-01T01:00:00+01:00', '2024-02-01T00:00:00.000Z'],
+      ['last Tuesday', undefined],
+    ])(
+      'should say when a snapshot was taken, if that can be read: %s',
+      async (createdAt, expected) => {
+        localSnapshots.getUnsyncedSnapshots.mockResolvedValue([
+          closedBook('first', createdAt),
+        ]);
+
+        await service.sendPendingSnapshots('testuser/closed-book');
+
+        const [, , body] = snapshotsApi.createProjectSnapshot.mock.calls[0];
+        expect((body as { createdAt?: string }).createdAt).toBe(expected);
+      }
+    );
 
     it('should leave out what an archive says is not there, as the server refuses null', async () => {
       const fromArchive = {
@@ -1449,24 +1444,21 @@ describe('UnifiedSnapshotService', () => {
         isSent = true;
         return of([mockServerSnapshot]);
       });
-      const local = (): unknown =>
+      localSnapshots.listSnapshotsForDocument.mockImplementation((): unknown =>
         Promise.resolve([
           isSent
             ? { ...mockSnapshotInfo, synced: true, serverId: 'server-snap-1' }
             : mockSnapshotInfo,
-        ]);
-      localSnapshots.listSnapshotsForDocument.mockImplementation(local);
-      localSnapshots.listSnapshotsForProject.mockImplementation(local);
+        ])
+      );
 
-      await expect(service.listSnapshots('doc-123')).resolves.toHaveLength(1);
-      isSent = false;
-      await expect(service.listProjectSnapshots()).resolves.toHaveLength(1);
+      const { snapshots } = await service.listSnapshots('doc-123');
+
+      expect(snapshots).toHaveLength(1);
     });
 
     it('should only log that it could not be sent', async () => {
-      localSnapshots.getUnsyncedSnapshots.mockRejectedValue(
-        new Error('closed')
-      );
+      localSnapshots.getSnapshotById.mockRejectedValue(new Error('closed'));
 
       await service.createSnapshot('doc-123', 'New');
 
@@ -1476,24 +1468,6 @@ describe('UnifiedSnapshotService', () => {
           'Could not send snapshot',
           expect.any(Error)
         )
-      );
-    });
-
-    it('should be deleted on the server too when it was on its way there', async () => {
-      localSnapshots.getSnapshotById
-        .mockResolvedValueOnce(mockStoredSnapshot)
-        .mockResolvedValue({
-          ...mockStoredSnapshot,
-          synced: true,
-          serverId: 'server-snap-1',
-        });
-
-      await service.deleteSnapshot(mockStoredSnapshot.id);
-
-      expect(snapshotsApi.deleteProjectSnapshot).toHaveBeenCalledWith(
-        'testuser',
-        'test-project',
-        'server-snap-1'
       );
     });
   });
@@ -1521,54 +1495,6 @@ describe('UnifiedSnapshotService', () => {
     });
   });
 
-  describe('importSnapshots', () => {
-    it('should throw if no active project', async () => {
-      projectSignal.set(undefined);
-
-      await expect(service.importSnapshots([])).rejects.toThrow(
-        'No active project'
-      );
-    });
-
-    it('should import snapshots through offline service', async () => {
-      const importData = [
-        {
-          documentId: 'doc-123',
-          name: 'Imported',
-          yDocState: new Uint8Array([1, 2, 3]),
-          createdAt: new Date().toISOString(),
-        },
-      ];
-      localSnapshots.importSnapshot.mockResolvedValue(mockStoredSnapshot);
-      localSnapshots.getUnsyncedSnapshots.mockResolvedValue([]);
-
-      const result = await service.importSnapshots(importData);
-
-      expect(result).toHaveLength(1);
-      expect(localSnapshots.importSnapshot).toHaveBeenCalledWith(
-        'testuser/test-project',
-        importData[0]
-      );
-    });
-
-    it('should try to sync after import when online', async () => {
-      const importData = [
-        {
-          documentId: 'doc-123',
-          name: 'Imported',
-          yDocState: new Uint8Array([1, 2, 3]),
-          createdAt: new Date().toISOString(),
-        },
-      ];
-      localSnapshots.importSnapshot.mockResolvedValue(mockStoredSnapshot);
-      localSnapshots.getUnsyncedSnapshots.mockResolvedValue([]);
-
-      await service.importSnapshots(importData);
-
-      expect(localSnapshots.getUnsyncedSnapshots).toHaveBeenCalled();
-    });
-  });
-
   describe('mergeSnapshots (via listSnapshots)', () => {
     it('should deduplicate snapshots by server ID', async () => {
       const localWithServerId: SnapshotInfo = {
@@ -1585,11 +1511,11 @@ describe('UnifiedSnapshotService', () => {
       ]);
       snapshotsApi.listProjectSnapshots.mockReturnValue(of([serverSame]));
 
-      const result = await service.listSnapshots('doc-123');
+      const { snapshots } = await service.listSnapshots('doc-123');
 
-      expect(result).toHaveLength(1);
-      expect(result[0].isLocal).toBe(true);
-      expect(result[0].isSynced).toBe(true);
+      expect(snapshots).toHaveLength(1);
+      expect(snapshots[0].isLocal).toBe(true);
+      expect(snapshots[0].isSynced).toBe(true);
     });
 
     it('should sort snapshots by creation time, newest first', async () => {
@@ -1604,10 +1530,10 @@ describe('UnifiedSnapshotService', () => {
       localSnapshots.listSnapshotsForDocument.mockResolvedValue([older]);
       snapshotsApi.listProjectSnapshots.mockReturnValue(of([newer]));
 
-      const result = await service.listSnapshots('doc-123');
+      const { snapshots } = await service.listSnapshots('doc-123');
 
-      expect(result[0].createdAt).toBe('2025-01-15T00:00:00.000Z');
-      expect(result[1].createdAt).toBe('2025-01-01T00:00:00.000Z');
+      expect(snapshots[0].createdAt).toBe('2025-01-15T00:00:00.000Z');
+      expect(snapshots[1].createdAt).toBe('2025-01-01T00:00:00.000Z');
     });
   });
 

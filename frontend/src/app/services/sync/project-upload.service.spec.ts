@@ -58,7 +58,7 @@ describe('ProjectUploadService', () => {
     findUnsentSnapshots: vi.fn(),
   };
   const localStorage = { listMedia: vi.fn() };
-  const localSnapshots = { listSnapshotsForProject: vi.fn() };
+  const localSnapshots = { listIdsForProject: vi.fn() };
   const manifest = { getManifest: vi.fn() };
   const sendDocuments = vi.fn();
   const readServerCopy = vi.fn();
@@ -120,7 +120,7 @@ describe('ProjectUploadService', () => {
     snapshots.sendPendingSnapshots.mockResolvedValue([]);
     snapshots.findUnsentSnapshots.mockResolvedValue([]);
     localStorage.listMedia.mockResolvedValue([]);
-    localSnapshots.listSnapshotsForProject.mockResolvedValue([]);
+    localSnapshots.listIdsForProject.mockResolvedValue([]);
     manifest.getManifest.mockResolvedValue({ documents: [], unsaved: [] });
     sendDocuments.mockImplementation((ids: string[]) => {
       const kept = ids.filter(id => !refused.has(id));
@@ -659,6 +659,23 @@ describe('ProjectUploadService', () => {
       expect(sent()).toEqual([]);
     });
 
+    it('sends the snapshots that wait here too', async () => {
+      await service.sendChanges(KEY);
+
+      expect(snapshots.sendPendingSnapshots).toHaveBeenCalledWith(KEY);
+    });
+
+    it("keeps a collaborator's snapshots, which the server refuses", async () => {
+      doubtful = new Set([document('one')]);
+      const access = { canRead: true, canWrite: true, isOwner: false };
+      projectsApi.getProject.mockReturnValue(of({ id: 'p1', access }));
+
+      await service.sendChanges(KEY);
+
+      expect(sent()).toEqual([document('one')]);
+      expect(snapshots.sendPendingSnapshots).not.toHaveBeenCalled();
+    });
+
     it('waits until the whole project was sent', async () => {
       doubtful = new Set([document('one')]);
 
@@ -731,7 +748,7 @@ describe('ProjectUploadService', () => {
       { mediaId: 'img-1', mimeType: 'image/png' },
       { mediaId: 'published-zg94uERvDsg8', mimeType: 'application/pdf' },
     ]);
-    localSnapshots.listSnapshotsForProject.mockResolvedValue([{}, {}]);
+    localSnapshots.listIdsForProject.mockResolvedValue(['a', 'b']);
 
     const { missing } = await service.send(KEY);
     expect(missing).toEqual(['pictures and files (1)', 'snapshots (2)']);

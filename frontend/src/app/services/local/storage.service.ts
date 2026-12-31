@@ -77,6 +77,17 @@ export class StorageService {
     );
   }
 
+  /** The keys alone, for a store whose values are large. */
+  getAllKeys<K extends IDBValidKey>(
+    db: IDBDatabase,
+    storeName: string,
+    range?: IDBKeyRange
+  ): Promise<K[]> {
+    return this.read<K[]>(db, storeName, 'get all keys', store =>
+      store.getAllKeys(range)
+    );
+  }
+
   put<T>(
     db: IDBDatabase,
     storeName: string,
@@ -91,7 +102,8 @@ export class StorageService {
   /**
    * Read a value, change it and write it back in one transaction, so that
    * nothing written meanwhile, here or in another window, is lost. Resolves
-   * to the new value once it is stored.
+   * to the new value once it is stored. With `undefined` as the new value
+   * nothing is stored under the key afterwards.
    */
   async update<T>(
     db: IDBDatabase,
@@ -104,7 +116,8 @@ export class StorageService {
       const request = store.get(key);
       request.onsuccess = () => {
         updated = change(request.result as T | undefined);
-        store.put(updated);
+        if (updated === undefined) store.delete(key);
+        else store.put(updated);
       };
     });
     return updated!;

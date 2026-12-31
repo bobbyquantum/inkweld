@@ -21,6 +21,11 @@
   }
 }
 
+.history-incomplete {
+  flex-shrink: 0;
+  margin-bottom: 20px;
+}
+
 .tab-header {
   display: flex;
   align-items: flex-start;

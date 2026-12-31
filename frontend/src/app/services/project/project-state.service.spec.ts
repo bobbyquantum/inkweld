@@ -1097,6 +1097,52 @@ describe('ProjectStateService', () => {
     });
   });
 
+  describe('the editor of a template', () => {
+    const templates = ['hero', 'place'].map((id): ElementTypeSchema => ({
+      id,
+      name: id,
+      icon: 'person',
+      description: '',
+      version: 1,
+      tabs: [],
+    }));
+    const editors = () =>
+      service
+        .openTabs()
+        .filter(({ type }) => type === 'schema-editor')
+        .map(({ id }) => id);
+
+    beforeEach(async () => {
+      await service.loadProject('testuser', 'test-project');
+      mockSyncProvider._schemasSubject.next(templates);
+      templates.forEach(template => service.openSchemaEditor(template));
+    });
+
+    it('closes when the template is deleted, here or elsewhere', () => {
+      mockSyncProvider._schemasSubject.next([templates[1]]);
+      expect(editors()).toEqual(['schema-place']);
+
+      mockSyncProvider._schemasSubject.next([]);
+      expect(editors()).toEqual([]);
+    });
+
+    it('stays open while the project disconnects', () => {
+      mockSyncProvider.isConnected.mockReturnValue(false);
+      mockSyncProvider._schemasSubject.next([]);
+      mockSyncProvider._schemasSubject.next(templates);
+
+      expect(editors()).toEqual(['schema-hero', 'schema-place']);
+    });
+
+    it('stays open for a template that was never saved', () => {
+      const fresh = { ...templates[0], id: 'fresh', isNew: true };
+      service.openSchemaEditor(fresh);
+      mockSyncProvider._schemasSubject.next([...templates]);
+
+      expect(editors()).toContain('schema-fresh');
+    });
+  });
+
   describe('Trash', () => {
     const el = (
       id: string,

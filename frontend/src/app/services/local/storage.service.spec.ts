@@ -117,6 +117,17 @@ describe('StorageService', () => {
       expect(await service.get(db, KEYED, 'a')).toEqual({ id: 'a', n: 2 });
     });
 
+    it('should leave nothing where a change says so', async () => {
+      await service.put(db, KEYED, { id: 'a' });
+
+      await expect(
+        service.update(db, KEYED, 'a', () => undefined)
+      ).resolves.toBeUndefined();
+      await service.update(db, KEYED, 'b', stored => stored);
+
+      expect(await service.getAll(db, KEYED)).toEqual([]);
+    });
+
     it('should delete data', async () => {
       await service.put(db, STORE_NAME, TEST_VALUE, TEST_KEY);
       await service.delete(db, STORE_NAME, TEST_KEY);
@@ -149,6 +160,15 @@ describe('StorageService', () => {
 
       const range = IDBKeyRange.bound('a:', 'a:\uffff');
       expect(await service.getAll(db, STORE_NAME, range)).toEqual(['one']);
+    });
+
+    it('should get the keys in a range without the values', async () => {
+      await service.put(db, STORE_NAME, 'one', 'a:1');
+      await service.put(db, STORE_NAME, 'two', 'b:1');
+      const range = IDBKeyRange.bound('a:', 'a:\uffff');
+
+      expect(await service.getAllKeys(db, STORE_NAME, range)).toEqual(['a:1']);
+      expect(await service.getAllKeys(db, STORE_NAME)).toEqual(['a:1', 'b:1']);
     });
 
     it('should return empty array when store has no values', async () => {

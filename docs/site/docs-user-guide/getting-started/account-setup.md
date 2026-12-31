@@ -102,7 +102,7 @@ If you would rather not accept, you can still delete your account from the publi
 1. Click your avatar in the top navigation bar
 2. Select **Log out**
 
-Always log out when using a shared or public computer.
+Always log out when using a shared or public computer. It works without a connection to the server too.
 
 :::info[Using Inkweld through Home Assistant]
 If you open Inkweld from the Home Assistant sidebar, Home Assistant signs you in automatically as your Home Assistant user, creating your Inkweld account the first time. There is no sign-in page, and no **Log out** or account-switching button in the app, because Home Assistant decides who is signed in.

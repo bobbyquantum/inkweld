@@ -44,8 +44,9 @@ export class SchemaEditorTabComponent {
   /**
    * The schema being edited. Preferred source is the project's schema library
    * (autosave persists there, so it is always the freshest for existing
-   * templates once loaded). Falls back to the schema carried by the tab so a
-   * brand-new, not-yet-saved template still renders.
+   * templates once loaded). A brand-new template that isn't saved yet comes
+   * from its tab. Null while the library is loading, and once the template is
+   * deleted.
    */
   readonly schema = computed<ElementTypeSchema | null>(() => {
     const id = this.schemaId();
@@ -57,7 +58,7 @@ export class SchemaEditorTabComponent {
     if (fromLibrary) return fromLibrary;
     const tabId = `schema-${id}`;
     const tab = this.projectState.openTabs().find(t => t.id === tabId);
-    return tab?.schema ?? null;
+    return tab?.schema?.isNew ? tab.schema : null;
   });
 
   constructor() {
@@ -69,7 +70,9 @@ export class SchemaEditorTabComponent {
   /** Live-save schema edits as they happen (autosave). */
   onSchemaChange(schema: ElementTypeSchema): void {
     if (!this.projectState.canWrite()) return;
+    // Deleted meanwhile: the save would bring it back, but not its links
+    if (!this.schema()) return;
     this.worldbuildingService.saveSchemaToLibrary(schema);
-    this.projectState.renameSchemaEditorTab(schema.id, schema.name);
+    this.projectState.updateSchemaEditorTab(schema);
   }
 }

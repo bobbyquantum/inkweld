@@ -22,6 +22,12 @@
   </header>
 
   @if (plans().length > 0) {
+    @if (historyState() === 'incomplete') {
+      <app-retry-notice
+        class="history-incomplete"
+        [message]="'publish.versionsIncomplete' | transloco"
+        (retry)="loadPublishHistory()" />
+    }
     <div class="plans-grid" data-testid="publish-plans-grid">
       @for (plan of plans(); track plan.id) {
         <article
@@ -54,8 +60,8 @@
                     : 'publish.plansList.itemsCountPlural'
                   ) | transloco: { count: plan.items.length }
                 }}</span>
-                <span class="meta-dot">·</span>
                 @if (lastPublished(plan.id); as last) {
+                  <span class="meta-dot">·</span>
                   <span
                     data-testid="plan-last-published"
                     [matTooltip]="last.filename">
@@ -64,7 +70,8 @@
                         | transloco: { date: formatDate(last.createdAt) }
                     }}
                   </span>
-                } @else {
+                } @else if (historyState() === 'complete') {
+                  <span class="meta-dot">·</span>
                   <span data-testid="plan-never-published">{{
                     'publish.plansList.neverPublished' | transloco
                   }}</span>

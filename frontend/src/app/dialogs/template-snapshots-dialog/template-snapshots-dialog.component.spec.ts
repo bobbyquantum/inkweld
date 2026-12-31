@@ -30,7 +30,8 @@ describe('TemplateSnapshotsDialogComponent', () => {
     documentId: 'template:char',
     name: 'v1',
     createdAt: new Date().toISOString(),
-    synced: false,
+    isLocal: true,
+    isSynced: false,
   });
 
   beforeEach(async () => {
@@ -62,18 +63,47 @@ describe('TemplateSnapshotsDialogComponent', () => {
 
     fixture = TestBed.createComponent(TemplateSnapshotsDialogComponent);
     component = fixture.componentInstance;
-    templateSnapshots.listTemplateSnapshots.mockResolvedValue([]);
+    templateSnapshots.listTemplateSnapshots.mockResolvedValue({
+      snapshots: [],
+      isComplete: true,
+    });
   });
 
   it('should load snapshots on init', async () => {
     const list = [info('a'), info('b')];
-    templateSnapshots.listTemplateSnapshots.mockResolvedValue(list);
+    templateSnapshots.listTemplateSnapshots.mockResolvedValue({
+      snapshots: list,
+      isComplete: true,
+    });
     component.ngOnInit();
     await fixture.whenStable();
     expect(templateSnapshots.listTemplateSnapshots).toHaveBeenCalledWith(
       'char'
     );
     expect(component.snapshots()).toEqual(list);
+  });
+
+  it('should tell an empty list from one that could not be loaded', async () => {
+    const window = fixture.nativeElement as HTMLElement;
+    fixture.detectChanges();
+    await component.loadSnapshots();
+    fixture.detectChanges();
+    expect(window.querySelector('.empty-state')).not.toBeNull();
+    expect(window.querySelector('app-retry-notice')).toBeNull();
+
+    templateSnapshots.listTemplateSnapshots.mockResolvedValue({
+      snapshots: [],
+      isComplete: false,
+    });
+    await component.loadSnapshots();
+    fixture.detectChanges();
+    expect(window.querySelector('.empty-state')).toBeNull();
+
+    templateSnapshots.listTemplateSnapshots.mockClear();
+    window
+      .querySelector<HTMLElement>('[data-testid="retry-notice-button"]')
+      ?.click();
+    expect(templateSnapshots.listTemplateSnapshots).toHaveBeenCalledOnce();
   });
 
   it('should handle load errors by setting an error message', async () => {
@@ -106,9 +136,19 @@ describe('TemplateSnapshotsDialogComponent', () => {
     templateSnapshots.restoreTemplateSnapshot.mockResolvedValue(undefined);
     dialog.open.mockReturnValue({ afterClosed: () => of(true) });
     await component.restoreSnapshot(info('a'));
-    expect(templateSnapshots.restoreTemplateSnapshot).toHaveBeenCalledWith(
-      'char',
-      'a'
+    expect(templateSnapshots.restoreTemplateSnapshot).toHaveBeenCalledWith('a');
+  });
+
+  it('should say so when a snapshot could not be restored', async () => {
+    templateSnapshots.restoreTemplateSnapshot.mockRejectedValue(new Error('x'));
+    dialog.open.mockReturnValue({ afterClosed: () => of(true) });
+
+    await component.restoreSnapshot(info('a'));
+
+    expect(snackBar.open).toHaveBeenCalledExactlyOnceWith(
+      'Failed to restore snapshot',
+      'OK',
+      expect.anything()
     );
   });
 

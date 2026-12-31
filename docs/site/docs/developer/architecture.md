@@ -514,6 +514,10 @@ connection returns is sent later:
   state than it confirmed. So a server that went back to an older backup also
   gets back what was written since. While there is nothing to send, this takes
   two requests.
+- Snapshots are sent as they are made. Those that didn't get through, as there
+  was no connection, go in the same pass, with the time they were taken
+  (`createdAt`). When one arrives twice, because the first answer got lost, the
+  server answers with the one it has.
 - A project that was written in without a connection also gets the mark for
   projects that aren't complete on the server (`contentPending`). So it is sent
   even if nobody opens it again.

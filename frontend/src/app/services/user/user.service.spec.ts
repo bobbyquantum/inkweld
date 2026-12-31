@@ -18,9 +18,18 @@ import { UserSettingsDialogComponent } from '@dialogs/user-settings-dialog/user-
 import { AuthenticationService, type User } from '@inkweld/index';
 import { UsersService } from '@inkweld/index';
 import { saveReturnUrl, takeReturnUrl } from '@utils/return-url';
-import { defer, firstValueFrom, NEVER, of, Subject, throwError } from 'rxjs';
+import {
+  defer,
+  firstValueFrom,
+  NEVER,
+  type Observable,
+  of,
+  Subject,
+  throwError,
+} from 'rxjs';
 import { type Mock, vi } from 'vitest';
 
+import { fakeClock } from '../../../testing/document-database';
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
 import { userServiceMock } from '../../../testing/user-api.mock';
 import { AuthTokenService } from '../auth/auth-token.service';
@@ -337,6 +346,25 @@ describe('UserService', () => {
         await vi.waitFor(() => expect(service.isAuthenticated()).toBe(false));
       });
 
+      it('goes on with a sign-in that another tab made meanwhile', async () => {
+        await startOffline();
+        const tokens = TestBed.inject(AuthTokenService);
+        userServiceMock.getCurrentUser
+          .mockReturnValueOnce(
+            defer(() => {
+              tokens.setToken('new-token');
+              return throwError(() => new HttpErrorResponse({ status: 401 }));
+            })
+          )
+          .mockReturnValue(of({ ...TEST_USER, name: 'Signed in again' }));
+
+        globalThis.dispatchEvent(new Event('online'));
+        await vi.waitFor(() =>
+          expect(service.currentUser().name).toBe('Signed in again')
+        );
+        expect(tokens.getToken()).toBe('new-token');
+      });
+
       it('says that the session is being re-checked until the server answers', async () => {
         expect(service.isRecheckingSession()).toBe(false);
         await startOffline();
@@ -456,6 +484,40 @@ describe('UserService', () => {
       expect(service.isLoading()).toBe(false);
       expect(authServiceMock.ingressLogin).not.toHaveBeenCalled();
     });
+
+    it.each([
+      [
+        'without a session',
+        null,
+        () => of({ ...TEST_USER, username: 'anonymous' }),
+      ],
+      [
+        'with one that has expired',
+        'old-token',
+        () => throwError(() => new HttpErrorResponse({ status: 401 })),
+      ],
+    ])(
+      'keeps a sign-in that came while it was asking %s',
+      async (_, token, answer) => {
+        const tokens = TestBed.inject(AuthTokenService);
+        tokens.clearToken();
+        if (token) tokens.setToken(token);
+        userServiceMock.getCurrentUser
+          .mockReturnValueOnce(
+            defer((): Observable<User> => {
+              tokens.setToken('new-token');
+              return answer();
+            })
+          )
+          .mockReturnValue(of(TEST_USER));
+
+        await service.loadCurrentUser();
+
+        expect(tokens.getToken()).toBe('new-token');
+        expect(service.currentUser()).toEqual(TEST_USER);
+        expect(service.error()).toBeUndefined();
+      }
+    );
 
     describe('behind Home Assistant ingress', () => {
       let meta: HTMLMetaElement;
@@ -1093,14 +1155,58 @@ describe('UserService', () => {
       expect(routerMock.navigate).toHaveBeenCalledWith(['/']);
     });
 
-    it('should handle logout failure', async () => {
-      // Use the mocks from beforeEach instead of re-injecting
-      authServiceMock.logout.mockReturnValue(
-        throwError(() => new Error('Logout failed'))
-      );
+    it.each([
+      ['refuses', throwError(() => new Error('Logout failed'))],
+      ['never answers', NEVER],
+    ])('signs out when the server %s', async (_, answer) => {
+      await service.setCurrentUser(TEST_USER);
+      authServiceMock.logout.mockReturnValue(answer);
 
-      await expect(service.logout()).rejects.toThrow(UserServiceError);
-      // User should not be cleared on failure since error is thrown before clearCurrentUser
+      await service.logout();
+
+      expect(service.isAuthenticated()).toBe(false);
+      expect(await service.hasCachedUser()).toBe(false);
+      expect(service.error()).toBeUndefined();
+      expect(routerMock.navigate).toHaveBeenCalledWith(['/']);
+    });
+
+    it('finishes what needs the sign-in before that is gone', async () => {
+      const tokens = TestBed.inject(AuthTokenService);
+      tokens.setToken('session');
+      const seen: (string | null)[] = [];
+      const note = () => {
+        seen.push(tokens.getToken());
+      };
+      const takeBack = service.beforeLogout(() => {
+        note();
+        return Promise.reject(new Error('A task that fails'));
+      });
+      authServiceMock.logout.mockImplementation(() => defer(() => of(note())));
+
+      await service.logout();
+      expect(seen).toEqual(['session', 'session']);
+      expect(tokens.getToken()).toBeNull();
+
+      takeBack();
+      await service.logout();
+      expect(seen).toEqual(['session', 'session', null]);
+    });
+
+    it('does not wait for a task that hangs', async () => {
+      authServiceMock.logout.mockReturnValue(NEVER);
+      await service.setCurrentUser(TEST_USER);
+      service.beforeLogout(() => new Promise(() => {}));
+
+      fakeClock();
+      try {
+        const leaving = service.logout();
+        await vi.advanceTimersByTimeAsync(3_000);
+        await leaving;
+      } finally {
+        vi.useRealTimers();
+      }
+
+      expect(service.isAuthenticated()).toBe(false);
     });
   });
 

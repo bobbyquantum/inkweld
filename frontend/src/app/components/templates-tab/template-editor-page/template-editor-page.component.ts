@@ -5,6 +5,7 @@ import {
   Component,
   computed,
   DestroyRef,
+  effect,
   inject,
   input,
   type OnDestroy,
@@ -12,6 +13,7 @@ import {
   output,
   type QueryList,
   signal,
+  untracked,
   ViewChildren,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
@@ -34,11 +36,28 @@ import {
   type SchemaEditEvent,
   SchemaEditService,
 } from '@services/worldbuilding/schema-edit.service';
+import { schemaContent, stableStringify } from '@utils/schema-hash';
 
 interface BasicFormValue {
   name: string;
   icon: string;
   description: string;
+}
+
+/** The parts of a template that can be edited here. */
+type TemplateParts = Pick<
+  ElementTypeSchema,
+  | 'name'
+  | 'icon'
+  | 'description'
+  | 'tabs'
+  | 'defaultAppearance'
+  | 'defaultImage'
+  | 'nameGeneratorId'
+>;
+
+function isSame(a: unknown, b: unknown): boolean {
+  return stableStringify(a) === stableStringify(b);
 }
 
 /**
@@ -97,6 +116,12 @@ export class TemplateEditorPageComponent
   private validName = '';
   private validTabs: TabSchema[] = [];
 
+  /** The template as it was last loaded, or saved from here. */
+  private known?: ElementTypeSchema;
+
+  /** The editor's state at that moment. A part that differs is unsaved. */
+  private clean?: TemplateParts;
+
   /** Pending timer id for the debounced live-save emit. */
   private autosaveTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -148,7 +173,12 @@ export class TemplateEditorPageComponent
     nameGeneratorId: this.nameGeneratorId(),
   }));
 
-  constructor() {}
+  constructor() {
+    effect(() => {
+      const schema = this.schema();
+      untracked(() => this.takeOver(schema));
+    });
+  }
 
   /**
    * Debounce emitting the assembled current schema so parents can live-save
@@ -188,26 +218,57 @@ export class TemplateEditorPageComponent
         ? tabsError
         : this.transloco.translate('templates.editor.nameRequired')
     );
-    this.schemaChange.emit({
+    const saved = {
       ...this.buildUpdatedSchema(),
       name: this.validName,
       tabs: this.validTabs,
-    });
+    };
+    this.known = saved;
+    this.clean = saved;
+    this.schemaChange.emit(saved);
   }
 
   ngOnInit(): void {
-    const schema = this.schema();
+    this.load(this.schema());
+  }
 
-    this.model.set({
-      name: schema.name,
-      icon: schema.icon,
-      description: schema.description || '',
-    });
+  /**
+   * The template can change while it is open: on another device, by somebody
+   * else, or because one of its snapshots was restored. Show that, or the next
+   * save, which writes the whole template, would undo it. Only what was edited
+   * here and isn't saved yet stays as it is.
+   */
+  private takeOver(schema: ElementTypeSchema): void {
+    const { known, clean } = this;
+    if (!known || !clean) return;
+    if (isSame(schemaContent(schema), schemaContent(known))) return;
 
-    this.defaultAppearance.set(schema.defaultAppearance);
-    this.defaultImage.set(schema.defaultImage);
-    this.nameGeneratorId.set(schema.nameGeneratorId);
+    const unsaved = Object.entries(this.read()).filter(
+      ([part, value]) => !isSame(value, clean[part as keyof TemplateParts])
+    );
+    this.load(schema);
+    this.write({ ...this.read(), ...Object.fromEntries(unsaved) });
+  }
 
+  private read(): TemplateParts {
+    return {
+      ...this.model(),
+      tabs: this.tabs(),
+      defaultAppearance: this.defaultAppearance(),
+      defaultImage: this.defaultImage(),
+      nameGeneratorId: this.nameGeneratorId(),
+    };
+  }
+
+  private write({ name, icon, description, ...parts }: TemplateParts): void {
+    this.model.set({ name, icon, description });
+    this.tabs.set(parts.tabs);
+    this.defaultAppearance.set(parts.defaultAppearance);
+    this.defaultImage.set(parts.defaultImage);
+    this.nameGeneratorId.set(parts.nameGeneratorId);
+  }
+
+  private load(schema: ElementTypeSchema): void {
     // Deep clone tabs to avoid mutating the original schema
     const tabs: TabSchema[] = structuredClone(schema.tabs);
 
@@ -240,9 +301,19 @@ export class TemplateEditorPageComponent
       });
     });
 
-    this.tabs.set(tabs);
+    this.write({
+      name: schema.name,
+      icon: schema.icon,
+      description: schema.description || '',
+      tabs,
+      defaultAppearance: schema.defaultAppearance,
+      defaultImage: schema.defaultImage,
+      nameGeneratorId: schema.nameGeneratorId,
+    });
     this.validTabs = tabs;
     this.validName = schema.name;
+    this.known = schema;
+    this.clean = this.read();
 
     // Self-heal: make sure every existing relationship field has a backing
     // relationship type registered (idempotent).
@@ -389,16 +460,9 @@ export class TemplateEditorPageComponent
 
   /** Assemble the current editor state into a full schema for saving. */
   private buildUpdatedSchema(): ElementTypeSchema {
-    const formValue = this.model();
     return {
       ...this.schema(),
-      name: formValue.name,
-      icon: formValue.icon,
-      description: formValue.description,
-      tabs: this.tabs(),
-      defaultAppearance: this.defaultAppearance(),
-      defaultImage: this.defaultImage(),
-      nameGeneratorId: this.nameGeneratorId(),
+      ...this.read(),
       version: this.schema().version + 1,
       // Once assembled for a save, the template is no longer "new".
       isNew: false,

@@ -57,7 +57,9 @@ describe('SnapshotsDialogComponent', () => {
 
   beforeEach(async () => {
     snapshotServiceMock = {
-      listSnapshots: vi.fn().mockResolvedValue(mockSnapshots),
+      listSnapshots: vi
+        .fn()
+        .mockResolvedValue({ snapshots: [...mockSnapshots], isComplete: true }),
       createSnapshot: vi.fn().mockResolvedValue(mockSnapshots[0]),
       restoreFromSnapshot: vi.fn().mockResolvedValue(true),
       deleteSnapshot: vi.fn().mockResolvedValue(undefined),
@@ -103,9 +105,10 @@ describe('SnapshotsDialogComponent', () => {
   });
 
   it('should sort snapshots by date descending', async () => {
-    snapshotServiceMock.listSnapshots.mockResolvedValue(
-      [...mockSnapshots].reverse()
-    );
+    snapshotServiceMock.listSnapshots.mockResolvedValue({
+      snapshots: [...mockSnapshots].reverse(),
+      isComplete: true,
+    });
     await component.loadSnapshots();
     const snapshots = component.snapshots();
     expect(snapshots[0].id).toBe('snap-2'); // Newer first
@@ -145,11 +148,43 @@ describe('SnapshotsDialogComponent', () => {
   });
 
   it('should show empty state when no snapshots', async () => {
-    snapshotServiceMock.listSnapshots.mockResolvedValue([]);
+    snapshotServiceMock.listSnapshots.mockResolvedValue({
+      snapshots: [],
+      isComplete: true,
+    });
     await component.loadSnapshots();
     fixture.detectChanges();
     const compiled = fixture.nativeElement;
     expect(compiled.querySelector('.empty-state')).toBeTruthy();
+    expect(compiled.querySelector('app-retry-notice')).toBeNull();
+  });
+
+  it("should say that the server's snapshots may be missing, and ask again", async () => {
+    const window = fixture.nativeElement as HTMLElement;
+    const load = async (snapshots: UnifiedSnapshot[], isComplete: boolean) => {
+      snapshotServiceMock.listSnapshots.mockResolvedValue({
+        snapshots,
+        isComplete,
+      });
+      await component.loadSnapshots();
+      fixture.detectChanges();
+    };
+
+    await load([], false);
+    const notice = window.querySelector('app-retry-notice');
+    expect(notice?.textContent).toContain('may be missing here');
+    expect(window.querySelector('.empty-state')).toBeNull();
+
+    snapshotServiceMock.listSnapshots.mockClear();
+    notice?.querySelector('button')?.click();
+    expect(snapshotServiceMock.listSnapshots).toHaveBeenCalledOnce();
+
+    await load([mockSnapshots[0]], false);
+    expect(window.querySelector('app-retry-notice')).not.toBeNull();
+    expect(window.querySelectorAll('.snapshot-item')).toHaveLength(1);
+
+    await load([mockSnapshots[0]], true);
+    expect(window.querySelector('app-retry-notice')).toBeNull();
   });
 
   it('should delete snapshot and show success message', async () => {
@@ -195,6 +230,7 @@ describe('SnapshotsDialogComponent', () => {
       'OK',
       { duration: 3000 }
     );
+    expect(component.loading()).toBe(false);
   });
 
   it('should handle load snapshots error', async () => {

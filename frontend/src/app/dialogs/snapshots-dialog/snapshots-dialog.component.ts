@@ -17,6 +17,7 @@ import { MatMenuModule } from '@angular/material/menu';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatTooltipModule } from '@angular/material/tooltip';
+import { RetryNoticeComponent } from '@components/retry-notice/retry-notice.component';
 import { TooltipAriaLabelDirective } from '@directives/tooltip-aria-label.directive';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import {
@@ -65,6 +66,7 @@ export interface SnapshotsDialogData {
     MatTooltipModule,
     MatMenuModule,
     MatProgressSpinnerModule,
+    RetryNoticeComponent,
     TranslocoModule,
   ],
   templateUrl: './snapshots-dialog.component.html',
@@ -85,6 +87,9 @@ export class SnapshotsDialogComponent implements OnInit {
   /** Snapshots list */
   snapshots = signal<UnifiedSnapshot[]>([]);
 
+  /** False when the server's snapshots may be missing from the list */
+  isComplete = signal(true);
+
   /** Error message */
   error = signal<string | null>(null);
 
@@ -103,15 +108,15 @@ export class SnapshotsDialogComponent implements OnInit {
     this.error.set(null);
 
     try {
-      const result = await this.snapshotService.listSnapshots(
-        this.data.documentId
-      );
+      const { snapshots, isComplete } =
+        await this.snapshotService.listSnapshots(this.data.documentId);
       // Sort by createdAt descending
-      result.sort(
+      snapshots.sort(
         (a, b) =>
           new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
       );
-      this.snapshots.set(result);
+      this.snapshots.set(snapshots);
+      this.isComplete.set(isComplete);
     } catch (err) {
       console.error('Failed to load snapshots:', err);
       this.error.set(this.transloco.translate('dialogs.snapshots.loadFailed'));
@@ -238,6 +243,7 @@ export class SnapshotsDialogComponent implements OnInit {
       return;
     }
 
+    this.loading.set(true);
     try {
       await this.snapshotService.deleteSnapshot(snapshot.id);
       this.snackBar.open(
@@ -257,6 +263,7 @@ export class SnapshotsDialogComponent implements OnInit {
           duration: 3000,
         }
       );
+      this.loading.set(false);
     }
   }
 

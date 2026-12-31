@@ -231,6 +231,31 @@ describe('Document Snapshot Service', () => {
     });
   });
 
+  describe('findSame', () => {
+    it('should only find what matches in everything', async () => {
+      const db = getDatabase();
+      const sent = {
+        documentId: 'doc-same',
+        projectId: testProjectId,
+        userId: testUserId,
+        name: 'Taken offline',
+        createdAt: 1_700_000_000_123,
+      };
+      const { id } = await documentSnapshotService.create(db, sent);
+
+      expect((await documentSnapshotService.findSame(db, sent))?.id).toBe(id);
+      for (const other of [
+        { documentId: 'doc-other' },
+        { projectId: 'other-project' },
+        { userId: 'other-user' },
+        { name: 'Other name' },
+        { createdAt: sent.createdAt + 1 },
+      ]) {
+        expect(await documentSnapshotService.findSame(db, { ...sent, ...other })).toBeUndefined();
+      }
+    });
+  });
+
   describe('delete', () => {
     it('should delete a snapshot', async () => {
       const db = getDatabase();

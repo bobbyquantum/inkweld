@@ -37,6 +37,9 @@ Never run `npm install` here; install from the repo root with `bun install`.
 - **Built-in control flow only**: `@if`/`@else` (with `as` when useful),
   `@for` with `track` on a unique id (not identity) and `@empty`, `@switch`.
   No `*ngIf`, `*ngFor`, `*ngSwitch`.
+- `@defer (on idle)` needs a limit, as in `on idle(500ms)`: a slow computer
+  that draws a moving background is never idle, and the spinner of a
+  placeholder is enough to keep it busy.
 - Signals for reactive state where appropriate; strict typing, no `any`.
 - Alias imports (`@components`, `@services`, …).
 - Never edit `src/api-client/`; it is generated (see the root `AGENTS.md`).
@@ -279,6 +282,13 @@ Read `e2e/BEST_PRACTICES.md` before writing one.
   opens and that edits the document (menus, popovers, node views) must check
   `view.editable` or `projectState.canWrite()`, as the floating menu, the
   element-reference menu and the auto-review popover do.
+- **`y-prosemirror` is patched** (`patches/y-prosemirror@1.3.7.patch` through
+  `patchedDependencies`). An error while it renders a change from elsewhere is
+  not a hiccup: the editor stays on the old text, and its next update writes
+  that over the new one for everybody. Bun drops the patch without a word when
+  the version changes; `editor/selected-node-sync.spec.ts` fails then. Make it
+  anew with `bun patch y-prosemirror`, and patch `src/`, which is what the app
+  imports.
 - **CDK drag and drop**: on release the CDK emits `cdkDragEnded` before
   `cdkDropListDropped`, so a drop handler can't read state that the drag-end
   handler clears (see `drop()` in `components/project-tree/`).

@@ -272,6 +272,7 @@
     "actions": "Actions",
     "restore": "Restore",
     "loadFailed": "Failed to load snapshots. Please try again.",
+    "incomplete": "The server's list could not be loaded. Snapshots from your other devices may be missing here.",
     "created": "Snapshot \"{{name}}\" created successfully",
     "createFailed": "Failed to create snapshot",
     "restored": "Document restored to \"{{name}}\"",

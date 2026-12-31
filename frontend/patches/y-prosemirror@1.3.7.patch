@@ -1,0 +1,59 @@
+diff --git a/src/plugins/sync-plugin.js b/src/plugins/sync-plugin.js
+index dccfb76918c8c70fe5a5b12372cdabcc9d8c58dd..bcd8ab501fbcbeea814c668667fea3bff8d20661 100644
+--- a/src/plugins/sync-plugin.js
++++ b/src/plugins/sync-plugin.js
+@@ -257,7 +257,24 @@ const restoreRelativeSelection = (tr, relSel, binding) => {
+         relSel.anchor,
+         binding.mapping
+       )
+-      tr.setSelection(NodeSelection.create(tr.doc, anchor))
++      // The node may have been deleted or moved meanwhile. Selecting what stands in its place now would
++      // let the next key replace that. Selecting nothing throws, and then the change is never rendered,
++      // and the next update of the view writes the old content over it.
++      const pos = math.min(
++        anchor === null ? binding.prosemirrorView.state.selection.from : anchor,
++        tr.doc.content.size
++      )
++      const node = relSel.node && binding.mapping.get(relSel.node)
++      if (node && tr.doc.nodeAt(pos) === node) {
++        tr.setSelection(NodeSelection.create(tr.doc, pos))
++      } else {
++        const $pos = tr.doc.resolve(pos)
++        tr.setSelection(
++          TextSelection.findFrom($pos, 1, true) ||
++          TextSelection.findFrom($pos, -1, true) ||
++          TextSelection.near($pos)
++        )
++      }
+     } else {
+       const anchor = relativePositionToAbsolutePosition(
+         binding.doc,
+@@ -279,12 +296,28 @@ const restoreRelativeSelection = (tr, relSel, binding) => {
+   }
+ }
+ 
++/**
++ * The Yjs type that a selected node was made from, which tells later whether the node is still there.
++ *
++ * @param {ProsemirrorBinding} pmbinding
++ * @param {import('prosemirror-state').Selection} selection
++ */
++const selectedType = (pmbinding, selection) => {
++  if (selection instanceof NodeSelection) {
++    for (const [type, node] of pmbinding.mapping) {
++      if (node === selection.node) return type
++    }
++  }
++  return null
++}
++
+ /**
+  * @param {ProsemirrorBinding} pmbinding
+  * @param {import('prosemirror-state').EditorState} state
+  */
+ export const getRelativeSelection = (pmbinding, state) => ({
+   type: /** @type {any} */ (state.selection).jsonID,
++  node: selectedType(pmbinding, state.selection),
+   anchor: absolutePositionToRelativePosition(
+     state.selection.anchor,
+     pmbinding.type,

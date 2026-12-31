@@ -150,18 +150,22 @@
                 >
                 <span>{{ 'editor.document.zenModeLabel' | transloco }}</span>
               </button>
-              <button
-                type="button"
-                class="status-chip snapshots-btn touch-target"
-                (click)="openSnapshotsDialog()"
-                [matTooltip]="'editor.document.snapshots' | transloco"
-                matTooltipShowDelay="600"
-                data-testid="toolbar-snapshots">
-                <mat-icon aria-hidden="true" class="chip-icon"
-                  >history</mat-icon
-                >
-                <span>{{ 'editor.document.snapshotsLabel' | transloco }}</span>
-              </button>
+              @if (projectState.canWrite()) {
+                <button
+                  type="button"
+                  class="status-chip snapshots-btn touch-target"
+                  (click)="openSnapshotsDialog()"
+                  [matTooltip]="'editor.document.snapshots' | transloco"
+                  matTooltipShowDelay="600"
+                  data-testid="toolbar-snapshots">
+                  <mat-icon aria-hidden="true" class="chip-icon"
+                    >history</mat-icon
+                  >
+                  <span>{{
+                    'editor.document.snapshotsLabel' | transloco
+                  }}</span>
+                </button>
+              }
             </span>
           }
         </div>

@@ -218,9 +218,12 @@ Under **Template Details** you set the template's name, icon, and description, a
 optionally a **Name generator** (see [Random Generators](./generators)). Under
 **Styling** you can set the default backgrounds that new elements of this type get.
 
-Changes save automatically as you edit — there's no separate Save step. You can
-also create and restore **template snapshots** from the snapshot button to
-protect your work while designing.
+Changes save automatically as you edit — there's no separate Save step. What a
+collaborator changes in the template you have open appears in it right away.
+
+You can also create and restore **template snapshots** from the snapshot button to
+protect your work while designing. Restoring one replaces the whole template with
+what it was then. Take a snapshot first if you may want to go back.
 
 <ThemedImage
   src="/img/features/templates-create-dialog"

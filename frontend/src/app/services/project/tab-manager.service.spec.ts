@@ -488,21 +488,36 @@ describe('TabManagerService', () => {
     });
   });
 
-  describe('renameSchemaEditorTab', () => {
-    it('retitles the open tab without selecting it', () => {
-      service.openSchemaEditor({
-        id: 'hero',
-        name: 'New Template',
-      } as ElementTypeSchema);
-      service.selectTab(0);
+  describe('updateSchemaEditorTab', () => {
+    const created = {
+      id: 'hero',
+      name: 'New Template',
+      isNew: true,
+    } as ElementTypeSchema;
+    const heroTab = () => service.openTabs().find(t => t.id === 'schema-hero');
 
-      expect(service.renameSchemaEditorTab('hero', 'Hero')).toBe(true);
-      expect(service.openTabs().find(t => t.id === 'schema-hero')?.name).toBe(
-        'Hero'
-      );
+    beforeEach(() => {
+      service.openSchemaEditor(created);
+      service.selectTab(0);
+    });
+
+    it('retitles the open tab without selecting it', () => {
+      const hero = { ...created, name: 'Hero', isNew: false };
+
+      expect(service.updateSchemaEditorTab(hero)).toBe(true);
+      expect(heroTab()?.name).toBe('Hero');
       expect(service.selectedTabIndex()).toBe(0);
-      expect(service.renameSchemaEditorTab('hero', 'Hero')).toBe(false);
-      expect(service.renameSchemaEditorTab('gone', 'Hero')).toBe(false);
+      expect(service.updateSchemaEditorTab(hero)).toBe(false);
+      expect(service.updateSchemaEditorTab({ ...hero, id: 'gone' })).toBe(
+        false
+      );
+    });
+
+    it('notes that a new template is in the library now', () => {
+      expect(service.updateSchemaEditorTab({ ...created, isNew: false })).toBe(
+        true
+      );
+      expect(heroTab()?.schema?.isNew).toBe(false);
     });
   });
 });

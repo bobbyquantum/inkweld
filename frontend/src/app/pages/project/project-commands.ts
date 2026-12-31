@@ -163,7 +163,7 @@ export function buildProjectCommands(host: ProjectCommandHost): AppCommand[] {
       icon: 'history_edu',
       category: 'document',
       visible: notPublic,
-      enabled: hasDocument,
+      enabled: () => hasDocument() && host.canWrite(),
       run: () => {
         const documentId = host.currentDocumentId();
         if (documentId) host.openSnapshots(documentId, false);

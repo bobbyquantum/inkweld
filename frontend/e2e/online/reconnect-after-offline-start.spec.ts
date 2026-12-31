@@ -12,7 +12,7 @@ import { controlServer, expect, getApiBaseUrl, test } from './fixtures';
  * offline for good: the first WebSocket handshake failed before any reconnect
  * handling was installed, so only Retry or a reload brought it back. And what
  * was written in a chapter that was closed again stayed on the device until
- * somebody opened that chapter there.
+ * somebody opened that chapter there. A snapshot stayed there for good.
  *
  * The page can't load with the whole network down, so the server is made
  * unreachable for the reload instead: its HTTP API aborted and its Yjs
@@ -64,6 +64,32 @@ async function writeOnline(page: Page, documentId: string): Promise<void> {
   await write(page, 'Written online.');
   const readmeDb = await documentDbName(page, documentId);
   await waitForIndexedDBPersisted(page, readmeDb, ['Written online.']);
+}
+
+async function takeSnapshot(page: Page, name: string): Promise<void> {
+  await page.getByTestId('toolbar-snapshots').click();
+  await page.getByTestId('create-snapshot-btn').click();
+  // Until the field has the focus, the window can still empty it
+  await expect(page.getByTestId('snapshot-name-input')).toBeFocused();
+  await page.getByTestId('snapshot-name-input').fill(name);
+  await page.getByTestId('create-snapshot-submit-btn').click();
+  await expect(page.getByTestId('snapshot-name')).toHaveText(name);
+  await page.getByTestId('close-snapshots-dialog').click();
+}
+
+/** The snapshots of a project ("username/slug") on the server. */
+async function serverSnapshots(
+  page: Page,
+  projectKey: string
+): Promise<{ name: string; createdAt: string }[]> {
+  const token = await page.evaluate(
+    () => localStorage.getItem('srv:server-1:auth_token') ?? ''
+  );
+  const response = await page.request.get(
+    `${getApiBaseUrl()}/api/v1/snapshots/${projectKey}`,
+    { headers: { Authorization: `Bearer ${token}` } }
+  );
+  return (await response.json()) as { name: string; createdAt: string }[];
 }
 
 /** Read an unsigned LEB128 varint (lib0's encoding) at `at`. */
@@ -138,6 +164,13 @@ async function serverDocumentText(
   } finally {
     doc.destroy();
   }
+}
+
+/** Ask to delete the only snapshot in the open list. */
+async function deleteSnapshot(page: Page): Promise<void> {
+  await page.locator('[data-testid^="snapshot-menu-"]').click();
+  await page.locator('[data-testid^="delete-snapshot-"]').click();
+  await page.getByTestId('confirm-delete-button').click();
 }
 
 test.describe('Reconnect after an offline start', () => {
@@ -243,12 +276,13 @@ test.describe('Reconnect after an offline start', () => {
     });
   });
 
-  test('sends a chapter that was closed before the connection returned', async ({
+  test('sends a chapter that was closed before the connection returned, and its snapshot', async ({
     authenticatedPage: page,
   }) => {
     const server = await controlServer(page);
     const slug = `offline-closed-${Date.now()}`;
-    const documentId = `${page.testCredentials.username}:${slug}:readme-001`;
+    const { username } = page.testCredentials;
+    const documentId = `${username}:${slug}:readme-001`;
     await createProjectAndOpenReadme(page, slug);
     await writeOnline(page, documentId);
 
@@ -257,12 +291,14 @@ test.describe('Reconnect after an offline start', () => {
       await page.reload({ waitUntil: 'domcontentloaded' });
       await expect(offlineStrap(page)).toBeVisible();
       await write(page, 'Written on the train.');
+      await takeSnapshot(page, 'On the train');
       await page.getByTestId('toolbar-home-button').click();
       // The home page's code has to arrive before the network is taken away
       await expect(page).toHaveURL(new RegExp(`/${slug}$`));
       await expect(openProse(page)).toHaveCount(0);
     });
 
+    const arrivedAt = Date.now();
     await test.step('come back online with the chapter closed', async () => {
       await page.context().setOffline(true);
       await server.bringUp();
@@ -279,6 +315,38 @@ test.describe('Reconnect after an offline start', () => {
         })
         .toContain('Written on the train.');
       await expect(openProse(page)).toHaveCount(0);
+    });
+
+    const onTheTrain = async () =>
+      (await serverSnapshots(page, `${username}/${slug}`)).filter(
+        ({ name }) => name === 'On the train'
+      );
+    await test.step('and the snapshot, with the time it was taken', async () => {
+      await expect
+        .poll(onTheTrain, { timeout: 30_000 })
+        .toEqual([expect.objectContaining({ name: 'On the train' })]);
+      const [{ createdAt }] = await onTheTrain();
+      expect(Date.parse(createdAt)).toBeLessThan(arrivedAt);
+    });
+
+    await test.step('deletes the snapshot in both places or in none', async () => {
+      const name = page.getByTestId('snapshot-name');
+      const retry = page.getByTestId('retry-notice-button');
+      await page.getByTestId('element-README').click();
+      await server.takeDown();
+      await page.getByTestId('toolbar-snapshots').click();
+      // Others may be missing from this list, and it says so
+      await expect(retry).toBeVisible();
+      await deleteSnapshot(page);
+      await expect(page.getByText('Failed to delete snapshot')).toBeVisible();
+      await expect(name).toHaveText('On the train');
+
+      await server.bringUp();
+      await retry.click();
+      await expect(retry).toHaveCount(0);
+      await deleteSnapshot(page);
+      await expect(name).toHaveCount(0);
+      expect(await onTheTrain()).toEqual([]);
     });
   });
 });

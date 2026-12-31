@@ -972,6 +972,12 @@
       </div>
 
       <!-- Previous versions -->
+      @if (publishedState() === 'incomplete') {
+        <app-retry-notice
+          class="published-incomplete"
+          [message]="'publish.versionsIncomplete' | transloco"
+          (retry)="loadPublishedFiles()" />
+      }
       @if (publishedFiles().length > 0) {
         <h3 class="published-heading">
           {{ 'publish.planEditor.previousVersions' | transloco }}
@@ -1022,7 +1028,7 @@
             </div>
           }
         </div>
-      } @else {
+      } @else if (publishedState() === 'complete') {
         <div class="published-empty" data-testid="published-empty">
           <p>{{ 'publish.planEditor.noPublishedVersions' | transloco }}</p>
           <p class="hint">

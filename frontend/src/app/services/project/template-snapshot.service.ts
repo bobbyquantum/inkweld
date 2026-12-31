@@ -1,14 +1,13 @@
 import { inject, Injectable } from '@angular/core';
 import { type ElementTypeSchema } from '@models/schema-types';
 
-import {
-  type CreateSnapshotOptions,
-  LocalSnapshotService,
-  type SnapshotInfo,
-  type StoredSnapshot,
-} from '../local/local-snapshot.service';
-import { ProjectStateService } from '../project/project-state.service';
+import { type StoredSnapshot } from '../local/local-snapshot.service';
 import { WorldbuildingService } from '../worldbuilding/worldbuilding.service';
+import { ProjectStateService } from './project-state.service';
+import {
+  type SnapshotList,
+  UnifiedSnapshotService,
+} from './unified-snapshot.service';
 
 /** documentId convention used to namespace schema-template snapshots. */
 export function templateSnapshotDocumentId(schemaId: string): string {
@@ -18,46 +17,20 @@ export function templateSnapshotDocumentId(schemaId: string): string {
 /**
  * Snapshots for schema designs (templates).
  *
- * Templates aren't per-element Yjs documents, so they don't fit the
- * Yjs-coupled {@link UnifiedSnapshotService}. Instead we serialize the
- * {@link ElementTypeSchema} into the generic {@link LocalSnapshotService}
- * payload and restore it by pushing the whole template back through
- * {@link WorldbuildingService}. This reuses the existing IndexedDB store and
- * the same create/list/restore/delete lifecycle, keyed by schema id.
+ * A template isn't a Yjs document of its own. Its snapshot holds the whole
+ * {@link ElementTypeSchema} as JSON, and restoring one puts that back into the
+ * project's library. For the rest these are snapshots like any other, which
+ * {@link UnifiedSnapshotService} stores, sends, lists and deletes.
  */
 @Injectable({ providedIn: 'root' })
 export class TemplateSnapshotService {
-  private readonly localSnapshots = inject(LocalSnapshotService);
+  private readonly snapshots = inject(UnifiedSnapshotService);
   private readonly worldbuildingService = inject(WorldbuildingService);
   private readonly projectState = inject(ProjectStateService);
 
-  private projectKey(): string {
-    const project = this.projectState.project();
-    return project ? `${project.username}/${project.slug}` : '';
-  }
-
   /**
-   * Serialize a schema into a snapshot payload. We store the full schema in
-   * `worldbuildingData` (a free-form JSON container) and tag it in `metadata`
-   * so restore knows how to unpack it.
-   */
-  private buildOptions(
-    schema: ElementTypeSchema,
-    name?: string,
-    description?: string
-  ): CreateSnapshotOptions {
-    return {
-      name: name ?? schema.name,
-      description,
-      xmlContent: '',
-      worldbuildingData: { schema: structuredClone(schema) },
-      metadata: { kind: 'schema-template' },
-    };
-  }
-
-  /**
-   * Create a snapshot of a template, overwriting the schema id in place.
-   * When no name/description are supplied, the schema's name is used.
+   * Create a snapshot of a template as it is in the library.
+   * When no name is supplied, the schema's name is used.
    */
   async createTemplateSnapshot(
     schemaId: string,
@@ -68,62 +41,46 @@ export class TemplateSnapshotService {
     if (!schema) {
       throw new Error(`Template not found: ${schemaId}`);
     }
-    return await this.localSnapshots.createSnapshot(
-      this.projectKey(),
+    return await this.snapshots.saveSnapshot(
       templateSnapshotDocumentId(schemaId),
-      this.buildOptions(schema, name, description)
+      {
+        name: name ?? schema.name,
+        description,
+        xmlContent: '',
+        worldbuildingData: { schema: structuredClone(schema) },
+        metadata: { kind: 'schema-template' },
+      }
     );
   }
 
   /** List snapshots for a template. */
-  listTemplateSnapshots(schemaId: string): Promise<SnapshotInfo[]> {
-    return this.localSnapshots.listSnapshotsForDocument(
-      this.projectKey(),
-      templateSnapshotDocumentId(schemaId)
-    );
+  listTemplateSnapshots(schemaId: string): Promise<SnapshotList> {
+    return this.snapshots.listSnapshots(templateSnapshotDocumentId(schemaId));
   }
 
-  /** Delete a template snapshot by its composite id. */
+  /** Delete a template snapshot. */
   async deleteTemplateSnapshot(snapshotId: string): Promise<void> {
-    await this.localSnapshots.deleteSnapshotById(snapshotId);
+    await this.snapshots.deleteSnapshot(snapshotId);
   }
 
-  /**
-   * Restore a template snapshot, overwriting the schema in place.
-   * Returns the restored schema, or undefined if the snapshot wasn't found.
-   */
-  async restoreTemplateSnapshot(
-    schemaId: string,
-    snapshotId: string
-  ): Promise<ElementTypeSchema | undefined> {
-    const full = await this.localSnapshots.getSnapshot(
-      this.projectKey(),
-      templateSnapshotDocumentId(schemaId),
-      snapshotId
-    );
-    return this.restoreTemplateFromSnapshot(full);
-  }
-
-  /** Restore a template from an already-loaded snapshot record. */
-  restoreTemplateFromSnapshot(
-    snapshot: StoredSnapshot | undefined
-  ): ElementTypeSchema | undefined {
-    const stored = snapshot?.worldbuildingData?.['schema'];
-    if (!stored) return undefined;
-    const schema = stored as ElementTypeSchema;
-
-    const existing = this.worldbuildingService.getSchemaById(schema.id);
-    const restored = {
-      ...schema,
-      version: (existing?.version ?? schema.version ?? 0) + 1,
-      updatedAt: new Date().toISOString(),
-    };
-
-    if (existing) {
-      this.worldbuildingService.updateTemplate(schema.id, restored);
-    } else {
-      this.worldbuildingService.saveSchemaToLibrary(restored);
+  /** Make a template what it was when a snapshot was taken. */
+  async restoreTemplateSnapshot(snapshotId: string): Promise<void> {
+    if (!this.projectState.canWrite()) {
+      throw new Error('Restoring a snapshot needs write access');
     }
-    return restored;
+
+    const snapshot = await this.snapshots.getSnapshotForRestore(snapshotId);
+    const schema = snapshot?.worldbuildingData?.['schema'] as
+      ElementTypeSchema | undefined;
+    if (!schema) {
+      throw new Error(`Template snapshot not found: ${snapshotId}`);
+    }
+
+    const current = this.worldbuildingService.getSchemaById(schema.id);
+    this.worldbuildingService.saveSchemaToLibrary({
+      ...schema,
+      version: (current?.version ?? schema.version ?? 0) + 1,
+      updatedAt: new Date().toISOString(),
+    });
   }
 }
