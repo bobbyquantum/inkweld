@@ -229,6 +229,8 @@ app.get(
     // cannot present as another user.
     let authUser: { id: string; username: string } | null = null;
     let authInProgress = false;
+    // Signing in goes on for a moment when the socket closes in the meantime.
+    let closed = false;
     let canWrite: boolean | null = false; // Viewers can receive but not send updates
     let doc: WSSharedDoc | null = null;
     let pingInterval: Timer | null = null;
@@ -402,6 +404,50 @@ app.get(
       }, SESSION_RECHECK_MS);
     };
 
+    /**
+     * Attach a socket that may sync to its document. Closes it when that fails.
+     * Returns nothing then, and nothing for a socket that has closed in the
+     * meantime: its end has been handled, so it is detached again.
+     */
+    const attachToDocument = async (
+      raw: YjsSocket,
+      ws: WsHandle
+    ): Promise<WSSharedDoc | undefined> => {
+      try {
+        const sharedDoc = await yjsService.handleConnection(raw, documentId);
+        if (!closed) return sharedDoc;
+        yjsService.handleDisconnect(raw, sharedDoc);
+      } catch (err) {
+        wsLog.error(`Failed to initialize Yjs connection for ${documentId}`, err);
+        ws.send('access-denied:error');
+        ws.close(WS_CLOSE_SERVER_ERROR, 'Authentication error');
+      }
+      return undefined;
+    };
+
+    /**
+     * Whether a public viewer who has just been let in may stay. Sharing may
+     * have been turned off while they were connecting, after the revoke pass
+     * that closes registered public sockets ran.
+     */
+    const mayStillView = async (
+      projectId: string,
+      ws: WsHandle,
+      sharedDoc: WSSharedDoc
+    ): Promise<boolean> => {
+      const project = await projectService.findById(db, projectId);
+      if (closed) return false;
+      if (!project?.isPublic) {
+        ws.send('access-denied:forbidden');
+        ws.close(WS_CLOSE_FORBIDDEN, 'Public sharing disabled');
+        return false;
+      }
+      // The viewer's sync request is still queued, so nothing removed
+      // here has been sent to them.
+      if (!project.publicComments) clearCommentMarkText(sharedDoc.doc);
+      return true;
+    };
+
     // Validates token, project access, sets up Yjs connection.
     // Closes over connection state variables for mutation.
     const authenticateWs = async (token: string, ws: WsHandle): Promise<void> => {
@@ -434,17 +480,10 @@ app.get(
           ws.close(WS_CLOSE_SERVER_ERROR, 'Authentication error');
           return;
         }
-        let sharedDoc: WSSharedDoc;
-        try {
-          sharedDoc = await yjsService.handleConnection(ws.raw, documentId);
-          doc = sharedDoc;
-        } catch (err) {
-          wsLog.error(`Failed to initialize Yjs connection for ${documentId}`, err);
-          ws.send('access-denied:error');
-          ws.close(WS_CLOSE_SERVER_ERROR, 'Authentication error');
-          return;
-        }
+        const sharedDoc = await attachToDocument(ws.raw, ws);
+        if (!sharedDoc) return;
 
+        doc = sharedDoc;
         authenticated = true;
         clearAuthDeadline();
         authUser = sessionData ? { id: sessionData.userId, username: sessionData.username } : null;
@@ -463,19 +502,7 @@ app.get(
           documentId,
           sessionData?.userId ?? PUBLIC_VIEWER_ID
         );
-        // Sharing may have been turned off while this socket was connecting,
-        // after the revoke pass that closes registered public sockets ran.
-        if (isPublicViewer) {
-          const current = await projectService.findById(db, project.id);
-          if (!current?.isPublic) {
-            ws.send('access-denied:forbidden');
-            ws.close(WS_CLOSE_FORBIDDEN, 'Public sharing disabled');
-            return;
-          }
-          // The viewer's sync request is still queued, so nothing removed
-          // here has been sent to them.
-          if (!current.publicComments) clearCommentMarkText(sharedDoc.doc);
-        }
+        if (isPublicViewer && !(await mayStillView(project.id, ws, sharedDoc))) return;
         if (parsedId.isElements) {
           yjsService.watchElementsDoc(documentId, project.id, db);
         }
@@ -559,6 +586,7 @@ app.get(
 
       onClose(_event, ws) {
         wsLog.debug(`Closed for ${documentId}`);
+        closed = true;
         // Each step runs on its own: one that fails never skips the rest.
         runCloseStep(documentId, 'timer cleanup', () => {
           clearAuthDeadline();

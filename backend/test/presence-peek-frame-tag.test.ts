@@ -1,10 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 import * as decoding from 'lib0/decoding';
-import {
-  Y_MESSAGE_PRESENCE,
-  encodeLeaveFrame,
-  peekFrameTag,
-} from '../src/services/presence.service';
+import { Y_MESSAGE_PRESENCE, encodePresenceFrame, writeLeave } from '@inkweld/presence';
+import { peekFrameTag } from '../src/services/presence.service';
 
 /**
  * `peekFrameTag` returns null for a frame whose leading varuint cannot be
@@ -26,7 +23,7 @@ describe('peekFrameTag', () => {
   });
 
   it('reads the tag and leaves the decoder just past it', () => {
-    const frame = encodeLeaveFrame('session-1');
+    const frame = encodePresenceFrame((encoder) => writeLeave(encoder, 'session-1'));
     const peeked = peekFrameTag(frame);
     expect(peeked?.tag).toBe(Y_MESSAGE_PRESENCE);
     expect(peeked && decoding.hasContent(peeked.decoder)).toBe(true);

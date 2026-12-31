@@ -18,6 +18,9 @@ const OWNER = { userId: 'owner-1', username: 'alice' };
 /** The project's id in the database. */
 const PROJECT_DB_ID = 'project-1';
 
+/** What the runtime keeps of a sleeping object's socket: "limited to 16,384 bytes (16 KB)". */
+const ATTACHMENT_LIMIT = 16_384;
+
 /** What the tests use of the Durable Object. */
 export interface ProjectObject {
   fetch(request: Request): Promise<Response>;
@@ -55,6 +58,8 @@ export class HibernatedSocket {
   }
 
   serializeAttachment(attachment: unknown): void {
+    const { length } = JSON.stringify(attachment);
+    if (length > ATTACHMENT_LIMIT) throw new Error(`Attachment too large: ${length}`);
     this.attachment = structuredClone(attachment);
   }
 

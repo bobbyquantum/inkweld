@@ -68,6 +68,10 @@ compacted snapshots. Overview: `docs/site/docs/developer/architecture.md` →
   written (`WritingStretch`) stand there until they are recorded. Count them
   when the updates are applied (`WordLedger`), not when the socket closes: the
   document is seldom in memory then, and a co-author may have changed it.
+  Who is there (`PresenceSession`) stands there too: an app says Hello only when
+  it connects, so the object fills `ProjectPresenceService` again from its
+  sockets whenever it wakes up (`test/yjs-do-presence.test.ts`). An attachment
+  holds 16 KB, so leave out what can be long.
 - **What follows a document is attached in `loadDocument`**, never when somebody
   signs in: after a sleep the sockets are still open and nobody signs in again.
   The activity feed fell silent that way after half a minute without a change

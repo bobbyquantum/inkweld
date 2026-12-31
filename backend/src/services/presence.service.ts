@@ -24,6 +24,9 @@
  * - **No heartbeat**: sessions live until `removeSocket` is called. Transport
  *   keepalive (Bun ping interval, CF Hibernation auto-pong) is sufficient to
  *   detect dead sockets — when they close, the runtime calls our cleanup.
+ * - **The memory may go**: a Durable Object sleeps after a few quiet seconds,
+ *   while its sockets stay open and nobody says Hello again. It keeps each
+ *   session with its socket (`onChange`) and gives them back (`restore`).
  * - **Delta broadcasting**: when a session sends Hello/Update, we re-encode
  *   the SAME payload and broadcast to other sockets in the same project,
  *   echoing nothing back to the sender. The sender already has its own state.
@@ -31,7 +34,6 @@
  *   all OTHER sessions so it can render existing peers immediately.
  */
 
-import * as encoding from 'lib0/encoding';
 import * as decoding from 'lib0/decoding';
 import {
   PRESENCE_MSG_HELLO,
@@ -45,7 +47,6 @@ import {
   writeUpdate,
   type PresenceSession,
 } from '@inkweld/presence';
-export { writeHello, writeUpdate } from '@inkweld/presence';
 
 /** The authenticated user behind a socket, as established by the WS auth handshake. */
 export interface PresenceAuthUser {
@@ -76,8 +77,8 @@ export class ProjectPresenceService {
    * `projectKey` (`username:slug`) → sessionId → RegisteredSession.
    *
    * The sessionId is the client-chosen UUID from the Hello message. It is
-   * accepted only if no OTHER socket already holds it, and a socket may only
-   * update the session it registered itself — otherwise one client could
+   * accepted only if no OTHER user's socket already holds it, and a socket may
+   * only update the session it registered itself — otherwise one client could
    * evict or overwrite another's presence by reusing its id. The user
    * identity inside a session is replaced with the authenticated one when the
    * caller supplies it, so a client cannot present as someone else.
@@ -92,6 +93,24 @@ export class ProjectPresenceService {
     PresenceSocket,
     { projectKey: string; sessionId: string }
   >();
+
+  /**
+   * @param onChange told whenever the session of a socket changes, and without
+   *   a session once the socket has none any more.
+   */
+  constructor(
+    private readonly onChange?: (socket: PresenceSocket, session?: PresenceSession) => void
+  ) {}
+
+  /**
+   * Take up a session that `onChange` was told of before this list was lost.
+   * Tells nobody: the others know it. Does nothing for a socket that has one.
+   */
+  restore(projectKey: string, socket: PresenceSocket, session: PresenceSession): void {
+    if (this.socketIndex.has(socket)) return;
+    this.sessionsOf(projectKey).set(session.sessionId, { socket, session });
+    this.socketIndex.set(socket, { projectKey, sessionId: session.sessionId });
+  }
 
   /**
    * Process an incoming presence message that the WS handler has already
@@ -135,9 +154,9 @@ export class ProjectPresenceService {
           };
           frame = encodePresenceFrame((enc) => writeHello(enc, session));
         }
-        if (!this.registerSession(projectKey, socket, session)) {
+        if (!this.registerSession(projectKey, socket, session, authUser)) {
           presLog.warn(
-            `Rejected presence Hello for ${projectKey}: session ${session.sessionId} is held by another socket`
+            `Rejected presence Hello for ${projectKey}: session ${session.sessionId} is held by another user's socket`
           );
           return;
         }
@@ -184,7 +203,7 @@ export class ProjectPresenceService {
     if (!indexed) return;
 
     const { projectKey, sessionId } = indexed;
-    this.socketIndex.delete(socket);
+    this.forget(socket);
 
     const project = this.projects.get(projectKey);
     if (!project) return;
@@ -217,21 +236,40 @@ export class ProjectPresenceService {
   // Internals
   // ──────────────────────────────────────────────────────────────────────────
 
-  /** Returns false when the sessionId is already held by a different socket. */
-  private registerSession(
-    projectKey: string,
-    socket: PresenceSocket,
-    session: PresenceSession
-  ): boolean {
+  private sessionsOf(projectKey: string): Map<string, RegisteredSession> {
     let project = this.projects.get(projectKey);
     if (!project) {
       project = new Map();
       this.projects.set(projectKey, project);
     }
+    return project;
+  }
+
+  /** `socket` has no session any more. */
+  private forget(socket: PresenceSocket): void {
+    this.socketIndex.delete(socket);
+    this.onChange?.(socket);
+  }
+
+  /**
+   * Returns false when the sessionId is held by the socket of somebody else.
+   *
+   * An older socket of the same user hands it over: an app that connects again
+   * keeps its sessionId, and does so long before the server gives up a
+   * connection that broke off.
+   */
+  private registerSession(
+    projectKey: string,
+    socket: PresenceSocket,
+    session: PresenceSession,
+    authUser?: PresenceAuthUser
+  ): boolean {
+    const project = this.sessionsOf(projectKey);
 
     const holder = project.get(session.sessionId);
     if (holder && holder.socket !== socket) {
-      return false;
+      if (holder.session.user.id !== authUser?.id) return false;
+      this.forget(holder.socket);
     }
 
     // If the same socket re-Hellos under a new sessionId (e.g. tab reload
@@ -246,6 +284,7 @@ export class ProjectPresenceService {
 
     project.set(session.sessionId, { socket, session });
     this.socketIndex.set(socket, { projectKey, sessionId: session.sessionId });
+    this.onChange?.(socket, session);
     return true;
   }
 
@@ -269,6 +308,7 @@ export class ProjectPresenceService {
     if (fields.lastActivityAt !== undefined) next.lastActivityAt = fields.lastActivityAt;
 
     entry.session = next;
+    this.onChange?.(entry.socket, next);
     return true;
   }
 
@@ -319,31 +359,6 @@ export const presenceService = new ProjectPresenceService();
 export { Y_MESSAGE_PRESENCE };
 
 /**
- * Helper used by both Bun and DO message handlers: peek the outer multiplex
- * tag from a fresh decoder. Returns true if the byte is the presence tag.
- *
- * NOTE: this advances the decoder past the tag byte. Callers must be ready
- * to either continue decoding presence (if true) or rewind/recreate the
- * decoder for Yjs (if false). In practice both runtimes already create a
- * fresh decoder for each branch.
- */
-export function isPresenceMessageTag(messageType: number): boolean {
-  return messageType === Y_MESSAGE_PRESENCE;
-}
-
-/**
- * Build a frame that asks all peers to drop a session. Used by hibernation
- * cleanup paths where we don't have the original socket to subtract from
- * broadcast.
- */
-export function encodeLeaveFrame(sessionId: string): Uint8Array {
-  const enc = encoding.createEncoder();
-  encoding.writeVarUint(enc, Y_MESSAGE_PRESENCE);
-  writeLeave(enc, sessionId);
-  return encoding.toUint8Array(enc);
-}
-
-/**
  * Convenience: parse a raw incoming frame, returning both the decoder
  * (positioned past the multiplex byte) AND the message-type tag so the
  * caller can dispatch. Returns null when no tag can be read: an empty frame,
@@ -360,5 +375,3 @@ export function peekFrameTag(frame: Uint8Array): { tag: number; decoder: decodin
     return null;
   }
 }
-
-// writeHello and writeUpdate are re-exported above (at the import site).

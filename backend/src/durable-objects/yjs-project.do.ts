@@ -154,6 +154,7 @@ import {
   PRESENCE_KEEPALIVE_PING,
   PRESENCE_KEEPALIVE_PONG,
   Y_MESSAGE_PRESENCE,
+  type PresenceSession,
 } from '@inkweld/presence';
 import { ProjectPresenceService, type PresenceSocket } from '../services/presence.service';
 import type { DocumentRevisionEntry } from '../types/document-revision.types';
@@ -263,6 +264,8 @@ interface WSAttachment {
    * socket is closed.
    */
   stretch?: WritingStretch;
+  /** Who is there and where, as the app at the other end last said. */
+  presence?: PresenceSession;
 }
 
 /** A member socket whose session re-check is due (see alarm()). */
@@ -421,9 +424,12 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
    * so we hold exactly one `ProjectPresenceService` here. The service is
    * runtime-agnostic; the only contract is that we feed it `PresenceSocket`s
    * (CF `WebSocket` satisfies `.send(Uint8Array)` because `Uint8Array` is an
-   * `ArrayBufferView`) and remember to call `removeSocket` on close/error.
+   * `ArrayBufferView`), remember to call `removeSocket` on close/error, and
+   * give it back after a sleep what it knew (see `restorePresence`).
    */
-  private readonly presence: ProjectPresenceService = new ProjectPresenceService();
+  private readonly presence: ProjectPresenceService = new ProjectPresenceService(
+    (socket, session) => this.keepPresence(socket as unknown as WebSocket, session)
+  );
 
   /**
    * Expiry (epoch ms) of the rename lock, mirrored from storage
@@ -440,6 +446,7 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
     this.state.setWebSocketAutoResponse(
       new WebSocketRequestResponsePair(PRESENCE_KEEPALIVE_PING, PRESENCE_KEEPALIVE_PONG)
     );
+    for (const ws of this.state.getWebSockets()) this.restorePresence(ws);
   }
 
   /**
@@ -1591,17 +1598,39 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
     }
   }
 
-  /** Change these parts of a socket's attachment. Never throws. */
-  private updateAttachment(ws: WebSocket, changes: Partial<WSAttachment>): void {
+  /** Change these parts of a socket's attachment. Never throws; tells whether it worked. */
+  private updateAttachment(ws: WebSocket, changes: Partial<WSAttachment>): boolean {
     const attachment = this.readAttachment(ws);
-    if (!attachment) return;
+    if (!attachment) return false;
     try {
       ws.serializeAttachment({ ...attachment, ...changes });
+      return true;
     } catch (error) {
       projDOLog.warn(`Could not note the state of a socket for ${attachment.documentId}`, {
         error: String(error),
       });
+      return false;
     }
+  }
+
+  /** Note at a socket who is at its other end, or that nobody is any more. */
+  private keepPresence(ws: WebSocket, session: PresenceSession | undefined): void {
+    if (this.updateAttachment(ws, { presence: session }) || !session?.selection) return;
+    // What is selected on a canvas can be longer than an attachment may be. The
+    // others are told again as soon as it changes.
+    this.updateAttachment(ws, { presence: { ...session, selection: undefined } });
+  }
+
+  /**
+   * Put who is at the other end of a socket back on the list of who is there,
+   * which a sleep has emptied. Does nothing if they are on it.
+   */
+  private restorePresence(ws: WebSocket): void {
+    const attachment = this.readAttachment(ws);
+    if (!attachment?.presence) return;
+    const projectKey = this.projectKeyForDocumentId(attachment.documentId);
+    if (!projectKey) return;
+    this.presence.restore(projectKey, ws as unknown as PresenceSocket, attachment.presence);
   }
 
   /**
@@ -3063,7 +3092,9 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
   private cleanupConnection(ws: WebSocket): void {
     // Always evict from presence — safe no-op if the socket never sent Hello.
     // Done unconditionally (before the connInfo guard) so presence is cleaned
-    // even on sockets we failed to fully register (e.g. auth aborted).
+    // even on sockets we failed to fully register (e.g. auth aborted). A socket
+    // whose close woke the object may be missing from `getWebSockets()`.
+    this.restorePresence(ws);
     this.presence.removeSocket(ws as unknown as PresenceSocket);
 
     const connInfo = this.connections.get(ws);
