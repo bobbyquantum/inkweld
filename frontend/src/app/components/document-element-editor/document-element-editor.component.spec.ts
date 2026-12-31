@@ -9,7 +9,10 @@ import {
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { MatDialog, type MatDialogRef } from '@angular/material/dialog';
 import { type Editor } from '@bobbyquantum/ngx-editor';
-import { AddCommentDialogComponent } from '@dialogs/add-comment-dialog/add-comment-dialog.component';
+import {
+  AddCommentDialogComponent,
+  type AddCommentDialogData,
+} from '@dialogs/add-comment-dialog/add-comment-dialog.component';
 import { type InsertLinkDialogResult } from '@dialogs/insert-link-dialog/insert-link-dialog.component';
 import { type Element, type Project } from '@inkweld/index';
 import { proseTabDocumentId } from '@inkweld/project-library';
@@ -1040,6 +1043,42 @@ describe('DocumentElementEditorComponent', () => {
         AddCommentDialogComponent,
         expect.objectContaining({ disableClose: true })
       );
+      expect(view.hasFocus()).toBe(true);
+    });
+
+    it('adds the comment while its window is still open', async () => {
+      const openWindow = vi
+        .spyOn(TestBed.inject(MatDialog), 'open')
+        .mockReturnValue(closedDialog() as MatDialogRef<unknown>);
+      const addComment = vi
+        .spyOn(TestBed.inject(CommentService), 'addComment')
+        .mockResolvedValue('failed');
+      const { view } = tab.editor;
+      view.dispatch(
+        view.state.tr.setSelection(TextSelection.create(view.state.doc, 1, 4))
+      );
+      await tab.addComment();
+      const [, config] = openWindow.mock.calls[0];
+      const { add } = config!.data as AddCommentDialogData;
+      const { signal } = new AbortController();
+
+      await expect(add('Which harbour?', signal)).resolves.toBe('failed');
+
+      expect(addComment).toHaveBeenCalledExactlyOnceWith(
+        view,
+        'Which harbour?',
+        'testuser',
+        'test-project',
+        signal
+      );
+    });
+
+    it('asks for no comment when nothing is selected', async () => {
+      const openWindow = vi.spyOn(TestBed.inject(MatDialog), 'open');
+
+      await tab.addComment();
+
+      expect(openWindow).not.toHaveBeenCalled();
     });
 
     it('leaves the cursor of the tab alone when it closes before it was ready', () => {

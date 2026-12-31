@@ -36,6 +36,7 @@ import {
   CommentPanelComponent,
   CommentPopoverComponent,
 } from '@components/comment-mark';
+import { type AddCommentDialogData } from '@dialogs/add-comment-dialog/add-comment-dialog.component';
 import { type InsertLinkDialogResult } from '@dialogs/insert-link-dialog/insert-link-dialog.component';
 import { type SnapshotsDialogData } from '@dialogs/snapshots-dialog/snapshots-dialog.component';
 import { type TagEditorDialogData } from '@dialogs/tag-editor-dialog/tag-editor-dialog.component';
@@ -1344,35 +1345,33 @@ export class DocumentElementEditorComponent
     const project = this.projectState.project();
     if (!project) return;
 
-    const { from, to } = this.editor.view.state.selection;
-    if (from === to) return; // No selection
+    const { view } = this.editor;
+    if (view.state.selection.empty) return;
 
     const { AddCommentDialogComponent } =
       await import('../../dialogs/add-comment-dialog/add-comment-dialog.component');
-    const dialogRef = openFormDialog<unknown, unknown, string>(
+    const dialogRef = openFormDialog<unknown, AddCommentDialogData, void>(
       this.dialog,
       AddCommentDialogComponent,
       {
         width: '400px',
         autoFocus: 'first-tabbable',
+        data: {
+          add: (text, cancelled) =>
+            this.commentService.addComment(
+              view,
+              text,
+              project.username,
+              project.slug,
+              cancelled
+            ),
+        },
       }
     );
 
-    const text = await firstValueFrom(dialogRef.afterClosed());
-    if (!text?.trim()) return;
-
-    // Re-apply the selection — dialog may have stolen focus
-    this.editor.view.focus();
-
-    await this.commentService.addComment(
-      this.editor.view,
-      text.trim(),
-      project.username,
-      project.slug,
-      from,
-      to
-    );
-
+    await firstValueFrom(dialogRef.afterClosed());
+    if (view.isDestroyed) return;
+    view.focus();
     this.refreshCommentPanel();
   }
 

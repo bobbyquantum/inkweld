@@ -8,12 +8,20 @@
  * In local-only mode: thread data lives in the ProseMirror mark attributes.
  */
 
-import { HttpClient, type HttpErrorResponse } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { inject, Injectable, signal, type WritableSignal } from '@angular/core';
+import { MatSnackBar } from '@angular/material/snack-bar';
+import { TranslocoService } from '@jsverse/transloco';
 import { encodePathSegment } from '@utils/url-path';
 import { type Mark } from 'prosemirror-model';
 import { type EditorView } from 'prosemirror-view';
-import { catchError, firstValueFrom, throwError } from 'rxjs';
+import {
+  catchError,
+  firstValueFrom,
+  type Observable,
+  throwError,
+  timeout,
+} from 'rxjs';
 
 import { type CommentMarkAttrs } from '../../components/comment-mark/comment-mark-schema';
 import { LoggerService } from '../core/logger.service';
@@ -82,14 +90,22 @@ export interface LocalCommentMessage {
   createdAt: number;
 }
 
+/** What became of a comment that somebody wrote. */
+export type CommentOutcome =
+  | 'added'
+  /** It could not be sent. */
+  | 'failed'
+  /** Someone else has deleted the words it was about. */
+  | 'gone';
+
 const COMMENT_ID = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i;
 
-/**
- * Whether `id` can be the id of a server comment thread or message. Both
- * are UUIDs: this client creates thread ids with `crypto.randomUUID()` (the
- * server accepts nothing else) and the server creates message ids the same
- * way. A mark with any other id is never sent to the server.
- */
+/** How long a new comment waits for a server that doesn't answer. */
+const SEND_LIMIT_MS = 20_000;
+
+/** How long the message stays that something could not be changed. */
+const MESSAGE_DURATION_MS = 8000;
+
 /** Length of the message preview cached on a comment mark. */
 const PREVIEW_LENGTH = 100;
 
@@ -103,6 +119,12 @@ export function commentPreview(text: string): string {
     : text;
 }
 
+/**
+ * Whether `id` can be the id of a server comment thread or message. Both
+ * are UUIDs: this client creates thread ids with `crypto.randomUUID()` (the
+ * server accepts nothing else) and the server creates message ids the same
+ * way. A mark with any other id is never sent to the server.
+ */
 export function isCommentId(id: unknown): id is string {
   return typeof id === 'string' && COMMENT_ID.test(id);
 }
@@ -143,6 +165,8 @@ export class CommentService {
   private readonly publicContext = inject(PublicProjectContextService);
   private readonly userService = inject(UnifiedUserService);
   private readonly logger = inject(LoggerService);
+  private readonly snackBar = inject(MatSnackBar);
+  private readonly transloco = inject(TranslocoService);
 
   /** Currently active (clicked) comment thread ID */
   readonly activeCommentId: WritableSignal<string | null> = signal(null);
@@ -174,100 +198,105 @@ export class CommentService {
   // ─────────────────────────────────────────────────────────────────────────
 
   /**
-   * Apply a comment mark to the current selection.
-   * In server mode, also creates the thread on the server.
-   * In local-only mode, stores the comment text in the mark.
+   * Comment on the selected words, which stay selected while others write.
+   * With a server the thread is made there first, and without one it is kept in
+   * the mark. Once it is `cancelled`, an answer that is still on its way changes
+   * nothing any more.
    */
   async addComment(
     view: EditorView,
     text: string,
     username: string,
     slug: string,
-    fromPos?: number,
-    toPos?: number
-  ): Promise<string | null> {
-    const { state } = view;
-    const from = fromPos ?? state.selection.from;
-    const to = toPos ?? state.selection.to;
+    cancelled?: AbortSignal
+  ): Promise<CommentOutcome> {
+    const commentType = view.state.schema.marks['comment'];
+    if (!commentType) {
+      this.logger.error('CommentService', 'Comment mark type not in schema');
+      return 'failed';
+    }
+    if (view.state.selection.empty) return 'gone';
 
-    if (from === to) {
-      this.logger.warn(
+    const attrs = this.isServerMode
+      ? await this.startThread(username, slug, text)
+      : this.localThread(text);
+    if (!attrs) return 'failed';
+
+    const { selection, tr } = view.state;
+    if (cancelled?.aborted || view.isDestroyed || selection.empty) {
+      if (!attrs.localOnly) this.dropThread(username, slug, attrs.commentId);
+      return 'gone';
+    }
+    const { from, to } = selection;
+    view.dispatch(tr.addMark(from, to, commentType.create(attrs)));
+    return 'added';
+  }
+
+  /** Makes a thread on the server; null when that didn't work. */
+  private async startThread(
+    username: string,
+    slug: string,
+    text: string
+  ): Promise<CommentMarkAttrs | null> {
+    try {
+      const documentId = this.activeDocumentId;
+      if (!documentId) throw new Error('No document is open');
+      const { id, createdAt } = await this.createThread(username, slug, {
+        id: crypto.randomUUID(),
+        documentId,
+        text,
+      });
+      // The mark holds no author or text (see updateCommentMarkCache)
+      return {
+        commentId: id,
+        authorName: '',
+        preview: '',
+        messageCount: 1,
+        resolved: false,
+        createdAt: new Date(createdAt).getTime(),
+        localOnly: false,
+        messages: null,
+      };
+    } catch (error) {
+      this.logger.error(
         'CommentService',
-        'Cannot add comment to empty selection'
+        'Failed to create comment thread',
+        error
       );
       return null;
     }
+  }
 
-    const commentId = crypto.randomUUID();
-    const commentType = state.schema.marks['comment'];
-    if (!commentType) {
-      this.logger.error('CommentService', 'Comment mark type not in schema');
-      return null;
-    }
-
+  /** A thread that is kept in the mark. */
+  private localThread(text: string): CommentMarkAttrs {
     const user = this.userService.currentUser();
     const authorName = user?.name || user?.username || 'Unknown';
+    const createdAt = Date.now();
+    const message: LocalCommentMessage = {
+      id: crypto.randomUUID(),
+      authorName,
+      authorUsername: user?.username,
+      text,
+      createdAt,
+    };
+    return {
+      commentId: crypto.randomUUID(),
+      authorName,
+      preview: commentPreview(text),
+      messageCount: 1,
+      resolved: false,
+      createdAt,
+      localOnly: true,
+      messages: JSON.stringify([message]),
+    };
+  }
 
-    if (this.isServerMode) {
-      // Create server-side thread first
-      try {
-        const documentId = this.getActiveDocumentId(username, slug);
-        if (!documentId) return null;
-
-        const thread = await this.createThread(username, slug, {
-          id: commentId,
-          documentId,
-          text,
-        });
-
-        // The mark holds no author or text (see updateCommentMarkCache)
-        const mark = commentType.create({
-          commentId,
-          authorName: '',
-          preview: '',
-          messageCount: 1,
-          resolved: false,
-          createdAt: new Date(thread.createdAt).getTime(),
-          localOnly: false,
-          messages: null,
-        });
-
-        const tr = view.state.tr.addMark(from, to, mark);
-        view.dispatch(tr);
-        return commentId;
-      } catch (error) {
-        this.logger.error(
-          'CommentService',
-          'Failed to create comment thread',
-          error
-        );
-        return null;
-      }
-    } else {
-      // Local-only mode: store everything in the mark
-      const localMessage: LocalCommentMessage = {
-        id: crypto.randomUUID(),
-        authorName,
-        authorUsername: user?.username,
-        text,
-        createdAt: Date.now(),
-      };
-
-      const mark = commentType.create({
-        commentId,
-        authorName,
-        preview: commentPreview(text),
-        messageCount: 1,
-        resolved: false,
-        createdAt: Date.now(),
-        localOnly: true,
-        messages: JSON.stringify([localMessage]),
-      });
-
-      const tr = state.tr.addMark(from, to, mark);
-      view.dispatch(tr);
-      return commentId;
-    }
+  /** Deletes a thread that no mark leads to. */
+  private dropThread(username: string, slug: string, threadId: string): void {
+    const url = this.threadUrl(username, slug, threadId);
+    this.send(this.http.delete(url, { withCredentials: true })).catch(
+      () => undefined
+    );
   }
 
   /**
@@ -404,10 +433,10 @@ export class CommentService {
     data: { id: string; documentId: string; text: string }
   ): Promise<CommentThreadResponse> {
     const url = this.projectUrl(username, slug);
-    return await firstValueFrom(
+    return await this.send(
       this.http
         .post<CommentThreadResponse>(url, data, { withCredentials: true })
-        .pipe(catchError(this.handleError.bind(this)))
+        .pipe(timeout(SEND_LIMIT_MS))
     );
   }
 
@@ -417,10 +446,8 @@ export class CommentService {
     threadId: string
   ): Promise<CommentThreadResponse> {
     const url = this.threadUrl(username, slug, threadId);
-    return await firstValueFrom(
-      this.http
-        .get<CommentThreadResponse>(url, { withCredentials: true })
-        .pipe(catchError(this.handleError.bind(this)))
+    return await this.send(
+      this.http.get<CommentThreadResponse>(url, { withCredentials: true })
     );
   }
 
@@ -430,10 +457,8 @@ export class CommentService {
     documentName: string
   ): Promise<CommentThreadResponse[]> {
     const url = `${this.projectUrl(username, slug)}/doc/${encodePathSegment(documentName)}`;
-    return await firstValueFrom(
-      this.http
-        .get<CommentThreadResponse[]>(url, { withCredentials: true })
-        .pipe(catchError(this.handleError.bind(this)))
+    return await this.send(
+      this.http.get<CommentThreadResponse[]>(url, { withCredentials: true })
     );
   }
 
@@ -442,10 +467,8 @@ export class CommentService {
     slug: string
   ): Promise<CommentThreadSummary[]> {
     const url = this.projectUrl(username, slug);
-    return await firstValueFrom(
-      this.http
-        .get<CommentThreadSummary[]>(url, { withCredentials: true })
-        .pipe(catchError(this.handleError.bind(this)))
+    return await this.send(
+      this.http.get<CommentThreadSummary[]>(url, { withCredentials: true })
     );
   }
 
@@ -456,10 +479,13 @@ export class CommentService {
     text: string
   ): Promise<CommentMessageResponse> {
     const url = `${this.threadUrl(username, slug, threadId)}/messages`;
-    return await firstValueFrom(
-      this.http
-        .post<CommentMessageResponse>(url, { text }, { withCredentials: true })
-        .pipe(catchError(this.handleError.bind(this)))
+    return await this.change(
+      this.http.post<CommentMessageResponse>(
+        url,
+        { text },
+        { withCredentials: true }
+      ),
+      'editor.comments.replyFailed'
     );
   }
 
@@ -469,11 +495,7 @@ export class CommentService {
     threadId: string
   ): Promise<void> {
     const url = `${this.threadUrl(username, slug, threadId)}/resolve`;
-    await firstValueFrom(
-      this.http
-        .patch(url, {}, { withCredentials: true })
-        .pipe(catchError(this.handleError.bind(this)))
-    );
+    await this.change(this.http.patch(url, {}, { withCredentials: true }));
   }
 
   async unresolveThread(
@@ -482,11 +504,7 @@ export class CommentService {
     threadId: string
   ): Promise<void> {
     const url = `${this.threadUrl(username, slug, threadId)}/unresolve`;
-    await firstValueFrom(
-      this.http
-        .patch(url, {}, { withCredentials: true })
-        .pipe(catchError(this.handleError.bind(this)))
-    );
+    await this.change(this.http.patch(url, {}, { withCredentials: true }));
   }
 
   async deleteThread(
@@ -495,11 +513,7 @@ export class CommentService {
     threadId: string
   ): Promise<void> {
     const url = this.threadUrl(username, slug, threadId);
-    await firstValueFrom(
-      this.http
-        .delete(url, { withCredentials: true })
-        .pipe(catchError(this.handleError.bind(this)))
-    );
+    await this.change(this.http.delete(url, { withCredentials: true }));
   }
 
   async deleteMessage(
@@ -509,13 +523,11 @@ export class CommentService {
     messageId: string
   ): Promise<{ threadDeleted: boolean }> {
     const url = `${this.threadUrl(username, slug, threadId)}/messages/${encodePathSegment(requireCommentId(messageId))}`;
-    return await firstValueFrom(
-      this.http
-        .delete<{
-          message: string;
-          threadDeleted: boolean;
-        }>(url, { withCredentials: true })
-        .pipe(catchError(this.handleError.bind(this)))
+    return await this.change(
+      this.http.delete<{
+        message: string;
+        threadDeleted: boolean;
+      }>(url, { withCredentials: true })
     );
   }
 
@@ -524,10 +536,8 @@ export class CommentService {
     if (!this.isServerMode) return;
     try {
       const url = `${this.projectUrl(username, slug)}/unread`;
-      const counts = await firstValueFrom(
-        this.http
-          .get<UnreadCount[]>(url, { withCredentials: true })
-          .pipe(catchError(this.handleError.bind(this)))
+      const counts = await this.send(
+        this.http.get<UnreadCount[]>(url, { withCredentials: true })
       );
       const map = new Map<string, number>();
       for (const c of counts) {
@@ -548,10 +558,8 @@ export class CommentService {
     if (!this.isServerMode) return;
     try {
       const url = `${this.projectUrl(username, slug)}/seen`;
-      await firstValueFrom(
-        this.http
-          .post(url, { documentId }, { withCredentials: true })
-          .pipe(catchError(this.handleError.bind(this)))
+      await this.send(
+        this.http.post(url, { documentId }, { withCredentials: true })
       );
       // Clear unread count for this document locally
       const counts = new Map(this.unreadCounts());
@@ -660,10 +668,6 @@ export class CommentService {
     this.activeDocumentId = documentId;
   }
 
-  private getActiveDocumentId(_username: string, _slug: string): string | null {
-    return this.activeDocumentId;
-  }
-
   private projectUrl(username: string, slug: string): string {
     return `${this.basePath}${commentsPath(username, slug)}`;
   }
@@ -673,8 +677,39 @@ export class CommentService {
     return `${this.basePath}${commentThreadPath(username, slug, requireCommentId(threadId))}`;
   }
 
-  private handleError(error: HttpErrorResponse) {
-    this.logger.error('CommentService', 'HTTP error', error);
-    return throwError(() => error);
+  /** Sends a request. An error is logged, and left to the caller. */
+  private send<T>(request: Observable<T>): Promise<T> {
+    return firstValueFrom(
+      request.pipe(
+        catchError((error: unknown) => {
+          this.logger.error('CommentService', 'HTTP error', error);
+          return throwError(() => error);
+        })
+      )
+    );
+  }
+
+  /**
+   * Sends a change that somebody asked for, and tells them when it doesn't
+   * work: what they pressed stays as it was, which would look like nothing.
+   */
+  private async change<T>(
+    request: Observable<T>,
+    failed = 'editor.comments.changeFailed'
+  ): Promise<T> {
+    try {
+      return await this.send(request);
+    } catch (error) {
+      const isRefused =
+        error instanceof HttpErrorResponse && [403, 404].includes(error.status);
+      this.snackBar.open(
+        this.transloco.translate(
+          isRefused ? 'editor.comments.changeRefused' : failed
+        ),
+        this.transloco.translate('dismiss'),
+        { duration: MESSAGE_DURATION_MS }
+      );
+      throw error;
+    }
   }
 }

@@ -17,6 +17,8 @@ Comments attach a note to a passage of text without changing the text itself. Us
 
 The passage is highlighted. Click the highlight at any time to open the comment.
 
+If the server can't be reached, the window stays open with what you wrote and says so. Click **Comment** again once you're back online. A reply, or a thread that you resolve or delete, needs the server too: a message tells you when it didn't work.
+
 ## The Comment Popover
 
 Clicking a highlight opens a popover showing the thread: who started it, when, and every reply. From the popover you can:
