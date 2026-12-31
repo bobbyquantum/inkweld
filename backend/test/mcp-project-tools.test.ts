@@ -3,7 +3,12 @@
  */
 import { describe, it, expect, afterEach, spyOn } from 'bun:test';
 import * as Y from 'yjs';
-import { PLAN_TEXTS_MAP_KEY } from '@inkweld/project-library';
+import {
+  PLAN_TEXTS_MAP_KEY,
+  PROJECT_LISTS_KEY,
+  type ProjectListRow,
+  writeProjectList,
+} from '@inkweld/project-library';
 import { yjsService } from '../src/services/yjs.service';
 import '../src/mcp';
 import { handleMcpRequest } from '../src/mcp/mcp.handler';
@@ -281,6 +286,32 @@ describe('MCP tools reading the elements doc', () => {
     expect(data.coverMediaId).toBe('cover-1');
     expect(data.pinnedElementIds).toEqual(['el-1', 'el-2']);
     expect(data.homePage).toEqual({ blocks: [{ id: 'a', type: 'recent', width: 'full' }] });
+  });
+
+  it('get_project_metadata returns the pins that two devices changed apart', async () => {
+    seedElementsDoc((doc) => {
+      const pin = (on: Y.Doc, ids: string[]) =>
+        on.transact(() =>
+          writeProjectList(
+            on.getMap<string>('projectMeta'),
+            on.getArray<ProjectListRow>(PROJECT_LISTS_KEY),
+            'pinnedElementIds',
+            ids
+          )
+        );
+      const other = new Y.Doc();
+      pin(doc, ['el-1']);
+      Y.applyUpdate(other, Y.encodeStateAsUpdate(doc));
+      pin(doc, ['el-1', 'el-2']);
+      pin(other, ['el-1', 'el-3']);
+      Y.applyUpdate(doc, Y.encodeStateAsUpdate(other));
+    });
+    const json = await rpc(grants, 'tools/call', {
+      name: 'get_project_metadata',
+      arguments: { project: 'alice/novel' },
+    });
+    const data = JSON.parse(textOf(json)) as { pinnedElementIds: string[] };
+    expect(data.pinnedElementIds.toSorted()).toEqual(['el-1', 'el-2', 'el-3']);
   });
 
   it('get_project_metadata drops an unparseable pinnedElementIds value', async () => {

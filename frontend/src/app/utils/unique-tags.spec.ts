@@ -1,4 +1,4 @@
-import { writeRows } from '@inkweld/project-library';
+import { readRows, writeRows } from '@inkweld/project-library';
 import type { ElementTag, TagDefinition } from '@models/tag.model';
 import { describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
@@ -66,7 +66,8 @@ describe('unique-tags', () => {
 
       writeRows(array, uniqueElementTags(array.toArray()), elementTagKey);
 
-      expect(array.toArray()).toEqual([bare, { ...other, elementId: 'e1' }]);
+      expect(array.length).toBe(2);
+      expect(readRows(array)).toEqual([bare, { ...other, elementId: 'e1' }]);
     });
   });
 });

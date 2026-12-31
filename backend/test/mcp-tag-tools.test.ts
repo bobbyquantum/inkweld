@@ -272,7 +272,7 @@ describe('update_tag', () => {
       color: 'sienna',
     });
     expect(json.result?.isError).toBeUndefined();
-    expect(project.tags()[1]).toEqual({
+    expect(project.tags()[1]).toMatchObject({
       ...draft,
       icon: 'construction',
       color: '#A0522D',

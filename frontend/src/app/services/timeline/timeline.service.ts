@@ -27,6 +27,7 @@ import {
 } from '@models/time-system';
 import {
   createDefaultTimelineConfig,
+  onExistingTracks,
   pickNextColor,
   TIMELINE_CONFIG_VERSION,
   type TimelineConfig,
@@ -207,16 +208,19 @@ export class TimelineService {
       try {
         const parsed = JSON.parse(serialized) as Partial<TimelineConfig>;
         const defaults = createDefaultTimelineConfig(elementId);
+        const tracks =
+          Array.isArray(parsed.tracks) && parsed.tracks.length > 0
+            ? parsed.tracks
+            : defaults.tracks;
         const config: TimelineConfig = {
           ...defaults,
           ...parsed,
           version: TIMELINE_CONFIG_VERSION,
           elementId,
-          tracks:
-            Array.isArray(parsed.tracks) && parsed.tracks.length > 0
-              ? parsed.tracks
-              : defaults.tracks,
-          events: Array.isArray(parsed.events) ? parsed.events : [],
+          tracks,
+          events: Array.isArray(parsed.events)
+            ? onExistingTracks(parsed.events, tracks)
+            : [],
           eras: Array.isArray(parsed.eras) ? parsed.eras : [],
           timeSystemId: parsed.timeSystemId ?? defaults.timeSystemId,
         };

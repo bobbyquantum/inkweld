@@ -13,10 +13,10 @@ import { type SchemaLike } from '../../utils/schema-hash';
 import type { McpContext } from '../mcp.types';
 import { type Element } from '../../schemas/element.schemas';
 import {
+  joinRows,
   readElementRows,
   TRASH_MAP_KEY,
   trashedElements,
-  uniqueRows,
   writeElementRows,
   writeRows,
 } from '@inkweld/project-library';
@@ -473,7 +473,7 @@ async function getProjectRows<T extends { id: string }>(
   const isRow = (value: unknown): value is T =>
     !!value && typeof value === 'object' && typeof (value as { id?: unknown }).id === 'string';
   const doc = await getElementsDoc(ctx, username, slug);
-  return uniqueRows(valuesOf(doc.getArray(arrayName)).filter(isRow));
+  return joinRows(valuesOf(doc.getArray(arrayName)).filter(isRow));
 }
 
 /**
@@ -535,13 +535,13 @@ export async function getRelationships(
         relationships.push(value as Relationship);
       }
     });
-    return uniqueRows(relationships);
+    return joinRows(relationships);
   } else {
     // Bun: use LevelDB service
     const { yjsService } = await import('../../services/yjs.service');
     const sharedDoc = await yjsService.getDocument(docId);
     const relationshipsArray = sharedDoc.doc.getArray('relationships');
-    return uniqueRows(relationshipsArray.toJSON() as Relationship[]);
+    return joinRows(relationshipsArray.toJSON() as Relationship[]);
   }
 }
 
@@ -636,18 +636,15 @@ export async function applyRelationshipChanges(
     authToken: ctx.authToken,
   });
   const relationshipsArray = editable.doc.getArray<Relationship>('relationships');
-  const removed: Relationship[] = [];
-  editable.doc.transact(() => {
-    const removeIds = new Set(changes.removeIds ?? []);
+  const removeIds = new Set(changes.removeIds ?? []);
+  const removed = editable.doc.transact(() => {
+    const stored = relationshipsArray.toArray();
     // From the end, so earlier indexes stay valid while deleting.
-    for (let index = relationshipsArray.length - 1; index >= 0; index--) {
-      const relationship = relationshipsArray.get(index);
-      if (relationship && removeIds.has(relationship.id)) {
-        relationshipsArray.delete(index, 1);
-        removed.unshift(relationship);
-      }
+    for (let index = stored.length - 1; index >= 0; index--) {
+      if (removeIds.has(stored[index]?.id)) relationshipsArray.delete(index, 1);
     }
     if (changes.add && changes.add.length > 0) relationshipsArray.push([...changes.add]);
+    return joinRows(stored).filter((relationship) => removeIds.has(relationship?.id));
   });
   await editable.commit();
   return removed;

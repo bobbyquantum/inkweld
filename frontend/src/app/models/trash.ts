@@ -1,6 +1,7 @@
 import { type Element } from '@inkweld/index';
 import {
   isTrashEntryRecord,
+  joinRows,
   TRASH_MAP_KEY,
   type TrashEntryRecord,
   uniqueRows,
@@ -63,7 +64,7 @@ const documentKey = (element: Element): string =>
  * twice, and copies that disagree on its type are both listed.
  */
 export function elementsWithDocuments(doc: Y.Doc): Element[] {
-  return uniqueRows(doc.getArray<Element>('elements').toArray(), documentKey);
+  return joinRows(doc.getArray<Element>('elements').toArray(), documentKey);
 }
 
 /**

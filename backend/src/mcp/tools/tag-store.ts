@@ -11,7 +11,7 @@
  * one transaction on either runtime (`openEditableDocument`).
  */
 
-import { taggedElementId } from '@inkweld/project-library';
+import { joinRows, taggedElementId, writeRows } from '@inkweld/project-library';
 import { nanoid } from 'nanoid';
 import type * as Y from 'yjs';
 
@@ -127,66 +127,43 @@ function isElementTag(value: unknown): value is ElementTag {
 }
 
 /** Key of an assignment: an element carries each tag at most once. */
-function assignmentKey(a: ElementTag): string {
-  return `${taggedElementId(a.elementId)}\u0000${a.tagId}`;
+function assignmentKey(a: unknown): string | undefined {
+  return isElementTag(a) ? `${taggedElementId(a.elementId)}\u0000${a.tagId}` : undefined;
 }
 
 /**
- * The tag definitions, one per id (the first wins). Copies of the document
- * edited apart (a Worker's copy, another client) can merge into two entries
- * with one id; readers must not see both.
+ * The tag definitions, one per id. Copies of the document edited apart (a
+ * Worker's copy, another client) can merge into two entries with one id;
+ * readers must see one, with what was changed in both.
  */
 export function readTagDefinitions(doc: Y.Doc): TagDefinition[] {
-  const seen = new Set<string>();
-  return doc
-    .getArray<unknown>('customTags')
-    .toArray()
-    .filter((t): t is TagDefinition => {
-      if (!isTagDefinition(t) || seen.has(t.id)) return false;
-      seen.add(t.id);
-      return true;
-    });
+  return joinRows(doc.getArray<unknown>('customTags').toArray().filter(isTagDefinition));
 }
 
 /**
- * The tag assignments, one per element and tag (the first wins), for the same
- * reason, with bare element ids (see `taggedElementId`).
+ * The tag assignments, one per element and tag, for the same reason, with bare
+ * element ids (see `taggedElementId`).
  */
 export function readElementTags(doc: Y.Doc): ElementTag[] {
-  const seen = new Set<string>();
-  return doc
-    .getArray<unknown>('elementTags')
-    .toArray()
-    .filter((a): a is ElementTag => {
-      if (!isElementTag(a) || seen.has(assignmentKey(a))) return false;
-      seen.add(assignmentKey(a));
-      return true;
-    })
-    .map((a) => ({ ...a, elementId: taggedElementId(a.elementId) }));
+  const stored = doc.getArray<unknown>('elementTags').toArray().filter(isElementTag);
+  return joinRows(stored, assignmentKey).map((a) => ({
+    ...a,
+    elementId: taggedElementId(a.elementId),
+  }));
 }
 
 /**
- * Delete the duplicates `readTagDefinitions` and `readElementTags` skip, so a
- * merge that produced them is cleaned up by the next tag write. Returns how
- * many entries were removed.
+ * Store the copies that `readTagDefinitions` and `readElementTags` join as one
+ * entry, so the next tag write cleans up after a merge. Returns how many
+ * entries fewer there are.
  */
 export function compactTags(doc: Y.Doc): number {
-  const ids = new Set<string>();
-  const removedDefinitions = deleteWhere(doc.getArray<unknown>('customTags'), (t) => {
-    if (!isTagDefinition(t)) return false;
-    if (ids.has(t.id)) return true;
-    ids.add(t.id);
-    return false;
-  });
-  const keys = new Set<string>();
-  const removedAssignments = deleteWhere(doc.getArray<unknown>('elementTags'), (a) => {
-    if (!isElementTag(a)) return false;
-    const key = assignmentKey(a);
-    if (keys.has(key)) return true;
-    keys.add(key);
-    return false;
-  });
-  return removedDefinitions + removedAssignments;
+  const definitions = doc.getArray<unknown>('customTags');
+  const assignments = doc.getArray<unknown>('elementTags');
+  const before = definitions.length + assignments.length;
+  writeRows(definitions, joinRows(definitions.toArray()));
+  writeRows(assignments, joinRows(assignments.toArray(), assignmentKey), assignmentKey);
+  return before - definitions.length - assignments.length;
 }
 
 /** The ids of the project's elements, from the `elements` array of the same doc. */

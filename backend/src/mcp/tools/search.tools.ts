@@ -18,9 +18,13 @@ import { registerTool } from '../mcp.handler';
 import { MCP_PERMISSIONS } from '../mcp-permissions';
 import { yjsService } from '../../services/yjs.service';
 import {
+  joinRows,
   PLAN_TEXTS_MAP_KEY,
+  PROJECT_LIST_NAMES,
+  PROJECT_LISTS_KEY,
+  type ProjectListRow,
   proseFragmentName,
-  uniqueRows,
+  readProjectList,
   withPlanTexts,
 } from '@inkweld/project-library';
 import { decodeXmlEntities, yjsFragmentToXml } from '../../utils/xml-utils';
@@ -1763,15 +1767,15 @@ registerTool({
       metadataMap.forEach((value, key) => {
         metadata[key] = convertYjsValue(value);
       });
-      // Stored as JSON strings by the frontend
-      for (const key of ['pinnedElementIds', 'homePage']) {
-        const stored = metadata[key];
-        if (typeof stored !== 'string') continue;
-        try {
-          metadata[key] = JSON.parse(stored) as unknown;
-        } catch {
-          delete metadata[key];
-        }
+      const rows: ProjectListRow[] = [];
+      // forEach (not toArray) so the Workers document wrapper works too
+      sharedDoc.doc.getArray(PROJECT_LISTS_KEY).forEach((row) => {
+        rows.push(row as ProjectListRow);
+      });
+      for (const name of PROJECT_LIST_NAMES) {
+        const list = readProjectList(metadataMap, { toArray: () => rows }, name);
+        if (list === undefined) delete metadata[name];
+        else metadata[name] = list;
       }
     } catch (err) {
       rethrowDocumentReadError(err);
@@ -1866,7 +1870,7 @@ registerTool({
         storedPlans.push(convertYjsValue(value));
       });
       const planTexts = sharedDoc.doc.getMap(PLAN_TEXTS_MAP_KEY);
-      const allPlans = uniqueRows(storedPlans).map((plan) => withPlanTexts(plan, planTexts));
+      const allPlans = joinRows(storedPlans).map((plan) => withPlanTexts(plan, planTexts));
 
       if (planId) {
         const plan = (allPlans as Array<Record<string, unknown>>).find((p) => p.id === planId);

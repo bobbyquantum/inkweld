@@ -30,6 +30,7 @@ import {
   readElementRows,
   readPlanRows,
   readRows,
+  updateElementRow,
   writeElementRows,
   writePlanRows,
   writeRows,
@@ -1272,7 +1273,9 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
     if (pending.length === 0 || !doc) return;
 
     doc.transact(() => {
-      for (const canvasId of pending) mirrorCanvasToElement(doc, canvasId);
+      for (const canvasId of pending) {
+        mirrorCanvasToElement(doc, canvasId, updateElementRow);
+      }
     });
   }
 

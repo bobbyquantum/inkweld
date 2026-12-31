@@ -6,5 +6,6 @@ export * from './trash';
 export * from './element-tag';
 export * from './worldbuilding-tab';
 export * from './rows';
+export { changesOnTop } from './row-changes';
 export * from './plan-texts';
 export * from './names';

@@ -34,7 +34,10 @@ delta instead of a rewrite of the whole element array.
   `diffCanvasContents` compares the list by reference, so pass on the one that
   was read. Whatever removes a layer has to remove its artwork in the same edit,
   or the layer comes back. The list of frames is one value too, without such a
-  net, since nothing refers to a lost frame.
+  net, since nothing refers to a lost frame. All this is about `canvases`: in a
+  Browser or Cloud Sync profile the text in the element's metadata is all there
+  is, and two copies of that are joined, layers and frames included
+  (`row-changes.ts` in `@inkweld/project-library`).
 - `applyCanvasEdit(..., { external: true })` reports the change through
   `canvasContents$` like another peer's. Without it, a tab holding that canvas
   would not show an edit made elsewhere in the same browser.
