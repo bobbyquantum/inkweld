@@ -1,4 +1,9 @@
-import { expect, type Page, test as base } from '@playwright/test';
+import {
+  expect,
+  type Page,
+  test as base,
+  type WebSocketRoute,
+} from '@playwright/test';
 
 import { TEST_PASSWORDS } from '../common/test-credentials';
 
@@ -79,10 +84,11 @@ export async function controlServer(page: Page) {
   const abortApi = (route: { abort: (code: string) => Promise<void> }) =>
     route.abort('connectionfailed');
   const leaveWaiting = (): void => {};
+  const open = new Set<WebSocketRoute>();
 
   await page.routeWebSocket(/\/api\/v1\/ws\/yjs/, ws => {
     if (state === 'up') {
-      ws.connectToServer();
+      open.add(ws).add(ws.connectToServer());
     } else if (state === 'down') {
       void ws.close();
     }
@@ -101,6 +107,12 @@ export async function controlServer(page: Page) {
     async bringUp(): Promise<void> {
       state = 'up';
       await page.unroute(apiRoutes, abortApi);
+    },
+    /** The open connections break off, as when a laptop was asleep. */
+    async breakConnections(): Promise<void> {
+      const broken = [...open];
+      open.clear();
+      await Promise.all(broken.map(ws => ws.close()));
     },
   };
 }

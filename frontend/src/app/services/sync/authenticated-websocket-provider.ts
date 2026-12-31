@@ -512,7 +512,9 @@ export function setupReauthentication(
       if (!token) {
         console.error('[AuthWS] No auth token available for re-authentication');
         onAuthError?.('No auth token available');
-        provider.disconnect();
+        // Only once everybody has heard of this connection: who listens after
+        // this would hear that it's gone first, and then take it for a good one
+        queueMicrotask(() => provider.disconnect());
         return;
       }
 
