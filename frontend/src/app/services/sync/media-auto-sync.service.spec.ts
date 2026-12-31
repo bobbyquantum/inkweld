@@ -229,7 +229,7 @@ describe('MediaAutoSyncService', () => {
       await service.startAutoSync('alice/novel');
       mockMediaSyncService.fullSync.mockClear();
 
-      await service.triggerSyncAfterUpload();
+      await service.triggerSyncAfterUpload('alice/novel');
 
       expect(mockMediaSyncService.fullSync).toHaveBeenCalledWith(
         'alice/novel',
@@ -238,10 +238,20 @@ describe('MediaAutoSyncService', () => {
       expect(setContentPending).not.toHaveBeenCalled();
     });
 
-    it('should not sync if no project is active', async () => {
-      await service.triggerSyncAfterUpload();
+    it.each([
+      ['no project', null],
+      ['another project', 'alice/novel'],
+    ])('should note the file if %s is active', async (_, active) => {
+      if (active) await service.startAutoSync(active);
+      mockMediaSyncService.fullSync.mockClear();
+
+      await service.triggerSyncAfterUpload('alice/essay');
 
       expect(mockMediaSyncService.fullSync).not.toHaveBeenCalled();
+      expect(setContentPending).toHaveBeenCalledExactlyOnceWith(
+        'alice/essay',
+        true
+      );
     });
 
     it('should note that a file is left to send when that fails', async () => {
@@ -250,7 +260,7 @@ describe('MediaAutoSyncService', () => {
       await service.startAutoSync('alice/novel');
       expect(setContentPending).not.toHaveBeenCalled();
 
-      await service.triggerSyncAfterUpload();
+      await service.triggerSyncAfterUpload('alice/novel');
 
       expect(setContentPending).toHaveBeenCalledExactlyOnceWith(
         'alice/novel',
@@ -308,7 +318,7 @@ describe('MediaAutoSyncService', () => {
       const startPromise = service.startAutoSync('alice/novel');
 
       // While initial sync is running, trigger another sync
-      const uploadPromise = service.triggerSyncAfterUpload();
+      const uploadPromise = service.triggerSyncAfterUpload('alice/novel');
 
       // Resolve the initial sync
       resolveSync!();
@@ -330,7 +340,7 @@ describe('MediaAutoSyncService', () => {
         expect(mockMediaSyncService.fullSync).toHaveBeenCalled()
       );
 
-      await service.triggerSyncAfterUpload();
+      await service.triggerSyncAfterUpload('alice/novel');
 
       expect(setContentPending).toHaveBeenCalledExactlyOnceWith(
         'alice/novel',

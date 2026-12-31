@@ -23,6 +23,7 @@ import {
 import { ProjectActivationService } from '@services/local/project-activation.service';
 import {
   type AsideCopy,
+  CopyGoneError,
   ProjectCopiesService,
 } from '@services/local/project-copies.service';
 import {
@@ -65,6 +66,7 @@ describe('LeftCopiesService', () => {
     >();
   const createProject = vi.fn<ProjectService['createProject']>();
   const createCloudProject = vi.fn<UnifiedProjectService['createProject']>();
+  const deleteProject = vi.fn<UnifiedProjectService['deleteProject']>();
   const syncProject = vi.fn<CloudSyncEngineService['syncProject']>();
   const countDeviceOnly = vi.fn<PublishedFilesService['countDeviceOnly']>();
   const findUnsentSnapshots =
@@ -156,6 +158,7 @@ describe('LeftCopiesService', () => {
           provide: UnifiedProjectService,
           useValue: {
             createProject: createCloudProject,
+            deleteProject,
             projects: () => ownProjects,
           },
         },
@@ -443,6 +446,30 @@ describe('LeftCopiesService', () => {
       await expect(service.keep(copy)).rejects.toThrow('disk is full');
 
       expect(createProject).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['removes the project again', () => Promise.resolve()],
+      [
+        'says so also when that fails',
+        () => Promise.reject(new Error('offline')),
+      ],
+    ])('%s when the copy has gone meanwhile', async (_, answer) => {
+      bringBack.mockRejectedValue(new CopyGoneError(ASIDE));
+      deleteProject.mockImplementation(answer);
+
+      await expect(service.keep(copy)).rejects.toThrow(CopyGoneError);
+
+      expect(deleteProject).toHaveBeenCalledExactlyOnceWith('ada', 'road');
+      expect(send).not.toHaveBeenCalled();
+    });
+
+    it('goes on with its project later when the copy is only stuck', async () => {
+      bringBack.mockRejectedValue(new Error('disk is full'));
+
+      await expect(service.keep(copy)).rejects.toThrow('disk is full');
+
+      expect(deleteProject).not.toHaveBeenCalled();
     });
 
     it('gives up when no address is free', async () => {

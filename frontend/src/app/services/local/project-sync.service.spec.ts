@@ -78,6 +78,21 @@ describe('ProjectSyncService', () => {
       expect(service.hasPendingChanges(TEST_PROJECT_KEY)).toBe(false);
     });
 
+    it('keeps a field in the queue that a later change does not name', async () => {
+      await service.markPendingMetadata(TEST_PROJECT_KEY, {
+        description: 'Long',
+      });
+      await service.markPendingMetadata(TEST_PROJECT_KEY, {
+        title: 'New',
+        description: undefined,
+      });
+
+      expect(service.getSyncState(TEST_PROJECT_KEY)().pendingMetadata).toEqual({
+        title: 'New',
+        description: 'Long',
+      });
+    });
+
     it('keeps what was changed since, or was not sent', async () => {
       await service.markPendingMetadata(TEST_PROJECT_KEY, {
         title: 'Newer',

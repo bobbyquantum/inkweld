@@ -90,15 +90,29 @@ export interface LocalTombstone {
   deletedAt: string;
 }
 
+/**
+ * What waits to be sent after a later change. A field without a value says
+ * nothing about it, and must not take an earlier value out of the queue.
+ */
+function withLater(
+  earlier: PendingMetadata | undefined,
+  later: PendingMetadata | undefined
+): PendingMetadata {
+  const changed = Object.entries(later ?? {}).filter(
+    ([, value]) => value !== undefined
+  );
+  return { ...earlier, ...(Object.fromEntries(changed) as PendingMetadata) };
+}
+
 /** The state of a project of which this device had two copies. */
 function joinStates(
   older: ProjectSyncState,
   newer: ProjectSyncState
 ): ProjectSyncState {
-  const pendingMetadata = {
-    ...older.pendingMetadata,
-    ...newer.pendingMetadata,
-  };
+  const pendingMetadata = withLater(
+    older.pendingMetadata,
+    newer.pendingMetadata
+  );
   return {
     ...older,
     ...newer,
@@ -428,7 +442,7 @@ export class ProjectSyncService {
   ): Promise<void> {
     await this.change(projectKey, current => ({
       ...current,
-      pendingMetadata: { ...current.pendingMetadata, ...metadata },
+      pendingMetadata: withLater(current.pendingMetadata, metadata),
       status: 'pending',
     }));
   }

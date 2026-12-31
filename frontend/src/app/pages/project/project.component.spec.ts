@@ -1686,11 +1686,19 @@ describe('ProjectComponent', () => {
       await vi.waitFor(() =>
         expect(projectStateService.loadProject).toHaveBeenCalledOnce()
       );
+      expect(snackBar.open).not.toHaveBeenCalled();
     });
 
-    it('is opened also when the rest can not be brought here', async () => {
+    it.each([
+      ['fails', () => Promise.reject(new Error('disk is full'))],
+      [
+        'is left to do',
+        () => Promise.resolve(new Map([['testuser/new-address', 'full']])),
+      ],
+    ])('is opened, and says so, when that %s', async (_, answer) => {
       isArriving.mockReturnValue(true);
-      finishMoves.mockRejectedValue(new Error('disk is full'));
+      finishMoves.mockImplementation(answer);
+      sessionStorage.setItem('inkweld-new-address', 'testuser/new-address');
 
       open('/testuser/new-address');
       vi.mocked(
@@ -1700,6 +1708,11 @@ describe('ProjectComponent', () => {
       await vi.waitFor(() =>
         expect(projectStateService.loadProject).toHaveBeenCalledOnce()
       );
+      expect(snackBar.open).toHaveBeenCalledExactlyOnceWith(
+        expect.stringContaining('not all of it could be moved'),
+        'Close'
+      );
+      expect(sessionStorage.getItem('inkweld-new-address')).toBeNull();
     });
 
     it('is not opened over a page that somebody went to meanwhile', async () => {
@@ -1825,6 +1838,31 @@ describe('ProjectComponent', () => {
       });
 
       await vi.waitFor(() => expect(replace).toHaveBeenCalledOnce());
+    });
+
+    it.each([
+      [
+        'its last address when it gets there',
+        () => Promise.resolve(),
+        '/testuser/other',
+      ],
+      // The other project may still be there
+      [
+        'the bookshelf otherwise',
+        () => Promise.reject(new Error('disk is full')),
+        '/',
+      ],
+    ])('that another one has to leave, goes to %s', async (_, end, url) => {
+      copyMoves$.next({
+        from: 'testuser/test-project',
+        to: 'testuser/~project-1',
+        goal: 'testuser/other',
+        done: end(),
+      });
+
+      await vi.waitFor(() =>
+        expect(replace).toHaveBeenCalledExactlyOnceWith(url)
+      );
     });
 
     it('leaves a page alone that somebody went to meanwhile', async () => {

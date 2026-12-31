@@ -3,6 +3,7 @@ import { TestBed } from '@angular/core/testing';
 import { type Element, ElementType, type Project } from '@inkweld/index';
 import { TRASH_MAP_KEY } from '@models/trash';
 import { LoggerService } from '@services/core/logger.service';
+import { DocumentStorageService } from '@services/local/document-storage.service';
 import { LocalProjectService } from '@services/local/local-project.service';
 import { LocalProjectDataService } from '@services/local/local-project-data.service';
 import {
@@ -54,6 +55,7 @@ describe('CloudCopiesService', () => {
   const removeListed = vi.fn<ProjectCopiesService['removeListed']>();
   const getProject = vi.fn<LocalProjectService['getProject']>();
   const hasContent = vi.fn<LocalProjectDataService['hasContent']>();
+  const storeAll = vi.fn<DocumentStorageService['storeAll']>();
   const release = vi.fn<AcquiredDoc['release']>();
   const warn = vi.fn<LoggerService['warn']>();
 
@@ -88,6 +90,7 @@ describe('CloudCopiesService', () => {
     removeListed.mockResolvedValue(undefined);
     getProject.mockReturnValue(null);
     hasContent.mockResolvedValue(false);
+    storeAll.mockResolvedValue(undefined);
     release.mockResolvedValue(undefined);
 
     docs = new Map();
@@ -159,6 +162,7 @@ describe('CloudCopiesService', () => {
               Promise.resolve(versions.find(v => v.id === id)),
           },
         },
+        { provide: DocumentStorageService, useValue: { storeAll } },
         { provide: LocalProjectDataService, useValue: { hasContent } },
         { provide: LocalProjectService, useValue: { getProject } },
         {
@@ -182,10 +186,45 @@ describe('CloudCopiesService', () => {
     it('goes from this one when the cloud had all of it', async () => {
       await service.leave(novel);
 
-      expect(removeListed).toHaveBeenCalledExactlyOnceWith(novel);
+      expect(removeListed).toHaveBeenCalledExactlyOnceWith(novel, {
+        aside: asideFor('deleted'),
+        mayGo: expect.any(Function) as () => Promise<boolean>,
+      });
       expect(moveListed).not.toHaveBeenCalled();
       // The tree, two chapters and the hero
       expect(release).toHaveBeenCalledTimes(4);
+    });
+
+    describe('is looked at again once its page is closed', () => {
+      const mayGo = async () => {
+        await service.leave(novel);
+        return removeListed.mock.calls[0][1].mayGo;
+      };
+
+      it('and goes when nothing was written since', async () => {
+        const ask = await mayGo();
+        await expect(ask()).resolves.toBe(true);
+        expect(storeAll).toHaveBeenCalledOnce();
+      });
+
+      it('and stays when something was', async () => {
+        const ask = await mayGo();
+        storeAll.mockImplementation(() => {
+          write(CHAPTER);
+          return Promise.resolve();
+        });
+        await expect(ask()).resolves.toBe(false);
+      });
+
+      it('and stays when the browser does not store that', async () => {
+        const ask = await mayGo();
+        storeAll.mockReturnValue(new Promise(() => undefined));
+        vi.useFakeTimers();
+        const answer = ask();
+        await vi.advanceTimersByTimeAsync(5_000);
+        vi.useRealTimers();
+        await expect(answer).resolves.toBe(false);
+      });
     });
 
     it.each<[string, () => void]>([

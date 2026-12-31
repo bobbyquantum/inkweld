@@ -35,7 +35,7 @@ const ACCESS_TIMEOUT_MS = 15_000;
  * mediaAutoSync.stopAutoSync();
  *
  * // Trigger sync after a local upload
- * mediaAutoSync.triggerSyncAfterUpload();
+ * mediaAutoSync.triggerSyncAfterUpload('alice/my-novel');
  * ```
  */
 @Injectable({
@@ -153,12 +153,16 @@ export class MediaAutoSyncService implements OnDestroy {
   }
 
   /**
-   * Trigger a sync after a local media upload completes.
-   * This ensures the server's state is reflected locally after uploading.
+   * Trigger a sync after a file was stored on this device, in the project
+   * `projectKey`. If another project is open by now, or none, the file is only
+   * noted, and sent with the rest of its own.
    */
-  async triggerSyncAfterUpload(): Promise<void> {
-    if (!this.activeProjectKey) return;
+  async triggerSyncAfterUpload(projectKey: string): Promise<void> {
     if (isLocalOrCloudMode(this.setupService.getMode())) return;
+    if (projectKey !== this.activeProjectKey) {
+      await this.noteUnsentFile(projectKey);
+      return;
+    }
 
     this.logger.debug(
       'MediaAutoSync',
@@ -181,7 +185,9 @@ export class MediaAutoSyncService implements OnDestroy {
         'MediaAutoSync',
         `Skipping ${trigger} sync — already syncing`
       );
-      if (trigger === 'after-upload') await this.noteUnsentFile();
+      if (trigger === 'after-upload') {
+        await this.noteUnsentFile(this.activeProjectKey);
+      }
       return;
     }
 
@@ -223,10 +229,8 @@ export class MediaAutoSyncService implements OnDestroy {
   }
 
   /** The file is sent with the rest, also if the project isn't opened again. */
-  private async noteUnsentFile(
-    projectKey = this.activeProjectKey
-  ): Promise<void> {
-    if (projectKey) await this.projectSync.setContentPending(projectKey, true);
+  private noteUnsentFile(projectKey: string): Promise<void> {
+    return this.projectSync.setContentPending(projectKey, true);
   }
 
   // ─────────────────────────────────────────────────────────────────────────────

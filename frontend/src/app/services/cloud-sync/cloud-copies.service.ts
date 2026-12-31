@@ -9,6 +9,7 @@ import {
   asideKey,
   type SetAside,
 } from '@services/local/copy-plan';
+import { DocumentStorageService } from '@services/local/document-storage.service';
 import { LocalProjectService } from '@services/local/local-project.service';
 import { LocalProjectDataService } from '@services/local/local-project-data.service';
 import {
@@ -31,6 +32,9 @@ import { elementDocument } from './element-document';
 import { NoFreeAddressError } from './project-origin';
 import { type AcquiredDoc, YDocAccessService } from './ydoc-access.service';
 
+/** How long to wait for a browser that doesn't store what was just written. */
+const STORING_LIMIT_MS = 5_000;
+
 /**
  * Decides what becomes of the copy of a project on this device when the cloud
  * doesn't have that project any more: it was deleted on another device, or
@@ -39,6 +43,7 @@ import { type AcquiredDoc, YDocAccessService } from './ydoc-access.service';
 @Injectable({ providedIn: 'root' })
 export class CloudCopiesService {
   private readonly docs = inject(YDocAccessService);
+  private readonly documentStorage = inject(DocumentStorageService);
   private readonly localProjectData = inject(LocalProjectDataService);
   private readonly localProjects = inject(LocalProjectService);
   private readonly logger = inject(LoggerService);
@@ -54,7 +59,11 @@ export class CloudCopiesService {
    */
   async leave(project: Project): Promise<void> {
     if (await this.isAllSaved(project)) {
-      await this.projectCopies.removeListed(project);
+      await this.projectCopies.removeListed(project, {
+        aside: this.asideOf(project, 'deleted'),
+        mayGo: async () =>
+          (await this.isAllStored()) && (await this.isAllSaved(project)),
+      });
     } else {
       await this.setAside(project, 'deleted');
     }
@@ -85,14 +94,28 @@ export class CloudCopiesService {
     project: Project,
     reason: SetAside['reason']
   ): Promise<void> {
-    const { id, title, description } = project;
-    const projectKey = addressKey(project);
-    return this.projectCopies.moveListed(project, asideKey(projectKey, id), {
-      projectKey,
-      title,
-      description,
-      reason,
+    return this.projectCopies.moveListed(
+      project,
+      asideKey(addressKey(project), project.id),
+      this.asideOf(project, reason)
+    );
+  }
+
+  private asideOf(project: Project, reason: SetAside['reason']): SetAside {
+    const { title, description } = project;
+    return { projectKey: addressKey(project), title, description, reason };
+  }
+
+  /** Whether the browser has what was written until the page was closed. */
+  private async isAllStored(): Promise<boolean> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const limit = new Promise<boolean>(resolve => {
+      timer = setTimeout(() => resolve(false), STORING_LIMIT_MS);
     });
+    const stored = this.documentStorage.storeAll().then(() => true);
+    const isStored = await Promise.race([stored, limit]);
+    clearTimeout(timer);
+    return isStored;
   }
 
   private async findFreeAddress(

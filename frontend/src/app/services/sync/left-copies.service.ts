@@ -17,6 +17,7 @@ import { LocalSnapshotService } from '@services/local/local-snapshot.service';
 import { ProjectActivationService } from '@services/local/project-activation.service';
 import {
   type AsideCopy,
+  CopyGoneError,
   ProjectCopiesService,
 } from '@services/local/project-copies.service';
 import { ProjectSyncService } from '@services/local/project-sync.service';
@@ -176,15 +177,30 @@ export class LeftCopiesService {
     if (!this.isCloud()) {
       await this.localSnapshots.markAllUnsent(copy.projectKey);
     }
-    const project =
-      this.findCreated(copy) ?? (await this.createProject(copy.aside));
-    if (this.isCloud()) {
-      await this.projectCopies.bringBack(copy, project);
-      void this.cloudSync.syncProject(addressKey(project));
-    } else {
-      await this.bringToServer(copy, project);
+    const begun = this.findCreated(copy);
+    const project = begun ?? (await this.createProject(copy.aside));
+    try {
+      if (this.isCloud()) {
+        await this.projectCopies.bringBack(copy, project);
+        void this.cloudSync.syncProject(addressKey(project));
+      } else {
+        await this.bringToServer(copy, project);
+      }
+    } catch (error) {
+      const isForNothing = !begun && error instanceof CopyGoneError;
+      if (isForNothing) await this.discard(project);
+      throw error;
     }
     return project;
+  }
+
+  /** Remove a project again that was just created, and has nothing in it. */
+  private async discard({ username, slug }: Project): Promise<void> {
+    try {
+      await this.projects.deleteProject(username, slug);
+    } catch (error) {
+      this.logger.warn('LeftCopies', `Left ${slug} empty`, error);
+    }
   }
 
   /** The project that an earlier try created, if the copy is on its way there */

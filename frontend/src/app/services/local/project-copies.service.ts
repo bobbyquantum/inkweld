@@ -63,12 +63,35 @@ type Move = NewAddress & Pick<ProjectCopy, 'projectId'>;
  * A copy that has another address from now on. Nothing may be opened or stored
  * at the old one any more.
  */
-export interface CopyMoving extends NewAddress {
+export interface CopyMoving extends Move {
   /**
-   * Resolves once the copy can be used at the new address. Rejects when some of
-   * it couldn't be brought there, which is tried again later.
+   * The address that the copy goes on to, if `to` is only on its way there:
+   * another copy has to leave it first.
+   */
+  goal?: string;
+  /**
+   * Resolves once the copy can be used at the last of these addresses. Rejects
+   * when some of it couldn't be brought there, which is tried again later.
    */
   done: Promise<void>;
+}
+
+/** What a copy may only be removed for, and what becomes of it otherwise. */
+export interface Removal {
+  aside: SetAside;
+  /**
+   * Whether nothing in the copy is only here. Asked once the page that shows
+   * it has closed it.
+   */
+  mayGo: () => Promise<boolean>;
+}
+
+/** The copy that a project was to be made of has gone, by another window. */
+export class CopyGoneError extends Error {
+  constructor(projectKey: string) {
+    super(`There is no copy at ${projectKey} any more`);
+    this.name = 'CopyGoneError';
+  }
 }
 
 /** A copy that the writer has to decide about. */
@@ -188,6 +211,25 @@ export class ProjectCopiesService {
           copy.projectKey === projectKey &&
           (!projectId || copy.projectId === projectId)
       );
+  }
+
+  /** The project that the copy at an address is of, if that's known. */
+  projectIdAt(projectKey: string): string | undefined {
+    return this.activation.projectIdOf(projectKey);
+  }
+
+  /**
+   * Where the copy is by now that was at an address, as one of a project.
+   * Undefined if it has gone from this device.
+   */
+  addressNow(projectKey: string, projectId?: string): string | undefined {
+    if (!projectId) return projectKey;
+    const copies = this.activation
+      .copies()
+      .filter(copy => copy.projectId === projectId);
+    // While it moves, the old address still has a record
+    const copy = copies.find(({ isArriving }) => isArriving) ?? copies[0];
+    return copy?.projectKey;
   }
 
   /**
@@ -313,7 +355,8 @@ export class ProjectCopiesService {
 
   /**
    * Bring a copy that was set aside to the address of a project that was just
-   * created for it. Rejects if that doesn't work.
+   * created for it. Rejects if that doesn't work, with a {@link CopyGoneError}
+   * if another window has removed the copy or made a project of it.
    */
   async bringBack(
     { projectKey: from }: AsideCopy,
@@ -322,6 +365,12 @@ export class ProjectCopiesService {
     const profileId = this.activeProfile();
     const move = { projectId: project.id, from, to: addressKey(project) };
     await this.inTurn(async () => {
+      await this.findMovedElsewhere();
+      if (!this.has(from)) {
+        // Another window may have finished what an earlier try began
+        if (this.has(move.to, project.id)) return;
+        throw new CopyGoneError(from);
+      }
       if (this.isCloud() && !this.isListed(project)) {
         throw new Error(`There is no project at ${move.to} any more`);
       }
@@ -351,16 +400,20 @@ export class ProjectCopiesService {
 
   /**
    * Remove the copy of a project that Cloud Sync found deleted on another
-   * device, when nothing in it is only here.
+   * device. If something turns out to be only here, it's set aside instead.
    */
-  async removeListed(project: Project): Promise<void> {
+  async removeListed(project: Project, removal: Removal): Promise<void> {
     const profileId = this.activeProfile();
     const from = addressKey(project);
     const to = asideKey(from, project.id);
     await this.inTurn(async () => {
       if (!this.isListed(project)) return;
       this.localProjects.followCopy(project.id, from, to);
-      await this.removeOne({ from, to }, project.title, profileId);
+      await this.removeOne(
+        { projectId: project.id, from, to },
+        profileId,
+        removal
+      );
     });
   }
 
@@ -538,7 +591,10 @@ export class ProjectCopiesService {
       forEachSequential(moves, async move => {
         const copy = left.get(move.from);
         if (copy?.mayGo) {
-          await this.removeOne(move, copy.aside.title, profileId, copy);
+          await this.removeOne(move, profileId, {
+            aside: copy.aside,
+            mayGo: () => this.isStillSent(move.from),
+          });
           return;
         }
         // One that only steps aside for another goes on from there
@@ -547,7 +603,7 @@ export class ProjectCopiesService {
           move,
           profileId,
           copy?.aside,
-          last === move ? undefined : { to: last.to, done: all }
+          last === move ? undefined : { goal: last.to, done: all }
         );
       })
     );
@@ -589,7 +645,7 @@ export class ProjectCopiesService {
     );
     await this.activation.reload();
     const copies = this.activation.copies();
-    const moves: NewAddress[] = [];
+    const moves: Move[] = [];
     for (const {
       projectKey: from,
       projectId,
@@ -606,7 +662,7 @@ export class ProjectCopiesService {
             // Not an earlier copy that left this address long ago
             (movedFrom === from && !before.has(projectKey)))
       );
-      if (moved) moves.push({ from, to: moved.projectKey });
+      if (moved) moves.push({ projectId, from, to: moved.projectKey });
     }
     // Sequential: the next copy may be at an address that this one left.
     await forEachSequential(moves, move =>
@@ -640,7 +696,7 @@ export class ProjectCopiesService {
     move: Move,
     profileId: string,
     aside?: SetAside,
-    goal?: Omit<CopyMoving, 'from'>
+    next?: Pick<CopyMoving, 'goal' | 'done'>
   ): Promise<void> {
     const { projectId, from, to } = move;
     this.requireProfile(profileId);
@@ -649,31 +705,30 @@ export class ProjectCopiesService {
     // its new address, and the record says that the rest has to be brought
     // along.
     await this.activation.activateMoved(from, to, { projectId, aside });
-    await this.tell(move, () => this.carryOver(move, profileId), goal);
+    await this.tell(move, () => this.carryOver(move, profileId), next);
     this.logger.info('ProjectCopies', `Moved ${from} to ${to}`);
   }
 
   private async removeOne(
     move: Move,
-    title: string,
     profileId: string,
-    copy?: LeftCopy
+    { aside, mayGo }: Removal
   ): Promise<void> {
-    const { from, to } = move;
+    const { from } = move;
     this.requireProfile(profileId);
     // Not before the page that shows the copy has closed it. Whatever was
     // written there since somebody looked at the copy is noted by then.
     const removal = Promise.resolve().then(async () => {
-      if (copy && !(await this.isStillSent(from))) {
-        await this.moveOne(move, profileId, copy.aside);
+      if (!(await mayGo())) {
+        await this.moveOne(move, profileId, aside);
         return;
       }
       // Before that page leaves for the bookshelf
-      this.setRemoved([...this.removed(), title]);
+      this.setRemoved([...this.removed(), aside.title]);
       await this.remove(from);
       this.logger.info('ProjectCopies', `Removed ${from}, deleted elsewhere`);
     });
-    this.movesSubject.next({ from, to, done: removal });
+    this.movesSubject.next({ ...move, done: removal });
     await removal;
   }
 
@@ -698,18 +753,18 @@ export class ProjectCopiesService {
   }
 
   private async tell(
-    { from, to }: NewAddress,
+    { projectId, from, to }: Move,
     move: () => Promise<void>,
-    goal?: Omit<CopyMoving, 'from'>
+    next?: Pick<CopyMoving, 'goal' | 'done'>
   ): Promise<void> {
     // What is open is stored at the new address from now on, before anybody
     // closes it
     this.storageContext.announceMove(addressOf(from), addressOf(to));
     const moving = move();
-    const done = goal?.done ?? moving;
+    const done = next?.done ?? moving;
     // Maybe nobody listens. Whoever waits for it hears of a failure anyway.
     done.catch(() => undefined);
-    this.movesSubject.next({ from, to: goal?.to ?? to, done });
+    this.movesSubject.next({ projectId, from, to, goal: next?.goal, done });
     await moving;
   }
 

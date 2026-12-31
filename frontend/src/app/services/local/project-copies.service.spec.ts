@@ -29,6 +29,7 @@ import { LocalProjectDataService } from './local-project-data.service';
 import { ProjectActivationService } from './project-activation.service';
 import { projectCacheConfig } from './project-cache';
 import {
+  CopyGoneError,
   type CopyMoving,
   type NewAddress,
   ProjectCopiesService,
@@ -296,17 +297,41 @@ describe('ProjectCopiesService', () => {
       expect(judge).not.toHaveBeenCalled();
     });
 
+    it('says where a copy is that moved, also on its way', async () => {
+      await putCopy(ROAD, 'p1');
+      expect(service.projectIdAt(ROAD)).toBe('p1');
+      expect(service.addressNow(ROAD, 'p1')).toBe(ROAD);
+      service.moves$.subscribe(() => {
+        expect(activation.isActivated(ROAD)).toBe(true);
+        expect(service.addressNow(ROAD, 'p1')).toBe(PATH);
+      });
+
+      await service.follow(list(project('p1', PATH)));
+
+      expect(service.addressNow(ROAD, 'p1')).toBe(PATH);
+      expect(service.addressNow(ROAD, 'gone')).toBeUndefined();
+      // As long as nobody knows what it is a copy of
+      expect(service.addressNow(ROAD)).toBe(ROAD);
+    });
+
     it('names the last address at once when a copy only steps aside', async () => {
       await putCopy(ROAD, 'p1');
       await putCopy(PATH, 'p2');
       const texts: Promise<string | null>[] = [];
-      service.moves$.subscribe(({ from, to, done }) => {
-        if (from === PATH) texts.push(done.then(() => textOf(to)));
+      const goals: (string | undefined)[] = [];
+      service.moves$.subscribe(({ from, goal, done }) => {
+        goals.push(goal);
+        if (from === PATH) texts.push(done.then(() => textOf(goal!)));
       });
 
       await service.follow(list(project('p1', PATH), project('p2', ROAD)));
 
-      expect(moves[0]).toEqual({ from: PATH, to: ROAD });
+      expect(moves).toEqual([
+        { from: PATH, to: asideKey(PATH, 'p2') },
+        { from: ROAD, to: PATH },
+        { from: asideKey(PATH, 'p2'), to: ROAD },
+      ]);
+      expect(goals).toEqual([ROAD, undefined, undefined]);
       expect(texts).toHaveLength(1);
       await expect(texts[0]).resolves.toBe('text of p2');
     });
@@ -911,6 +936,32 @@ describe('ProjectCopiesService', () => {
       });
     });
 
+    it('says that a copy has gone that another window removed', async () => {
+      await putCopy(ROAD, 'p1');
+      judge.mockResolvedValue(new Map([[ROAD, { aside, mayGo: false }]]));
+      await service.follow(list());
+      const [copy] = service.asideCopies();
+      await inAnotherWindow(other => other.deactivate(ASIDE));
+
+      await expect(
+        service.bringBack(copy, project('p5', ROAD))
+      ).rejects.toBeInstanceOf(CopyGoneError);
+
+      expect(here()).toEqual({});
+    });
+
+    it('is content when another window has brought it to the project', async () => {
+      await putCopy(ROAD, 'p1');
+      judge.mockResolvedValue(new Map([[ROAD, { aside, mayGo: false }]]));
+      await service.follow(list());
+      const [copy] = service.asideCopies();
+      await moveElsewhere(ASIDE, ROAD, 'p5');
+
+      await service.bringBack(copy, project('p5', ROAD));
+
+      expect(here()).toEqual({ [ROAD]: 'p5' });
+    });
+
     it('says when a copy cannot be brought back, and tries it again', async () => {
       await putCopy(ROAD, 'p1');
       judge.mockResolvedValue(new Map([[ROAD, { aside, mayGo: false }]]));
@@ -1005,20 +1056,45 @@ describe('ProjectCopiesService', () => {
     });
 
     it('removes a copy, and remembers its title', async () => {
-      await service.removeListed(road);
+      const mayGo = vi.fn(() => {
+        // The page that shows it closes first
+        expect(moves).toEqual([{ from: ROAD, to: ASIDE }]);
+        return Promise.resolve(true);
+      });
 
+      await service.removeListed(road, { aside, mayGo });
+
+      expect(mayGo).toHaveBeenCalledOnce();
       expect(listed()).toEqual({});
       expect(removeDeleted).toHaveBeenCalledExactlyOnceWith('ada', 'road');
       expect(moves).toEqual([{ from: ROAD, to: ASIDE }]);
-      expect(service.removedTitles()).toEqual(['Title of local-1']);
+      expect(service.removedTitles()).toEqual(['The Road']);
       expect(service.asideCopies()).toEqual([]);
+    });
+
+    it('sets a copy aside in which something was written at the last moment', async () => {
+      await service.removeListed(road, {
+        aside,
+        mayGo: () => Promise.resolve(false),
+      });
+
+      expect(listed()).toEqual({});
+      expect(removeDeleted).not.toHaveBeenCalled();
+      expect(service.removedTitles()).toEqual([]);
+      expect(service.asideCopies()).toEqual([
+        expect.objectContaining({ projectKey: ASIDE, aside }),
+      ]);
+      expect(await textOf(ASIDE)).toBe('text of local-1');
     });
 
     it('leaves another project alone that was made there meanwhile', async () => {
       localProjects.importProjects([project('local-2', ROAD)]);
 
       await service.moveListed(road, ROAD_2);
-      await service.removeListed(road);
+      await service.removeListed(road, {
+        aside,
+        mayGo: () => Promise.resolve(true),
+      });
 
       expect(listed()).toEqual({ [ROAD]: 'local-2' });
       expect(await textOf(ROAD)).toBe('text of local-1');

@@ -86,8 +86,10 @@ describe('ProjectService', () => {
     asking: vi.fn<ProjectCopiesService['asking']>(),
     check: vi.fn<ProjectCopiesService['check']>(),
     follow: vi.fn<ProjectCopiesService['follow']>(),
+    addressNow: vi.fn<ProjectCopiesService['addressNow']>(),
     has: vi.fn<ProjectCopiesService['has']>(),
     isOfAnother: vi.fn<ProjectCopiesService['isOfAnother']>(),
+    projectIdAt: vi.fn<ProjectCopiesService['projectIdAt']>(),
   };
 
   beforeEach(() => {
@@ -96,6 +98,7 @@ describe('ProjectService', () => {
     copies.asking.mockReturnValue({ owner: 'alice', askedAt: date });
     copies.check.mockResolvedValue(true);
     copies.follow.mockResolvedValue(true);
+    copies.addressNow.mockImplementation(key => key);
     copies.has.mockReturnValue(true);
     copies.isOfAnother.mockResolvedValue(false);
     api = mockDeep<ProjectsService>();
@@ -646,6 +649,37 @@ describe('ProjectService', () => {
           ])
         );
         expect(cachedList()).toEqual(service.projects());
+      });
+
+      it('changes places with another one', async () => {
+        end();
+        const [first, second] = BASE;
+        moves.next({
+          projectId: first.id,
+          from: 'alice/project-1',
+          to: 'alice/~1',
+          goal: 'alice/project-2',
+          done,
+        });
+        moves.next({
+          projectId: second.id,
+          from: 'alice/project-2',
+          to: 'alice/project-1',
+          done,
+        });
+        moves.next({
+          projectId: first.id,
+          from: 'alice/~1',
+          to: 'alice/project-2',
+          done,
+        });
+
+        await vi.waitFor(() =>
+          expect(service.projects()).toEqual([
+            { ...first, slug: 'project-2' },
+            { ...second, slug: 'project-1' },
+          ])
+        );
       });
 
       it('leaves the list when its copy is set aside', async () => {
@@ -1447,6 +1481,40 @@ describe('ProjectService', () => {
       expect(result.title).toBe('Offline Update');
       // Error should NOT be set for recoverable network errors
       expect(service.error()).toBeUndefined();
+    });
+
+    describe('when the copy moves before the request fails', () => {
+      beforeEach(() => {
+        copies.projectIdAt.mockReturnValue('1');
+        cacheHolds(BASE);
+        api.updateProject.mockReturnValue(
+          apiErr(new HttpErrorResponse({ status: 0 }))
+        );
+      });
+
+      it('queues the change at its new address', async () => {
+        copies.addressNow.mockReturnValue('alice/novel');
+
+        await expect(
+          service.updateProject('alice', 'project-1', { title: 'New' })
+        ).resolves.toMatchObject({ title: 'New', slug: 'novel' });
+
+        expect(copies.addressNow).toHaveBeenCalledWith('alice/project-1', '1');
+        expect(projectSync.markPendingMetadata).toHaveBeenCalledExactlyOnceWith(
+          'alice/novel',
+          expect.objectContaining({ title: 'New' })
+        );
+      });
+
+      it('queues nothing for a copy that has gone', async () => {
+        copies.addressNow.mockReturnValue(undefined);
+
+        await expect(
+          service.updateProject('alice', 'project-1', { title: 'New' })
+        ).rejects.toBeInstanceOf(ProjectServiceError);
+
+        expect(projectSync.markPendingMetadata).not.toHaveBeenCalled();
+      });
     });
 
     it('rejects instead of queueing when asked not to queue', async () => {

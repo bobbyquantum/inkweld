@@ -486,12 +486,16 @@ export class ProjectService {
   }
 
   /** The list has the old address until the server is asked again. */
-  private async followMove({ from, to, done }: CopyMoving): Promise<void> {
+  private async followMove(move: CopyMoving): Promise<void> {
+    const { projectId, from, done } = move;
+    const to = move.goal ?? move.to;
     await this.queueListMutation(async () => {
       await done;
       const projects = await this.projectList();
-      const isMoved = ({ username, slug }: Project) =>
-        `${username}/${slug}` === from;
+      // By its id if possible: when projects exchange their addresses, two of
+      // them are listed at the same one for a moment
+      const isMoved = ({ id, username, slug }: Project) =>
+        id && projectId ? id === projectId : `${username}/${slug}` === from;
       if (!projects.some(isMoved)) return;
       const moved = isAside(to)
         ? projects.filter(project => !isMoved(project))
@@ -723,6 +727,7 @@ export class ProjectService {
     const queueIfOffline = options.queueIfOffline ?? true;
     this.isLoading.set(true);
     this.error.set(undefined);
+    const projectId = this.projectCopies.projectIdAt(`${username}/${slug}`);
 
     try {
       const updateRequest = {
@@ -760,19 +765,33 @@ export class ProjectService {
         const formatted =
           e instanceof ProjectServiceError ? e : this.formatError(e);
 
+        // The copy may have moved since the request was sent, and what waits at
+        // its old address could get into another project
+        const cacheKey = this.projectCopies.addressNow(
+          `${username}/${slug}`,
+          projectId
+        );
+
         // For recoverable network/server errors, update cache locally and queue metadata sync
-        if (queueIfOffline && formatted.canUseCache) {
-          const cacheKey = `${username}/${slug}`;
-          const existing = await this.getCachedProject(cacheKey);
+        if (queueIfOffline && formatted.canUseCache && cacheKey) {
+          await this.projectSync.markPendingMetadata(cacheKey, {
+            title: updateRequest.title,
+            description: updateRequest.description,
+            isPublic: updateRequest.isPublic,
+          });
+
+          const address = addressOf(cacheKey);
+          const existing =
+            (await this.getCachedProject(cacheKey)) ??
+            (await this.getCachedProject(`${username}/${slug}`));
           const updated: Project = {
             ...(existing ??
               ({
-                id: '',
-                username,
-                slug,
+                id: projectId ?? '',
                 createdDate: '',
                 updatedDate: '',
               } as Project)),
+            ...address,
             title: updateRequest.title ?? existing?.title ?? '',
             description:
               updateRequest.description ?? existing?.description ?? undefined,
@@ -780,13 +799,11 @@ export class ProjectService {
           };
 
           await this.setCachedProject(cacheKey, updated);
-          await this.replaceInProjectList(username, slug, updated);
-
-          await this.projectSync.markPendingMetadata(cacheKey, {
-            title: updateRequest.title,
-            description: updateRequest.description,
-            isPublic: updateRequest.isPublic,
-          });
+          await this.replaceInProjectList(
+            address.username,
+            address.slug,
+            updated
+          );
 
           // Do not set error to allow UI to proceed with local changes
           return updated;

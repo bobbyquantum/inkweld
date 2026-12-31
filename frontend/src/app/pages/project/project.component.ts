@@ -605,8 +605,10 @@ export class ProjectComponent implements OnInit, OnDestroy, AfterViewInit {
   private async finishMove(projectKey: string): Promise<boolean> {
     if (!this.activationService.isArriving(projectKey)) return true;
     this.isLocating.set(true);
+    let isWhole = false;
     try {
-      await this.projectCopies.finishMoves();
+      const unfinished = await this.projectCopies.finishMoves();
+      isWhole = !unfinished.has(projectKey);
     } catch (error) {
       this.logger.warn(
         'ProjectComponent',
@@ -615,7 +617,21 @@ export class ProjectComponent implements OnInit, OnDestroy, AfterViewInit {
       );
     }
     this.isLocating.set(false);
-    return isUrlOfProject(this.router.url, addressOf(projectKey));
+    if (!isUrlOfProject(this.router.url, addressOf(projectKey))) return false;
+    if (!isWhole) this.sayUnfinished(projectKey);
+    return true;
+  }
+
+  /** Say why some of the project, or all of it, isn't shown. */
+  private sayUnfinished(projectKey: string): void {
+    // One message at a time, and this one matters more than the address
+    if (sessionStorage.getItem(NEW_ADDRESS_KEY) === projectKey) {
+      sessionStorage.removeItem(NEW_ADDRESS_KEY);
+    }
+    this.snackBar.open(
+      this.transloco.translate('project.snackbar.moveUnfinished'),
+      this.transloco.translate('close')
+    );
   }
 
   /**
@@ -657,15 +673,20 @@ export class ProjectComponent implements OnInit, OnDestroy, AfterViewInit {
    * The copy that this page shows goes to another address. So does the page,
    * and it starts over there: whatever is open belongs to the old one.
    */
-  private async followMove({ from, to, done }: CopyMoving): Promise<void> {
+  private async followMove(move: CopyMoving): Promise<void> {
+    const { from, done } = move;
     const isShown = () => isUrlOfProject(this.router.url, addressOf(from));
     if (!isShown() || this.publicContext.active()) return;
     this.isMoving.set(true);
     this.documentService.disconnect();
     this.projectState.disconnectSync();
     // What isn't there after a failure is brought along when the project is
-    // opened at its new address
-    await done.catch(() => undefined);
+    // opened at its new address. Where the copy was meant to go on to, another
+    // project may still be.
+    const to = await done.then(
+      () => move.goal ?? move.to,
+      () => move.to
+    );
     // The browser would ask before it closes a page with something unsaved
     const stored = this.documentStorage.storeAll();
     const limit = new Promise(resolve => setTimeout(resolve, STORING_LIMIT_MS));
