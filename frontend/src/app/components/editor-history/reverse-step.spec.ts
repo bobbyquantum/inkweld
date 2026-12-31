@@ -343,7 +343,7 @@ describe('texts side by side', () => {
     exchange();
     mine.words(0).insert(1, '1');
     undo();
-    expect(mine.line(0).length).toBe(2);
+    expect(mine.line(0)).toHaveLength(2);
     expect(now()).toBe('<paragraph>01ab<image></image></paragraph>');
   });
 
@@ -362,7 +362,7 @@ describe('texts side by side', () => {
     mine.step(() => mine.line(0).push([wordsOf('mind')]));
     remove(1, 2)();
     expect(now()).toBe('<paragraph>hersmd</paragraph>');
-    expect(mine.line(0).length).toBe(1);
+    expect(mine.line(0)).toHaveLength(1);
 
     undo();
     expect(now()).toBe('<paragraph>hersmind</paragraph>');

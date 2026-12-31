@@ -295,7 +295,7 @@ describe('Undo and Redo', () => {
 
     it('stores nothing before something is written', () => {
       clickAtStart();
-      expect(chapter.text.length).toBe(0);
+      expect(chapter.text).toHaveLength(0);
     });
 
     it('goes back to one empty line, and forward to the same text', () => {
@@ -306,11 +306,11 @@ describe('Undo and Redo', () => {
 
       while (undo(view));
       expect(linesIn(view)).toEqual(['']);
-      expect(chapter.text.length).toBe(1);
+      expect(chapter.text).toHaveLength(1);
 
       while (redo(view));
       expect(view.state.doc.toJSON()).toEqual(written.toJSON());
-      expect(chapter.text.length).toBe(2);
+      expect(chapter.text).toHaveLength(2);
     });
 
     const clickAtStart = () => view.dispatch(view.state.tr.scrollIntoView());
