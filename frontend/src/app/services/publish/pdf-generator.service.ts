@@ -686,11 +686,11 @@ export class PdfGeneratorService {
   }
 
   /** A tab below its heading: its text, a picture of its canvas or its fields. */
-  private async renderWorldbuildingTabTypst(
+  private renderWorldbuildingTabTypst(
     entry: RenderedWorldbuildingEntry,
     tab: RenderedWorldbuildingTab,
     ctx: PdfContext
-  ): Promise<string> {
+  ): string | Promise<string> {
     if (tab.proseDocumentId) {
       return this.documentText.print(
         tab.proseDocumentId,
