@@ -5,7 +5,15 @@ import {
   runInInjectionContext,
 } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from 'vitest';
 
 import { environment } from '../../../environments/environment';
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
@@ -394,6 +402,7 @@ describe('AuthTokenService', () => {
       tokens: AuthTokenService;
     } {
       const storage = new StorageContextService();
+      onTestFinished(() => storage.ngOnDestroy());
       const injector = Injector.create({
         providers: [{ provide: StorageContextService, useValue: storage }],
         parent: TestBed.inject(Injector),
