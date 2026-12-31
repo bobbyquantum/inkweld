@@ -1,6 +1,7 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { openInTime } from './indexed-db';
+import { deleteDatabase, refuseWrites } from '../../testing/document-database';
+import { commit, openInTime, whenComplete } from './indexed-db';
 
 describe('openInTime', () => {
   const db = { close: vi.fn() } as unknown as IDBDatabase;
@@ -33,5 +34,51 @@ describe('openInTime', () => {
     answer(db);
     await opening;
     expect(db.close).toHaveBeenCalled();
+  });
+});
+
+describe('commit', () => {
+  const NAME = 'commit';
+  let db: IDBDatabase;
+
+  beforeEach(async () => {
+    db = await new Promise(resolve => {
+      const request = indexedDB.open(NAME, 1);
+      request.onupgradeneeded = () => request.result.createObjectStore('words');
+      request.onsuccess = () => resolve(request.result);
+    });
+  });
+
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    db.close();
+    await deleteDatabase(NAME);
+  });
+
+  function put(word: string): Promise<void> {
+    const transaction = db.transaction('words', 'readwrite');
+    transaction.objectStore('words').put(word, 'last');
+    return commit(transaction);
+  }
+
+  async function storedWord(): Promise<unknown> {
+    const transaction = db.transaction('words');
+    const word = transaction.objectStore('words').get('last');
+    await whenComplete(transaction);
+    return word.result as unknown;
+  }
+
+  it('resolves once what was asked is stored', async () => {
+    const transactions = vi.spyOn(IDBTransaction.prototype, 'commit');
+    const stored = put('time');
+    expect(transactions).toHaveBeenCalledOnce();
+    await stored;
+    expect(await storedWord()).toBe('time');
+  });
+
+  it('gives the reason when there is no room', async () => {
+    refuseWrites();
+    await expect(put('time')).rejects.toThrow('No room');
+    expect(await storedWord()).toBeUndefined();
   });
 });

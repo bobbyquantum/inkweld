@@ -1,5 +1,5 @@
 import { Injectable, signal } from '@angular/core';
-import { openInTime, whenComplete } from '@utils/indexed-db';
+import { commit, openInTime, whenComplete } from '@utils/indexed-db';
 
 export interface StorageConfig {
   dbName: string;
@@ -112,14 +112,16 @@ export class StorageService {
     change: (stored: T | undefined) => T
   ): Promise<T> {
     let updated: T;
-    await this.write(db, storeName, 'update value', store => {
-      const request = store.get(key);
-      request.onsuccess = () => {
-        updated = change(request.result as T | undefined);
-        if (updated === undefined) store.delete(key);
-        else store.put(updated);
-      };
-    });
+    const transaction = db.transaction(storeName, 'readwrite');
+    const store = transaction.objectStore(storeName);
+    const request = store.get(key);
+    request.onsuccess = () => {
+      updated = change(request.result as T | undefined);
+      if (updated === undefined) store.delete(key);
+      else store.put(updated);
+      transaction.commit();
+    };
+    await stored('update value', whenComplete(transaction));
     return updated!;
   }
 
@@ -181,11 +183,18 @@ export class StorageService {
   ): Promise<void> {
     const transaction = db.transaction(storeName, 'readwrite');
     change(transaction.objectStore(storeName));
-    try {
-      await whenComplete(transaction);
-    } catch (error) {
-      throw failure(action, 'TRANSACTION_ERROR', error);
-    }
+    await stored(action, commit(transaction));
+  }
+}
+
+async function stored(
+  action: string,
+  completion: Promise<void>
+): Promise<void> {
+  try {
+    await completion;
+  } catch (error) {
+    throw failure(action, 'TRANSACTION_ERROR', error);
   }
 }
 

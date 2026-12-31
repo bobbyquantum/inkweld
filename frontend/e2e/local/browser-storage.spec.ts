@@ -1,10 +1,11 @@
 /**
  * Browser Storage Tests - Local Mode
  *
- * What the app does while the browser stores nothing (a full disk), after the
- * system has closed its databases (an iPhone does so in the background), when
- * another window deletes them, and when the user has blocked them. No browser
- * does this on demand, so the page's own storage is told to.
+ * What the app does when the page goes away right after a change, while the
+ * browser stores nothing (a full disk), after the system has closed its
+ * databases (an iPhone does so in the background), when another window deletes
+ * them, and when the user has blocked them. No browser does the later ones on
+ * demand, so the page's own storage is told to.
  */
 import { type Page } from '@playwright/test';
 
@@ -47,6 +48,10 @@ async function installFaults(page: Page): Promise<void> {
         return request;
       };
     }
+    const commit = IDBTransaction.prototype.commit;
+    IDBTransaction.prototype.commit = function () {
+      if (!faults.isFull) commit.call(this);
+    };
 
     const open = IDBFactory.prototype.open;
     IDBFactory.prototype.open = function (name, version) {
@@ -104,6 +109,28 @@ async function write(page: Page, text: string): Promise<void> {
 }
 
 test.describe('Browser storage', () => {
+  test('has the last letters when the page is loaded anew at once', async ({
+    localPage: page,
+  }) => {
+    await createProjectWithTwoSteps(page, 'Last Letters', 'last-letters');
+    await openChapter(page);
+    await write(page, 'Before that. ');
+    await expect(chapter(page)).toContainText('Before that. ');
+
+    const letters = 'abcdefghijklmnopqrstuvwxyz';
+    const loaded = page.waitForEvent('load');
+    await page.evaluate(async text => {
+      for (const letter of text) {
+        document.execCommand('insertText', false, letter);
+        // The editor takes this one over, and it is stored by itself
+        await Promise.resolve();
+      }
+      location.reload();
+    }, letters);
+    await loaded;
+    await expect(chapter(page)).toContainText(`Before that. ${letters}`);
+  });
+
   test('keeps what is written while the disk is full', async ({
     localPage: page,
   }) => {

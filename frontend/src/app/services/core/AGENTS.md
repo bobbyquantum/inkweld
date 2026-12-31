@@ -36,9 +36,12 @@ services that keep things in IndexedDB expect that, so go through them:
 - **Records** (`StorageService`): ask `initializeDatabase()` for the connection
   before each use and never keep it in a field. The service keeps it, and opens
   the database again after the browser has closed it. What it writes is stored
-  when the call resolves. In a transaction of your own, wait for
-  `whenComplete()` (`utils/indexed-db.ts`): a request can succeed and be undone
-  after that, because there is no room.
+  when the call resolves. In a transaction of your own, wait for `commit()`
+  (`utils/indexed-db.ts`): a request can succeed and be undone after that,
+  because there is no room. Without it the browser also stores nothing when the
+  window is closed before the page has seen the answer, so call
+  `transaction.commit()` after the last request where that one follows from an
+  answer, and wait for `whenComplete()`.
 - **Yjs documents** (`DocumentStorageService`): `open()` stores a document for
   as long as it is open and tries again after a refusal. Use `use()` to read or
   change one that isn't open, then `flush()` to know that a change is stored,

@@ -86,7 +86,8 @@ export function refuseWrites(name = /./): { mockRestore(): void } {
       if (name.test(this.transaction.db.name)) {
         request.addEventListener('success', () => {
           const error = new DOMException('No room', 'QuotaExceededError');
-          Object.assign(this.transaction, { error });
+          // Only the browser can abort what was asked to commit
+          Object.assign(this.transaction, { error, _state: 'active' });
           this.transaction.abort();
         });
       }

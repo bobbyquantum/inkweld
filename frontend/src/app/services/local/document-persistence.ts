@@ -1,5 +1,5 @@
 import { signal } from '@angular/core';
-import { openInTime, whenComplete } from '@utils/indexed-db';
+import { commit, openInTime, whenComplete } from '@utils/indexed-db';
 import * as Y from 'yjs';
 
 import { openExistingDatabase } from '../core/storage-context.service';
@@ -209,7 +209,7 @@ export class DocumentPersistence {
     const { db } = await this.connect();
     const transaction = db.transaction(NOTES, 'readwrite');
     transaction.objectStore(NOTES).put(value, key);
-    await whenComplete(transaction);
+    await commit(transaction);
   }
 
   private readonly closeWithDocument = () => void this.close();
@@ -375,7 +375,7 @@ export class DocumentPersistence {
     try {
       const transaction = connection.db.transaction(UPDATES, 'readwrite');
       const added = work(transaction.objectStore(UPDATES));
-      await whenComplete(transaction);
+      await commit(transaction);
       return added.result;
     } catch (error) {
       // The connection may be dead, so the next try gets a new one
@@ -475,7 +475,7 @@ export async function storeHeldText(
   try {
     const transaction = db.transaction(UPDATES, 'readwrite');
     transaction.objectStore(UPDATES).add(text);
-    await whenComplete(transaction);
+    await commit(transaction);
   } finally {
     db.close();
   }
