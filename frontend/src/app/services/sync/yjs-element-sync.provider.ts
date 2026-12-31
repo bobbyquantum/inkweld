@@ -139,10 +139,11 @@ const CANVAS_ORIGIN = 'canvas-local';
 type ChangedYType = Parameters<Y.Transaction['changed']['has']>[0];
 
 /**
- * How long drawing has to pause before the canvas is mirrored back onto its
- * element as JSON for archives and the media-usage scan.
+ * How long nobody must have drawn on this device before the canvas is mirrored
+ * back onto its element as JSON. That copy is all of the canvas, about 1 MB for
+ * 1,300 strokes, and is sent to the server and to every other device.
  */
-const CANVAS_SNAPSHOT_DELAY_MS = 3000;
+const CANVAS_SNAPSHOT_DELAY_MS = 30_000;
 
 /**
  * How long a project whose tree is on this device waits for the server before
@@ -1243,20 +1244,20 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
   }
 
   /**
-   * Mirror a canvas back onto its element as JSON, on a delay.
+   * Mirror a canvas back onto its element as JSON once the drawing rests.
    *
-   * Nothing reads this while editing — it exists so archives, project
-   * templates and the media-usage scan keep working. Writing it costs an
-   * element rewrite, so it waits for the drawing to stop.
+   * This version reads the canvas itself wherever it can. The copy is there for
+   * archives made by versions up to 1.0.0-beta.11, which hold no other drawing.
    */
   private scheduleCanvasSnapshot(canvasId: string): void {
     this.pendingCanvasSnapshots.add(canvasId);
-    if (this.canvasSnapshotTimer !== null) return;
-
-    this.canvasSnapshotTimer = setTimeout(() => {
-      this.canvasSnapshotTimer = null;
-      this.flushCanvasSnapshots();
-    }, CANVAS_SNAPSHOT_DELAY_MS);
+    if (this.canvasSnapshotTimer !== null) {
+      clearTimeout(this.canvasSnapshotTimer);
+    }
+    this.canvasSnapshotTimer = setTimeout(
+      () => this.flushCanvasSnapshots(),
+      CANVAS_SNAPSHOT_DELAY_MS
+    );
   }
 
   /** Write every queued canvas snapshot into its element's metadata. */

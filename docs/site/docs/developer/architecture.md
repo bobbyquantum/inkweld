@@ -130,10 +130,10 @@ through BroadcastChannel. Anonymous HTTP reads opt in with
 Both WebSocket runtimes authenticate `public-view` as read-only. Their frame
 filter decodes varuint message types, rejecting mutation frames even when the
 type has a noncanonical encoding. Public sockets carry a sentinel identity for
-revocation, not a real user or writing session. Only the owner may change
-visibility; disabling it closes existing public sockets, including hibernated
-Durable Object connections, without closing collaborators' sockets. Data already
-downloaded while public cannot be recalled.
+revocation, not a real user. Only the owner may change visibility; disabling it
+closes existing public sockets, including hibernated Durable Object connections,
+without closing collaborators' sockets. Data already downloaded while public
+cannot be recalled.
 
 ### Editor Schema
 
@@ -258,7 +258,7 @@ Entry points per runtime are `bun-app.ts` / `bun-runner.ts`, `node-app.ts` / `no
 | Home Assistant ingress                    | `utils/ingress.ts`, `services/ingress-auth.service.ts`                                                                                                                               |
 | MCP and its OAuth server                  | `mcp/`, `services/mcp-oauth.service.ts`; guide: [MCP & OAuth](./mcp-oauth.md)                                                                                                        |
 | Runtime configuration, email, appearance  | `services/config.service.ts`, `email.service.ts`, `appearance.service.ts`                                                                                                            |
-| Presence, activity, writing sessions      | `services/presence.service.ts`, `activity.service.ts`, `writing-session.service.ts`                                                                                                  |
+| Presence, activity, writing sessions      | `services/presence.service.ts`, `activity.service.ts`, `writing-session.service.ts`, `utils/word-ledger.ts`                                                                          |
 
 ### Shared Packages
 
@@ -444,8 +444,9 @@ Both runtimes read the document id with one parser, `utils/yjs-document-id.ts`, 
 The socket URL also carries the client's sync protocol and app version. Before any token or document work, both runtimes refuse a client whose protocol differs from `PROTOCOL_VERSION`, or whose version is below `MIN_CLIENT_VERSION` (`config/protocol.ts`, checked by `utils/sync-client-gate.ts`), with `access-denied:version-mismatch` (code 4426), because an old build that can't read newer content would delete it for everyone. The version check compares `MAJOR.MINOR.PATCH` only, so it can't tell betas of one version apart, and it skips clients that send no version. To lock out older betas, raise `PROTOCOL_VERSION`.
 
 - **Bun / Node** - `services/yjs.service.ts` keeps `WSSharedDoc` instances in memory, persists every update to the project's LevelDB, compacts a document after 50 incremental updates (`LEVELDB_COMPACT_THRESHOLD`), and evicts idle documents. When a write fails, as on a full disk, it keeps the project's documents in memory, tries at least every 30 seconds to open the store again, and then writes each of them whole: LevelDB would lose whatever it took after the failed write. `services/presence.service.ts` holds the in-process presence registry. Every socket handler in `routes/yjs.routes.ts` catches its own errors, so a problem with one socket's input only affects that socket, and binary frames whose message type cannot be read are dropped. `bun-runner.ts` and `node-runner.ts` log any promise rejection nothing handled (`utils/unhandled-rejection.ts`) and keep running.
-- **Cloudflare Workers** - `durable-objects/yjs-project.do.ts` is one Durable Object per `username:slug` that manages all of the project's documents (rather than one object per document, which is far cheaper). It uses WebSocket hibernation, keeps connection state in socket attachments, enforces the auth deadline with an alarm, persists update frames in batches (`yjs-do-write-batch.ts`: the first update after a pause at once, then the rest merged into one row a second) and a compacted snapshot through `yjs-do-storage.ts`, and owns its own presence registry. `durable-objects/ws-rate-limiter.ts` throttles reconnect storms per document and account (readers of a public project share a larger budget), and `utils/ws-guards.ts` holds the guards for its asynchronous auth step.
+- **Cloudflare Workers** - `durable-objects/yjs-project.do.ts` is one Durable Object per `username:slug` that manages all of the project's documents (rather than one object per document, which is far cheaper). It uses WebSocket hibernation, keeps connection state in socket attachments, enforces the auth deadline with an alarm, persists update frames in batches (`yjs-do-write-batch.ts`: the first update after a pause at once, then the rest merged into one row a second) and compacted snapshots through `yjs-do-storage.ts`, and owns its own presence registry, which it fills again from the attachments when it wakes up. A document is compacted after 50 rows or 8 MB of them (`yjs-do-compactor.ts`), and a snapshot that is too large for one stored value is written in parts (`yjs-do-snapshot.ts`), so opening a project takes little more memory than the project itself, however much was written to it. `durable-objects/ws-rate-limiter.ts` throttles reconnect storms per document and account (readers of a public project share a larger budget), and `utils/ws-guards.ts` holds the guards for its asynchronous auth step.
 - **Access** - Access is resolved once when a socket authenticates, so a collaborator removal or role change closes that user's open sockets (`utils/collaborator-revocation.ts`) and the client's reconnect re-runs the access check, after which the app asks for the user's access again and switches the open project between editable and read-only.
+- **Who has written what** - Both runtimes apply a client's update with its socket as the origin, so each document with text has a `WordLedger` (`utils/word-ledger.ts`) that credits the words an update adds to the socket that sent it. What a co-author writes at the same time goes to them, and what an assistant writes or a restored version brings goes to nobody. `WritingSessionService.record` stores a stretch of writing when its socket closes, or after about a quarter of an hour. The Durable Object keeps the stretch in the socket's attachment until then, so that a sleep doesn't lose it.
 
 ### Bulk Sync Fast Path
 

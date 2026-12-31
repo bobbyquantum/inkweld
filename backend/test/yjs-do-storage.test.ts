@@ -9,14 +9,17 @@ import {
   chunkKeysForDelete,
   describeDocStorage,
   readSqlDatabaseSize,
-  LIST_PAGE_SIZE,
-  SNAPSHOT_VALUE_LIMIT,
-  type DoStorage,
   type StorageLogger,
   type SnapshotDecoder,
 } from '../src/durable-objects/yjs-do-storage';
+import {
+  type DoStorage,
+  LIST_PAGE_SIZE,
+  STORED_VALUE_LIMIT,
+} from '../src/durable-objects/do-storage';
 import { Y_MESSAGE_SYNC, Y_MESSAGE_AWARENESS } from '../src/utils/yjs-document-utils';
 import { applyPersistedFrame } from '../src/utils/yjs-persisted-frame';
+import { StorageDouble } from './do-storage-double';
 
 /**
  * applySnapshot stand-in for tests whose storage holds no snapshot. Throwing
@@ -218,6 +221,25 @@ describe('YjsDocStorage.loadAndReplay', () => {
     expect(result.hadSnapshot).toBe(false);
     expect(result.corruptedKeys).toEqual(['doc:d:snapshot']);
     expect(result.incrementalKeys).toEqual(['doc:d:update:2:00000000']);
+  });
+
+  it('skips a snapshot of which a part is missing, and still loads incrementals', async () => {
+    const storage = makeStorage(new Map([['doc:d:update:1:00000000', [Y_MESSAGE_SYNC, 7]]]));
+    const ds = new YjsDocStorage(storage, noopLogger);
+    await ds.compact('d', new Uint8Array(STORED_VALUE_LIMIT + 1), []);
+    await storage.delete('doc:d:snapshot-part:a:00');
+
+    const applied: Uint8Array[] = [];
+    const result = await ds.loadAndReplay('d', {
+      applyFrame: (frame) => applied.push(frame),
+      applySnapshot: noSnapshotExpected,
+    });
+
+    expect(applied).toEqual([new Uint8Array([Y_MESSAGE_SYNC, 7])]);
+    expect(result.hadSnapshot).toBe(false);
+    expect(result.corruptedKeys).toEqual(['doc:d:snapshot-parts']);
+    // What is left of it stays, for whoever can still read it.
+    expect(await storage.get('doc:d:snapshot-part:a:01')).toBeDefined();
   });
 
   it('does nothing when no persisted updates exist', async () => {
@@ -479,15 +501,25 @@ describe('YjsDocStorage.persist', () => {
     await ds.persist('d', sync);
     expect(ds.getUnsavedDocuments()).toEqual(['d']);
 
-    // Too large for a snapshot, or refused again: still only in memory.
-    await ds.compact('d', new Uint8Array(SNAPSHOT_VALUE_LIMIT + 1));
-    await ds.compact('d', new Uint8Array([1])).catch(() => {});
+    // Refused again, however large it is: still only in memory.
+    await expect(ds.compact('d', new Uint8Array(STORED_VALUE_LIMIT + 1), [])).rejects.toThrow();
+    await expect(ds.compact('d', new Uint8Array([1]), [])).rejects.toThrow();
     expect(ds.getUnsavedDocuments()).toEqual(['d']);
 
     failing = false;
     await ds.persist('d', sync);
     expect(ds.getUnsavedDocuments()).toEqual(['d']);
-    await ds.compact('d', new Uint8Array([1]));
+    await ds.compact('d', new Uint8Array([1]), []);
+    expect(ds.getUnsavedDocuments()).toEqual([]);
+  });
+
+  it('names a document that somebody else noted as unsaved, until a snapshot holds it', async () => {
+    const ds = new YjsDocStorage(makeStorage(), noopLogger);
+
+    ds.noteUnsaved('d');
+    expect(ds.getUnsavedDocuments()).toEqual(['d']);
+
+    await ds.compact('d', new Uint8Array(STORED_VALUE_LIMIT + 1), []);
     expect(ds.getUnsavedDocuments()).toEqual([]);
   });
 
@@ -498,11 +530,13 @@ describe('YjsDocStorage.persist', () => {
     storage.put = async (key, value) => {
       if (key.includes(':update:')) throw new Error('row too large');
       // Written after the state for the snapshot was read.
-      await ds.persist('d', new Uint8Array([Y_MESSAGE_SYNC, 2, 0]));
+      if (key.endsWith(':snapshot')) {
+        await ds.persist('d', new Uint8Array([Y_MESSAGE_SYNC, 2, 0]));
+      }
       return put(key, value);
     };
 
-    await ds.compact('d', new Uint8Array([1]));
+    await ds.compact('d', new Uint8Array([1]), []);
 
     expect(ds.getUnsavedDocuments()).toEqual(['d']);
   });
@@ -524,32 +558,46 @@ describe('YjsDocStorage.compact', () => {
       'doc:d:update:1:00000001',
     ]);
 
-    expect(result).toEqual({ snapshotWritten: true, rowsDeleted: 2 });
+    expect(result).toEqual({ snapshotWritten: true, rowsLeft: [] });
     const snap = await storage.get<Uint8Array>('doc:d:snapshot');
     expect(snap).toEqual(encoded);
     const remaining = await storage.list({ prefix: 'doc:d:update:' });
     expect(remaining.size).toBe(0);
   });
 
-  it('lists and deletes update keys when knownKeys is omitted', async () => {
+  it('leaves the rows it was not told about', async () => {
+    const written = 'doc:d:update:1:00000000';
+    const later = 'doc:d:update:2:00000000';
     const storage = makeStorage(
       new Map([
-        ['doc:d:update:1:00000000', [Y_MESSAGE_SYNC, 0]],
-        ['doc:d:update:2:00000000', [Y_MESSAGE_SYNC, 1]],
-        ['doc:d:snapshot', [Y_MESSAGE_SYNC, 50]],
+        [written, [Y_MESSAGE_SYNC, 0]],
+        [later, [Y_MESSAGE_SYNC, 1]],
       ])
     );
     const ds = new YjsDocStorage(storage, noopLogger);
-    const encoded = new Uint8Array([Y_MESSAGE_SYNC, 99]);
 
-    const result = await ds.compact('d', encoded);
+    // The state was read before the second row was written.
+    await ds.compact('d', new Uint8Array([Y_MESSAGE_SYNC, 99]), [written]);
 
-    expect(result.snapshotWritten).toBe(true);
-    expect(result.rowsDeleted).toBe(2);
-    const snap = await storage.get<Uint8Array>('doc:d:snapshot');
-    expect(snap).toEqual(encoded);
     const remaining = await storage.list({ prefix: 'doc:d:update:' });
-    expect(remaining.size).toBe(0);
+    expect([...remaining.keys()]).toEqual([later]);
+  });
+
+  it('names the rows that could not be deleted', async () => {
+    const keys = Array.from({ length: 130 }, (_, i) => `doc:d:update:1:${1000 + i}`);
+    const storage = makeStorage(new Map(keys.map((key) => [key, [Y_MESSAGE_SYNC, 0]])));
+    const remove = storage.delete;
+    let calls = 0;
+    storage.delete = async (batch) => {
+      calls++;
+      if (calls === 1) throw new Error('storage busy');
+      return remove(batch);
+    };
+    const ds = new YjsDocStorage(storage, noopLogger);
+
+    const result = await ds.compact('d', new Uint8Array([Y_MESSAGE_SYNC, 99]), keys);
+
+    expect(result).toEqual({ snapshotWritten: true, rowsLeft: keys.slice(0, 128) });
   });
 
   it('is a no-op when there are no update keys to delete', async () => {
@@ -559,7 +607,7 @@ describe('YjsDocStorage.compact', () => {
 
     const result = await ds.compact('d', encoded, []);
 
-    expect(result).toEqual({ snapshotWritten: true, rowsDeleted: 0 });
+    expect(result).toEqual({ snapshotWritten: true, rowsLeft: [] });
     const snap = await storage.get<Uint8Array>('doc:d:snapshot');
     expect(snap).toEqual(encoded);
     expect(storage.deletes).toHaveLength(0);
@@ -578,34 +626,37 @@ describe('YjsDocStorage.compact', () => {
 
     const result = await ds.compact('d', new Uint8Array([Y_MESSAGE_SYNC, 99]), keys);
 
-    expect(result.rowsDeleted).toBe(200);
+    expect(result.rowsLeft).toEqual([]);
     expect(storage.deletes).toHaveLength(2);
     expect(storage.deletes[0]).toHaveLength(128);
     expect(storage.deletes[1]).toHaveLength(72);
   });
 
-  it('skips snapshot write AND row deletes when state exceeds the value limit', async () => {
+  it('stores a state that is too large for one value, and then deletes its rows', async () => {
+    const row = 'doc:d:update:1:00000000';
     const storage = makeStorage(
       new Map([
-        ['doc:d:update:1:00000000', [Y_MESSAGE_SYNC, 0]],
-        ['doc:d:update:1:00000001', [Y_MESSAGE_SYNC, 1]],
+        ['doc:d:snapshot', [Y_MESSAGE_SYNC, 50]],
+        [row, [Y_MESSAGE_SYNC, 0]],
       ])
     );
     const ds = new YjsDocStorage(storage, noopLogger);
-    // A state larger than the per-value cap must NOT be written (would throw
-    // RangeError) and the rows must NOT be deleted (that would lose history).
-    const oversized = new Uint8Array(SNAPSHOT_VALUE_LIMIT + 1);
+    const large = crypto.getRandomValues(new Uint8Array(60_000));
+    const state = new Uint8Array(STORED_VALUE_LIMIT + 1);
+    state.set(large);
 
-    const result = await ds.compact('d', oversized, [
-      'doc:d:update:1:00000000',
-      'doc:d:update:1:00000001',
-    ]);
+    const result = await ds.compact('d', state, [row]);
 
-    expect(result).toEqual({ snapshotWritten: false, rowsDeleted: 0 });
-    expect(storage.puts).toHaveLength(0);
-    expect(storage.deletes).toHaveLength(0);
-    const remaining = await storage.list({ prefix: 'doc:d:update:' });
-    expect(remaining.size).toBe(2);
+    expect(result).toEqual({ snapshotWritten: true, rowsLeft: [] });
+    const applied: Uint8Array[] = [];
+    const loaded = await ds.loadAndReplay('d', {
+      applySnapshot: (bytes) => applied.push(bytes),
+      applyFrame: () => {},
+    });
+    expect(loaded).toMatchObject({ hadSnapshot: true, incrementalKeys: [], corruptedKeys: [] });
+    // Two parts and the row that names them; the one before it is gone.
+    expect(loaded.totalRowsRead).toBe(3);
+    expect(applied.map((bytes) => Buffer.compare(bytes, state))).toEqual([0]);
   });
 });
 
@@ -627,7 +678,24 @@ describe('YjsDocStorage.loadAndReplay paging', () => {
 
     expect(applied).toHaveLength(total);
     expect(result.incrementalKeys).toHaveLength(total);
+    expect(result.incrementalBytes).toBe(2 * total);
     expect(result.totalRowsRead).toBe(total);
+  });
+
+  it('counts all that a row takes up, as those of a renamed project used to', async () => {
+    const page = new Uint8Array(10_000);
+    page.set([Y_MESSAGE_SYNC, 7], 500);
+    const storage = new StorageDouble();
+    await storage.put('doc:d:update:1:00000000', page.subarray(500, 502));
+    const applied: Uint8Array[] = [];
+
+    const result = await new YjsDocStorage(storage, noopLogger).loadAndReplay('d', {
+      applyFrame: (frame) => applied.push(frame),
+      applySnapshot: noSnapshotExpected,
+    });
+
+    expect(applied).toEqual([new Uint8Array([Y_MESSAGE_SYNC, 7])]);
+    expect(result.incrementalBytes).toBe(10_000);
   });
 });
 
@@ -654,7 +722,7 @@ describe('YjsDocStorage.compact regression guard', () => {
 
     expect(result).toEqual({
       snapshotWritten: false,
-      rowsDeleted: 0,
+      rowsLeft: ['doc:d:update:1:00000000'],
       skippedReason: 'regression-guard',
     });
     // The guard saw the stored snapshot bytes and the state we tried to write.
@@ -682,7 +750,7 @@ describe('YjsDocStorage.compact regression guard', () => {
     });
 
     expect(result.snapshotWritten).toBe(true);
-    expect(result.rowsDeleted).toBe(1);
+    expect(result.rowsLeft).toEqual([]);
     expect(result.skippedReason).toBeUndefined();
     expect(await storage.get('doc:d:snapshot')).toEqual(next);
   });
@@ -706,6 +774,34 @@ describe('YjsDocStorage.compact regression guard', () => {
 
     expect(seenExisting).toBeUndefined();
     expect(result.snapshotWritten).toBe(true);
+  });
+
+  it('asks about each snapshot, when an older build has written one of its own', async () => {
+    const storage = makeStorage();
+    const ds = new YjsDocStorage(storage, noopLogger);
+    await ds.compact('d', new Uint8Array(STORED_VALUE_LIMIT + 1), []);
+    await storage.put('doc:d:snapshot', [0, 0]);
+
+    const result = await ds.compact('d', new Uint8Array([Y_MESSAGE_SYNC, 1]), [], {
+      skipCompaction: (existing) => existing !== undefined && existing.length > 2,
+    });
+
+    expect(result.skippedReason).toBe('regression-guard');
+    expect(await storage.get('doc:d:snapshot-parts')).toBeDefined();
+  });
+
+  it('keeps a snapshot that cannot be read, whatever the guard says', async () => {
+    const storage = makeStorage();
+    const ds = new YjsDocStorage(storage, noopLogger);
+    await ds.compact('d', new Uint8Array(STORED_VALUE_LIMIT + 1), []);
+    await storage.delete('doc:d:snapshot-part:a:01');
+
+    const result = await ds.compact('d', new Uint8Array([Y_MESSAGE_SYNC, 1]), [], {
+      skipCompaction: () => false,
+    });
+
+    expect(result.skippedReason).toBe('regression-guard');
+    expect(await storage.get('doc:d:snapshot-parts')).toBeDefined();
   });
 });
 
@@ -909,8 +1005,9 @@ describe('snapshot + wire-frame round trip (production format contract)', () => 
     for (const f of frames) await ds.persist('d', f);
     frames.length = 0;
 
-    // Compact: raw encodeStateAsUpdate, exactly like compactDocument().
-    await ds.compact('d', Y.encodeStateAsUpdate(writer));
+    // Compact: raw encodeStateAsUpdate, exactly like the Durable Object.
+    const rows = await storage.list({ prefix: 'doc:d:update:' });
+    await ds.compact('d', Y.encodeStateAsUpdate(writer), [...rows.keys()]);
 
     // Post-compaction edit → persisted as an incremental wire frame.
     writer.getArray('elements').push([{ id: 'e3', name: 'Entry 2', type: 'ITEM', order: 2 }]);

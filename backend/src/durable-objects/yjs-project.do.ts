@@ -57,26 +57,29 @@ import { makeD1Database, type D1DatabaseInstance } from '../db/d1';
 import { writingSessionService } from '../services/writing-session.service';
 import { activityService } from '../services/activity.service';
 import { acceptInDocument } from '../services/auto-review.service';
-import {
-  elementActivityBetween,
-  readElementsSnapshot,
-  type ElementsSnapshot,
-} from '../utils/element-activity';
+import { watchElements } from '../utils/element-activity';
 import { projectService } from '../services/project.service';
-import { countDocumentWords } from '../mcp/tools/mutation.tools';
 import { clearCommentMarkText } from '../mcp/tools/comment-marks';
 import {
-  parseTrackableElementId as parseTrackableElementIdUtil,
+  parseTrackableElementId,
   isYjsFrameBlockedForViewer,
   isElementsDoc,
   frameMessageType,
   PUBLIC_VIEWER_ID,
   PUBLIC_VIEW_TOKEN,
 } from '../utils/yjs-document-utils';
+import {
+  isStretchOver,
+  joinStretches,
+  WordLedger,
+  type WritingStretch,
+} from '../utils/word-ledger';
 import { listProjectDocuments } from '../utils/project-documents';
 import { documentProjectKey, parseDocumentId } from '../utils/yjs-document-id';
 import { MAX_YJS_JSON_DEPTH, isYjsMessageWithinLimits } from '../utils/yjs-message-limits';
-import { YjsDocStorage, COMPACT_THRESHOLD, snapshotKey } from './yjs-do-storage';
+import { STORED_VALUE_LIMIT } from './do-storage';
+import { DocCompactor } from './yjs-do-compactor';
+import { YjsDocStorage } from './yjs-do-storage';
 import { DocWriteBatch } from './yjs-do-write-batch';
 import { applyPersistedFrame } from '../utils/yjs-persisted-frame';
 import { safeSend, safeClose } from '../utils/ws-guards';
@@ -114,11 +117,7 @@ import {
   preAuthDeadlinePassed,
   preAuthQueueAccepts,
 } from '../utils/ws-preauth';
-import {
-  decodeSnapshotMetrics,
-  hasDocContent,
-  isBlankStateVector,
-} from '../utils/yjs-snapshot-inspect';
+import { decodeSnapshotMetrics, hasDocContent, isBlankDoc } from '../utils/yjs-snapshot-inspect';
 import {
   ELEMENT_BUNDLE_ARRAYS,
   planIdenticalDedupe,
@@ -155,10 +154,11 @@ import {
   PRESENCE_KEEPALIVE_PING,
   PRESENCE_KEEPALIVE_PONG,
   Y_MESSAGE_PRESENCE,
+  type PresenceSession,
 } from '@inkweld/presence';
 import { ProjectPresenceService, type PresenceSocket } from '../services/presence.service';
 import type { DocumentRevisionEntry } from '../types/document-revision.types';
-import { forEachPage, forEachSequential } from '@inkweld/async';
+import { forEachSequential } from '@inkweld/async';
 import { MAX_BATCH_DOCUMENTS } from '../services/yjs-worker.service';
 
 const projDOLog = logger.child('YjsProjectDO');
@@ -195,6 +195,7 @@ declare const WebSocketPair: any;
 
 interface ConnectionInfo {
   documentId: string; // Which document this connection is for
+  projectDbId?: string; // The project's id in the database (only set after auth)
   userId?: string;
   username?: string;
   authenticated: boolean; // Whether this connection has been authenticated
@@ -222,27 +223,11 @@ interface ConnectionInfo {
     changes: { added: number[]; updated: number[]; removed: number[] },
     origin: unknown
   ) => void;
-  // Writing-session tracking — populated after successful auth, used by the
-  // close handler to finalize the session row and emit a `document_edit`
-  // activity event when the session has a non-zero word delta. Mirrors the
-  // Bun runtime in routes/yjs.routes.ts.
-  writingSessionId?: string | null;
-  trackedProjectId?: string | null;
-  trackedUserId?: string | null;
-  trackedElementId?: string | null;
-  trackedProjectOwner?: string | null;
-  trackedProjectSlug?: string | null;
-  /** Element name captured at session start (when the elements doc is usually
-   *  already loaded). Used by tryFinalizeSession so the activity event can
-   *  show "edited <name>" even on the skipDocLoad close path where sharedDoc
-   *  is null and the elements doc can't be loaded without a storage read.
-   *  Persisted in WSAttachment so it survives hibernation. */
-  trackedElementName?: string | null;
 }
 
 /**
  * Per-WebSocket state persisted via `ws.serializeAttachment()` so it
- * survives Durable Object hibernation. Must stay under 2 KB and be
+ * survives Durable Object hibernation. Must stay under 16 KB and be
  * structured-clone safe (no functions, no class instances).
  *
  * Everything else in `ConnectionInfo` (sharedDoc reference, listener
@@ -271,18 +256,16 @@ interface WSAttachment {
   exp?: number;
   /** Epoch ms the socket's session was last checked (auth or re-check). */
   checkedAt?: number;
-  /** Writing-session metadata persisted so tryFinalizeSession can emit a
-   *  document_edit activity event with the correct element name after a
-   *  hibernation wake. All fields are optional — absent when no writing
-   *  session was started (viewer, non-trackable doc, or session not yet
-   *  opened). Well under the 2 KB attachment limit. */
-  writingSessionId?: string | null;
-  trackedProjectId?: string | null;
-  trackedUserId?: string | null;
-  trackedElementId?: string | null;
-  trackedProjectOwner?: string | null;
-  trackedProjectSlug?: string | null;
-  trackedElementName?: string | null;
+  /** The project's id in the database, known once the socket has authenticated. */
+  projectDbId?: string;
+  /**
+   * What has been written over this socket and isn't in the statistics yet.
+   * Kept nowhere else: the object may sleep, and wake up only to hear that the
+   * socket is closed.
+   */
+  stretch?: WritingStretch;
+  /** Who is there and where, as the app at the other end last said. */
+  presence?: PresenceSession;
 }
 
 /** A member socket whose session re-check is due (see alarm()). */
@@ -417,6 +400,10 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
 
   /** The update-row batch of each loaded document (see yjs-do-write-batch.ts). */
   private readonly writeBatches = new Map<string, DocWriteBatch>();
+  /** What writes the snapshots of each loaded document (see yjs-do-compactor.ts). */
+  private readonly compactors = new Map<string, DocCompactor>();
+  /** What credits the words of each loaded text to the sockets that bring them. */
+  private readonly ledgers = new Map<string, WordLedger>();
   /**
    * Persistence/replay helper. Decoupled from the DurableObject base class so
    * the storage logic is unit-testable with a mock `DoStorage` — the DO base
@@ -431,17 +418,18 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
    * (thousands of row reads) and re-runs auth DB queries.
    */
   private readonly wsRateBudgets = new Map<string, WsRateBudget>();
-  /** Per-doc element snapshots used for CRUD activity event diffing. */
-  private readonly elementSnapshots: Map<string, ElementsSnapshot> = new Map();
 
   /**
    * Per-DO presence registry. Each Durable Object instance is a project,
    * so we hold exactly one `ProjectPresenceService` here. The service is
    * runtime-agnostic; the only contract is that we feed it `PresenceSocket`s
    * (CF `WebSocket` satisfies `.send(Uint8Array)` because `Uint8Array` is an
-   * `ArrayBufferView`) and remember to call `removeSocket` on close/error.
+   * `ArrayBufferView`), remember to call `removeSocket` on close/error, and
+   * give it back after a sleep what it knew (see `restorePresence`).
    */
-  private readonly presence: ProjectPresenceService = new ProjectPresenceService();
+  private readonly presence: ProjectPresenceService = new ProjectPresenceService(
+    (socket, session) => this.keepPresence(socket as unknown as WebSocket, session)
+  );
 
   /**
    * Expiry (epoch ms) of the rename lock, mirrored from storage
@@ -450,8 +438,6 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
    * no socket, HTTP write or compaction may change them.
    */
   private renameLockUntil: number | undefined;
-  /** Compactions in flight, which a rename waits for before copying rows. */
-  private readonly pendingCompactions = new Set<Promise<void>>();
 
   constructor(state: DurableObjectState, env: YjsEnv['Bindings']) {
     super(state, env);
@@ -460,6 +446,7 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
     this.state.setWebSocketAutoResponse(
       new WebSocketRequestResponsePair(PRESENCE_KEEPALIVE_PING, PRESENCE_KEEPALIVE_PONG)
     );
+    for (const ws of this.state.getWebSockets()) this.restorePresence(ws);
   }
 
   /**
@@ -815,7 +802,7 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
       });
     }
 
-    let closed = 0;
+    const closed: WebSocket[] = [];
     for (const ws of this.state.getWebSockets()) {
       const wsUserId = this.connections.get(ws)?.userId ?? this.readAttachment(ws)?.userId;
       if (wsUserId !== userId) continue;
@@ -826,12 +813,13 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
       } else {
         safeClose(ws, WS_CLOSE_ACCESS_CHANGED, 'Access changed');
       }
-      closed++;
+      closed.push(ws);
     }
     projDOLog.info(
-      `Revoked ${closed} socket(s) for user ${userId} on ${this.projectId} (${reason})`
+      `Revoked ${closed.length} socket(s) for user ${userId} on ${this.projectId} (${reason})`
     );
-    return new Response(JSON.stringify({ closed }), {
+    await this.recordWords(closed);
+    return new Response(JSON.stringify({ closed: closed.length }), {
       status: 200,
       headers: { 'Content-Type': 'application/json' },
     });
@@ -844,7 +832,15 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
    * starts empty instead of resurrecting the deleted content.
    */
   private async handleDestroyProject(): Promise<Response> {
-    this.closeAllSockets('project-not-found', WS_CLOSE_PROJECT_NOT_FOUND, 'Project deleted');
+    const closed = this.closeAllSockets(
+      'project-not-found',
+      WS_CLOSE_PROJECT_NOT_FOUND,
+      'Project deleted'
+    );
+    // The project's statistics go with it, so there is nothing to record.
+    for (const ws of closed) this.updateAttachment(ws, { stretch: undefined });
+    // What is still being written would be there again after the wipe.
+    await this.finishWrites();
     this.dropDocuments();
 
     await this.state.storage.deleteAll();
@@ -857,14 +853,16 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
     });
   }
 
-  /** Send `access-denied:<reason>` to every socket and close it. */
-  private closeAllSockets(reason: string, code: number, closeReason: string): void {
-    for (const ws of this.state.getWebSockets()) {
+  /** Send `access-denied:<reason>` to every socket and close it. Returns the sockets. */
+  private closeAllSockets(reason: string, code: number, closeReason: string): WebSocket[] {
+    const sockets = this.state.getWebSockets();
+    for (const ws of sockets) {
       this.cleanupConnection(ws);
       safeSend(ws, `access-denied:${reason}`);
       safeClose(ws, code, closeReason);
     }
     this.connections.clear();
+    return sockets;
   }
 
   /** Write every document's collected updates now. */
@@ -873,16 +871,28 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
   }
 
   /**
+   * Resolves once every load, write and compaction that has begun is done, for
+   * what needs the rows to stay as they are. Close the sockets first.
+   */
+  private async finishWrites(): Promise<void> {
+    // In this order: a load may compact what it found, and so may a write.
+    await Promise.allSettled(this.documents.values());
+    await this.flushWrites();
+    await Promise.all(Array.from(this.compactors.values(), (compactor) => compactor.finished()));
+  }
+
+  /**
    * Forget every in-memory document (the next access reloads from storage).
-   * Updates collected for a batch and not yet written are dropped: call
-   * {@link flushWrites} first unless the storage is about to be wiped.
+   * Updates collected for a batch and not yet written are dropped, so call
+   * {@link finishWrites} first.
    */
   private dropDocuments(): void {
     for (const batch of this.writeBatches.values()) batch.dispose();
     this.writeBatches.clear();
+    this.compactors.clear();
+    this.ledgers.clear();
     this.docStorage.forgetFailedWrites();
     this.documents.clear();
-    this.elementSnapshots.clear();
     for (const timer of this.dedupeTimers.values()) clearTimeout(timer);
     this.dedupeTimers.clear();
   }
@@ -979,13 +989,10 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
    */
   private async handleRenameLock(): Promise<Response> {
     const lockedUntil = await this.holdRenameLock();
-    this.closeAllSockets('error', WS_CLOSE_SERVER_ERROR, 'Project is being renamed');
-    // A load compacts the rows it replayed, so wait for loads first.
-    await Promise.allSettled(this.documents.values());
-    // The rows are about to be copied: write what the batches collected.
-    await this.flushWrites();
+    const closed = this.closeAllSockets('error', WS_CLOSE_SERVER_ERROR, 'Project is being renamed');
+    await this.recordWords(closed);
+    await this.finishWrites();
     this.dropDocuments();
-    await Promise.allSettled(this.pendingCompactions);
     projDOLog.info(`Project ${this.projectId} locked for rename`);
     return jsonResponse({ ok: true, lockedUntil }, 200);
   }
@@ -1217,49 +1224,23 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
 
   /**
    * GET /api/stats - Report storage row usage for a document.
-   * Diagnostic endpoint: reads the snapshot key + pages the incremental update
-   * rows to count them (bounded memory, so it stays safe on a document with a
-   * huge history). Not intended for hot-path use — every row counted is still
-   * a billed row read.
+   * Diagnostic endpoint: reads the snapshot + pages the incremental update rows
+   * to count them (bounded memory, so it stays safe on a document with a huge
+   * history). Not intended for hot-path use — every row counted is still a
+   * billed row read.
    */
   private async handleGetStats(documentId: string): Promise<Response> {
-    const storagePrefix = `doc:${documentId}:`;
-    const snapKey = snapshotKey(storagePrefix);
-    const updatePrefix = `${storagePrefix}update:`;
-
-    const hasSnapshot = (await this.state.storage.get(snapKey)) !== undefined;
-
-    let incrementalRows = 0;
-    // Each page starts after the previous one's last key: one page at a time.
-    await forEachPage<number, string>(
-      async (startAfter) => {
-        const page = await this.state.storage.list({
-          prefix: updatePrefix,
-          limit: 1000,
-          ...(startAfter ? { startAfter } : {}),
-        });
-        let next: string | undefined;
-        if (page.size >= 1000) {
-          let lastKey = '';
-          for (const key of page.keys()) lastKey = key;
-          next = lastKey;
-        }
-        return { page: page.size, next };
-      },
-      (size) => {
-        incrementalRows += size;
-      }
-    );
-
-    return new Response(
-      JSON.stringify({
+    const { hasSnapshot, snapshotRows, incrementalRows } =
+      await this.docStorage.countRows(documentId);
+    return jsonResponse(
+      {
         documentId,
         hasSnapshot,
         incrementalRows,
-        totalRows: (hasSnapshot ? 1 : 0) + incrementalRows,
+        totalRows: snapshotRows + incrementalRows,
         loadedInMemory: this.documents.has(documentId),
-      }),
-      { status: 200, headers: { 'Content-Type': 'application/json' } }
+      },
+      200
     );
   }
 
@@ -1617,12 +1598,50 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
     }
   }
 
+  /** Change these parts of a socket's attachment. Never throws; tells whether it worked. */
+  private updateAttachment(ws: WebSocket, changes: Partial<WSAttachment>): boolean {
+    const attachment = this.readAttachment(ws);
+    if (!attachment) return false;
+    try {
+      ws.serializeAttachment({ ...attachment, ...changes });
+      return true;
+    } catch (error) {
+      projDOLog.warn(`Could not note the state of a socket for ${attachment.documentId}`, {
+        error: String(error),
+      });
+      return false;
+    }
+  }
+
+  /** Note at a socket who is at its other end, or that nobody is any more. */
+  private keepPresence(ws: WebSocket, session: PresenceSession | undefined): void {
+    if (this.updateAttachment(ws, { presence: session }) || !session?.selection) return;
+    // What is selected on a canvas can be longer than an attachment may be. The
+    // others are told again as soon as it changes.
+    this.updateAttachment(ws, { presence: { ...session, selection: undefined } });
+  }
+
+  /**
+   * Put who is at the other end of a socket back on the list of who is there,
+   * which a sleep has emptied. Does nothing if they are on it.
+   */
+  private restorePresence(ws: WebSocket): void {
+    const attachment = this.readAttachment(ws);
+    if (!attachment?.presence) return;
+    const projectKey = this.projectKeyForDocumentId(attachment.documentId);
+    if (!projectKey) return;
+    this.presence.restore(projectKey, ws as unknown as PresenceSocket, attachment.presence);
+  }
+
   /**
    * Alarm handler. Closes every socket that was accepted but never
    * authenticated within PREAUTH_TIMEOUT_MS, and re-checks the session of
    * every authenticated member socket last checked SESSION_RECHECK_MS ago
    * (token expiry, account still enabled/approved, revocation watermark,
    * access to the project). Then re-arms for the earliest next deadline.
+   *
+   * What has been written over a socket goes into the statistics at the same
+   * time, once it is a whole stretch (`isStretchOver`).
    */
   async alarm(): Promise<void> {
     const now = Date.now();
@@ -1638,6 +1657,11 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
     if (deadlines.length > 0) {
       await this.scheduleAlarmBy(Math.min(...deadlines));
     }
+    const finished = this.state.getWebSockets().filter((ws) => {
+      const stretch = this.readAttachment(ws)?.stretch;
+      return stretch && isStretchOver(stretch, now);
+    });
+    await this.recordWords(finished);
   }
 
   /**
@@ -1688,18 +1712,16 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
       checkAccess
     );
     let stillOpen = false;
+    const closed: WebSocket[] = [];
     for (const { ws, attachment } of due) {
       const outcome = outcomes.get(ws) ?? 'keep';
       if (outcome === 'keep') {
-        try {
-          ws.serializeAttachment({ ...attachment, checkedAt: now });
-        } catch {
-          // Socket closed meanwhile.
-        }
+        this.updateAttachment(ws, { checkedAt: now });
         stillOpen = true;
         continue;
       }
       projDOLog.info(`Session re-check closed a socket of ${attachment.userId} (${outcome})`);
+      closed.push(ws);
       this.cleanupConnection(ws);
       if (outcome === 'expired') {
         safeSend(ws, 'access-denied:invalid-token');
@@ -1711,6 +1733,7 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
         safeClose(ws, WS_CLOSE_ACCESS_CHANGED, 'Access changed');
       }
     }
+    await this.recordWords(closed);
     return stillOpen;
   }
 
@@ -1808,89 +1831,18 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
     } as any);
   }
 
-  /** Read the elements and the Trash; empty when the document can't be read. */
-  private buildElementSnapshot(sharedDoc: WSSharedDoc): ElementsSnapshot {
-    try {
-      return readElementsSnapshot(sharedDoc);
-    } catch (err) {
-      projDOLog.debug(`buildElementSnapshot failed: ${String(err)}`);
-      return { elements: new Map(), trashRoots: new Map() };
-    }
-  }
-
   /**
-   * Attach a Yjs update observer to the elements doc for the first caller;
-   * subsequent calls are no-ops (idempotent). On each update, diffs the
-   * element array vs the stored snapshot and emits element_created /
-   * element_renamed / element_deleted activity events attributed to the
-   * WebSocket origin user.
-   *
-   * @param sharedDoc - the WSSharedDoc (extends Y.Doc) for the elements doc
-   * @param documentId - used as the snapshot map key
-   * @param projectDbId - DB project id for activity records
-   * @param db - D1 database instance
+   * Put what people do to the project's tree into the activity feed. A change
+   * that comes over no socket was made by a tool or a repair: the tools record
+   * what they do themselves.
    */
-  private watchElementsDocDO(
-    sharedDoc: WSSharedDoc,
-    documentId: string,
-    projectDbId: string,
-    db: ReturnType<typeof this.getDb>
-  ): void {
-    if (!db) return;
-    // Idempotent: only attach once per doc lifetime in this DO instance.
-    if (this.elementSnapshots.has(documentId)) return;
-
-    this.elementSnapshots.set(documentId, this.buildElementSnapshot(sharedDoc));
-
-    const dbInstance = db;
-    sharedDoc.on('update', (_update: Uint8Array, origin: unknown) => {
-      // Skip server-originated updates (persistence replay, HTTP mutations).
-      // origin is the raw WebSocket for client-sent frames.
-      const ws = origin as WebSocket | null;
-      if (!ws) return;
-      const connInfo = this.connections.get(ws);
-      const userId = connInfo?.userId;
-      if (!userId) return;
-
-      const next = this.buildElementSnapshot(sharedDoc);
-      const prev = this.elementSnapshots.get(documentId) ?? next;
-      this.elementSnapshots.set(documentId, next);
-
-      // Fire-and-forget activity event emission. `emitElementDiffEventsDO`
-      // guards the DB write path internally, but a rejection outside that try
-      // (or a non-thrown rejection from the awaited activityService calls)
-      // must not surface as an unhandled rejection — in workerd that crashes
-      // the whole DO isolate (empty `[WebServer] ERROR`, no JS stack), the
-      // recurring intermittent Wrangler e2e failure. Log and swallow.
-      void this.emitElementDiffEventsDO(prev, next, projectDbId, userId, dbInstance).catch(
-        (err) => {
-          projDOLog.error(`emitElementDiffEventsDO failed for ${documentId}`, err);
-        }
-      );
+  private recordElementActivity(tree: WSSharedDoc): void {
+    watchElements(tree, (origin, activity) => {
+      const { userId, projectDbId: projectId } = this.connections.get(origin as WebSocket) ?? {};
+      if (!userId || !projectId) return;
+      const db = this.getDb();
+      if (db) void activityService.recordAll(db, { projectId, userId }, activity());
     });
-  }
-
-  /**
-   * Diff two element snapshots and fire activity events for any changes.
-   * Best-effort — failures are logged and swallowed.
-   */
-  private async emitElementDiffEventsDO(
-    prev: ElementsSnapshot,
-    next: ElementsSnapshot,
-    projectId: string,
-    userId: string,
-    db: ReturnType<typeof this.getDb>
-  ): Promise<void> {
-    if (!db) return;
-    try {
-      // Sequential: activity rows are written in a stable order, and the first
-      // failure stops the remaining writes (best-effort, logged below).
-      await forEachSequential(elementActivityBetween(prev, next), async (event) => {
-        await activityService.record(db, { projectId, userId, ...event });
-      });
-    } catch (err) {
-      projDOLog.error('emitElementDiffEventsDO failed', err, { projectId, userId });
-    }
   }
 
   /**
@@ -1923,10 +1875,9 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
    * Create a `WSSharedDoc` for `documentId`, replay its persisted sync
    * updates from storage, and wire up persistence for future updates.
    *
-   * Uses snapshot + incremental storage: loads a compacted snapshot (O(1)
-   * row read) plus any incremental updates written since the last compaction.
-   * Compacts after load and periodically during warm sessions so subsequent
-   * hibernation wakes stay O(1).
+   * Uses snapshot + incremental storage: loads a compacted snapshot plus the
+   * incremental updates written since. {@link DocCompactor} keeps those few,
+   * so every wake from hibernation reads little.
    */
   private async loadDocument(documentId: string): Promise<WSSharedDoc> {
     const sharedDoc = new WSSharedDoc();
@@ -1950,28 +1901,18 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
       applySnapshot: (bytes) => Y.applyUpdate(sharedDoc, bytes),
     });
 
-    if (loadResult.incrementalKeys.length > 0) {
-      void this.compactDocument(documentId, sharedDoc, loadResult.incrementalKeys);
-    }
+    const compactor = new DocCompactor((rowKeys) =>
+      this.storeSnapshot(documentId, sharedDoc, rowKeys)
+    );
+    this.compactors.set(documentId, compactor);
+    compactor.loaded(loadResult);
 
-    let pendingSinceCompact = 0;
-
-    // When the document loaded with no incremental rows (blank load or
-    // sealed-blank snapshot), the next browser sync is the first opportunity
-    // to write real content to durable storage.  A full tree sync produces
-    // only ~5-15 Yjs frames — far below COMPACT_THRESHOLD (50) — so without
-    // priming the counter the tree would live only in RAM and be lost when
-    // the DO hibernates.  Priming at THRESHOLD-1 means the very first
-    // successful persist triggers an immediate compaction, writing the
-    // snapshot before the DO can evict.
-    //
-    // The regression guard (#1273) ensures this is safe: if the browser
-    // pushes an empty state the guard blocks the compaction; if it pushes
-    // real content the guard allows it and the sealed-blank snapshot is
-    // overwritten.
-    if (loadResult.incrementalKeys.length === 0) {
-      pendingSinceCompact = COMPACT_THRESHOLD - 1;
+    // Here and not when somebody signs in: after a sleep the sockets are still
+    // open, and nobody signs in again.
+    if (parseTrackableElementId(documentId)) {
+      this.ledgers.set(documentId, new WordLedger(sharedDoc));
     }
+    if (isElementsDoc(documentId)) this.recordElementActivity(sharedDoc);
 
     // Updates are written in batches: see yjs-do-write-batch.ts. The write
     // runs detached from any request, so it MUST NOT reject: `persist()` only
@@ -1983,13 +1924,17 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
     const writeBatch = new DocWriteBatch(
       async (frame) => {
         try {
-          const key = await this.docStorage.persist(documentId, frame);
-          if (!key) return;
-          pendingSinceCompact++;
-          if (pendingSinceCompact >= COMPACT_THRESHOLD) {
-            pendingSinceCompact = 0;
-            void this.compactDocument(documentId, sharedDoc);
+          // The object may sleep before the next change.
+          this.ledgers.get(documentId)?.settle();
+          if (frame.byteLength > STORED_VALUE_LIMIT) {
+            // Too large for a row, such as the first upload of a project with
+            // many drawings. A snapshot can be of any size.
+            this.docStorage.noteUnsaved(documentId);
+            await compactor.compact();
+            return;
           }
+          const key = await this.docStorage.persist(documentId, frame);
+          if (key) compactor.stored(key, frame.byteLength);
         } catch (err) {
           projDOLog.error(`Failed to persist update for ${documentId}`, err);
         }
@@ -2037,33 +1982,16 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
   }
 
   /**
-   * Encode the current document state and compact storage. Fire-and-forget —
-   * failures are logged but never propagate to callers.
+   * Store the document as its snapshot, in place of the rows it contains.
+   * Resolves with those of them that are still stored. Never rejects: failures
+   * are logged, and the rows stay.
    */
-  private compactDocument(
+  private async storeSnapshot(
     documentId: string,
     sharedDoc: WSSharedDoc,
-    knownKeys?: string[]
-  ): Promise<void> {
-    // Compaction rewrites rows; a rename copying them must not race it. It
-    // is only an optimization, so the next load after the rename compacts.
-    if (isRenameLockActive(this.renameLockUntil, Date.now())) {
-      return Promise.resolve();
-    }
-    const run = this.runCompaction(documentId, sharedDoc, knownKeys).finally(() => {
-      this.pendingCompactions.delete(run);
-    });
-    this.pendingCompactions.add(run);
-    return run;
-  }
-
-  private async runCompaction(
-    documentId: string,
-    sharedDoc: WSSharedDoc,
-    knownKeys?: string[]
-  ): Promise<void> {
+    rowKeys: string[]
+  ): Promise<string[]> {
     try {
-      const encoded = Y.encodeStateAsUpdate(sharedDoc);
       // Regression guard: never let a compaction collapse a populated stored
       // tree into a blank/failed-load state. If the in-memory doc has an empty
       // state vector (it never loaded its history) while storage still holds
@@ -2071,11 +1999,16 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
       // the existing snapshot + incrementals survive as the recovery path. A
       // genuinely emptied tree has an advanced state vector, so real user
       // deletes still compact normally.
-      await this.docStorage.compact(documentId, encoded, knownKeys, {
-        skipCompaction: (existing, next) => hasDocContent(existing) && isBlankStateVector(next),
-      });
+      const { rowsLeft } = await this.docStorage.compact(
+        documentId,
+        Y.encodeStateAsUpdate(sharedDoc),
+        rowKeys,
+        isBlankDoc(sharedDoc) ? { skipCompaction: hasDocContent } : undefined
+      );
+      return rowsLeft;
     } catch (err) {
       projDOLog.error(`Compaction failed for ${documentId}`, err);
+      return rowKeys;
     }
   }
 
@@ -2250,6 +2183,11 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
       };
       sharedDoc.awareness.on('update', awarenessListener);
       connInfo.awarenessListener = awarenessListener;
+
+      this.ledgers.get(documentId)?.follow(ws, (written) => {
+        const stretch = joinStretches(this.readAttachment(ws)?.stretch, written);
+        this.updateAttachment(ws, { stretch });
+      });
     }
 
     // Send initial sync state to the new client
@@ -2317,8 +2255,8 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
    *
    * @param skipDocLoad When true, do NOT call getOrCreateDocument / load
    *   the full update history from storage. Used by the close/error path:
-   *   teardown only needs the attachment metadata (documentId, userId, word
-   *   counts for session finalization). Loading the document during close
+   *   teardown only needs the attachment metadata (documentId, userId, what
+   *   was written over the socket). Loading the document during close
    *   is pure waste — the client is already gone — and each load reads
    *   every update row, which amplified into a sustained read storm when
    *   combined with the dead-socket broadcast loop.
@@ -2382,6 +2320,7 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
   ): ConnectionInfo {
     return {
       documentId: attachment.documentId,
+      projectDbId: attachment.projectDbId,
       userId: attachment.userId,
       username: attachment.username,
       authenticated: attachment.authenticated,
@@ -2389,13 +2328,6 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
       pendingMessages: [],
       awarenessClientIds: new Set(),
       sharedDoc,
-      writingSessionId: attachment.writingSessionId,
-      trackedProjectId: attachment.trackedProjectId,
-      trackedUserId: attachment.trackedUserId,
-      trackedElementId: attachment.trackedElementId,
-      trackedProjectOwner: attachment.trackedProjectOwner,
-      trackedProjectSlug: attachment.trackedProjectSlug,
-      trackedElementName: attachment.trackedElementName,
     };
   }
 
@@ -2484,8 +2416,14 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
    * they only update the in-memory presence registry. Loading the full
    * document history from storage on every presence frame is pure waste and
    * was a major source of rows_read amplification.
+   *
+   * A socket that this object has closed (its user was removed, say) counts for
+   * nothing any more. An app that doesn't answer the close can go on sending
+   * over it, and the attachment still tells what it was allowed to do.
    */
   async webSocketMessage(ws: WebSocket, message: ArrayBuffer | string): Promise<void> {
+    if (ws.readyState !== WebSocket.OPEN) return;
+
     let connInfo: ConnectionInfo | null = null;
     try {
       // Peek at binary message type before rehydrating so presence frames can
@@ -2703,173 +2641,43 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
   }
 
   /**
-   * Extract the trackable elementId from a documentId. Returns null for
-   * project-level `elements` docs and `worldbuilding:` docs.
+   * Put what has been written over these sockets so far into the statistics.
+   * For a socket that closes, call {@link cleanupConnection} first: it counts
+   * the last words. Never rejects.
    */
-  private parseTrackableElementId(documentId: string): string | null {
-    return parseTrackableElementIdUtil(documentId);
+  private async recordWords(sockets: WebSocket[]): Promise<void> {
+    await Promise.all(sockets.map((ws) => this.recordWordsOf(ws)));
   }
 
-  /**
-   * Best-effort: read the current word count from a live Yjs shared doc
-   * by walking its `prosemirror` XmlFragment and those of its prose tabs.
-   *
-   * `WSSharedDoc` from `y-durableobjects` extends `Y.Doc` directly, so
-   * `getXmlFragment` is available on the instance itself (no `.doc` wrapper).
-   */
-  private readWordCount(sharedDoc: WSSharedDoc | undefined): number {
+  private async recordWordsOf(ws: WebSocket): Promise<void> {
+    const attachment = this.readAttachment(ws);
+    if (!attachment?.stretch) return;
+    const { documentId, projectDbId: projectId, userId, stretch } = attachment;
+    // Taken away before anything is awaited, so it can't be recorded twice.
+    this.updateAttachment(ws, { stretch: undefined });
+    const elementId = parseTrackableElementId(documentId);
+    const db = this.getDb();
+    if (!db || !elementId || !projectId || !userId) return;
     try {
-      if (!sharedDoc) return 0;
-      return countDocumentWords(sharedDoc);
-    } catch {
-      return 0;
-    }
-  }
-
-  /**
-   * The word count a writing session for this connection starts from, or
-   * null when no session would be opened (read-only user, or a document id
-   * that does not map to a trackable element).
-   */
-  private sessionStartWordCount(connInfo: ConnectionInfo): number | null {
-    // Read-only sockets, public viewers included, never open a writing session.
-    if (!connInfo.canWrite || !connInfo.userId || connInfo.userId === PUBLIC_VIEWER_ID) {
-      return null;
-    }
-    if (!this.parseTrackableElementId(connInfo.documentId)) return null;
-    return this.readWordCount(connInfo.sharedDoc);
-  }
-
-  /**
-   * Open a writing session for this connection, starting from the baseline
-   * taken by `sessionStartWordCount` (null: no session). Failures are swallowed.
-   */
-  private async tryStartSession(
-    connInfo: ConnectionInfo,
-    projectId: string,
-    startWordCount: number | null
-  ): Promise<void> {
-    try {
-      if (startWordCount === null || !connInfo.userId) return;
-      const elementId = this.parseTrackableElementId(connInfo.documentId);
-      if (!elementId) return;
-      const db = this.getDb();
-      if (!db) return;
-
-      const id = await writingSessionService.start(db, {
-        projectId,
-        elementId,
-        userId: connInfo.userId,
-        startWordCount,
-      });
-      connInfo.writingSessionId = id;
-      connInfo.trackedProjectId = projectId;
-      connInfo.trackedUserId = connInfo.userId;
-      connInfo.trackedElementId = elementId;
-      const parsed = this.parseDocumentOwner(connInfo.documentId);
-      connInfo.trackedProjectOwner = parsed?.projectOwner ?? null;
-      connInfo.trackedProjectSlug = parsed?.slug ?? null;
-
-      // Capture the element name now (at session start) so the activity event
-      // at finalize time can show "edited <name>" even on the skipDocLoad
-      // close path where sharedDoc is null. The elements doc is almost always
-      // already loaded at this point (the frontend opens the elements socket
-      // before individual document sockets).
-      if (parsed) {
-        const elementsDocId = `${parsed.projectOwner}:${parsed.slug}:elements`;
-        const cachedElementsDoc = this.documents.get(elementsDocId);
-        if (cachedElementsDoc) {
-          try {
-            const elementsDoc = await cachedElementsDoc;
-            const arr = elementsDoc.getArray('elements');
-            arr.forEach((value) => {
-              if (
-                connInfo.trackedElementName == null &&
-                value &&
-                typeof value === 'object' &&
-                (value as Record<string, unknown>).id === elementId
-              ) {
-                const name = (value as Record<string, unknown>).name;
-                if (typeof name === 'string') connInfo.trackedElementName = name;
-              }
-            });
-          } catch {
-            // Best-effort; name stays null.
-          }
-        }
-      }
-
-      projDOLog.debug(
-        `Writing session started ${id} for ${connInfo.documentId} (start words: ${startWordCount})`
+      await writingSessionService.record(db, { projectId, elementId, userId, stretch }, () =>
+        this.elementName(documentId, elementId)
       );
-    } catch (err) {
-      projDOLog.error(`Failed to start writing session for ${connInfo.documentId}`, err);
+    } catch (error) {
+      projDOLog.error(`Could not record what was written in ${documentId}`, error);
     }
   }
 
   /**
-   * Finalize the writing session on disconnect. Emits a `document_edit`
-   * activity event when the session produced a non-zero word delta.
+   * The name of an element of the project that `documentId` belongs to, or null
+   * when it has none. Also null while a rename copies the rows of a tree that
+   * isn't loaded: loading it could change them.
    */
-  private async tryFinalizeSession(connInfo: ConnectionInfo): Promise<void> {
-    if (!connInfo.writingSessionId) return;
-    const id = connInfo.writingSessionId;
-    const projectId = connInfo.trackedProjectId;
-    const userId = connInfo.trackedUserId;
-    const elementId = connInfo.trackedElementId;
-    const projectOwner = connInfo.trackedProjectOwner;
-    const projectSlug = connInfo.trackedProjectSlug;
-    connInfo.writingSessionId = null; // prevent double-finalize
-    try {
-      const db = this.getDb();
-      if (!db) return;
-      const endWordCount = this.readWordCount(connInfo.sharedDoc);
-      const result = await writingSessionService.finalize(db, id, endWordCount);
-      projDOLog.debug(
-        `Writing session finalized ${id} for ${connInfo.documentId} (end words: ${endWordCount}, delta: ${result?.wordsDelta ?? 'n/a'})`
-      );
-      if (result && result.wordsDelta !== 0 && projectId && userId && elementId) {
-        // Use the name captured at session start (when the elements doc was
-        // usually already loaded). Fall back to loading the elements doc only
-        // if the name wasn't captured and the doc being closed is available
-        // (i.e. not the skipDocLoad close path).
-        let entityName: string | null = connInfo.trackedElementName ?? null;
-        if (!entityName && projectOwner && projectSlug && connInfo.sharedDoc) {
-          try {
-            const elementsDoc = await this.getOrCreateDocument(
-              `${projectOwner}:${projectSlug}:elements/`
-            );
-            const arr = elementsDoc.getArray('elements');
-            arr.forEach((value) => {
-              if (
-                entityName === null &&
-                value &&
-                typeof value === 'object' &&
-                (value as Record<string, unknown>).id === elementId
-              ) {
-                const name = (value as Record<string, unknown>).name;
-                if (typeof name === 'string') entityName = name;
-              }
-            });
-          } catch (err) {
-            projDOLog.debug(
-              `Failed to resolve element name for ${elementId} in ${projectOwner}/${projectSlug}: ${String(err)}`
-            );
-          }
-        }
-        await activityService.recordOrCoalesceEdit(db, {
-          projectId,
-          userId,
-          entityId: elementId,
-          entityName,
-          wordsDelta: result.wordsDelta,
-          endWordCount,
-          durationMs: result.durationMs,
-        });
-      }
-    } catch (err) {
-      projDOLog.error(`Failed to finalize writing session ${id} for ${connInfo.documentId}`, err);
-    }
+  private async elementName(documentId: string, elementId: string): Promise<string | null> {
+    const treeId = `${this.projectKeyForDocumentId(documentId)}:elements`;
+    if (!this.documents.has(treeId) && (await this.isRenameLocked())) return null;
+    const tree = await this.getOrCreateDocument(treeId);
+    const elements = readElementRows(tree.getArray<OrderedRow & { name?: string }>('elements'));
+    return elements.find(({ id }) => id === elementId)?.name ?? null;
   }
 
   /**
@@ -3069,6 +2877,7 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
       connInfo.authenticated = true;
       connInfo.loadingDocument = true;
       const identity = socketIdentity(sessionData);
+      connInfo.projectDbId = projectDbId;
       connInfo.userId = identity.userId;
       connInfo.username = identity.username;
       connInfo.canWrite = canWrite;
@@ -3087,6 +2896,7 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
         userId: connInfo.userId,
         username: connInfo.username,
         canWrite,
+        projectDbId,
         ...sessionCheck,
       };
       ws.serializeAttachment(attachment);
@@ -3101,8 +2911,8 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
       // Send success message
       if (!safeSend(ws, 'authenticated')) {
         // Socket closed while we were authenticating. Abort — no document
-        // setup or session-start work for a dead connection. There is nothing
-        // to close (the client is already gone) so we just bail.
+        // setup for a dead connection. There is nothing to close (the client
+        // is already gone) so we just bail.
         return;
       }
 
@@ -3117,8 +2927,8 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
 
       // The client may have disconnected while we awaited document setup.
       // Re-check the socket before doing any further (possibly side-effecting)
-      // work — registering the connection or opening a writing session for a
-      // dead socket would be wasted work and could leave a stale entry.
+      // work — registering the connection for a dead socket would be wasted
+      // work and could leave a stale entry.
       if (ws.readyState !== WebSocket.OPEN) {
         projDOLog.debug(
           `WS closed before sync setup for ${connInfo.documentId}; skipping registration`
@@ -3128,48 +2938,9 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
 
       this.registerWebSocketForDocument(ws, sharedDoc, connInfo.documentId);
 
-      // If this is the elements doc, attach the snapshot-diff observer so
-      // element creates/renames/deletes are recorded as activity events.
-      if (db && projectDbId && isElementsDoc(connInfo.documentId)) {
-        this.watchElementsDocDO(sharedDoc, connInfo.documentId, projectDbId, db);
-      }
-
-      // The writing session's baseline is taken before the queued frames are
-      // applied, so edits sent during auth count towards this session.
-      const startWordCount = this.sessionStartWordCount(connInfo);
-
       // Process binary messages that arrived during auth and the document
-      // load (including any sent after the client saw `authenticated`). This
-      // runs before the writing-session database call below: frames arriving
-      // during that await go straight to the document instead of filling the
-      // bounded queue.
+      // load (including any sent after the client saw `authenticated`).
       this.drainPendingMessages(ws, connInfo);
-
-      // Open a writing session for this connection (best-effort).
-      if (projectDbId) {
-        await this.tryStartSession(connInfo, projectDbId, startWordCount);
-      }
-
-      // Re-serialize the attachment now that tryStartSession may have populated
-      // writing-session fields (writingSessionId, tracked*, trackedElementName).
-      // Without this re-serialization the fields would be lost on hibernation
-      // and tryFinalizeSession couldn't emit a document_edit event with the
-      // correct element name after a wake.
-      ws.serializeAttachment({
-        documentId: connInfo.documentId,
-        authenticated: true,
-        userId: connInfo.userId,
-        username: connInfo.username,
-        canWrite,
-        ...sessionCheck,
-        writingSessionId: connInfo.writingSessionId,
-        trackedProjectId: connInfo.trackedProjectId,
-        trackedUserId: connInfo.trackedUserId,
-        trackedElementId: connInfo.trackedElementId,
-        trackedProjectOwner: connInfo.trackedProjectOwner,
-        trackedProjectSlug: connInfo.trackedProjectSlug,
-        trackedElementName: connInfo.trackedElementName,
-      });
 
       projDOLog.debug(
         `Yjs sync started for ${connInfo.documentId} (${this.documents.size} docs in DO)`
@@ -3260,26 +3031,14 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
       // later during cleanup.
       await this.rehydrateConnection(ws, /* skipDocLoad */ true);
 
-      // Finalize the writing session BEFORE cleanup so we read the final word
-      // count while the doc is still in connInfo. Fire-and-forget. `void`
-      // must be paired with `.catch` — tryFinalizeSession guards its DB work
-      // internally, but a rejection outside that try would otherwise be an
-      // unhandled rejection that crashes the whole DO isolate in workerd
-      // (empty `[WebServer] ERROR`), the recurring intermittent Wrangler e2e
-      // failure. Log and swallow.
-      const connInfo = this.connections.get(ws);
-      if (connInfo) {
-        void this.tryFinalizeSession(connInfo).catch((err) => {
-          projDOLog.error(`tryFinalizeSession failed for ${connInfo.documentId}`, err);
-        });
-      }
-
+      const documentId = this.connections.get(ws)?.documentId;
       this.cleanupConnection(ws);
+      const recorded = this.recordWords([ws]);
 
       // Write what the document's batch collected rather than holding it
       // for the rest of the window: the edits of a client that has left
       // can't be sent again if the object restarts.
-      if (connInfo) await this.writeBatches.get(connInfo.documentId)?.flush();
+      if (documentId) await this.writeBatches.get(documentId)?.flush();
 
       // Close WebSocket from server side
       try {
@@ -3287,6 +3046,7 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
       } catch {
         // Already closed
       }
+      await recorded;
 
       const allSockets = this.state.getWebSockets();
       if (allSockets.length === 0) {
@@ -3316,11 +3076,9 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
       const connInfo = this.connections.get(ws);
       if (connInfo) {
         projDOLog.error(`Error was for document: ${connInfo.documentId}`);
-        void this.tryFinalizeSession(connInfo).catch((err) => {
-          projDOLog.error(`tryFinalizeSession failed for ${connInfo.documentId}`, err);
-        });
       }
       this.cleanupConnection(ws);
+      await this.recordWords([ws]);
     } catch (error) {
       projDOLog.error(`Error in webSocketError for ${this.projectId}`, error);
       try {
@@ -3333,19 +3091,23 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
 
   /**
    * Shared teardown used by both close and error paths: unsubscribes from
-   * document updates, removes awareness states controlled by this socket so
-   * remote peers drop the ghost user, and purges our tracking map.
+   * document updates, counts the words that came over the socket last, removes
+   * awareness states controlled by this socket so remote peers drop the ghost
+   * user, and purges our tracking map.
    */
   private cleanupConnection(ws: WebSocket): void {
     // Always evict from presence — safe no-op if the socket never sent Hello.
     // Done unconditionally (before the connInfo guard) so presence is cleaned
-    // even on sockets we failed to fully register (e.g. auth aborted).
+    // even on sockets we failed to fully register (e.g. auth aborted). A socket
+    // whose close woke the object may be missing from `getWebSockets()`.
+    this.restorePresence(ws);
     this.presence.removeSocket(ws as unknown as PresenceSocket);
 
     const connInfo = this.connections.get(ws);
     if (!connInfo) return;
 
     connInfo.unsubscribe?.();
+    this.ledgers.get(connInfo.documentId)?.leave(ws);
 
     if (connInfo.sharedDoc) {
       if (connInfo.awarenessListener) {

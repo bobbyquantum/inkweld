@@ -1,14 +1,13 @@
 import { Hono } from 'hono';
 import { upgradeWebSocket } from '@hono/bun';
-import { yjsService, type YjsSocket } from '../services/yjs.service';
+import { yjsService, type WSSharedDoc, type YjsSocket } from '../services/yjs.service';
 import { authService, type SessionData } from '../services/auth.service';
 import { projectService } from '../services/project.service';
 import { collaborationService } from '../services/collaboration.service';
 import { userService } from '../services/user.service';
 import { SESSION_RECHECK_MS, isSessionRevoked } from '../utils/session-validity';
 import { writingSessionService } from '../services/writing-session.service';
-import { activityService } from '../services/activity.service';
-import { countDocumentWords } from '../mcp/tools/mutation.tools';
+import { isStretchOver, joinStretches, type WritingStretch } from '../utils/word-ledger';
 import { clearCommentMarkText } from '../mcp/tools/comment-marks';
 import { PRESENCE_KEEPALIVE_PING, PRESENCE_KEEPALIVE_PONG } from '@inkweld/presence';
 import {
@@ -46,22 +45,6 @@ const app = new Hono<AppContext>();
 
 /** Longest part of a rejected document id written to the log. */
 const LOGGED_ID_MAX_LENGTH = 200;
-
-/**
- * Best-effort: read the current word count from a live Yjs shared doc: its
- * text and that of its prose tabs. Returns 0 if the doc has none yet (newly
- * created documents).
- */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any -- WSSharedDoc type is internal to y-websocket
-function readWordCount(sharedDoc: any): number {
-  try {
-    const doc = sharedDoc?.doc;
-    if (!doc) return 0;
-    return countDocumentWords(doc);
-  } catch {
-    return 0;
-  }
-}
 
 /** Cast a raw Bun ServerWebSocket to the PresenceSocket structural type. */
 function toPresenceSocket(raw: unknown): PresenceSocket {
@@ -246,9 +229,10 @@ app.get(
     // cannot present as another user.
     let authUser: { id: string; username: string } | null = null;
     let authInProgress = false;
+    // Signing in goes on for a moment when the socket closes in the meantime.
+    let closed = false;
     let canWrite: boolean | null = false; // Viewers can receive but not send updates
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Yjs WSSharedDoc type is complex
-    let doc: any = null;
+    let doc: WSSharedDoc | null = null;
     let pingInterval: Timer | null = null;
     // Re-checks the session while the socket is open; see startSessionRecheck.
     let sessionRecheck: Timer | null = null;
@@ -271,95 +255,32 @@ app.get(
       }
     };
 
-    // Writing-session tracking state. Populated after successful auth, used
-    // by the close handler to finalize the row in `writing_sessions` and to
-    // emit a `document_edit` activity event when the session has a non-zero
-    // word delta.
-    let writingSessionId: string | null = null;
-    let trackedProjectId: string | null = null;
-    let trackedUserId: string | null = null;
-    let trackedElementId: string | null = null;
-    let trackedProjectOwner: string | null = null;
-    let trackedProjectSlug: string | null = null;
+    // Whose words come over this connection, and where they belong. Null for a
+    // public viewer, and for a document that isn't prose.
+    let writer: { projectId: string; elementId: string; userId: string } | null = null;
+    // What has been written over it and isn't in the statistics yet.
+    let stretch: WritingStretch | undefined;
 
-    /**
-     * Open a writing session for this connection if (a) the user can write
-     * and (b) the document id maps to a trackable element (a prose
-     * document, not the `elements` tree or a `worldbuilding:` doc).
-     * Failures are swallowed — session tracking must never break sync.
-     */
-    const tryStartSession = async (sessionUserId: string, projectId: string): Promise<void> => {
-      try {
-        if (!canWrite) return;
-        const elementId = parseTrackableElementId(documentId);
-        if (!elementId) return;
-
-        const startWordCount = readWordCount(doc);
-        writingSessionId = await writingSessionService.start(db, {
-          projectId,
-          elementId,
-          userId: sessionUserId,
-          startWordCount,
-        });
-        trackedProjectId = projectId;
-        trackedUserId = sessionUserId;
-        trackedElementId = elementId;
-        trackedProjectOwner = parsedId.projectOwner;
-        trackedProjectSlug = parsedId.slug;
-        wsLog.debug(
-          `Writing session started ${writingSessionId} for ${documentId} (start words: ${startWordCount})`
-        );
-      } catch (err) {
-        wsLog.error(`Failed to start writing session for ${documentId}`, err);
-      }
+    /** Count the words that this connection brings for its user (`utils/word-ledger.ts`). */
+    const followWriter = (raw: YjsSocket, sharedDoc: WSSharedDoc, projectId: string): void => {
+      const elementId = parseTrackableElementId(documentId);
+      if (!authUser || !elementId) return;
+      writer = { projectId, elementId, userId: authUser.id };
+      sharedDoc.words?.follow(raw, (written) => {
+        stretch = joinStretches(stretch, written);
+      });
     };
 
-    /**
-     * Finalize the writing session on disconnect. Best-effort. When the
-     * session produced a non-zero word delta we also emit a `document_edit`
-     * activity event so the project feed reflects the edit.
-     */
-    const tryFinalizeSession = async (): Promise<void> => {
-      if (!writingSessionId) return;
-      const id = writingSessionId;
-      const projectId = trackedProjectId;
-      const userId = trackedUserId;
-      const elementId = trackedElementId;
-      const projectOwner = trackedProjectOwner;
-      const projectSlug = trackedProjectSlug;
-      writingSessionId = null; // prevent double-finalize on error+close
+    /** Put what has been written so far into the statistics. Never rejects: the sync goes on. */
+    const recordWords = async (): Promise<void> => {
+      if (!writer || !stretch || !doc) return;
+      const sharedDoc = doc;
+      const written = { ...writer, stretch };
+      stretch = undefined;
       try {
-        const endWordCount = readWordCount(doc);
-        const result = await writingSessionService.finalize(db, id, endWordCount);
-        wsLog.debug(
-          `Writing session finalized ${id} for ${documentId} (end words: ${endWordCount}, delta: ${result?.wordsDelta ?? 'n/a'})`
-        );
-        if (result && result.wordsDelta !== 0 && projectId && userId && elementId) {
-          // Best-effort element name lookup so the activity feed can show
-          // "edited <document name>" instead of just "edited a document".
-          let entityName: string | null = null;
-          if (projectOwner && projectSlug) {
-            try {
-              const elements = await yjsService.getElements(projectOwner, projectSlug);
-              entityName = elements.find((e) => e.id === elementId)?.name ?? null;
-            } catch (err) {
-              wsLog.debug(
-                `Failed to resolve element name for ${elementId} in ${projectOwner}/${projectSlug}: ${String(err)}`
-              );
-            }
-          }
-          await activityService.recordOrCoalesceEdit(db, {
-            projectId,
-            userId,
-            entityId: elementId,
-            entityName,
-            wordsDelta: result.wordsDelta,
-            endWordCount,
-            durationMs: result.durationMs,
-          });
-        }
-      } catch (err) {
-        wsLog.error(`Failed to finalize writing session ${id} for ${documentId}`, err);
+        await writingSessionService.record(db, written, () => yjsService.elementNameFor(sharedDoc));
+      } catch (error) {
+        wsLog.error(`Could not record what was written in ${documentId}`, error);
       }
     };
 
@@ -405,7 +326,7 @@ app.get(
       }
 
       const buffer = Buffer.from(data);
-      if (!canWrite && isBlockedForViewer(buffer, documentId)) return;
+      if (!doc || (!canWrite && isBlockedForViewer(buffer, documentId))) return;
       yjsService.handleMessage(raw, doc, buffer);
     };
 
@@ -464,10 +385,15 @@ app.get(
      * way that couldn't close this socket directly, can't keep syncing for
      * the life of the connection. `resolveSocketSession` closes the socket
      * when the session is no longer valid. Errors never escape the timer.
+     *
+     * What has been written over the socket goes into the statistics at the same
+     * time, once it is a whole stretch (`isStretchOver`).
      */
     const startSessionRecheck = (token: string, ws: WsHandle): void => {
       clearSessionRecheck();
       sessionRecheck = setInterval(() => {
+        doc?.words?.settle();
+        if (stretch && isStretchOver(stretch, Date.now())) void recordWords();
         resolveSocketSession(token, ws)
           .then((session) => {
             if (session === undefined) clearSessionRecheck();
@@ -476,6 +402,50 @@ app.get(
             wsLog.error(`Session re-check failed for ${documentId}`, error);
           });
       }, SESSION_RECHECK_MS);
+    };
+
+    /**
+     * Attach a socket that may sync to its document. Closes it when that fails.
+     * Returns nothing then, and nothing for a socket that has closed in the
+     * meantime: its end has been handled, so it is detached again.
+     */
+    const attachToDocument = async (
+      raw: YjsSocket,
+      ws: WsHandle
+    ): Promise<WSSharedDoc | undefined> => {
+      try {
+        const sharedDoc = await yjsService.handleConnection(raw, documentId);
+        if (!closed) return sharedDoc;
+        yjsService.handleDisconnect(raw, sharedDoc);
+      } catch (err) {
+        wsLog.error(`Failed to initialize Yjs connection for ${documentId}`, err);
+        ws.send('access-denied:error');
+        ws.close(WS_CLOSE_SERVER_ERROR, 'Authentication error');
+      }
+      return undefined;
+    };
+
+    /**
+     * Whether a public viewer who has just been let in may stay. Sharing may
+     * have been turned off while they were connecting, after the revoke pass
+     * that closes registered public sockets ran.
+     */
+    const mayStillView = async (
+      projectId: string,
+      ws: WsHandle,
+      sharedDoc: WSSharedDoc
+    ): Promise<boolean> => {
+      const project = await projectService.findById(db, projectId);
+      if (closed) return false;
+      if (!project?.isPublic) {
+        ws.send('access-denied:forbidden');
+        ws.close(WS_CLOSE_FORBIDDEN, 'Public sharing disabled');
+        return false;
+      }
+      // The viewer's sync request is still queued, so nothing removed
+      // here has been sent to them.
+      if (!project.publicComments) clearCommentMarkText(sharedDoc.doc);
+      return true;
     };
 
     // Validates token, project access, sets up Yjs connection.
@@ -510,15 +480,10 @@ app.get(
           ws.close(WS_CLOSE_SERVER_ERROR, 'Authentication error');
           return;
         }
-        try {
-          doc = await yjsService.handleConnection(ws.raw, documentId);
-        } catch (err) {
-          wsLog.error(`Failed to initialize Yjs connection for ${documentId}`, err);
-          ws.send('access-denied:error');
-          ws.close(WS_CLOSE_SERVER_ERROR, 'Authentication error');
-          return;
-        }
+        const sharedDoc = await attachToDocument(ws.raw, ws);
+        if (!sharedDoc) return;
 
+        doc = sharedDoc;
         authenticated = true;
         clearAuthDeadline();
         authUser = sessionData ? { id: sessionData.userId, username: sessionData.username } : null;
@@ -527,9 +492,7 @@ app.get(
         );
         ws.send('authenticated');
 
-        if (sessionData) {
-          await tryStartSession(sessionData.userId, project.id);
-        }
+        followWriter(ws.raw, sharedDoc, project.id);
 
         // Register this user against the raw WebSocket so the elements doc
         // update listener can attribute mutations to them. For elements docs,
@@ -539,19 +502,7 @@ app.get(
           documentId,
           sessionData?.userId ?? PUBLIC_VIEWER_ID
         );
-        // Sharing may have been turned off while this socket was connecting,
-        // after the revoke pass that closes registered public sockets ran.
-        if (isPublicViewer) {
-          const current = await projectService.findById(db, project.id);
-          if (!current?.isPublic) {
-            ws.send('access-denied:forbidden');
-            ws.close(WS_CLOSE_FORBIDDEN, 'Public sharing disabled');
-            return;
-          }
-          // The viewer's sync request is still queued, so nothing removed
-          // here has been sent to them.
-          if (!current.publicComments) clearCommentMarkText(doc.doc);
-        }
+        if (isPublicViewer && !(await mayStillView(project.id, ws, sharedDoc))) return;
         if (parsedId.isElements) {
           yjsService.watchElementsDoc(documentId, project.id, db);
         }
@@ -635,6 +586,7 @@ app.get(
 
       onClose(_event, ws) {
         wsLog.debug(`Closed for ${documentId}`);
+        closed = true;
         // Each step runs on its own: one that fails never skips the rest.
         runCloseStep(documentId, 'timer cleanup', () => {
           clearAuthDeadline();
@@ -643,12 +595,6 @@ app.get(
             clearInterval(pingInterval);
             pingInterval = null;
           }
-        });
-        // Finalize writing session BEFORE handing off to yjs disconnect, so
-        // we read the final word count while the doc is still in-memory.
-        // Fire-and-forget: don't block the close handler on the DB write.
-        void tryFinalizeSession().catch((err: unknown) => {
-          wsLog.error(`Failed to finalize writing session for ${documentId}`, err);
         });
         const raw = ws.raw;
         if (raw) {
@@ -665,6 +611,8 @@ app.get(
             yjsService.handleDisconnect(raw, closedDoc);
           });
         }
+        // Last, because the disconnect counts the words that came at the end.
+        void recordWords();
       },
 
       onError(evt, ws) {

@@ -4,10 +4,15 @@ import * as Y from 'yjs';
 import * as awarenessProtocol from 'y-protocols/awareness';
 import { createEncoder, toUint8Array, writeVarUint, writeVarUint8Array } from 'lib0/encoding';
 import { PRESENCE_KEEPALIVE_PING, PRESENCE_KEEPALIVE_PONG } from '@inkweld/presence';
+import { projectService } from '../src/services/project.service';
 import { yjsService } from '../src/services/yjs.service';
 import { getDatabase } from '../src/db/index';
 import { projects } from '../src/db/schema/index';
-import { WS_CLOSE_AUTH_TIMEOUT, WS_CLOSE_PREAUTH_OVERFLOW } from '../src/utils/ws-close-codes';
+import {
+  WS_CLOSE_AUTH_TIMEOUT,
+  WS_CLOSE_FORBIDDEN,
+  WS_CLOSE_PREAUTH_OVERFLOW,
+} from '../src/utils/ws-close-codes';
 import {
   MAX_PREAUTH_QUEUED_BYTES,
   MAX_PREAUTH_QUEUED_FRAMES,
@@ -123,6 +128,29 @@ describe('Yjs WebSocket pre-auth limits', () => {
     const closed = await c.closed;
     expect(closed.code).not.toBe(1000);
     expect(c.texts).toContain('access-denied:forbidden');
+  }, 10000);
+
+  it('turns a visitor away when sharing is switched off while they connect', async () => {
+    const db = getDatabase();
+    const ofFixture = eq(projects.userId, fixture.userId);
+    await db.update(projects).set({ isPublic: true }).where(ofFixture);
+    const [project] = await db.select().from(projects).where(ofFixture);
+    const findById = spyOn(projectService, 'findById').mockResolvedValueOnce({
+      ...project,
+      isPublic: false,
+    });
+
+    try {
+      const c = await connectYjsSocket(baseUrl, fixture.documentId);
+      open.push(c);
+      c.ws.send('public-view');
+
+      expect((await c.closed).code).toBe(WS_CLOSE_FORBIDDEN);
+      expect(c.texts.at(-1)).toBe('access-denied:forbidden');
+    } finally {
+      findById.mockRestore();
+      await db.update(projects).set({ isPublic: false }).where(ofFixture);
+    }
   }, 10000);
 
   it('blocks public mutations and revokes existing viewers without closing the owner', async () => {

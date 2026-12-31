@@ -10,6 +10,7 @@ import { describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
 
 import {
+  countXmlWords,
   decodeXmlEntities,
   escapeXmlAttr,
   escapeXmlText,
@@ -522,52 +523,91 @@ describe('serializeYjsFragmentToXml + applyXmlToYjsFragment', () => {
 // ---------------------------------------------------------------------------
 
 describe('xmlContentToText', () => {
-  it('strips tags and collapses block boundaries to newlines', () => {
-    expect(
-      xmlContentToText(
-        '<paragraph>hello</paragraph><paragraph>world</paragraph>',
-      ),
-    ).toBe('hello\nworld');
+  it.each<[string, string, string]>([
+    [
+      'writes each block of text on a line of its own',
+      '<heading level="1">One</heading><paragraph>Two</paragraph><code_block>k</code_block>',
+      'One\nTwo\nk',
+    ],
+    ['knows the older names of blocks', '<listItem>x</listItem><codeBlock>k</codeBlock>', 'x\nk'],
+    [
+      'adds no lines for lists, quotes and tables',
+      '<bullet_list><list_item><paragraph>a</paragraph>' +
+        '<ordered_list><list_item><paragraph>b</paragraph></list_item></ordered_list></list_item></bullet_list>' +
+        '<blockquote><paragraph>c</paragraph></blockquote>' +
+        '<table><table_row><table_cell><paragraph>d</paragraph></table_cell>' +
+        '<table_cell><paragraph>e</paragraph></table_cell></table_row></table>' +
+        '<paragraph>f</paragraph>',
+      'a\nb\nc\nd\ne\nf',
+    ],
+    [
+      'keeps an empty paragraph between two others',
+      '<paragraph>a</paragraph><paragraph></paragraph><paragraph>b</paragraph>',
+      'a\n\nb',
+    ],
+    [
+      'takes the formatting off, also at the beginning of a paragraph',
+      '<paragraph><strong>a</strong> <em>b</em></paragraph><paragraph><u>c</u></paragraph>',
+      'a b\nc',
+    ],
+    [
+      'takes what stands in a tag for no text',
+      '<paragraph><a href="/x" title="a > b">click</a> <span data-mark="comment" preview=\'why "so" > <b\'>here</span></paragraph>',
+      'click here',
+    ],
+    [
+      'gives a mention its name',
+      '<paragraph>the key to <elementRef elementId="1" displayText="Bram &amp; Co"/>, not to <elementRef elementId="2"/>.</paragraph>',
+      'the key to Bram & Co, not to .',
+    ],
+    [
+      'breaks a line where the writer has',
+      '<paragraph>Roses are red,<hard_break/>violets are blue.</paragraph><paragraph>So.</paragraph>',
+      'Roses are red,\nviolets are blue.\nSo.',
+    ],
+    ['leaves out pictures', '<paragraph>a <image src="media:1" alt="A map"/>b</paragraph>', 'a b'],
+    ['decodes entities once', '<paragraph>3 &lt; 5 &amp;lt; &#8212; it&#39;s &apos;ok&apos;</paragraph>', "3 < 5 &lt; \u2014 it's 'ok'"],
+    ['takes away space around the whole', '  <paragraph> x </paragraph>\n<paragraph></paragraph>  ', 'x'],
+    ['takes text without any tag', 'just text', 'just text'],
+    ['finds nothing in nothing', '', ''],
+  ])('%s', (_what, xml, text) => {
+    expect(xmlContentToText(xml)).toBe(text);
   });
 
-  it('handles snake_case block tag aliases', () => {
-    expect(xmlContentToText('<list_item>x</list_item>')).toBe('x');
-    expect(xmlContentToText('<code_block>k</code_block>')).toBe('k');
+  it.each<[string, string, string]>([
+    ['who speaks', ' speakerName="Mara"', 'Mara: '],
+    ['somebody who is heard and not seen', ' speakerName=" Mara " extension="os"', 'Mara (O.S.): '],
+    ['a narrator', ' speakerName="Mara" extension="vo"', 'Mara (V.O.): '],
+    ['nobody that is known', '', 'Unknown: '],
+  ])('names %s in front of a line of a conversation', (_who, attrs, cue) => {
+    const said = `<speech${attrs}><dialogue>Who is <em>there</em>?</dialogue></speech>`;
+    expect(xmlContentToText(`${said}<paragraph>Silence.</paragraph>`)).toBe(
+      `${cue}Who is there?\nSilence.`,
+    );
   });
 
-  it('handles camelCase block tag aliases', () => {
-    expect(
-      xmlContentToText('<listItem>x</listItem><codeBlock>k</codeBlock>'),
-    ).toBe('x\nk');
+  it('writes a direction in brackets, and none that is empty', () => {
+    const speech = (how: string) =>
+      `<speech speakerName="Mara"><parenthetical>${how}</parenthetical><dialogue>Go.</dialogue></speech>`;
+    expect(xmlContentToText(speech('softly') + speech(' '))).toBe('Mara: (softly) Go.\nMara: Go.');
   });
+});
 
-  it('decodes the standard entities (and decodes &amp; last)', () => {
-    expect(
-      xmlContentToText('<paragraph>3 &lt; 5 &amp; 2 &gt; 1</paragraph>'),
-    ).toBe('3 < 5 & 2 > 1');
-    expect(xmlContentToText('<paragraph>&amp;lt;</paragraph>')).toBe('&lt;');
-  });
-
-  it('decodes &#39; and &apos;', () => {
-    expect(
-      xmlContentToText('<paragraph>it&#39;s &apos;ok&apos;</paragraph>'),
-    ).toBe(`it's 'ok'`);
-  });
-
-  it('strips inline mark tags', () => {
-    expect(
-      xmlContentToText(
-        '<paragraph>a <strong>b</strong> <em>c</em></paragraph>',
-      ),
-    ).toBe('a b c');
-  });
-
-  it('trims surrounding whitespace from the final string', () => {
-    expect(xmlContentToText('  <paragraph>x</paragraph>  ')).toBe('x');
-  });
-
-  it('returns an empty string for empty input', () => {
-    expect(xmlContentToText('')).toBe('');
+describe('countXmlWords', () => {
+  it.each<[string, string, number]>([
+    ['nothing', '', 0],
+    ['an empty paragraph', '<paragraph></paragraph>', 0],
+    ['two paragraphs', '<paragraph>one</paragraph><paragraph>two</paragraph>', 2],
+    ['a line break', '<paragraph>one<hard_break/>two</paragraph>', 2],
+    ['a word that is half bold', '<paragraph><strong>un</strong>known</paragraph>', 1],
+    ['a mention', '<paragraph>to <elementRef displayText="Mira of Kell"/></paragraph>', 4],
+    [
+      'a line of a conversation, without who speaks',
+      '<speech speakerName="Old Mara" extension="vo"><parenthetical>very softly</parenthetical><dialogue>Go now.</dialogue></speech>',
+      4,
+    ],
+  ])('counts the words of %s', (_what, xml, words) => {
+    expect(countXmlWords(xml)).toBe(words);
   });
 });
 

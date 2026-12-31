@@ -60,7 +60,8 @@ export async function firstResultSequential<T, R>(
  * previous page has told us where the next one starts, so this is inherently
  * sequential. `fetchPage` receives the cursor (`undefined` for the first page)
  * and returns the page plus the next cursor, or `undefined` for the last page.
- * `onPage` runs after each fetch, before the next page is requested.
+ * `onPage` runs after each fetch, before the next page is requested. A page is
+ * let go of when `onPage` is done with it, however many follow.
  */
 export async function forEachPage<P, C>(
   fetchPage: (
@@ -68,9 +69,15 @@ export async function forEachPage<P, C>(
   ) => Promise<{ page: P; next: C | undefined }>,
   onPage: (page: P) => Promise<void> | void,
 ): Promise<void> {
-  const step = async (cursor: C | undefined): Promise<void> => {
+  // A call of its own for each page: `step` waits for all the pages after this
+  // one, and would keep its page in memory until the last of them.
+  const takePage = async (cursor: C | undefined): Promise<C | undefined> => {
     const { page, next } = await fetchPage(cursor);
     await onPage(page);
+    return next;
+  };
+  const step = async (cursor: C | undefined): Promise<void> => {
+    const next = await takePage(cursor);
     if (next !== undefined) {
       await step(next);
     }

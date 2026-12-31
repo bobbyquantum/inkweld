@@ -8,12 +8,11 @@ import {
   type WorldbuildingTabType,
 } from '@inkweld/project-library';
 import * as Y from 'yjs';
-import { parseXmlToYjsNodes } from '@inkweld/prosemirror/xml';
+import { countXmlWords, parseXmlToYjsNodes } from '@inkweld/prosemirror/xml';
 import type { Element } from '../../schemas/element.schemas';
 import { openEditableDocument } from '../../services/yjs-document-access';
 import { yjsFragmentToXml } from '../../utils/xml-utils';
 import type { McpContext } from '../mcp.types';
-import { countXmlWords } from './document-sections';
 import { getElementSchema } from './yjs-runtime';
 
 type ContentTabType = Exclude<WorldbuildingTabType, 'fields'>;

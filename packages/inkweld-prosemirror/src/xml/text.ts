@@ -1,58 +1,30 @@
 /**
- * Lossy XML → plain text extractor.
+ * Inkweld XML → plain text, and the words in it.
  *
- * Used for previews, search excerpts, and the deprecated `text` read
- * format on the MCP `get_document_content` tool. Block-level closing
- * tags become newlines; everything else is stripped. Not invertible.
+ * Used for the headings of an outline, for search excerpts and for the `text`
+ * format of the `get_document_content` tools. Formatting, comments and
+ * pictures are left out, so there is no way back to a document.
  */
-
-const BLOCK_CLOSING_TAGS = [
-  '</paragraph>',
-  '</heading>',
-  '</blockquote>',
-  '</listItem>',
-  '</list_item>',
-  '</codeBlock>',
-  '</code_block>',
-];
+import { type AstElement, type AstNode, parseXmlToAst } from './ast';
+import { BLOCK_NODE_NAMES } from './tags';
 
 /**
- * Strip XML/HTML tags from a ProseMirror XML string and decode the most
- * common entities, returning a plain-text approximation suitable for
- * previews and search.
- *
- * Uses a single-pass character scan (not regex) to avoid ReDoS on
- * adversarial input.
+ * A document in plain text: each paragraph on a line of its own, mentioned
+ * elements by their names, and who speaks in front of a line of a
+ * conversation.
  */
 export function xmlContentToText(xmlContent: string): string {
-  let withNewlines = xmlContent;
-  for (const tag of BLOCK_CLOSING_TAGS) {
-    withNewlines = withNewlines.replaceAll(tag, '\n');
-  }
+  return textOf(parseXmlToAst(xmlContent), speakerCue).trim();
+}
 
-  let stripped = '';
-  let inTag = false;
-  for (const ch of withNewlines) {
-    if (ch === '<') {
-      inTag = true;
-    } else if (ch === '>') {
-      inTag = false;
-    } else if (!inTag) {
-      stripped += ch;
-    }
-  }
-
-  // Decode named entities first, then `&amp;` last so that escaped
-  // sequences like `&amp;lt;` round-trip to the literal `&lt;` rather
-  // than being double-decoded into `<`.
-  return stripped
-    .replaceAll('&lt;', '<')
-    .replaceAll('&gt;', '>')
-    .replaceAll('&quot;', '"')
-    .replaceAll('&apos;', "'")
-    .replaceAll('&#39;', "'")
-    .replaceAll('&amp;', '&')
-    .trim();
+/**
+ * The words of a document, as many as the editor's status bar shows. Who
+ * speaks in a conversation doesn't count there.
+ */
+export function countXmlWords(xmlContent: string): number {
+  return textOf(parseXmlToAst(xmlContent), () => '')
+    .split(/\s+/)
+    .filter(Boolean).length;
 }
 
 /** How a script marks somebody who is heard and not seen. */
@@ -67,4 +39,49 @@ const SPEECH_EXTENSION_LABELS = new Map<unknown, string>([
  */
 export function speechExtensionLabel(extension: unknown): string {
   return SPEECH_EXTENSION_LABELS.get(extension) ?? '';
+}
+
+/** What a line of a conversation begins with. */
+type Cue = (speech: AstElement) => string;
+
+function speakerCue({ attrs }: AstElement): string {
+  const name = stringIn(attrs['speakerName']).trim() || 'Unknown';
+  return `${name}${speechExtensionLabel(attrs['extension'])}: `;
+}
+
+function textOf(nodes: readonly AstNode[], cue: Cue): string {
+  return nodes.map((node) => textOfNode(node, cue)).join('');
+}
+
+function textOfNode(node: AstNode, cue: Cue): string {
+  if (node.type === 'text') return node.text;
+  switch (node.name) {
+    case 'hard_break':
+      return '\n';
+    case 'elementRef':
+      return stringIn(node.attrs['displayText']);
+    case 'speech':
+      return `${cue(node)}${speechText(node, cue)}\n`;
+    default: {
+      const text = textOf(node.children, cue);
+      const endsLine = BLOCK_NODE_NAMES.has(node.name) && !text.endsWith('\n');
+      return endsLine ? `${text}\n` : text;
+    }
+  }
+}
+
+/** What is said, after a direction in brackets such as "(softly)". */
+function speechText(speech: AstElement, cue: Cue): string {
+  return speech.children
+    .map((part) => {
+      const text = textOfNode(part, cue).trim();
+      const isDirection = part.type === 'element' && part.name === 'parenthetical';
+      return isDirection && text ? `(${text})` : text;
+    })
+    .filter(Boolean)
+    .join(' ');
+}
+
+function stringIn(attribute: unknown): string {
+  return typeof attribute === 'string' ? attribute : '';
 }

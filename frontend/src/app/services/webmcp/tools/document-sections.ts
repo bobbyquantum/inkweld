@@ -7,6 +7,7 @@
  * (`backend/src/mcp/tools/document-section.tools.ts`).
  */
 import {
+  countXmlWords,
   describeUnreadableXml,
   type DocumentSection,
   findSection,
@@ -19,7 +20,6 @@ import {
   type SectionOperation,
   sectionXml,
   serializeYjsNodeToXml,
-  xmlContentToText,
 } from '@inkweld/prosemirror/xml';
 import * as Y from 'yjs';
 
@@ -39,13 +39,6 @@ export const SECTION_ADDRESS_PROPERTIES = {
       'Section number from get_document_outline: 0 is the content before the first heading, headings count from 1 in document order. When given with section, both must name the same section.',
   },
 } as const;
-
-/** Words in an Inkweld XML string. */
-export function countWords(xml: string): number {
-  return xmlContentToText(xml)
-    .split(/\s+/)
-    .filter(w => w.length > 0).length;
-}
 
 /** A document's top-level blocks and the sections they form. */
 export interface DocumentSections {
@@ -127,7 +120,7 @@ export function summarizeSection(
   return {
     ...sectionReference(section),
     blockCount: section.end - section.start,
-    wordCount: countWords(sectionXml(blocks, section)),
+    wordCount: countXmlWords(sectionXml(blocks, section)),
   };
 }
 

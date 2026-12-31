@@ -16,6 +16,12 @@ the backend/MCP.
   and the AST parser. Content comes from LLMs that don't escape `3 < 5`, and a
   whole-document write replaces everything, so a parser may read odd input as
   text or throw, but never stop and drop the rest.
+- `src/xml/text.ts` is the only place where XML becomes plain text
+  (`xmlContentToText`) or a number of words (`countXmlWords`). A node that reads
+  as words without holding text, as a mention or a speaker does, gets them
+  there. `countXmlWords` finds as many words as the editor's status bar
+  (`frontend/src/app/utils/word-count.ts`) and the writing statistics
+  (`backend/src/utils/document-words.ts`).
 - Conversation nodes (`src/schema/conversation-spec.ts`) share the prose
   schema and stay one level deep; see
   `frontend/src/app/components/conversation/AGENTS.md`.

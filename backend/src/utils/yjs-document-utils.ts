@@ -125,8 +125,8 @@ export function canNameProjectInDocumentId(username: string, slug: string): bool
  * `elements` tree, a `worldbuilding:` doc, or a malformed id. Trims the
  * legacy trailing slash before splitting.
  *
- * Trackable ids are the only ones for which we open writing sessions
- * and emit `document_edit` activity events.
+ * Trackable ids are the only ones whose words are counted for the writing
+ * statistics and for `document_edit` activity events.
  */
 export function parseTrackableElementId(documentId: string): string | null {
   if (documentId.startsWith('worldbuilding:')) return null;

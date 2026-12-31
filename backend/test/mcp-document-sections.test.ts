@@ -7,7 +7,7 @@
  */
 import { describe, it, expect, afterEach, spyOn } from 'bun:test';
 import * as Y from 'yjs';
-import { parseXmlToYjsNodes } from '@inkweld/prosemirror/xml';
+import { parseXmlToYjsNodes, serializeYjsFragmentToXml } from '@inkweld/prosemirror/xml';
 import { yjsService } from '../src/services/yjs.service';
 import { activityService } from '../src/services/activity.service';
 import { documentSnapshotService } from '../src/services/document-snapshot.service';
@@ -260,6 +260,53 @@ describe('get_document_content with a section', () => {
     seedBun();
     const json = await call('get_document_content', { section: '' });
     expect(textOf(json)).toBe(BOOK);
+  });
+});
+
+/** A chapter with formatted beginnings, mentions and somebody who speaks. */
+const TALE =
+  '<heading level="1">The return of <elementRef elementId="e1" displayText="Elara"/></heading>' +
+  '<paragraph>Anna waited by the harbour.</paragraph>' +
+  '<paragraph><strong>Nobody</strong> came.</paragraph>' +
+  '<paragraph>He said <em>no</em> at last.</paragraph>' +
+  '<paragraph><span data-mark="comment" commentId="c1" preview="Who &gt; is it?">The</span> door creaked.</paragraph>' +
+  '<paragraph><a href="https://example.com/?a=1&amp;b=2">The lamp</a> went out.</paragraph>' +
+  '<speech speakerId="e2" speakerName="Mara" extension="vo"><parenthetical>softly</parenthetical>' +
+  '<dialogue>Give it to <elementRef elementId="e1" displayText="Elara"/>!</dialogue></speech>';
+
+const TALE_TEXT = [
+  'The return of Elara',
+  'Anna waited by the harbour.',
+  'Nobody came.',
+  'He said no at last.',
+  'The door creaked.',
+  'The lamp went out.',
+  'Mara (V.O.): (softly) Give it to Elara!',
+].join('\n');
+
+describe('get_document_content as plain text', () => {
+  it('leaves out no paragraph, no name and nobody who speaks', async () => {
+    seedBun(TALE);
+    const json = await call('get_document_content', { format: 'text' });
+    expect(textOf(json)).toBe(TALE_TEXT);
+    // As in the editor, where the name of who speaks isn't counted.
+    expect(json.result?.structuredContent).toMatchObject({ content: TALE_TEXT, wordCount: 28 });
+  });
+
+  it('finds a section by a heading that mentions an element', async () => {
+    seedBun(TALE + '<heading level="1">Later</heading>');
+    const json = await call('get_document_content', {
+      section: 'The return of Elara',
+      format: 'text',
+    });
+    expect(textOf(json)).toBe(TALE_TEXT);
+  });
+
+  it('says that a document is empty', async () => {
+    seedBun('<paragraph></paragraph>');
+    const json = await call('get_document_content', { format: 'text' });
+    expect(textOf(json)).toBe('(empty document)');
+    expect(json.result?.structuredContent).toMatchObject({ content: '', wordCount: 0 });
   });
 });
 
@@ -612,7 +659,8 @@ function fakeProjectObject(serverDoc: Y.Doc, afterStateRead?: () => void) {
     }
     if (url.pathname === '/api/document' && request.method === 'GET') {
       expect(url.searchParams.get('documentId')).toBe('alice:novel:doc-1/');
-      return Response.json({ prosemirror: xmlOf(serverDoc) });
+      const text = serverDoc.getXmlFragment('prosemirror');
+      return Response.json({ prosemirror: serializeYjsFragmentToXml(Y, text) });
     }
     if (url.pathname === '/api/document' && request.method === 'POST') {
       const body = (await request.json()) as { yUpdate: string };
@@ -649,6 +697,12 @@ describe('on Cloudflare Workers', () => {
     );
     expect(textOf(section).trim()).toBe('# Part Two\n\n## Chapter 1\n\nThree');
     expect(posted).toEqual([]);
+  });
+
+  it('reads a chapter as the same plain text', async () => {
+    const { env } = fakeProjectObject(docWith(TALE));
+    const json = await call('get_document_content', { format: 'text' }, { env, permissions: READ });
+    expect(textOf(json)).toBe(TALE_TEXT);
   });
 
   it('sends only the change, merging a collaborator edit made in between', async () => {

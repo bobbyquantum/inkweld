@@ -63,17 +63,39 @@ JSON value nested more than 256 levels deep (`MAX_YJS_JSON_DEPTH`), is dropped.
 The server publishes no awareness state of its own and runs no awareness timer:
 a socket's awareness states are removed when the socket closes.
 
+## Presence
+
+Who has a project open, and where they are in it, travels over the socket of its
+elements document only (`@inkweld/presence`, `services/presence.service.ts`). An
+app says Hello when it has connected, and afterwards only what changes. It keeps
+its session id when it connects again, often long before the server has given up
+the connection that broke off, so a newer socket of the same user takes the
+session over. An id that somebody else's socket holds is refused.
+
 ## Bun: LevelDB
 
 `yjs.routes.ts` uses Hono's `upgradeWebSocket` from `@hono/bun`. `YjsService`
-keeps one LevelDB instance per project and tracks writing sessions for the
-stats and activity features.
+keeps one LevelDB instance per project. The words that a socket's updates bring
+are counted by the document's `WordLedger` (`utils/word-ledger.ts`), and the
+route records them for the stats and activity features.
+
+Elements that somebody adds, renames or deletes go into the activity feed
+through `watchElements` (`utils/element-activity.ts`), on both runtimes. It reads
+the tree again after every change of it, whoever made it: a change that comes
+over no socket is an MCP tool's or a repair's, and must not be taken for the work
+of the next person. The tools record what they do themselves.
 
 Every socket handler in `yjs.routes.ts` catches its own errors, so a problem
 with one socket's input only affects that socket. A binary frame whose message
 type cannot be read (`peekFrameTag` returns null) is dropped. `bun-runner.ts`
 and `node-runner.ts` log any promise rejection nothing handled
 (`utils/unhandled-rejection.ts`) as a last resort.
+
+Signing in waits for the database and the store, and the socket may have closed
+when it goes on (somebody reloads the page). Its end isn't reported a second time,
+so ask `closed` after each `await` that follows `handleConnection`, and leave
+nothing behind (`test/yjs-ws-closed-early.test.ts`). Otherwise that person is
+shown as online until the server is restarted.
 
 ## Workers: Durable Objects
 
