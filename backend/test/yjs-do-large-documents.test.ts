@@ -142,8 +142,7 @@ describe('a large project in its Durable Object', () => {
     const doc = new Y.Doc();
     drawInto(doc, 2.5 * MB);
     const storage = await stored(doc);
-    const ws = new HibernatedSocket(DOC_ID);
-    const object = harness.wake(storage, [ws]);
+    const object = harness.wake(storage);
     let drawing = '';
     let most = 0;
 
@@ -151,6 +150,7 @@ describe('a large project in its Durable Object', () => {
       const [frame] = framesOf(doc, () => {
         drawing = drawInto(doc, 1.5 * MB);
       });
+      const ws = new HibernatedSocket(DOC_ID);
       await object.webSocketMessage(ws, frame.buffer);
       // Written now, not merged with the next one.
       await object.webSocketClose(ws);

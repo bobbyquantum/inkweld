@@ -72,6 +72,11 @@ compacted snapshots. Overview: `docs/site/docs/developer/architecture.md` →
   it connects, so the object fills `ProjectPresenceService` again from its
   sockets whenever it wakes up (`test/yjs-do-presence.test.ts`). An attachment
   holds 16 KB, so leave out what can be long.
+- **A socket that the object has closed counts for nothing any more.** A close
+  takes both sides: until the app agrees, the runtime goes on handing over what
+  it sends, and the attachment still holds the rights it had. So
+  `webSocketMessage` looks at `readyState` before anything else
+  (`test/yjs-do-closed-socket.test.ts`).
 - **What follows a document is attached in `loadDocument`**, never when somebody
   signs in: after a sleep the sockets are still open and nobody signs in again.
   The activity feed fell silent that way after half a minute without a change

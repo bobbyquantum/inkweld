@@ -2416,8 +2416,14 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
    * they only update the in-memory presence registry. Loading the full
    * document history from storage on every presence frame is pure waste and
    * was a major source of rows_read amplification.
+   *
+   * A socket that this object has closed (its user was removed, say) counts for
+   * nothing any more. An app that doesn't answer the close can go on sending
+   * over it, and the attachment still tells what it was allowed to do.
    */
   async webSocketMessage(ws: WebSocket, message: ArrayBuffer | string): Promise<void> {
+    if (ws.readyState !== WebSocket.OPEN) return;
+
     let connInfo: ConnectionInfo | null = null;
     try {
       // Peek at binary message type before rehydrating so presence frames can
