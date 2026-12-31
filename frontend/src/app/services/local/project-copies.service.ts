@@ -530,6 +530,8 @@ export class ProjectCopiesService {
     }
     const moves = planMoves(this.activation.copies(), list);
     const left = await this.judge(moves, list.owner);
+    // Of several moves of one project, the last one stays in the map
+    const lastOf = new Map(moves.map(move => [move.projectId, move]));
     // Sequential, and only as long as each succeeds: the next may need the
     // address that it leaves.
     const all: Promise<void> = Promise.resolve().then(() =>
@@ -540,9 +542,7 @@ export class ProjectCopiesService {
           return;
         }
         // One that only steps aside for another goes on from there
-        const last = moves
-          .filter(({ projectId }) => projectId === move.projectId)
-          .at(-1)!;
+        const last = lastOf.get(move.projectId) ?? move;
         await this.moveOne(
           move,
           profileId,
