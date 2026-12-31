@@ -3,7 +3,7 @@ import { type Page } from '@playwright/test';
 import { exportProjectArchive } from '../common/test-helpers';
 import { ARRIVAL, writeAtEnd } from '../common/two-devices';
 import { expect } from './fixtures';
-import { test } from './two-devices';
+import { databaseOf, test } from './two-devices';
 
 /**
  * A device knows the name of a chapter as soon as it is made on another one,
@@ -37,12 +37,35 @@ async function exportChapters(page: Page): Promise<Record<string, string>> {
   );
 }
 
+/** What a browser has of a chapter if it is closed when the chapter arrives. */
+async function cutOffDownload(page: Page, database: string): Promise<void> {
+  await page.evaluate(
+    name =>
+      new Promise<void>((resolve, reject) => {
+        const request = indexedDB.open(name);
+        request.onupgradeneeded = () => {
+          request.result.createObjectStore('updates', { autoIncrement: true });
+          request.result.createObjectStore('custom');
+        };
+        request.onsuccess = () => {
+          request.result.close();
+          resolve();
+        };
+        request.onerror = () =>
+          reject(request.error ?? new Error('open failed'));
+      }),
+    database
+  );
+}
+
 test.describe('Chapters from another device', () => {
   test('are missing, not empty, until they were fetched', async ({
     devices,
   }) => {
     const { second } = devices;
-    await devices.writeElsewhere('The storm', STORM);
+    const letter = await devices.writeElsewhere('The letter', LETTER);
+    await cutOffDownload(second, databaseOf(devices, letter));
+    const storm = await devices.writeElsewhere('The storm', STORM);
     await devices.restartWithoutServer();
 
     // It goes through the text of every chapter.
@@ -59,16 +82,24 @@ test.describe('Chapters from another device', () => {
       await expect(second.getByTestId('project-search-dialog')).toHaveCount(0);
     });
 
-    await test.step('the chapter says that it is not here', async () => {
-      await second.getByTestId('element-The storm').click();
+    const expectNotHere = async (name: string, id: string) => {
+      await second.getByTestId(`element-${name}`).click();
+      await second.waitForURL(`**/document/${id}`);
       await expect(
         second.getByTestId('unsynchronized-document-warning')
       ).toBeVisible();
       await expect(second.getByTestId('document-editor')).toHaveCount(0);
+    };
+
+    await test.step('a chapter says that it is not here', async () => {
+      await expectNotHere('The storm', storm);
+      await expectNotHere('The letter', letter);
     });
 
     await test.step('its text comes once the server is back', async () => {
       await devices.restartWithServer();
+      await second.getByTestId('element-The letter').click();
+      await expect(second.getByTestId('document-editor')).toContainText(LETTER);
       await second.getByTestId('element-The storm').click();
       await expect(second.getByTestId('document-editor')).toContainText(STORM);
     });

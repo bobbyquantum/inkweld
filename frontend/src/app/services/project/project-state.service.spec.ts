@@ -27,6 +27,7 @@ import {
 } from '@models/trash';
 import { BehaviorSubject, EMPTY, of, Subject, Subscription } from 'rxjs';
 import { type Mock, type MockedObject, vi } from 'vitest';
+import * as Y from 'yjs';
 
 import { seedDatabase } from '../../../testing/document-database';
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
@@ -60,6 +61,7 @@ import {
 import { UnsentEditsService } from '../sync/unsent-edits.service';
 import { UnifiedUserService } from '../user/unified-user.service';
 import { WorldbuildingService } from '../worldbuilding/worldbuilding.service';
+import { LiveDocumentRegistryService } from './live-document-registry.service';
 import { type ProjectAccessUpdate, ProjectService } from './project.service';
 import { ProjectStateService } from './project-state.service';
 import { RecentFilesService } from './recent-files.service';
@@ -1808,6 +1810,21 @@ describe('ProjectStateService', () => {
       request.result.close();
 
       expect(await service.isDocumentUnavailable('shell')).toBe(true);
+    });
+
+    it('should return true for a chapter whose download was cut off', async () => {
+      await seedDatabase(databaseOf('cut-off'), 0);
+
+      expect(await service.isDocumentUnavailable('cut-off')).toBe(true);
+    });
+
+    it('should return false for a chapter that is open', async () => {
+      TestBed.inject(LiveDocumentRegistryService).register(
+        'testuser:test-project:open',
+        new Y.Doc()
+      );
+
+      expect(await service.isDocumentUnavailable('open')).toBe(false);
     });
 
     it('should return false for a chapter that is on this device', async () => {

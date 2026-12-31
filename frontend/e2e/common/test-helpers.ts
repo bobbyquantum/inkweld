@@ -82,10 +82,14 @@ export async function waitForIndexedDBPersisted(
     .poll(async () => {
       const present = await page.evaluate(
         async ({ name, needles }) => {
+          // Opening it would make it, and keep the app from making it.
+          const databases = await indexedDB.databases();
+          if (!databases.some(database => database.name === name)) return false;
           const text = new TextDecoder('utf-8');
           const open = indexedDB.open(name);
+          let db: IDBDatabase | undefined;
           try {
-            const db = await new Promise<IDBDatabase>((resolve, reject) => {
+            db = await new Promise<IDBDatabase>((resolve, reject) => {
               open.onsuccess = () => resolve(open.result);
               open.onerror = () =>
                 reject(open.error ?? new Error('open failed'));
@@ -101,7 +105,6 @@ export async function waitForIndexedDBPersisted(
                   reject(req.error ?? new Error('get failed'));
               }
             );
-            db.close();
             const all = text.decode(
               records.reduce((acc, r) => {
                 const merged = new Uint8Array(acc.length + r.length);
@@ -113,6 +116,8 @@ export async function waitForIndexedDBPersisted(
             return needles.every(n => all.includes(n));
           } catch {
             return false;
+          } finally {
+            db?.close();
           }
         },
         { name: dbName, needles: expected }

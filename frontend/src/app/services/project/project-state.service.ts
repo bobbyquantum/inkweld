@@ -79,7 +79,6 @@ import {
 import { StoragePersistenceService } from '../core/storage-persistence.service';
 import { BackgroundSyncService } from '../local/background-sync.service';
 import { UnreadableDocumentError } from '../local/document-persistence';
-import { DocumentStorageService } from '../local/document-storage.service';
 import { LocalProjectElementsService } from '../local/local-project-elements.service';
 import { ProjectCopiesService } from '../local/project-copies.service';
 import { ProjectSyncService } from '../local/project-sync.service';
@@ -99,6 +98,7 @@ import {
   ElementTreeService,
   type ValidDropLevels,
 } from './element-tree.service';
+import { LiveDocumentRegistryService } from './live-document-registry.service';
 import { type ProjectAccessUpdate, ProjectService } from './project.service';
 import { RecentFilesService } from './recent-files.service';
 import { type AppTab, TabManagerService } from './tab-manager.service';
@@ -165,7 +165,7 @@ export class ProjectStateService implements OnDestroy {
   private readonly recentFilesService = inject(RecentFilesService);
   private readonly storageService = inject(StorageService);
   private readonly storageContext = inject(StorageContextService);
-  private readonly documentStorage = inject(DocumentStorageService);
+  private readonly liveDocs = inject(LiveDocumentRegistryService);
   private readonly storagePersistence = inject(StoragePersistenceService);
   private readonly logger = inject(LoggerService);
   private readonly popout = inject(PopoutService);
@@ -2086,6 +2086,9 @@ export class ProjectStateService implements OnDestroy {
    * Check if a document should show an unavailable warning.
    * Returns true if the document is a remote element that hasn't been synced yet
    * (i.e. it's in server mode, wasn't created locally, and has no IndexedDB data).
+   * A database without a record has none: a download that was cut off, by closing
+   * the browser for example, leaves one behind. DocumentService doesn't open such
+   * a chapter either.
    * A worldbuilding element is also checked in cloud mode, and by its content: a
    * look at its form must not turn it into a blank one.
    *
@@ -2118,14 +2121,9 @@ export class ProjectStateService implements OnDestroy {
       ));
     }
 
-    // Check if the document has content in IndexedDB, where it is stored under
-    // a profile-scoped name
-    const dbName = this.storageContext.prefixDocumentId(
-      `${username}:${slug}:${elementId}`
-    );
-    // The editor says so when a document is here but can't be read
-    const isHere = await this.documentStorage
-      .isStored(dbName)
+    const isHere = await this.liveDocs
+      .hasLocalContent(`${username}:${slug}:${elementId}`, 'reject')
+      // The editor says so when a document is here but can't be read
       .catch(() => true);
     return !isHere;
   }
