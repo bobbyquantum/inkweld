@@ -42,6 +42,7 @@ import {
   UnreadableDocumentError,
 } from '../local/document-persistence';
 import { DocumentStorageService } from '../local/document-storage.service';
+import { ProjectActivationService } from '../local/project-activation.service';
 import { type BroadcastSyncProvider } from '../sync/broadcast-sync.provider';
 import { UnifiedUserService } from '../user/unified-user.service';
 import { isKnownEmpty } from '../worldbuilding/entry-values';
@@ -3115,6 +3116,50 @@ describe('DocumentService', () => {
         expect(mockWebSocketProvider.destroy).toHaveBeenCalledTimes(1);
       });
     });
+
+    it.each([
+      [
+        'a chapter',
+        'test-doc',
+        () => service.syncDocumentToServer(testDocumentId, 1000),
+      ],
+      [
+        'the values of a character',
+        'hero',
+        () =>
+          service.syncWorldbuildingToServer(
+            'worldbuilding:testuser:test-project:hero',
+            1000
+          ),
+      ],
+      [
+        'the list of elements',
+        'elements',
+        () => service.syncElementsToServer('testuser', 'test-project', 1000),
+      ],
+    ])(
+      'names the project of the copy when it sends %s',
+      async (_, id, send) => {
+        vi.spyOn(
+          TestBed.inject(ProjectActivationService),
+          'projectIdOf'
+        ).mockImplementation(key =>
+          key === 'testuser/test-project' ? 'project-1' : undefined
+        );
+        mockWebSocketProvider.on.mockImplementation(
+          (event: string, callback: any) => {
+            if (event === 'sync') callback(true);
+            return () => {};
+          }
+        );
+
+        await send();
+
+        expect(mockCreateAuthWsProvider.mock.calls[0][0]).toBe(
+          `ws://localhost:8333/api/v1/ws/yjs?projectId=project-1&documentId=testuser:test-project:${id}`
+        );
+      }
+    );
 
     describe('what the server holds in the end', () => {
       const entryId = 'worldbuilding:testuser:test-project:hero';

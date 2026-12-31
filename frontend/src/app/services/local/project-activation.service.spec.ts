@@ -154,7 +154,7 @@ describe('ProjectActivationService', () => {
       await service.activate('alice/proj-a');
       await service.activate('bob/proj-b');
 
-      const keys = service.getActivatedProjects();
+      const keys = service.copies().map(({ projectKey }) => projectKey);
       expect(keys).toContain('alice/proj-a');
       expect(keys).toContain('bob/proj-b');
       expect(keys).toHaveLength(2);
@@ -177,11 +177,253 @@ describe('ProjectActivationService', () => {
 
     it('should not double-activate', async () => {
       await service.initialize();
-      await service.activate(TEST_PROJECT_KEY);
+      await service.activate(TEST_PROJECT_KEY, 'project-1');
       const v1 = service.activationVersion();
       await service.activate(TEST_PROJECT_KEY);
+      await service.activate(TEST_PROJECT_KEY, 'project-1');
       // Version should not have changed
       expect(service.activationVersion()).toBe(v1);
+    });
+  });
+
+  describe('which project a copy is of', () => {
+    const NOTED = {
+      projectKey: TEST_PROJECT_KEY,
+      activatedAt: '2026-11-08T00:00:00.000Z',
+    };
+
+    /** A record of an earlier version, which didn't note the project. */
+    async function putOldRecord(): Promise<void> {
+      const db = await storageService.initializeDatabase({
+        dbName: 'srv:test:inkweld-activations',
+        version: 1,
+        stores: { activations: 'projectKey' },
+      });
+      await storageService.put(db, 'activations', NOTED);
+    }
+
+    function startAnew(): Promise<void> {
+      storageService.closeAll();
+      TestBed.resetTestingModule();
+      createService();
+      return service.initialize();
+    }
+
+    it('is noted with the activation, and still known in the next session', async () => {
+      await service.activate(TEST_PROJECT_KEY, 'project-1');
+      await service.activate('bob/other');
+      await startAnew();
+
+      expect(service.projectIdOf(TEST_PROJECT_KEY)).toBe('project-1');
+      expect(service.projectIdOf('bob/other')).toBeUndefined();
+      expect(service.projectIdOf('bob/not-here')).toBeUndefined();
+      expect(service.copies()).toEqual([
+        {
+          projectKey: TEST_PROJECT_KEY,
+          projectId: 'project-1',
+          activatedAt: expect.any(String),
+          notesEdits: true,
+        },
+        {
+          projectKey: 'bob/other',
+          activatedAt: expect.any(String),
+          notesEdits: true,
+        },
+      ]);
+    });
+
+    it('is noted later for a copy from before it was noted', async () => {
+      await putOldRecord();
+
+      await service.noteProjectId(TEST_PROJECT_KEY, 'project-1');
+      // The first one that is known stays: another one means another project
+      await service.noteProjectId(TEST_PROJECT_KEY, 'project-2');
+      await startAnew();
+
+      expect(service.copies()).toEqual([{ ...NOTED, projectId: 'project-1' }]);
+    });
+
+    it('is not noted for what is not on this device', async () => {
+      await service.noteProjectId(TEST_PROJECT_KEY, 'project-1');
+      expect(service.copies()).toEqual([]);
+    });
+
+    it('changes when another project is made at the address', async () => {
+      await service.activate(TEST_PROJECT_KEY, 'project-1');
+      await service.activate(TEST_PROJECT_KEY, 'project-2');
+      expect(service.projectIdOf(TEST_PROJECT_KEY)).toBe('project-2');
+
+      await service.activate(TEST_PROJECT_KEY);
+      expect(service.projectIdOf(TEST_PROJECT_KEY)).toBe('project-2');
+    });
+
+    it.each([
+      'local-pending-3f2a5b0e',
+      'local-alice-my-novel',
+      'cloud-3f2a5b0e',
+      '',
+      undefined,
+    ])('is not noted as an id that this device made up (%s)', async id => {
+      await service.activate(TEST_PROJECT_KEY, id);
+      await service.noteProjectId(TEST_PROJECT_KEY, id);
+      expect(service.projectIdOf(TEST_PROJECT_KEY)).toBeUndefined();
+    });
+
+    it('is not taken from another profile', async () => {
+      await service.activate(TEST_PROJECT_KEY, 'project-1');
+      // The sign-in of a move to a server switches profiles without a reload
+      mockStorageContext.prefixDbName.mockImplementation(
+        (name: string) => `srv:other:${name}`
+      );
+      expect(service.projectIdOf(TEST_PROJECT_KEY)).toBeUndefined();
+    });
+
+    it('goes on without a note when it cannot be stored', async () => {
+      await service.activate(TEST_PROJECT_KEY);
+      vi.spyOn(storageService, 'update').mockRejectedValue(new Error('full'));
+
+      await service.noteProjectId(TEST_PROJECT_KEY, 'project-1');
+
+      expect(service.projectIdOf(TEST_PROJECT_KEY)).toBeUndefined();
+      expect(service.isActivated(TEST_PROJECT_KEY)).toBe(true);
+    });
+
+    it('is not asked for where each device has everything', async () => {
+      mockSetupService.getMode.mockReturnValue('local');
+      const open = vi.spyOn(storageService, 'initializeDatabase');
+      await service.noteProjectId(TEST_PROJECT_KEY, 'project-1');
+      await service.reload();
+      expect(open).not.toHaveBeenCalled();
+    });
+
+    it('is read again after another window has changed it', async () => {
+      await service.activate(TEST_PROJECT_KEY, 'project-1');
+      const db = await storageService.initializeDatabase({
+        dbName: 'srv:test:inkweld-activations',
+        version: 1,
+        stores: { activations: 'projectKey' },
+      });
+      await storageService.delete(db, 'activations', TEST_PROJECT_KEY);
+      await storageService.put(db, 'activations', {
+        ...NOTED,
+        projectKey: 'alice/new-address',
+        projectId: 'project-1',
+      });
+
+      await service.reload();
+
+      expect(service.copies()).toEqual([
+        expect.objectContaining({ projectKey: 'alice/new-address' }),
+      ]);
+    });
+  });
+
+  describe('a copy that gets another address', () => {
+    const ASIDE_KEY = 'alice/~project-1';
+    const aside = {
+      projectKey: TEST_PROJECT_KEY,
+      title: 'My Diary',
+      reason: 'deleted' as const,
+    };
+
+    const recordAt = (key: string) =>
+      service.copies().find(({ projectKey }) => projectKey === key);
+
+    it('is noted at both until it has left the old one', async () => {
+      await service.activate(TEST_PROJECT_KEY, 'project-1');
+
+      await service.activateMoved(TEST_PROJECT_KEY, 'alice/new-address', {
+        projectId: 'project-1',
+      });
+
+      expect(service.isActivated(TEST_PROJECT_KEY)).toBe(true);
+      expect(service.isActivated('alice/new-address')).toBe(true);
+      expect(service.projectIdOf('alice/new-address')).toBe('project-1');
+    });
+
+    it('is not all there until that is noted', async () => {
+      const to = 'alice/new-address';
+      await service.activate(TEST_PROJECT_KEY, 'project-1');
+      expect(service.isBeingLeft(TEST_PROJECT_KEY)).toBe(false);
+
+      await service.activateMoved(TEST_PROJECT_KEY, to, {});
+      await service.reload();
+      expect(recordAt(to)).toMatchObject({
+        movedFrom: TEST_PROJECT_KEY,
+        isArriving: true,
+      });
+      expect(service.isBeingLeft(TEST_PROJECT_KEY)).toBe(true);
+      expect(service.isBeingLeft(to)).toBe(false);
+
+      await service.noteArrived(to);
+      await service.reload();
+      expect(recordAt(to)).toMatchObject({ movedFrom: TEST_PROJECT_KEY });
+      expect(recordAt(to)?.isArriving).toBeUndefined();
+      expect(service.isBeingLeft(TEST_PROJECT_KEY)).toBe(false);
+    });
+
+    it('is noted once as arrived', async () => {
+      await service.activate(TEST_PROJECT_KEY, 'project-1');
+      const store = vi.spyOn(storageService, 'update');
+
+      await service.noteArrived(TEST_PROJECT_KEY);
+      await service.noteArrived('alice/nothing-here');
+
+      expect(store).not.toHaveBeenCalled();
+    });
+
+    it('cannot be opened while it is set aside, and can again after that', async () => {
+      await service.activate(TEST_PROJECT_KEY, 'project-1');
+
+      await service.activateMoved(TEST_PROJECT_KEY, ASIDE_KEY, {
+        projectId: 'project-1',
+        aside,
+      });
+      expect(service.isActivated(ASIDE_KEY)).toBe(false);
+      expect(recordAt(ASIDE_KEY)).toMatchObject({ aside });
+
+      await service.activateMoved(ASIDE_KEY, 'alice/found', {
+        projectId: 'project-2',
+      });
+      expect(service.isActivated('alice/found')).toBe(true);
+      expect(recordAt('alice/found')?.projectId).toBe('project-2');
+      expect(recordAt('alice/found')?.aside).toBeUndefined();
+    });
+
+    it('still says that its edits were noted, unless one of two joined copies does not', async () => {
+      await service.activate(TEST_PROJECT_KEY, 'project-1');
+      expect(recordAt(TEST_PROJECT_KEY)?.notesEdits).toBe(true);
+
+      await service.activateMoved(TEST_PROJECT_KEY, 'alice/new-address', {
+        projectId: 'project-1',
+      });
+      expect(recordAt('alice/new-address')?.notesEdits).toBe(true);
+
+      const db = await storageService.initializeDatabase({
+        dbName: 'srv:test:inkweld-activations',
+        version: 1,
+        stores: { activations: 'projectKey' },
+      });
+      await storageService.put(db, 'activations', {
+        projectKey: 'alice/earlier',
+        activatedAt: '2026-01-01T00:00:00.000Z',
+      });
+      await service.reload();
+
+      const joined = { projectId: 'project-1' };
+      await service.activateMoved('alice/earlier', 'alice/new-address', joined);
+      expect(recordAt('alice/new-address')?.notesEdits).toBeUndefined();
+      await service.activateMoved(TEST_PROJECT_KEY, 'alice/earlier', joined);
+      expect(recordAt('alice/earlier')?.notesEdits).toBeUndefined();
+    });
+
+    it('is nothing to note where each device has everything', async () => {
+      mockSetupService.getMode.mockReturnValue('local');
+      const open = vi.spyOn(storageService, 'initializeDatabase');
+
+      await service.activateMoved(TEST_PROJECT_KEY, ASIDE_KEY, { aside });
+
+      expect(open).not.toHaveBeenCalled();
     });
   });
 
@@ -278,6 +520,17 @@ describe('ProjectActivationService', () => {
       );
       // Not the active profile's
       expect(service.isActivated(TEST_PROJECT_KEY)).toBe(false);
+
+      mockStorageContext.prefixDbName.mockImplementation(
+        (name: string) => `srv2:${name}`
+      );
+      await service.initialize();
+      expect(service.copies()).toEqual([
+        expect.objectContaining({
+          projectKey: TEST_PROJECT_KEY,
+          notesEdits: true,
+        }),
+      ]);
     });
 
     it('activates in the active profile so it opens straight away', async () => {
@@ -307,7 +560,7 @@ describe('ProjectActivationService', () => {
     it('should skip initialization in local mode', async () => {
       await service.initialize();
       // Should not attempt to open IndexedDB
-      expect(service.getActivatedProjects()).toHaveLength(0);
+      expect(service.copies()).toHaveLength(0);
     });
   });
 });

@@ -438,7 +438,10 @@ export class BackgroundSyncService implements OnDestroy {
 
             // Auto-activate newly synced project on this device
             try {
-              await this.activationService.activate(projectKey);
+              await this.activationService.activate(
+                projectKey,
+                serverProject.id
+              );
             } catch (activationError) {
               this.logger.warn(
                 'BackgroundSync',

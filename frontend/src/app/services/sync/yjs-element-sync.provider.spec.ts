@@ -44,6 +44,7 @@ import {
   StorageContextService,
 } from '../core/storage-context.service';
 import { VersionCompatibilityService } from '../core/version-compatibility.service';
+import { ProjectActivationService } from '../local/project-activation.service';
 import { type SyncConnectionResult } from './element-sync-provider.interface';
 import { YjsElementSyncProvider } from './yjs-element-sync.provider';
 
@@ -2317,7 +2318,7 @@ describe('YjsElementSyncProvider', () => {
       expect(createWs).toHaveBeenCalledTimes(2);
     });
 
-    it.each(['forbidden', 'project-not-found'])(
+    it.each(['forbidden', 'project-not-found', 'other-project'])(
       'has the access checked again when the first contact after going online is refused (%s)',
       async reason => {
         setOnline(false);
@@ -2444,6 +2445,22 @@ describe('YjsElementSyncProvider', () => {
       );
       expect(createWs).toHaveBeenCalledTimes(1);
       expect(provider.getSyncState()).toBe(DocumentSyncState.Local);
+    });
+
+    it('names the project that the copy on this device is of', async () => {
+      vi.spyOn(
+        TestBed.inject(ProjectActivationService),
+        'projectIdOf'
+      ).mockImplementation(key =>
+        key === 'testuser/test-project' ? 'project-1' : undefined
+      );
+      createWs.mockResolvedValue(websocketProvider);
+
+      await provider.connect(config);
+
+      expect(createWs.mock.calls[0][0]).toBe(
+        'ws://localhost:8333/api/v1/ws/yjs?projectId=project-1&documentId=testuser:test-project:elements'
+      );
     });
 
     it("re-authenticates only with the token of the socket's server", async () => {

@@ -108,6 +108,7 @@ import {
   ReconnectScheduler,
   retryAfterInitialConnectFailure,
 } from './reconnect-scheduler';
+import { SyncAddressService } from './sync-address.service';
 
 /**
  * Configuration for reconnection behavior. There is deliberately no attempt
@@ -175,6 +176,7 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
   private readonly storageContext = inject(StorageContextService);
   private readonly documentStorage = inject(DocumentStorageService);
   private readonly versionCompatibility = inject(VersionCompatibilityService);
+  private readonly syncAddress = inject(SyncAddressService);
 
   /**
    * WebSocket factory seam. Writable so tests can override it — the Angular
@@ -480,7 +482,7 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
 
     // Now set up authenticated WebSocket connection for server sync
     // The server expects the auth token as the first text message after connection
-    this.wsUrl = `${webSocketUrl}/api/v1/ws/yjs?documentId=${this.docId}`;
+    this.wsUrl = this.syncAddress.socketUrl(webSocketUrl, this.docId ?? '');
     this.logger.info('YjsSync', `🌐 WebSocket URL: ${this.wsUrl}`);
 
     const opening = this.openFirstWebSocket(generation);

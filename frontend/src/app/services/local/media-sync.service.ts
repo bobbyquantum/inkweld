@@ -13,6 +13,7 @@ import { toReadableBlob, UnreadableBlobError } from '@utils/readable-blob';
 import { firstValueFrom, timeout } from 'rxjs';
 
 import { LocalStorageService, type MediaInfo } from './local-storage.service';
+import { ProjectActivationService } from './project-activation.service';
 import { isCoverMediaId, ProjectSyncService } from './project-sync.service';
 
 /**
@@ -31,6 +32,8 @@ export interface ServerMediaItem {
 export interface ServerMediaListResponse {
   items: ServerMediaItem[];
   total: number;
+  /** The project at this address, unless an earlier server answers. */
+  projectId?: string;
 }
 
 /**
@@ -181,6 +184,7 @@ const DEFAULT_STATE: MediaSyncState = {
 })
 export class MediaSyncService {
   private readonly http = inject(HttpClient);
+  private readonly activation = inject(ProjectActivationService);
   private readonly localStorage = inject(LocalStorageService);
   private readonly projectSync = inject(ProjectSyncService);
   private readonly storageContext = inject(StorageContextService);
@@ -321,6 +325,13 @@ export class MediaSyncService {
       const serverResponse = await firstValueFrom(
         this.http.get<ServerMediaListResponse>(url)
       );
+      await this.activation.initialize();
+      const copyOf = this.activation.projectIdOf(projectKey);
+      const { projectId } = serverResponse;
+      if (copyOf && projectId && copyOf !== projectId) {
+        // Either project would get the files of the other
+        throw new Error('Another project has this address');
+      }
 
       // Fetch local media list
       const localMedia = await this.localStorage.listMedia(projectKey);

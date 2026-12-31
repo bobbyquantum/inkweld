@@ -945,7 +945,10 @@ describe('BackgroundSyncService', () => {
 
       await service.syncPendingItems();
 
-      expect(mockActivationService.activate).toHaveBeenCalledWith(projectKey);
+      expect(mockActivationService.activate).toHaveBeenCalledWith(
+        projectKey,
+        'server-id-auto'
+      );
     });
   });
 });
