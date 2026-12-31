@@ -19,13 +19,9 @@
     </app-unreadable-notice>
   </main>
 } @else if (isMoving()) {
-  <main
-    id="main-content"
-    class="moving-project"
-    role="status"
-    data-testid="project-moving">
+  <main id="main-content" class="moving-project" data-testid="project-moving">
     <mat-spinner diameter="40" aria-hidden="true"></mat-spinner>
-    <p>{{ 'project.moving' | transloco }}</p>
+    <output>{{ 'project.moving' | transloco }}</output>
   </main>
 } @else {
   @if (projectState.isLoading() || isLocating()) {
