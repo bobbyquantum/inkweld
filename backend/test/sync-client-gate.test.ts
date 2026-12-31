@@ -2,10 +2,13 @@ import { describe, expect, it } from 'bun:test';
 import { MIN_CLIENT_VERSION, PROTOCOL_VERSION } from '../src/config/protocol';
 import {
   CLIENT_VERSION_PARAM,
+  COPY_PROJECT_ID_PARAM,
   LEGACY_SYNC_PROTOCOL,
   SYNC_PROTOCOL_PARAM,
   checkSyncClient,
+  isCopyOfOther,
   meetsMinimumVersion,
+  readCopyProjectId,
 } from '../src/utils/sync-client-gate';
 
 /** A query getter over a plain object, like `c.req.query` / `searchParams.get`. */
@@ -67,6 +70,28 @@ describe('checkSyncClient', () => {
     );
     expect(verdict.ok).toBe(false);
     if (!verdict.ok) expect(verdict.detail.length).toBeLessThan(100);
+  });
+});
+
+describe('isCopyOfOther', () => {
+  const id = '3f2a5b0e-6d3c-4a57-9d86-0f6f6f1c2b77';
+  const isRefused = (params: Record<string, string>) =>
+    isCopyOfOther(readCopyProjectId(query(params)), id);
+
+  it('refuses only a copy that names another project', () => {
+    expect(isRefused({ [COPY_PROJECT_ID_PARAM]: id })).toBe(false);
+    expect(isRefused({ [COPY_PROJECT_ID_PARAM]: 'another' })).toBe(true);
+  });
+
+  it('lets clients in that name no project', () => {
+    expect(isRefused({})).toBe(false);
+    expect(isRefused({ [COPY_PROJECT_ID_PARAM]: '' })).toBe(false);
+  });
+
+  it('keeps no more of a name than an id is long', () => {
+    const long = readCopyProjectId(query({ [COPY_PROJECT_ID_PARAM]: id + 'x'.repeat(5000) }));
+    expect(long?.length).toBeLessThan(100);
+    expect(isCopyOfOther(long, id)).toBe(true);
   });
 });
 

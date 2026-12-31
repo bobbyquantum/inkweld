@@ -13,10 +13,10 @@
  * band is what carries the semantics.
  *
  * Every denial close is still preceded by an `access-denied:<reason>` TEXT
- * frame (the primary signal the frontend reacts to); the close code is the
- * backstop that also stops y-websocket's internal reconnect loop if the text
- * frame is ever lost. The frontend maps these codes back to denial reasons in
- * `frontend/src/app/services/sync/access-denial.ts` — keep the two in sync.
+ * frame. The frontend knows a denial by that text alone
+ * (`frontend/src/app/services/sync/access-denial.ts`), so a new reason has to be
+ * added there. The close code is the backstop that also stops y-websocket's
+ * internal reconnect loop if the text frame is ever lost.
  */
 
 /** Permanent: the JWT was missing/invalid/expired. Re-authenticating with a new token is required. */
@@ -27,6 +27,11 @@ export const WS_CLOSE_INVALID_DOCUMENT = 4400;
 export const WS_CLOSE_PROJECT_NOT_FOUND = 4404;
 /** Permanent: the user has no access to this project. */
 export const WS_CLOSE_FORBIDDEN = 4403;
+/**
+ * Permanent: the client's copy is of another project than the one at this
+ * address (`utils/sync-client-gate.ts`).
+ */
+export const WS_CLOSE_OTHER_PROJECT = 4409;
 /**
  * Permanent: the client's sync protocol or app version is not one this server
  * syncs with (`utils/sync-client-gate.ts`). Only a different build can fix it.

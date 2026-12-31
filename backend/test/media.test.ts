@@ -91,6 +91,15 @@ describe('Media Routes', () => {
     expect(filenames).toContain('test-book.md');
   });
 
+  it('should say which project the listed files belong to', async () => {
+    const project = await client.request(`/api/v1/projects/${username}/${slug}`);
+    const media = await client.request(`/api/v1/media/${username}/${slug}`);
+
+    const { id } = (await project.json()) as { id: string };
+    expect(await media.json()).toMatchObject({ projectId: id });
+    expect(id).toBeTruthy();
+  });
+
   it('should download an uploaded file', async () => {
     const { response } = await client.request(`/api/v1/media/${username}/${slug}/test-image.png`);
     expect(response.status).toBe(200);

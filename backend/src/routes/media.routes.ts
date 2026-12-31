@@ -47,6 +47,10 @@ const MediaListResponseSchema = z
   .object({
     items: z.array(MediaItemSchema).openapi({ description: 'List of media files' }),
     total: z.number().openapi({ example: 5, description: 'Total number of items' }),
+    projectId: z.string().openapi({
+      example: '550e8400-e29b-41d4-a716-446655440000',
+      description: 'The project that has this address now',
+    }),
   })
   .openapi('MediaListResponse');
 
@@ -158,6 +162,7 @@ mediaRoutes.openapi(listMediaRoute, async (c): Promise<any> => {
       uploadedAt: file.uploadedAt?.toISOString(),
     })),
     total: mediaFiles.length,
+    projectId: project.id,
   });
 });
 

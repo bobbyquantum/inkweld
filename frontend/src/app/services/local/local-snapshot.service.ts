@@ -1,5 +1,6 @@
 import { inject, Injectable } from '@angular/core';
 import { forEachSequential } from '@inkweld/async';
+import { whenComplete } from '@utils/indexed-db';
 
 import { LoggerService } from '../core/logger.service';
 import { StorageContextService } from '../core/storage-context.service';
@@ -351,6 +352,26 @@ export class LocalSnapshotService {
       stored => stored && { ...stored, synced: true, serverId }
     );
     return marked !== undefined;
+  }
+
+  /**
+   * Note that the server has none of a project's snapshots any more, because it
+   * has lost the project. They are sent again with the rest of it.
+   */
+  async markAllUnsent(projectKey: string): Promise<void> {
+    const db = await this.ensureDb();
+    const transaction = db.transaction(STORE_NAME, 'readwrite');
+    const request = transaction
+      .objectStore(STORE_NAME)
+      .openCursor(keysOf(projectKey));
+    request.onsuccess = () => {
+      const cursor = request.result;
+      if (!cursor) return;
+      const snapshot = cursor.value as StoredSnapshot;
+      cursor.update({ ...snapshot, synced: false, serverId: undefined });
+      cursor.continue();
+    };
+    await whenComplete(transaction);
   }
 
   /**

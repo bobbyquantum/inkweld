@@ -39,6 +39,7 @@ import {
   ReconnectScheduler,
   retryAfterInitialConnectFailure,
 } from '../sync/reconnect-scheduler';
+import { SyncAddressService } from '../sync/sync-address.service';
 import {
   createEntryDoc,
   enterValue,
@@ -213,6 +214,7 @@ export class WorldbuildingService {
   private readonly syncProviderFactory = inject(ElementSyncProviderFactory);
   private readonly authTokenService = inject(AuthTokenService);
   private readonly versionCompatibility = inject(VersionCompatibilityService);
+  private readonly syncAddress = inject(SyncAddressService);
   private readonly logger = inject(LoggerService);
   private readonly storageContext = inject(StorageContextService);
   private readonly documentStorage = inject(DocumentStorageService);
@@ -793,7 +795,7 @@ export class WorldbuildingService {
     // Build full document ID in format: username:slug:elementId/
     // Note: trailing slash is required to match backend document ID format
     const formattedId = `${username}:${slug}:${elementId}/`.replace(/^\/+/, '');
-    const fullWsUrl = `${wsUrl}/api/v1/ws/yjs?documentId=${formattedId}`;
+    const fullWsUrl = this.syncAddress.socketUrl(wsUrl, formattedId);
 
     const provider = await this.createAuthWsProvider(
       fullWsUrl,

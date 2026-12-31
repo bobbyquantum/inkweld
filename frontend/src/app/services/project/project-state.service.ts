@@ -9,8 +9,6 @@ import {
   untracked,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { MatSnackBar } from '@angular/material/snack-bar';
-import { Router } from '@angular/router';
 import { type Element, ElementType, type Project } from '@inkweld/index';
 import { trashedElementIds, trashedElements } from '@inkweld/project-library';
 import {
@@ -77,7 +75,7 @@ import { BackgroundSyncService } from '../local/background-sync.service';
 import { UnreadableDocumentError } from '../local/document-persistence';
 import { DocumentStorageService } from '../local/document-storage.service';
 import { LocalProjectElementsService } from '../local/local-project-elements.service';
-import { ProjectRenameMigrationService } from '../local/project-rename-migration.service';
+import { ProjectCopiesService } from '../local/project-copies.service';
 import { ProjectSyncService } from '../local/project-sync.service';
 import { StorageService } from '../local/storage.service';
 import { UnifiedProjectService } from '../local/unified-project.service';
@@ -95,11 +93,7 @@ import {
   ElementTreeService,
   type ValidDropLevels,
 } from './element-tree.service';
-import {
-  type ProjectAccessUpdate,
-  ProjectRenamedError,
-  ProjectService,
-} from './project.service';
+import { type ProjectAccessUpdate, ProjectService } from './project.service';
 import { RecentFilesService } from './recent-files.service';
 import { type AppTab, TabManagerService } from './tab-manager.service';
 import {
@@ -177,12 +171,10 @@ export class ProjectStateService implements OnDestroy {
   private readonly syncProviderFactory = inject(ElementSyncProviderFactory);
   private readonly ngZone = inject(NgZone);
   private readonly projectSyncService = inject(ProjectSyncService);
+  private readonly projectCopies = inject(ProjectCopiesService);
   private readonly backgroundSyncService = inject(BackgroundSyncService);
   private readonly unsentEdits = inject(UnsentEditsService);
-  private readonly router = inject(Router);
   private readonly projectService = inject(ProjectService);
-  private readonly renameMigration = inject(ProjectRenameMigrationService);
-  private readonly snackBar = inject(MatSnackBar);
 
   // Current sync provider (set when project is loaded)
   private syncProviderValue: IElementSyncProvider | null = null;
@@ -664,10 +656,6 @@ export class ProjectStateService implements OnDestroy {
       project = await this.unifiedProjectService.getProject(username, slug);
     } catch (err) {
       if (loadId !== this.loadGeneration) return;
-      if (err instanceof ProjectRenamedError) {
-        await this.handleProjectRenamed(err, loadId);
-        return;
-      }
       serverError = err instanceof Error ? err : new Error('Unknown error');
       this.logger.warn(
         'ProjectState',
@@ -683,6 +671,10 @@ export class ProjectStateService implements OnDestroy {
     // Set before connecting, also without the project's details: the project
     // being left must not stand beside the elements of this one.
     this.project.set(project ?? this.placeholderProject(username, slug));
+
+    // Its sockets name the project that this device's copy is of
+    if (project) await this.projectCopies.noteProject(projectKey, project.id);
+    if (loadId !== this.loadGeneration) return;
 
     const connected = await this.connectSyncProvider(username, slug, loadId);
     if (loadId !== this.loadGeneration || project) return;
@@ -748,69 +740,6 @@ export class ProjectStateService implements OnDestroy {
   }
 
   /**
-   * Handle a project that has been renamed on the server.
-   *
-   * This method:
-   * 1. Migrates local IndexedDB data from old slug to new slug
-   * 2. Navigates to the new project URL
-   * 3. The new URL will trigger a fresh load with the new slug
-   */
-  private async handleProjectRenamed(
-    error: ProjectRenamedError,
-    loadId: number
-  ): Promise<void> {
-    const { username, oldSlug, newSlug } = error;
-
-    this.logger.info(
-      'ProjectState',
-      `Project renamed: ${username}/${oldSlug} -> ${username}/${newSlug}`
-    );
-
-    // Show a brief notification to the user
-    this.snackBar.open(
-      `Project was renamed to "${newSlug}". Migrating local data...`,
-      'Close',
-      { duration: 5000 }
-    );
-
-    // Migrate local IndexedDB data to new slug
-    try {
-      const result = await this.renameMigration.migrateProject(
-        username,
-        oldSlug,
-        newSlug
-      );
-
-      if (result.success) {
-        this.logger.info(
-          'ProjectState',
-          `Migration complete: ${result.documentsMigrated} documents migrated`
-        );
-      } else {
-        this.logger.warn(
-          'ProjectState',
-          `Migration had errors: ${result.errors.join(', ')}`
-        );
-        // Continue anyway - sync will rebuild from server
-      }
-    } catch (migrationError) {
-      this.logger.error(
-        'ProjectState',
-        'Migration failed, continuing with redirect',
-        migrationError
-      );
-      // Continue anyway - sync will rebuild from server
-    }
-
-    // The user may have left or opened another project meanwhile.
-    if (loadId !== this.loadGeneration) return;
-
-    // Navigate to the new project URL
-    // This will trigger a fresh loadProject with the new slug
-    await this.router.navigate(['/', username, newSlug], { replaceUrl: true });
-  }
-
-  /**
    * Connect the appropriate sync provider and subscribe to its observables.
    * Returns true if connection succeeded (even in degraded offline mode).
    */
@@ -837,7 +766,7 @@ export class ProjectStateService implements OnDestroy {
     this.setupProviderSubscriptions();
     if (!this.syncProviderFactory.isLocalMode()) {
       this.providerSubscriptions.push(
-        this.unsentEdits.follow(`${username}/${slug}`, provider.syncState$)
+        this.unsentEdits.follow(`${username}/${slug}`, provider)
       );
     }
 

@@ -5,6 +5,7 @@ import {
   isUrlOfProject,
   projectUrlSegments,
   tabRouteCommands,
+  urlAtAddress,
 } from './tab-route';
 
 const project = { username: 'alice', slug: 'novel' };
@@ -115,4 +116,20 @@ describe('isUrlOfProject', () => {
       expect(isUrlOfProject(url, anna)).toBe(false);
     }
   );
+});
+
+describe('urlAtAddress', () => {
+  const moved = { username: 'alice', slug: 'my novel' };
+
+  it.each([
+    ['/alice/novel', '/alice/my%20novel'],
+    ['/alice/novel/document/doc1', '/alice/my%20novel/document/doc1'],
+    [
+      '/alice/novel/settings?section=danger#name',
+      '/alice/my%20novel/settings?section=danger#name',
+    ],
+  ])('keeps the page of %s', (url, expected) => {
+    expect(urlAtAddress(url, moved)).toBe(expected);
+    expect(isUrlOfProject(expected, moved)).toBe(true);
+  });
 });

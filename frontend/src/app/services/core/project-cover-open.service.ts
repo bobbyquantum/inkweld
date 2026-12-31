@@ -55,6 +55,11 @@ export interface CoverOpenProject {
   readonly username: string;
   readonly description?: string | null;
   /**
+   * Whether the project is still on the bookshelf. Live, because it may have
+   * been deleted on another device.
+   */
+  readonly listed: Signal<boolean>;
+  /**
    * Whether the project is on this device. Live, because the reader can
    * download it from the lifted cover and the cover has to notice.
    */

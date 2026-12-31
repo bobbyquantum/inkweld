@@ -76,7 +76,7 @@ describe('IdentityImageService', () => {
         blob,
         `${mediaId}.png`
       );
-      expect(autoSync.triggerSyncAfterUpload).toHaveBeenCalled();
+      expect(autoSync.triggerSyncAfterUpload).toHaveBeenCalledWith(PROJECT);
     });
 
     it('derives the id from the bytes, so the same image is stored once', async () => {

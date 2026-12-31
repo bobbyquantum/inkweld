@@ -12,8 +12,10 @@ import {
   projectKeyFromDocId,
   projectKeyOf,
   safePathSegment,
+  savedFilesPath,
   snapshotPath,
   splitProjectKey,
+  syncCompletePath,
   worldbuildingDocId,
   worldbuildingPath,
 } from './cloud-sync-layout';
@@ -104,6 +106,14 @@ describe('cloud-sync-layout', () => {
     expect(parseRemotePath('/projects/b/n/documents/.yjs')).toBeNull();
     expect(parseRemotePath('/projects/b/n/other/x.yjs')).toBeNull();
     expect(parseRemotePath('/projects/b/n/media/x/y')).toBeNull();
+  });
+
+  it.each([
+    ['that a pass was finished', syncCompletePath('b', 'n')],
+    ['what the cloud has', savedFilesPath('b', 'n')],
+  ])('notes %s with the project, but not as one of its files', (_, path) => {
+    expect(path.startsWith(`${projectFolder('b', 'n')}/`)).toBe(true);
+    expect(parseRemotePath(path)).toBeNull();
   });
 
   it('project keys', () => {

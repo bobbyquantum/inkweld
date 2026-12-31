@@ -2,11 +2,23 @@ import { describe, expect, it, vi } from 'vitest';
 
 import {
   CLIENT_PROTOCOL_VERSION,
+  documentSyncUrl,
   getClientVersion,
   onSyncVersionMismatch,
   reportSyncVersionMismatch,
   withSyncClientParams,
 } from './sync-protocol';
+
+describe('documentSyncUrl', () => {
+  it('names the project of the copy before the document, if it is known', () => {
+    expect(documentSyncUrl('wss://host', 'a:b:c')).toBe(
+      'wss://host/api/v1/ws/yjs?documentId=a:b:c'
+    );
+    expect(documentSyncUrl('wss://host', 'a:b:c', 'id&1')).toBe(
+      'wss://host/api/v1/ws/yjs?projectId=id%261&documentId=a:b:c'
+    );
+  });
+});
 
 describe('withSyncClientParams', () => {
   const params = () =>

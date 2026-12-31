@@ -27,6 +27,7 @@ import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 import { AnimatedBackdropComponent } from '@components/animated-backdrop/animated-backdrop.component';
 import { AnnouncementFeedComponent } from '@components/announcement-feed/announcement-feed.component';
 import { InstallAppBannerComponent } from '@components/install-app-banner/install-app-banner.component';
+import { LeftCopiesComponent } from '@components/left-copies/left-copies.component';
 import { LegalLinksComponent } from '@components/legal-links/legal-links.component';
 import { MovedProjectsBannerComponent } from '@components/moved-projects-banner/moved-projects-banner.component';
 import { ProjectCardComponent } from '@components/project-card/project-card.component';
@@ -63,8 +64,13 @@ import {
 } from '@services/core/storage-context.service';
 import { StoragePersistenceService } from '@services/core/storage-persistence.service';
 import { TutorialService } from '@services/core/tutorial.service';
+import { addressKey } from '@services/local/copy-plan';
 import { LocalProjectDataService } from '@services/local/local-project-data.service';
 import { ProjectActivationService } from '@services/local/project-activation.service';
+import {
+  asListed,
+  ProjectCopiesService,
+} from '@services/local/project-copies.service';
 import { UnifiedProjectService } from '@services/local/unified-project.service';
 import { ProjectServiceError } from '@services/project/project-service-error';
 import { CoverSyncService } from '@services/sync/cover-sync.service';
@@ -97,6 +103,21 @@ export const PINNED_PROJECTS_STORAGE_KEY = 'inkweld-home-pinned-projects';
 /** Minimum gap between project list re-reads triggered by the tab showing. */
 const VISIBLE_REFRESH_MIN_INTERVAL_MS = 60_000;
 
+/** A project of somebody else in the form of the user's own. */
+function asProject(shared: CollaboratedProject): Project {
+  const since = new Date(shared.acceptedAt).toISOString();
+  return {
+    id: shared.projectId,
+    slug: shared.projectSlug,
+    title: shared.projectTitle,
+    description: null,
+    username: shared.ownerUsername,
+    coverImage: null,
+    createdDate: since,
+    updatedDate: since,
+  };
+}
+
 @Component({
   selector: 'app-home',
   imports: [
@@ -117,6 +138,7 @@ const VISIBLE_REFRESH_MIN_INTERVAL_MS = 60_000;
     TranslocoModule,
     AnnouncementFeedComponent,
     InstallAppBannerComponent,
+    LeftCopiesComponent,
     MovedProjectsBannerComponent,
     ProjectCardComponent,
     ServerInfoBubbleComponent,
@@ -150,6 +172,7 @@ export class HomeComponent implements OnInit, OnDestroy {
   private readonly storagePersistence = inject(StoragePersistenceService);
   private readonly projectsService = inject(ProjectsService);
   readonly activationService = inject(ProjectActivationService);
+  private readonly projectCopies = inject(ProjectCopiesService);
   private readonly localProjectData = inject(LocalProjectDataService);
   private readonly localCopyCheck = inject(LocalCopyCheckService);
   private readonly tutorialService = inject(TutorialService);
@@ -274,45 +297,32 @@ export class HomeComponent implements OnInit, OnDestroy {
     });
   });
 
+  /** Every project that the user can open: their own, and those shared. */
+  private readonly listedProjects = computed(() => [
+    ...this.projectService.projects().map(project => ({
+      project,
+      isShared: false as const,
+      sharedByUsername: undefined as string | undefined,
+    })),
+    ...this.collaboratedProjects().map(shared => ({
+      project: asProject(shared),
+      isShared: true as const,
+      sharedByUsername: shared.ownerUsername,
+    })),
+  ]);
+
   // Computed state - unified project list combining owned and shared projects
   protected allProjects = computed(() => {
     const term = this.searchTerm().toLowerCase();
-    const ownProjects = this.projectService.projects();
-    const sharedProjects = this.collaboratedProjects();
-
-    // Convert shared projects to unified format
     const pinned = this.pinnedProjectIds();
-
-    const unifiedOwn = ownProjects.map(p => ({
-      project: p,
-      isShared: false as const,
-      sharedByUsername: undefined as string | undefined,
-      isPinned: pinned.has(p.id),
+    const items = this.listedProjects().map(item => ({
+      ...item,
+      isPinned: pinned.has(item.project.id),
     }));
 
-    const unifiedShared = sharedProjects.map(cp => ({
-      project: {
-        id: cp.projectId,
-        slug: cp.projectSlug,
-        title: cp.projectTitle,
-        description: null,
-        username: cp.ownerUsername,
-        coverImage: null,
-        createdDate: new Date(cp.acceptedAt).toISOString(),
-        updatedDate: new Date(cp.acceptedAt).toISOString(),
-      },
-      isShared: true as const,
-      sharedByUsername: cp.ownerUsername,
-      isPinned: pinned.has(cp.projectId),
-    }));
-
-    // Combine both lists, apply the user's preferred ordering, then float
-    // pinned projects to the front while preserving that ordering within
-    // each group.
-    const sorted = sortProjectItems(
-      [...unifiedOwn, ...unifiedShared],
-      this.sortOrder()
-    );
+    // Apply the user's preferred ordering, then float pinned projects to the
+    // front while preserving that ordering within each group.
+    const sorted = sortProjectItems(items, this.sortOrder());
     const combined = [
       ...sorted.filter(item => item.isPinned),
       ...sorted.filter(item => !item.isPinned),
@@ -381,7 +391,17 @@ export class HomeComponent implements OnInit, OnDestroy {
   /** When the project list was last re-read on the tab becoming visible. */
   private lastVisibleRefreshAt = 0;
 
+  /** Copies of projects that are gone from the server, to decide about */
+  protected readonly hasLeftCopies = computed(
+    () => this.projectCopies.asideCopies().length > 0
+  );
+
   constructor() {
+    effect(() => {
+      const titles = this.projectCopies.removedTitles();
+      if (titles.length > 0) untracked(() => this.sayRemoved(titles));
+    });
+
     // A project list that failed to load (opened offline with nothing
     // cached) loads again by itself once the network is back.
     let wasOnline = this.network.online();
@@ -685,29 +705,20 @@ export class HomeComponent implements OnInit, OnDestroy {
    * Get all projects (owned + shared) that are activated on this device.
    */
   private getActivatedProjects(): Project[] {
-    const ownProjects = this.projectService.projects();
-    const sharedProjects = this.collaboratedProjects();
+    const all = this.listedProjects().map(({ project }) => project);
+    return this.activationService.isActivationRequired()
+      ? all.filter(project => this.isProjectActivated(project))
+      : all;
+  }
 
-    const sharedAsProjects: Project[] = sharedProjects.map(cp => ({
-      id: cp.projectId,
-      slug: cp.projectSlug,
-      title: cp.projectTitle,
-      description: null,
-      username: cp.ownerUsername,
-      coverImage: null,
-      createdDate: new Date(cp.acceptedAt).toISOString(),
-      updatedDate: new Date(cp.acceptedAt).toISOString(),
-    }));
-
-    const all = [...ownProjects, ...sharedAsProjects];
-
-    if (!this.activationService.isActivationRequired()) {
-      return all;
-    }
-
-    return all.filter(p =>
-      this.activationService.isActivated(`${p.username}/${p.slug}`)
-    );
+  /**
+   * A project as it is listed by now, if it still is. Another device may have
+   * given it another address, or deleted it, while its cover was lifted or a
+   * question about it was open.
+   */
+  private listed({ id }: Project): Project | undefined {
+    return this.listedProjects().find(({ project }) => project.id === id)
+      ?.project;
   }
 
   /**
@@ -828,8 +839,9 @@ export class HomeComponent implements OnInit, OnDestroy {
     });
 
     dialogRef.afterClosed().subscribe((confirmed: boolean) => {
-      if (confirmed) {
-        void this.activateAndSync(project);
+      const listed = this.listed(project);
+      if (confirmed && listed) {
+        void this.activateAndSync(listed);
       }
     });
   }
@@ -886,11 +898,17 @@ export class HomeComponent implements OnInit, OnDestroy {
 
     return new Promise<void>(resolve => {
       dialogRef.afterClosed().subscribe((confirmed: boolean) => {
-        if (!confirmed) {
+        const listed = this.listed(project);
+        if (!confirmed || !listed) {
           resolve();
           return;
         }
-        void this.deactivateProject(project).finally(() => resolve());
+        // What was looked at is not what would be deleted now, so ask again
+        const hasMoved = addressKey(listed) !== addressKey(project);
+        const answered = hasMoved
+          ? this.promptDeactivate(listed)
+          : this.deactivateProject(listed);
+        void answered.finally(() => resolve());
       });
     });
   }
@@ -901,7 +919,7 @@ export class HomeComponent implements OnInit, OnDestroy {
   private async activateAndSync(project: Project): Promise<void> {
     const projectKey = `${project.username}/${project.slug}`;
     try {
-      await this.activationService.activate(projectKey);
+      await this.activationService.activate(projectKey, project.id);
       if (this.setupService.getMode() === 'cloud') {
         // Pulled before resolving, so the lifted cover's "Downloading" lasts
         // until the documents are actually on this device.
@@ -953,6 +971,21 @@ export class HomeComponent implements OnInit, OnDestroy {
     }
   }
 
+  /** These projects were deleted on another device, and have gone from here. */
+  private sayRemoved(titles: readonly string[]): void {
+    this.projectCopies.forgetRemoved();
+    const { length: count } = titles;
+    const key = count === 1 ? 'removedElsewhereOne' : 'removedElsewhere';
+    this.snackBar.open(
+      this.transloco.translate(`home.snackbar.${key}`, {
+        title: titles[0],
+        count,
+      }),
+      this.transloco.translate('dismiss'),
+      { duration: 8000 }
+    );
+  }
+
   /**
    * Handle "Delete project" chosen from a card/tile kebab menu.
    * Opens a typed-confirmation dialog, then deletes the project
@@ -979,10 +1012,13 @@ export class HomeComponent implements OnInit, OnDestroy {
     });
 
     if (!confirmed) return false;
+    const listed = this.listed(project);
+    // Another device was faster
+    if (!listed) return true;
 
     try {
-      await this.projectService.deleteProject(project.username, project.slug);
-      await this.localProjectData.removeDeleted(project.username, project.slug);
+      await this.projectService.deleteProject(listed.username, listed.slug);
+      await this.localProjectData.removeDeleted(listed.username, listed.slug);
 
       this.snackBar.open(
         this.transloco.translate('home.snackbar.deleted', {
@@ -1035,6 +1071,7 @@ export class HomeComponent implements OnInit, OnDestroy {
     const shared =
       this.allProjects().find(item => item.project.id === project.id)
         ?.isShared ?? false;
+    const current = computed(() => this.listed(project) ?? project);
 
     this.coverOpen.select(
       card,
@@ -1042,7 +1079,8 @@ export class HomeComponent implements OnInit, OnDestroy {
         title: project.title,
         username: project.username,
         description: project.description,
-        activated: computed(() => this.isProjectActivated(project)),
+        listed: computed(() => this.listed(project) !== undefined),
+        activated: computed(() => this.isProjectActivated(current())),
         pinned: computed(() => this.isProjectPinned(project)),
         activationRequired: this.activationService.isActivationRequired(),
         shared,
@@ -1050,16 +1088,16 @@ export class HomeComponent implements OnInit, OnDestroy {
           togglePin: () => this.toggleProjectPinned(project),
           // The lifted cover is the reader's confirmation, so this downloads
           // straight away rather than asking again.
-          activate: () => this.activateAndSync(project),
-          deactivate: () => this.promptDeactivate(project),
-          delete: () => this.promptDeleteProject(project),
+          activate: () => this.activateAndSync(current()),
+          deactivate: () => this.promptDeactivate(current()),
+          delete: () => this.promptDeleteProject(current()),
         },
         size: () =>
-          this.fetchActivationSize(project).then(
+          this.fetchActivationSize(current()).then(
             size => size?.totalBytes ?? null
           ),
       },
-      () => this.selectProject(project)
+      () => this.selectProject(current())
     );
   }
 
@@ -1157,17 +1195,27 @@ export class HomeComponent implements OnInit, OnDestroy {
 
     this.loadingInvitations.set(true);
     try {
-      const [invitations, collaborated] = await Promise.all([
+      const [invitations] = await Promise.all([
         firstValueFrom(this.collaborationApiService.getPendingInvitations()),
-        firstValueFrom(this.collaborationApiService.getCollaboratedProjects()),
+        this.loadCollaboratedProjects(),
       ]);
       this.pendingInvitations.set(invitations);
-      this.collaboratedProjects.set(collaborated);
     } catch (error) {
       console.error('Failed to load collaboration data:', error);
     } finally {
       this.loadingInvitations.set(false);
     }
+  }
+
+  private async loadCollaboratedProjects(): Promise<void> {
+    const { askedAt } = this.projectCopies.asking();
+    const collaborated = await firstValueFrom(
+      this.collaborationApiService.getCollaboratedProjects()
+    );
+    // Before the list is shown: it tells which projects are here
+    const projects = collaborated.map(asListed);
+    await this.projectCopies.follow({ projects, askedAt });
+    this.collaboratedProjects.set(collaborated);
   }
 
   /**
@@ -1182,11 +1230,7 @@ export class HomeComponent implements OnInit, OnDestroy {
       this.pendingInvitations.update(invitations =>
         invitations.filter(i => i.projectId !== invitation.projectId)
       );
-      // Reload collaborated projects
-      const collaborated = await firstValueFrom(
-        this.collaborationApiService.getCollaboratedProjects()
-      );
-      this.collaboratedProjects.set(collaborated);
+      await this.loadCollaboratedProjects();
       this.snackBar.open(
         this.transloco.translate('home.snackbar.nowCollaborator', {
           title: invitation.projectTitle,

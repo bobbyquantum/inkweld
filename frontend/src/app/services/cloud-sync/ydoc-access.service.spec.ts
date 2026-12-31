@@ -2,6 +2,7 @@ import { provideZonelessChangeDetection, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { type Project } from '@inkweld/index';
 import { StorageContextService } from '@services/core/storage-context.service';
+import { DocumentStorageService } from '@services/local/document-storage.service';
 import { LocalProjectElementsService } from '@services/local/local-project-elements.service';
 import { LiveDocumentRegistryService } from '@services/project/live-document-registry.service';
 import { ProjectStateService } from '@services/project/project-state.service';
@@ -98,6 +99,16 @@ describe('YDocAccessService', () => {
 
     expect(prefix).toHaveBeenCalledWith('bobby:novel:e9');
     expect(prefix).toHaveReturnedWith('cloud-x:bobby:novel:e9');
+  });
+
+  it('knows a project that was removed while it is open here', () => {
+    const isRemoved = vi
+      .spyOn(TestBed.inject(DocumentStorageService), 'isRemoved')
+      .mockImplementation(name => name === 'cloud-x:bobby:novel:elements');
+
+    expect(service.isRemoved('bobby', 'novel')).toBe(true);
+    expect(service.isRemoved('bobby', 'essay')).toBe(false);
+    expect(isRemoved).toHaveBeenCalledTimes(2);
   });
 
   it('uses the live elements doc only for the open project', async () => {

@@ -328,6 +328,11 @@
             </div>
           } @else {
             <app-moved-projects-banner />
+            @if (hasLeftCopies()) {
+              @defer (on immediate) {
+                <app-left-copies />
+              }
+            }
             @if (showStorageWarning()) {
               <app-storage-warning-banner />
             } @else {
@@ -454,9 +459,7 @@
                     <app-project-card
                       #card
                       [project]="item.project"
-                      [projectKey]="
-                        item.project.username + '/' + item.project.slug
-                      "
+                      [projectId]="item.project.id"
                       [isShared]="item.isShared"
                       [sharedByUsername]="item.sharedByUsername"
                       [isActivated]="isProjectActivated(item.project)"

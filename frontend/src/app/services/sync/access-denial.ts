@@ -1,4 +1,7 @@
-import { VERSION_MISMATCH_REASON } from '../core/sync-protocol';
+import {
+  OTHER_PROJECT_REASON,
+  VERSION_MISMATCH_REASON,
+} from '../core/sync-protocol';
 
 /**
  * Shared helpers for reacting to a server `access-denied` frame on a Yjs
@@ -35,14 +38,24 @@ export const HARD_DENIAL_REASONS: ReadonlySet<string> = new Set([
   'forbidden',
   'project-not-found',
   'invalid-document',
+  // Another project has the address by now. This device's copy has to go to
+  // its own address, or be set aside, before anything can sync.
+  OTHER_PROJECT_REASON,
   // This build's sync protocol or version is not one the server syncs with
   // (`core/sync-protocol.ts`). Only another build can fix it.
   VERSION_MISMATCH_REASON,
 ]);
 
-/** Denials that mean the user can't open the project any more. */
+/**
+ * Denials that mean the user can't open the project any more, at least not at
+ * this address.
+ */
 export function isAccessLoss(reason: string): boolean {
-  return reason === 'forbidden' || reason === 'project-not-found';
+  return (
+    reason === 'forbidden' ||
+    reason === 'project-not-found' ||
+    reason === OTHER_PROJECT_REASON
+  );
 }
 
 /**

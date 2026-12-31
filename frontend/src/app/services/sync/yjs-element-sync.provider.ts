@@ -108,6 +108,7 @@ import {
   ReconnectScheduler,
   retryAfterInitialConnectFailure,
 } from './reconnect-scheduler';
+import { SyncAddressService } from './sync-address.service';
 
 /**
  * Configuration for reconnection behavior. There is deliberately no attempt
@@ -176,6 +177,7 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
   private readonly storageContext = inject(StorageContextService);
   private readonly documentStorage = inject(DocumentStorageService);
   private readonly versionCompatibility = inject(VersionCompatibilityService);
+  private readonly syncAddress = inject(SyncAddressService);
 
   /**
    * WebSocket factory seam. Writable so tests can override it — the Angular
@@ -298,6 +300,8 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
   // Public observables
   readonly syncState$: Observable<DocumentSyncState> =
     this.syncStateSubject.asObservable();
+  private readonly localEditSubject = new Subject<void>();
+  readonly localEdit$: Observable<void> = this.localEditSubject.asObservable();
   readonly elements$: Observable<Element[]> =
     this.elementsSubject.asObservable();
   readonly publishPlans$: Observable<PublishPlan[]> =
@@ -387,6 +391,10 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
       // Create new Yjs document
       const doc = new Y.Doc();
       this.doc = doc;
+      // Neither what was stored nor what others change is local
+      doc.on('update', (_update, _origin, _doc, { local }: Y.Transaction) => {
+        if (local) this.localEditSubject.next();
+      });
 
       // Set up IndexedDB persistence FIRST for local-first experience
       // This ensures we have local data available immediately
@@ -481,7 +489,7 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
 
     // Now set up authenticated WebSocket connection for server sync
     // The server expects the auth token as the first text message after connection
-    this.wsUrl = `${webSocketUrl}/api/v1/ws/yjs?documentId=${this.docId}`;
+    this.wsUrl = this.syncAddress.socketUrl(webSocketUrl, this.docId ?? '');
     this.logger.info('YjsSync', `🌐 WebSocket URL: ${this.wsUrl}`);
 
     const opening = this.openFirstWebSocket(generation);

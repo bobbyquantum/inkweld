@@ -156,6 +156,12 @@ export interface IElementSyncProvider {
   syncState$: Observable<DocumentSyncState>;
 
   /**
+   * Emits whenever something in this document is changed on this device: the
+   * elements, or anything else that the provider keeps.
+   */
+  localEdit$: Observable<void>;
+
+  /**
    * Get the current elements array.
    * Returns an empty array if not connected.
    */

@@ -30,13 +30,20 @@ import {
   WS_CLOSE_FORBIDDEN,
   WS_CLOSE_INVALID_DOCUMENT,
   WS_CLOSE_INVALID_TOKEN,
+  WS_CLOSE_OTHER_PROJECT,
   WS_CLOSE_PROJECT_NOT_FOUND,
   WS_CLOSE_SERVER_ERROR,
   WS_CLOSE_AUTH_TIMEOUT,
   WS_CLOSE_PREAUTH_OVERFLOW,
   WS_CLOSE_VERSION_MISMATCH,
 } from '../utils/ws-close-codes';
-import { checkSyncClient, VERSION_MISMATCH_REASON } from '../utils/sync-client-gate';
+import {
+  checkSyncClient,
+  isCopyOfOther,
+  OTHER_PROJECT_REASON,
+  readCopyProjectId,
+  VERSION_MISMATCH_REASON,
+} from '../utils/sync-client-gate';
 import { PREAUTH_TIMEOUT_MS, preAuthQueueAccepts } from '../utils/ws-preauth';
 import { ingressSessionMatches } from '../utils/ingress';
 
@@ -83,6 +90,25 @@ async function resolveWriteAccess(
     `Collaborator ${sessionData.username} (${access.role}, canWrite: ${access.canWrite}) accessing project ${projectOwner}/${slug}`
   );
   return access.canWrite;
+}
+
+/** Why a connection may not sync with a project. Undefined when it may. */
+function findRefusal(
+  canWrite: boolean | null,
+  copyProjectId: string | undefined,
+  projectId: string
+): { reason: string; code: number; text: string } | undefined {
+  if (canWrite === null) {
+    return { reason: 'forbidden', code: WS_CLOSE_FORBIDDEN, text: 'Access denied' };
+  }
+  if (isCopyOfOther(copyProjectId, projectId)) {
+    return {
+      reason: OTHER_PROJECT_REASON,
+      code: WS_CLOSE_OTHER_PROJECT,
+      text: 'Copy of another project',
+    };
+  }
+  return undefined;
 }
 
 /** Minimal WebSocket shape used by this module. raw is optional per Hono's WSContext. */
@@ -160,6 +186,10 @@ function startPingInterval(ws: WsHandle, documentId: string, onClear: () => void
  * server does not sync with (`access-denied:version-mismatch`, see
  * `utils/sync-client-gate.ts`).
  *
+ * A client that names the project it has a copy of (`projectId`) is refused
+ * after step 3 when another one is at the address by now
+ * (`access-denied:other-project`).
+ *
  * Denial closes use the y-websocket 3.1 close-code convention (see
  * utils/ws-close-codes.ts): 44xx = permanent (the client stops reconnecting),
  * 45xx = transient (keep retrying). The text frame is the primary signal; the
@@ -215,6 +245,7 @@ app.get(
       };
     }
     const documentId = parsedId.documentId;
+    const copyProjectId = readCopyProjectId((name) => c.req.query(name));
     // Presence is scoped to the project (`username:slug`) so ALL sockets of
     // a project (elements doc + each open document doc) share one presence
     // "room" and see each other's avatars/cursors.
@@ -468,9 +499,11 @@ app.get(
         }
 
         canWrite = await resolveWriteAccess(db, project, sessionData, projectOwner, slug);
-        if (canWrite === null) {
-          ws.send('access-denied:forbidden');
-          ws.close(WS_CLOSE_FORBIDDEN, 'Access denied');
+        const refusal = findRefusal(canWrite, copyProjectId, project.id);
+        if (refusal) {
+          wsLog.info(`Refused ${documentId}: ${refusal.reason}`);
+          ws.send(`access-denied:${refusal.reason}`);
+          ws.close(refusal.code, refusal.text);
           return;
         }
 

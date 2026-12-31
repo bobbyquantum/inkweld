@@ -312,11 +312,40 @@ synced yet, looks again after each pass and offers an empty sheet. What
 somebody enters there is merged with the file when that arrives.
 
 `CloudSyncEngineService` decides when to run: app start, project open, a few
-seconds after the last local edit, window focus, coming back online, a
-one-minute timer while visible, and "Sync now" in the user menu. A full pass
+seconds after the last local edit or a deletion, window focus, coming back
+online, a one-minute timer while visible, and "Sync now" in the user menu. A full pass
 also adopts projects created elsewhere (as deactivated cards, downloading only
 the cover) and applies deletions both ways. Only activated projects are mirrored
 in full.
+
+### Another project at the same address
+
+The folder of a project is found by its address, and so is the copy on a device.
+But another device may have deleted the project and made a new one under the same
+name, or two devices may each have made one before they synced. Merging would mix
+the two, so before anything is merged `CloudProjectMirrorService` compares the
+tree in the folder with the one on the device (`isOfAnotherProject`,
+`project-origin.ts`). Yjs keeps everything in a document under the id of its
+writer. Two copies of one project have at least the writer in common who made it,
+and two projects have none. Then:
+
+- A project that was synced before was replaced on another device. Its copy is
+  set aside, and the bookshelf asks the writer: keep it as a new project, or
+  delete it.
+- A project that was made on this device and never synced goes on at a free
+  address (`novel-2`), also while it is open.
+- The project of the folder is listed like any other from another device.
+
+A project that was deleted on another device goes from this one too, if the
+folder is known to have had all of it: texts are compared with the digests in the
+local records, pictures and versions with the ids noted after the last complete
+upload (`savedFilesPath`, a record on the device only). Otherwise the copy is set
+aside as well (`CloudCopiesService`).
+
+A move that was cut short is finished before anything else is synced
+(`ProjectCopiesService.finishMoves`). None of this is stored in the folder, so
+older versions can still use it. They mix two projects at one address, as they
+always did.
 
 ### When a file fails
 

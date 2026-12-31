@@ -11,6 +11,7 @@ import {
   PROJECT_LIST_KEY,
   type SyncPart,
 } from './cloud-sync-failures';
+import { NoFreeAddressError } from './project-origin';
 import { RemoteConflictError, RemoteFileError } from './remote-store.interface';
 import { syncFailure } from './testing/sync-failure';
 
@@ -135,6 +136,10 @@ describe('explainSyncError', () => {
       'The file in your cloud storage is damaged.',
     ],
     [new RemoteConflictError('/x'), 'Another device keeps changing it.'],
+    [
+      new NoFreeAddressError('ada/novel'),
+      'Another project has its address, and all similar addresses are taken too.',
+    ],
     [new Error('WebDAV PUT failed (500)'), 'WebDAV PUT failed (500)'],
     ['no error object', 'no error object'],
   ])('%s', (error, text) => {

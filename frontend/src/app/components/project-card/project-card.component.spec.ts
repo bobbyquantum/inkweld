@@ -71,9 +71,12 @@ describe('ProjectCardComponent', () => {
       });
       mockSyncQueueService.getProjectStatus.mockReturnValue(statusSignal);
 
-      fixture.componentRef.setInput('projectKey', 'testuser/test-project');
+      fixture.componentRef.setInput('projectId', 'test-id');
       fixture.detectChanges();
 
+      expect(mockSyncQueueService.getProjectStatus).toHaveBeenCalledWith(
+        'test-id'
+      );
       expect(component.isQueued()).toBe(true);
       expect(component.syncStageLabel()).toBe('Waiting...');
     });
@@ -87,7 +90,7 @@ describe('ProjectCardComponent', () => {
       });
       mockSyncQueueService.getProjectStatus.mockReturnValue(statusSignal);
 
-      fixture.componentRef.setInput('projectKey', 'testuser/test-project');
+      fixture.componentRef.setInput('projectId', 'test-id');
       fixture.detectChanges();
 
       expect(component.isSyncing()).toBe(true);
@@ -103,7 +106,7 @@ describe('ProjectCardComponent', () => {
       });
       mockSyncQueueService.getProjectStatus.mockReturnValue(statusSignal);
 
-      fixture.componentRef.setInput('projectKey', 'testuser/test-project');
+      fixture.componentRef.setInput('projectId', 'test-id');
       fixture.detectChanges();
 
       expect(component.isSynced()).toBe(true);
@@ -120,7 +123,7 @@ describe('ProjectCardComponent', () => {
       });
       mockSyncQueueService.getProjectStatus.mockReturnValue(statusSignal);
 
-      fixture.componentRef.setInput('projectKey', 'testuser/test-project');
+      fixture.componentRef.setInput('projectId', 'test-id');
       fixture.detectChanges();
 
       expect(component.hasFailed()).toBe(true);
@@ -140,16 +143,16 @@ describe('ProjectCardComponent', () => {
 
       for (let i = 0; i < stages.length; i++) {
         const [stage, expectedLabel] = stages[i];
-        const projectKey = `testuser/test-project-${i}`;
+        const projectId = `test-id-${i}`;
         const statusSignal = signal<ProjectSyncStatus>({
-          projectKey,
-          projectId: 'test-id',
+          projectKey: 'testuser/test-project',
+          projectId,
           stage,
           progress: 50,
         });
         mockSyncQueueService.getProjectStatus.mockReturnValue(statusSignal);
 
-        fixture.componentRef.setInput('projectKey', projectKey);
+        fixture.componentRef.setInput('projectId', projectId);
         fixture.detectChanges();
 
         expect(component.syncStageLabel()).toBe(expectedLabel);

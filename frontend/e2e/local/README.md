@@ -23,6 +23,10 @@ A page in local mode with a test project already created. Useful for tests that 
 
 A browser context configured for local mode. Use this when you need multiple pages.
 
+### `devices` (`cloud-devices.ts`)
+
+Two devices with a Cloud Sync profile on the same Nextcloud, which `common/fake-nextcloud.ts` plays in the browser: it answers their requests, tells what is in the folder, and can be cut off for one of them.
+
 ## Running Tests
 
 ```bash

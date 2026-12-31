@@ -37,6 +37,19 @@ sent `access-denied:version-mismatch` and closed with 4426 (permanent). The
 Durable Object accepts such a socket with `accept()`, outside hibernation, only
 to send the denial: an HTTP error would read as a network failure and be retried.
 
+## Copies of another project
+
+A client finds everything it stores of a project by the address, and an address
+can change hands: after a rename, or when a project was deleted and its name is
+used again. So clients also put `projectId=<id>` in the query, ahead of
+`documentId`: the project that their copy is of. Once a client has access, both
+runtimes compare it with the project at the address (`isCopyOfOther`,
+`utils/sync-client-gate.ts`), and send the copy of another one
+`access-denied:other-project` and close with 4409 (permanent) before they merge
+anything of it. Not before the check of access, or anybody could try out ids. A
+client that names no project is let in: older builds don't know the parameter,
+and one that keeps no copy has nothing to name.
+
 ## Authentication
 
 Browsers cannot send an `Authorization` header on a WebSocket, so the connection

@@ -1318,7 +1318,7 @@ export class MediaTabComponent implements OnInit, OnDestroy {
         `${file.name.replace(/\.[^.]+$/, '')}-${timestamp}.${ext}`
       );
 
-      void this.mediaAutoSync.triggerSyncAfterUpload();
+      void this.mediaAutoSync.triggerSyncAfterUpload(projectKey);
       await this.loadMedia();
     } catch (err) {
       console.error('Failed to upload media:', err);

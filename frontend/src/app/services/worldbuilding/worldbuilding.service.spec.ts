@@ -28,6 +28,7 @@ import { StorageContextService } from '../core/storage-context.service';
 import { VersionCompatibilityService } from '../core/version-compatibility.service';
 import { type DocumentPersistence } from '../local/document-persistence';
 import { DocumentStorageService } from '../local/document-storage.service';
+import { ProjectActivationService } from '../local/project-activation.service';
 import { ElementSyncProviderFactory } from '../sync/element-sync-provider.factory';
 import {
   type IElementSyncProvider,
@@ -105,6 +106,7 @@ function createMockSyncProvider(): IElementSyncProvider & {
     updateProjectMeta: vi.fn(),
 
     syncState$: syncStateSubject.asObservable(),
+    localEdit$: EMPTY,
     elements$: elementsSubject.asObservable(),
     publishPlans$: publishPlansSubject.asObservable(),
     relationships$: relationshipsSubject.asObservable(),
@@ -1905,6 +1907,25 @@ describe('WorldbuildingService', () => {
       );
 
       vi.useRealTimers();
+    });
+
+    it('names the project that the copy on this device is of', async () => {
+      vi.spyOn(
+        TestBed.inject(ProjectActivationService),
+        'projectIdOf'
+      ).mockImplementation(key =>
+        key === `${username}/${slug}` ? 'project-1' : undefined
+      );
+      const createAuthWsProvider = vi
+        .fn()
+        .mockRejectedValue(new Error('refused'));
+      Object.assign(onlineService as any, { createAuthWsProvider });
+
+      await onlineService.getWorldbuildingData('named-elem', username, slug);
+
+      expect(createAuthWsProvider.mock.calls[0][0]).toBe(
+        `ws://localhost:8333/api/v1/ws/yjs?projectId=project-1&documentId=${username}:${slug}:named-elem/`
+      );
     });
 
     it('should re-authenticate the socket on every reconnect', async () => {

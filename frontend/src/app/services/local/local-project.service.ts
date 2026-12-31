@@ -1,11 +1,14 @@
 import { DestroyRef, effect, inject, Injectable, signal } from '@angular/core';
 import { type Project } from '@inkweld/index';
 import { slugify } from '@utils/string-utils';
+import { Subject } from 'rxjs';
 
 import { SetupService } from '../core/setup.service';
 import { StorageContextService } from '../core/storage-context.service';
 import { slugTakenError } from '../project/project-service-error';
+import { addressKey, addressOf, isAside } from './copy-plan';
 import { LocalProjectElementsService } from './local-project-elements.service';
+import { ProjectActivationService } from './project-activation.service';
 import { ProjectSyncService } from './project-sync.service';
 
 const LOCAL_PROJECTS_BASE_KEY = 'inkweld-local-projects';
@@ -36,6 +39,7 @@ function dateOfChange(project: Project | null): string {
   providedIn: 'root',
 })
 export class LocalProjectService {
+  private readonly activation = inject(ProjectActivationService);
   private readonly setupService = inject(SetupService);
   private readonly storageContext = inject(StorageContextService);
   private readonly localElementsService = inject(LocalProjectElementsService);
@@ -45,6 +49,10 @@ export class LocalProjectService {
   readonly migratedProjects = signal<MigratedProjectInfo[]>([]);
   readonly isLoading = signal(false);
   readonly initialized = signal(false);
+
+  private readonly deletions = new Subject<string>();
+  /** The address of a project that was deleted here, once that is noted. */
+  readonly deleted$ = this.deletions.asObservable();
 
   constructor() {
     this.loadLocalProjects();
@@ -341,11 +349,10 @@ export class LocalProjectService {
     try {
       this.changeProjects(projects => {
         // Check for duplicate slug
-        if (
-          projects.some(
-            p => p.slug === project.slug && p.username === project.username
-          )
-        ) {
+        const key = addressKey(project);
+        const isTaken = projects.some(other => addressKey(other) === key);
+        // What is left of a copy there would get into the new project
+        if (isTaken || this.activation.isBeingLeft(key)) {
           throw slugTakenError();
         }
         return [...projects, project];
@@ -417,11 +424,31 @@ export class LocalProjectService {
       // Create a tombstone to prevent this project from being re-uploaded
       // from other offline devices (unless we're deleting due to an existing tombstone)
       if (createTombstone) {
-        void this.projectSyncService.createTombstone(projectKey, deletedAt);
+        void this.projectSyncService
+          .createTombstone(projectKey, deletedAt)
+          .then(() => this.deletions.next(projectKey));
       }
     } finally {
       this.isLoading.set(false);
     }
+  }
+
+  /**
+   * The copy of a project moves to another address, or is set aside there,
+   * where it's no project that can be opened. Nothing in it changes, so it
+   * keeps its date. Does nothing if another project is at `from` by now.
+   */
+  followCopy(projectId: string, from: string, to: string): void {
+    this.reloadProjects();
+    const isMoving = (project: Project): boolean =>
+      project.id === projectId && addressKey(project) === from;
+    if (!this.projects().some(isMoving)) return;
+    this.changeProjects(projects =>
+      projects.flatMap(project => {
+        if (!isMoving(project)) return [project];
+        return isAside(to) ? [] : [{ ...project, ...addressOf(to) }];
+      })
+    );
   }
 
   /**

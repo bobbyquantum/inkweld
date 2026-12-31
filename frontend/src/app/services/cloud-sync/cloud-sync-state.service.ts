@@ -19,12 +19,15 @@ function startingWith(prefix: string): IDBKeyRange {
  * is a cheap string comparison with no remote round trip.
  * `snapshotDigest` (Yjs documents only) also covers what was deleted, which a
  * state vector leaves out. Records written by older versions have none.
+ * `savedIds` (`savedFilesPath` only) are the media files and versions that were
+ * both here and in the cloud after the last sync.
  */
 export interface CloudFileRecord {
   path: string;
   remoteVersion: string;
   localDigest: string;
   snapshotDigest?: string;
+  savedIds?: string[];
   syncedAt: string;
 }
 

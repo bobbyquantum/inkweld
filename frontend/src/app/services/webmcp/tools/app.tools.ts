@@ -207,7 +207,7 @@ export function appTools(injector: Injector): WebMcpToolDefinition[] {
         );
         await injector
           .get(ProjectActivationService)
-          .activate(`${project.username}/${project.slug}`);
+          .activate(`${project.username}/${project.slug}`, project.id);
         return openProject(project.username, project.slug, signal);
       },
     },

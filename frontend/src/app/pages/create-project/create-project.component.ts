@@ -352,7 +352,8 @@ export class CreateProjectComponent implements OnInit {
       // Auto-activate on the creating device
       if (response?.username && response?.slug) {
         await this.activationService.activate(
-          `${response.username}/${response.slug}`
+          `${response.username}/${response.slug}`,
+          response.id
         );
       }
 

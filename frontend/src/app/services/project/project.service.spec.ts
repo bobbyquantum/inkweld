@@ -32,6 +32,10 @@ import { apiErr, apiOk } from '../../../testing/utils';
 import { SetupService } from '../core/setup.service';
 import { LocalProjectService } from '../local/local-project.service';
 import { LocalStorageService } from '../local/local-storage.service';
+import {
+  type CopyMoving,
+  ProjectCopiesService,
+} from '../local/project-copies.service';
 import { ProjectSyncService } from '../local/project-sync.service';
 import { StorageService } from '../local/storage.service';
 import { type ProjectAccessUpdate, ProjectService } from './project.service';
@@ -77,8 +81,26 @@ describe('ProjectService', () => {
   let localStorage: OfflineStorageMock;
   let projectSync: ProjectSyncMock;
   let localProjects: LocalProjectsMock;
+  let moves: Subject<CopyMoving>;
+  const copies = {
+    asking: vi.fn<ProjectCopiesService['asking']>(),
+    check: vi.fn<ProjectCopiesService['check']>(),
+    follow: vi.fn<ProjectCopiesService['follow']>(),
+    addressNow: vi.fn<ProjectCopiesService['addressNow']>(),
+    has: vi.fn<ProjectCopiesService['has']>(),
+    isOfAnother: vi.fn<ProjectCopiesService['isOfAnother']>(),
+    projectIdAt: vi.fn<ProjectCopiesService['projectIdAt']>(),
+  };
 
   beforeEach(() => {
+    vi.resetAllMocks();
+    moves = new Subject();
+    copies.asking.mockReturnValue({ owner: 'alice', askedAt: date });
+    copies.check.mockResolvedValue(true);
+    copies.follow.mockResolvedValue(true);
+    copies.addressNow.mockImplementation(key => key);
+    copies.has.mockReturnValue(true);
+    copies.isOfAnother.mockResolvedValue(false);
     api = mockDeep<ProjectsService>();
     imagesApi = mockDeep<ImagesService>();
     store = mockDeep<StorageService>();
@@ -87,7 +109,7 @@ describe('ProjectService', () => {
     projectSync = mockDeep<ProjectSyncService>();
     localProjects = mockDeep<LocalProjectService>();
     // Cover uploads consult the pending-upload queue; default to "nothing queued".
-    projectSync.getSyncState.mockReturnValue(
+    projectSync.getLoadedSyncState.mockResolvedValue(
       signal({
         projectKey: 'alice/project-1',
         pendingUploads: [],
@@ -142,6 +164,10 @@ describe('ProjectService', () => {
         { provide: SetupService, useValue: setup },
         { provide: LocalStorageService, useValue: localStorage },
         { provide: ProjectSyncService, useValue: projectSync },
+        {
+          provide: ProjectCopiesService,
+          useValue: { ...copies, moves$: moves },
+        },
         { provide: LocalProjectService, useValue: localProjects },
       ],
     });
@@ -195,6 +221,42 @@ describe('ProjectService', () => {
     );
     expect(service.projects()).toEqual(BASE);
     expect(service.error()).toBeUndefined();
+  });
+
+  it('lets the copies follow the list before it is shown', async () => {
+    store.get.mockResolvedValue(undefined);
+    copies.asking.mockImplementation(() => {
+      // Later, a copy that came meanwhile would look older than the list
+      expect(api.listUserProjects).not.toHaveBeenCalled();
+      return { owner: 'alice', askedAt: date };
+    });
+    copies.follow.mockImplementation(() => {
+      expect(service.projects()).toEqual([]);
+      return Promise.resolve(true);
+    });
+
+    await service.loadAllProjects();
+
+    expect(copies.follow).toHaveBeenCalledExactlyOnceWith({
+      projects: BASE,
+      owner: 'alice',
+      askedAt: date,
+    });
+    expect(service.projects()).toEqual(BASE);
+  });
+
+  it('moves no copy without an answer from the server', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    skipTimerWaits();
+    cacheHolds(BASE);
+    api.listUserProjects.mockReturnValue(
+      apiErr(new HttpErrorResponse({ status: 0 }))
+    );
+
+    await service.loadAllProjects();
+
+    expect(service.projects()).toEqual(BASE);
+    expect(copies.follow).not.toHaveBeenCalled();
   });
 
   it('uses the cache again after it could not be opened', async () => {
@@ -369,6 +431,295 @@ describe('ProjectService', () => {
 
       // Error should be set with correct code
       expect(service.error()?.code).toBe('NETWORK_ERROR');
+    });
+  });
+
+  describe('a project that is not at the address of its copy any more', () => {
+    /** What the server answers at the old address of a project. */
+    const renamed = new HttpErrorResponse({
+      status: 301,
+      error: {
+        renamed: true,
+        oldSlug: 'project-1',
+        newSlug: 'novel',
+        username: 'alice',
+        renamedAt: date,
+      },
+    });
+    const newAddress = {
+      renamed: { from: 'alice/project-1', to: 'alice/novel' },
+    };
+    const other: Project = { ...BASE[0], id: 'other' };
+    let updates: ProjectAccessUpdate[];
+
+    beforeEach(() => {
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+      cacheHolds([]);
+      updates = [];
+      service.accessUpdates$.subscribe(update => updates.push(update));
+    });
+
+    it('is looked for when it is opened', async () => {
+      api.getProject.mockReturnValue(apiErr(renamed));
+
+      await expect(
+        service.getProjectByUsernameAndSlug('alice', 'project-1')
+      ).rejects.toMatchObject({ code: 'PROJECT_RENAMED', canUseCache: false });
+
+      expect(copies.check).toHaveBeenCalledExactlyOnceWith(
+        ['alice/project-1'],
+        newAddress
+      );
+    });
+
+    it('is looked for when another one is opened at its address', async () => {
+      copies.isOfAnother.mockResolvedValue(true);
+      api.getProject.mockReturnValue(apiOk(other));
+
+      await expect(
+        service.getProjectByUsernameAndSlug('alice', 'project-1')
+      ).resolves.toEqual(other);
+
+      expect(copies.isOfAnother).toHaveBeenCalledWith(
+        'alice/project-1',
+        'other'
+      );
+      expect(copies.check).toHaveBeenCalledExactlyOnceWith(
+        ['alice/project-1'],
+        { found: other }
+      );
+    });
+
+    it('is not looked for when it is there, or the server gives no answer', async () => {
+      api.getProject.mockReturnValueOnce(apiOk(BASE[0]));
+      await service.getProjectByUsernameAndSlug('alice', 'project-1');
+      await service.refreshProject('alice', 'project-1');
+
+      api.getProject.mockReturnValue(
+        apiErr(new HttpErrorResponse({ status: 0 }))
+      );
+      await expect(
+        service.getProjectByUsernameAndSlug('alice', 'project-1')
+      ).rejects.toThrow();
+
+      expect(copies.check).not.toHaveBeenCalled();
+    });
+
+    it('is looked for once when a refresh finds the old address', async () => {
+      cacheHolds([BASE[0]]);
+      let tries = 0;
+      api.getProject.mockReturnValue(
+        defer(() => {
+          tries++;
+          return throwError(() => renamed);
+        })
+      );
+
+      await service.refreshProject('alice', 'project-1');
+
+      expect(tries).toBe(1);
+      expect(copies.check).toHaveBeenCalledExactlyOnceWith(
+        ['alice/project-1'],
+        newAddress
+      );
+      expect(updates).toEqual([]);
+      expect(store.put).not.toHaveBeenCalled();
+    });
+
+    it('is not overwritten by a refresh with the one at its address', async () => {
+      const access = {
+        isOwner: true,
+        canRead: true,
+        canWrite: true,
+        canAdmin: true,
+        role: null,
+      };
+      cacheHolds([BASE[0]]);
+      copies.isOfAnother.mockResolvedValue(true);
+      api.getProject.mockReturnValue(apiOk({ ...other, access }));
+
+      await service.refreshProject('alice', 'project-1');
+
+      expect(copies.check).toHaveBeenCalledExactlyOnceWith(
+        ['alice/project-1'],
+        { found: { ...other, access } }
+      );
+      expect(updates).toEqual([]);
+      expect(store.put).not.toHaveBeenCalled();
+    });
+
+    it('writes nothing over the answer to a later refresh', async () => {
+      const older = { ...BASE[0], title: 'Older' };
+      const newer = { ...BASE[0], title: 'Newer' };
+      let look!: (isOther: boolean) => void;
+      copies.isOfAnother.mockReturnValueOnce(
+        new Promise(resolve => (look = resolve))
+      );
+      api.getProject
+        .mockReturnValueOnce(apiOk(older))
+        .mockReturnValueOnce(apiOk(newer));
+
+      const first = service.refreshProject('alice', 'project-1');
+      await vi.waitFor(() => expect(copies.isOfAnother).toHaveBeenCalled());
+      await service.refreshProject('alice', 'project-1');
+      look(false);
+      await first;
+
+      const titles = store.put.mock.calls.flatMap(([, , value]) =>
+        (value as Project).title ? [(value as Project).title] : []
+      );
+      expect(titles).toContain('Newer');
+      expect(titles).not.toContain('Older');
+    });
+
+    describe('after a refusal', () => {
+      const access: ProjectAccess = {
+        isOwner: false,
+        canRead: true,
+        canWrite: true,
+        canAdmin: false,
+        role: ProjectAccessRole.Editor,
+      };
+
+      beforeEach(() => {
+        cacheHolds([{ ...BASE[0], access }]);
+        api.getProject.mockReturnValue(
+          apiErr(
+            new HttpErrorResponse({
+              status: 404,
+              error: { error: 'Refused', message: 'Project not found' },
+            })
+          )
+        );
+      });
+
+      it('is looked for before it counts as lost', async () => {
+        copies.check.mockImplementation(() => {
+          expect(updates).toEqual([]);
+          copies.has.mockReturnValue(false);
+          return Promise.resolve(true);
+        });
+
+        await service.refreshProject('alice', 'project-1');
+
+        expect(copies.check).toHaveBeenCalledExactlyOnceWith(
+          ['alice/project-1'],
+          {}
+        );
+        expect(updates).toEqual([]);
+        expect(store.put).not.toHaveBeenCalled();
+      });
+
+      it.each([
+        ['its copy is still here', true],
+        ['there was no copy', false],
+      ])('counts as lost when %s', async (_case, isHere) => {
+        copies.has.mockReturnValue(isHere);
+
+        await service.refreshProject('alice', 'project-1');
+
+        expect(updates).toEqual([
+          expect.objectContaining({ slug: 'project-1' }),
+        ]);
+      });
+    });
+
+    describe('while its copy is moved', () => {
+      let end: () => void;
+      let done: Promise<void>;
+
+      beforeEach(async () => {
+        store.get.mockResolvedValue(undefined);
+        await service.loadAllProjects();
+        cacheHolds(BASE);
+        store.put.mockClear();
+        done = new Promise(resolve => (end = resolve));
+      });
+
+      it('gets its new address in the list as soon as it can be opened', async () => {
+        moves.next({ from: 'alice/project-1', to: 'bob/novel', done });
+        await new Promise(resolve => setTimeout(resolve));
+        expect(service.projects()).toEqual(BASE);
+
+        end();
+        await vi.waitFor(() =>
+          expect(service.projects()).toEqual([
+            { ...BASE[0], username: 'bob', slug: 'novel' },
+            BASE[1],
+          ])
+        );
+        expect(cachedList()).toEqual(service.projects());
+      });
+
+      it('changes places with another one', async () => {
+        end();
+        const [first, second] = BASE;
+        moves.next({
+          projectId: first.id,
+          from: 'alice/project-1',
+          to: 'alice/~1',
+          goal: 'alice/project-2',
+          done,
+        });
+        moves.next({
+          projectId: second.id,
+          from: 'alice/project-2',
+          to: 'alice/project-1',
+          done,
+        });
+        moves.next({
+          projectId: first.id,
+          from: 'alice/~1',
+          to: 'alice/project-2',
+          done,
+        });
+
+        await vi.waitFor(() =>
+          expect(service.projects()).toEqual([
+            { ...first, slug: 'project-2' },
+            { ...second, slug: 'project-1' },
+          ])
+        );
+      });
+
+      it('leaves the list when its copy is set aside', async () => {
+        end();
+        moves.next({ from: 'alice/project-1', to: 'alice/~1', done });
+
+        await vi.waitFor(() => expect(service.projects()).toEqual([BASE[1]]));
+        expect(cachedList()).toEqual([BASE[1]]);
+      });
+
+      it('changes nothing in the list if it is not in there', async () => {
+        end();
+        moves.next({ from: 'alice/essay', to: 'alice/novel', done });
+        moves.next({ from: 'alice/project-2', to: 'alice/~2', done });
+
+        await vi.waitFor(() => expect(service.projects()).toEqual([BASE[0]]));
+        expect(
+          store.put.mock.calls.filter(call => call[1] === 'projectsList')
+        ).toHaveLength(1);
+      });
+
+      it('is not brought back by a list that came before', async () => {
+        const list = new Subject<Project[]>();
+        api.listUserProjects.mockReturnValue(list as never);
+        copies.follow.mockImplementation(() => {
+          moves.next({ from: 'alice/project-1', to: 'alice/novel', done });
+          end();
+          return Promise.resolve(true);
+        });
+        const listed = [{ ...BASE[0], slug: 'novel' }, BASE[1]];
+
+        const loading = service.loadAllProjects();
+        await vi.waitFor(() => expect(list.observed).toBe(true));
+        list.next(listed);
+        list.complete();
+        await loading;
+
+        await vi.waitFor(() => expect(service.projects()).toEqual(listed));
+        expect(cachedList()).toEqual(listed);
+      });
     });
   });
 
@@ -1058,6 +1409,35 @@ describe('ProjectService', () => {
       expect(result).toEqual(updatedProject);
     });
 
+    it('takes only what it sent out of the queue', async () => {
+      projectSync.getLoadedSyncState.mockResolvedValue(
+        signal({
+          projectKey: 'alice/project-1',
+          pendingUploads: [],
+          pendingMetadata: { title: 'Queued', description: 'Queued too' },
+        } as unknown as ReturnType<
+          Awaited<ReturnType<ProjectSyncService['getLoadedSyncState']>>
+        >)
+      );
+      api.updateProject.mockReturnValue(apiOk(BASE[0]));
+
+      await service.updateProject('alice', 'project-1', { title: 'Newer' });
+
+      expect(projectSync.clearPendingMetadata).toHaveBeenCalledExactlyOnceWith(
+        'alice/project-1',
+        { title: 'Queued' }
+      );
+    });
+
+    it('goes on when the queue can not be read', async () => {
+      projectSync.getLoadedSyncState.mockRejectedValue(new Error('no storage'));
+      api.updateProject.mockReturnValue(apiOk(BASE[0]));
+
+      await expect(
+        service.updateProject('alice', 'project-1', { title: 'Newer' })
+      ).resolves.toEqual(BASE[0]);
+    });
+
     it('handles API errors correctly', async () => {
       const updatedProject: Project = {
         ...BASE[0],
@@ -1101,6 +1481,40 @@ describe('ProjectService', () => {
       expect(result.title).toBe('Offline Update');
       // Error should NOT be set for recoverable network errors
       expect(service.error()).toBeUndefined();
+    });
+
+    describe('when the copy moves before the request fails', () => {
+      beforeEach(() => {
+        copies.projectIdAt.mockReturnValue('1');
+        cacheHolds(BASE);
+        api.updateProject.mockReturnValue(
+          apiErr(new HttpErrorResponse({ status: 0 }))
+        );
+      });
+
+      it('queues the change at its new address', async () => {
+        copies.addressNow.mockReturnValue('alice/novel');
+
+        await expect(
+          service.updateProject('alice', 'project-1', { title: 'New' })
+        ).resolves.toMatchObject({ title: 'New', slug: 'novel' });
+
+        expect(copies.addressNow).toHaveBeenCalledWith('alice/project-1', '1');
+        expect(projectSync.markPendingMetadata).toHaveBeenCalledExactlyOnceWith(
+          'alice/novel',
+          expect.objectContaining({ title: 'New' })
+        );
+      });
+
+      it('queues nothing for a copy that has gone', async () => {
+        copies.addressNow.mockReturnValue(undefined);
+
+        await expect(
+          service.updateProject('alice', 'project-1', { title: 'New' })
+        ).rejects.toBeInstanceOf(ProjectServiceError);
+
+        expect(projectSync.markPendingMetadata).not.toHaveBeenCalled();
+      });
     });
 
     it('rejects instead of queueing when asked not to queue', async () => {
@@ -1536,7 +1950,7 @@ describe('ProjectService', () => {
   describe('syncPendingCoverUpload', () => {
     it('sends the newest pending cover and clears the queue', async () => {
       setup.getMode.mockReturnValue('server');
-      projectSync.getSyncState.mockReturnValue(
+      projectSync.getLoadedSyncState.mockResolvedValue(
         signal({
           projectKey: 'alice/project-1',
           pendingUploads: ['cover-100', 'img-1', 'cover-200'],
@@ -1592,7 +2006,7 @@ describe('ProjectService', () => {
     });
 
     it('drops the queue entry when the local blob is gone', async () => {
-      projectSync.getSyncState.mockReturnValue(
+      projectSync.getLoadedSyncState.mockResolvedValue(
         signal({
           projectKey: 'alice/project-1',
           pendingUploads: ['cover-100'],

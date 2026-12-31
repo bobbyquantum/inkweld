@@ -681,7 +681,8 @@ describe('ProjectImportService', () => {
         syncFactory.isLocalMode.mockReturnValue(false);
         projectUpload.send.mockImplementation(() => {
           expect(projectActivation.activate).toHaveBeenCalledWith(
-            'testuser/imported-project'
+            'testuser/imported-project',
+            mockCreatedProject.id
           );
           return Promise.resolve({ reached: true, missing: [] });
         });

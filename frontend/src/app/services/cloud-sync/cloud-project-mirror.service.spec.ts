@@ -25,7 +25,9 @@ import {
   elementsPath,
   mediaIndexPath,
   mediaPath,
+  projectFolder,
   projectJsonPath,
+  savedFilesPath,
   snapshotPath,
   syncCompletePath,
 } from './cloud-sync-layout';
@@ -33,6 +35,7 @@ import {
   type CloudFileRecord,
   CloudSyncStateService,
 } from './cloud-sync-state.service';
+import { OtherProjectError } from './project-origin';
 import {
   RemoteConflictError,
   RemoteFileError,
@@ -271,6 +274,22 @@ describe('CloudProjectMirrorService', () => {
     });
   }
 
+  /** The ids in the tree of this device, or in the one in the cloud */
+  function idsOf(doc: Y.Doc): string[] {
+    return doc
+      .getArray<{ id: string }>('elements')
+      .toArray()
+      .map(element => element.id)
+      .sort();
+  }
+
+  function treeInCloud(): Y.Doc {
+    const doc = new Y.Doc();
+    const file = store.files.get(elementsPath(username, slug))!;
+    Y.applyUpdate(doc, file.content);
+    return doc;
+  }
+
   it('pushes a fresh project: elements, documents, media, project.json', async () => {
     seedElements([
       { id: 'e1', type: ElementType.Item },
@@ -470,8 +489,10 @@ describe('CloudProjectMirrorService', () => {
   });
 
   it('merges a remote elements doc from another device and pushes the union', async () => {
-    // Device A state already in the cloud
-    const remoteDoc = new Y.Doc();
+    seedElements([]);
+    await service.syncProject(store, username, slug);
+    // Device A has added something since
+    const remoteDoc = treeInCloud();
     remoteDoc.getArray('elements').push([{ id: 'remote-1', type: 'ITEM' }]);
     store.seed(elementsPath(username, slug), Y.encodeStateAsUpdate(remoteDoc));
     // Device B (us) has its own element
@@ -479,25 +500,243 @@ describe('CloudProjectMirrorService', () => {
 
     const summary = await service.syncProject(store, username, slug);
 
-    const local = docs
-      .doc(elementsId)
-      .getArray<{ id: string }>('elements')
-      .toArray();
-    expect(local.map(e => e.id).sort()).toEqual(['local-1', 'remote-1']);
+    expect(idsOf(docs.doc(elementsId))).toEqual(['local-1', 'remote-1']);
     expect(summary.pulled).toBeGreaterThanOrEqual(1);
     // The union went back up so device A converges
-    const pushed = new Y.Doc();
-    Y.applyUpdate(
-      pushed,
-      store.files.get(elementsPath(username, slug))!.content
-    );
-    expect(
-      pushed
-        .getArray<{ id: string }>('elements')
-        .toArray()
-        .map(e => e.id)
-        .sort()
-    ).toEqual(['local-1', 'remote-1']);
+    expect(idsOf(treeInCloud())).toEqual(['local-1', 'remote-1']);
+  });
+
+  describe('a folder that has another project by now', () => {
+    const chapterPath = documentPath(username, slug, 'theirs');
+
+    /** Another device has made a project, and uploaded it. */
+    function seedOther(): void {
+      const tree = new Y.Doc();
+      const element = { id: 'theirs', type: ElementType.Item, name: 'Theirs' };
+      tree.getArray('elements').push([element]);
+      store.seed(elementsPath(username, slug), Y.encodeStateAsUpdate(tree));
+      const chapter = new Y.Doc();
+      chapter
+        .getXmlFragment('prosemirror')
+        .insert(0, [new Y.XmlText('Their text')]);
+      store.seed(chapterPath, Y.encodeStateAsUpdate(chapter));
+      store.log.length = 0;
+    }
+
+    const uploads = () => store.log.filter(line => line.startsWith('put'));
+
+    it.each([
+      ['was synced before', true],
+      ['never was', false],
+    ])('is left alone by one here that %s', async (_, isSynced) => {
+      seedElements([{ id: 'ours', type: ElementType.Item }]);
+      docs
+        .doc(documentDocId(username, slug, 'ours'))
+        .getXmlFragment('prosemirror')
+        .insert(0, [new Y.XmlText('Our text')]);
+      if (isSynced) await service.syncProject(store, username, slug);
+      const noted = new Map(records);
+      await store.delete(projectFolder(username, slug));
+      seedOther();
+
+      await expect(
+        service.syncProject(store, username, slug)
+      ).rejects.toBeInstanceOf(OtherProjectError);
+
+      expect(uploads()).toEqual([]);
+      expect(idsOf(docs.doc(elementsId))).toEqual(['ours']);
+      expect(docs.docs.has(documentDocId(username, slug, 'theirs'))).toBe(
+        false
+      );
+      expect(docs.released.at(-1)).toBe(elementsId);
+      // Whether everything here was saved is asked after this
+      noted.delete(syncCompletePath(username, slug));
+      expect(records).toEqual(noted);
+    });
+
+    it('also by one that another window has just removed', async () => {
+      seedElements([{ id: 'ours', type: ElementType.Item }]);
+      seedOther();
+      projects = [];
+
+      await expect(
+        service.syncProject(store, username, slug)
+      ).rejects.toBeInstanceOf(OtherProjectError);
+
+      expect(uploads()).toEqual([]);
+    });
+
+    it('also when another device is faster by a moment', async () => {
+      seedElements([{ id: 'ours', type: ElementType.Item }]);
+      const path = elementsPath(username, slug);
+      const put = vi.spyOn(store, 'put');
+      put.mockImplementationOnce(() => {
+        seedOther();
+        return Promise.reject(new RemoteConflictError(path));
+      });
+
+      await expect(
+        service.syncProject(store, username, slug)
+      ).rejects.toBeInstanceOf(OtherProjectError);
+
+      expect(uploads()).toEqual([]);
+      expect(idsOf(treeInCloud())).toEqual(['theirs']);
+    });
+
+    it('takes what was added to its card before it was downloaded', async () => {
+      projects = [makeProject({ id: 'cloud-1' })];
+      seedElements([{ id: 'ours', type: ElementType.Item }]);
+      seedOther();
+
+      await service.syncProject(store, username, slug);
+
+      expect(idsOf(docs.doc(elementsId))).toEqual(['ours', 'theirs']);
+
+      // Once it was downloaded, it can't be taken for the next one either
+      await store.delete(projectFolder(username, slug));
+      seedOther();
+      await expect(
+        service.syncProject(store, username, slug)
+      ).rejects.toBeInstanceOf(OtherProjectError);
+    });
+
+    it('is no other when only the copy here is a new one', async () => {
+      seedElements([{ id: 'before', type: ElementType.Folder }]);
+      await service.syncProject(store, username, slug);
+      // The browser lost the tree, and something was added after that
+      docs.docs.set(elementsId, new Y.Doc());
+      seedElements([{ id: 'after', type: ElementType.Folder }]);
+
+      await service.syncProject(store, username, slug);
+
+      expect(idsOf(docs.doc(elementsId))).toEqual(['after', 'before']);
+    });
+  });
+
+  describe('an address that is listed in the cloud, without any files', () => {
+    const fromNow = (ms: number) => new Date(Date.now() + ms).toISOString();
+    const sync = (listedAt?: string) =>
+      service.syncProject(store, username, slug, undefined, listedAt);
+
+    beforeEach(() => {
+      seedElements([{ id: 'ours', type: ElementType.Item }]);
+    });
+
+    /** What was synced before was deleted on another device. */
+    async function loseFolder(): Promise<void> {
+      await sync();
+      await store.delete(projectFolder(username, slug));
+      store.log.length = 0;
+    }
+
+    it('was taken by another device for a new project', async () => {
+      await loseFolder();
+
+      await expect(sync(fromNow(60_000))).rejects.toBeInstanceOf(
+        OtherProjectError
+      );
+
+      expect(store.files.size).toBe(0);
+    });
+
+    it.each<[string, () => string | undefined]>([
+      ['was listed before the last sync', () => fromNow(-60_000)],
+      ['is not listed', () => undefined],
+      [
+        'was changed here after that',
+        () => {
+          projects = [makeProject({ updatedDate: fromNow(120_000) })];
+          return fromNow(60_000);
+        },
+      ],
+      [
+        'has nothing here that could get into the new one',
+        () => {
+          docs.docs.set(elementsId, new Y.Doc());
+          return fromNow(60_000);
+        },
+      ],
+    ])('is still that of the one here when it %s', async (_, listedAt) => {
+      await loseFolder();
+
+      await expect(sync(listedAt())).resolves.toMatchObject({ failures: [] });
+    });
+
+    it('is that of one here that was never synced', async () => {
+      await sync(fromNow(60_000));
+
+      expect(idsOf(treeInCloud())).toEqual(['ours']);
+    });
+  });
+
+  describe('the files and versions that are both here and in the cloud', () => {
+    const projectKey = `${username}/${slug}`;
+    const path = savedFilesPath(username, slug);
+    const noted = () => [...(records.get(path)?.savedIds ?? [])].sort();
+
+    function seedVersion(id: string): void {
+      snapshotStore.set(`${projectKey}:e1:${id}`, {
+        id: `${projectKey}:e1:${id}`,
+        projectKey,
+        documentId: 'e1',
+        name: 'Draft',
+        xmlContent: '<doc/>',
+        createdAt: '2026-02-01T00:00:00.000Z',
+      } as StoredSnapshot);
+    }
+
+    beforeEach(() => {
+      seedElements([{ id: 'e1', type: ElementType.Item }]);
+      mediaBlobs.set(`${projectKey}:our-map`, { blob: new Blob(['x']) });
+      seedVersion('our-draft');
+      store.seed(mediaPath(username, slug, 'their-map'), 'y');
+      store.seed(
+        snapshotPath(username, slug, 'e1', 'their-draft'),
+        JSON.stringify({
+          version: 1,
+          snapshotId: 'their-draft',
+          documentId: 'e1',
+          name: 'From device A',
+          xmlContent: '<doc/>',
+          createdAt: '2026-01-15T00:00:00.000Z',
+        })
+      );
+    });
+
+    const all = ['our-draft', 'our-map', 'their-draft', 'their-map'];
+
+    it('are noted, whichever way they went', async () => {
+      await service.syncProject(store, username, slug);
+      expect(noted()).toEqual(all);
+
+      // Now each of them is on both sides from the start
+      records.delete(path);
+      await service.syncProject(store, username, slug);
+      expect(noted()).toEqual(all);
+    });
+
+    it('do not include what the storage has refused', async () => {
+      const map = mediaPath(username, slug, 'our-map');
+      const draft = snapshotPath(username, slug, 'e1', 'our-draft');
+      store.errors.set(`put ${map}`, new RemoteFileError(map, 'tooLarge'));
+      store.errors.set(`put ${draft}`, new RemoteFileError(draft, 'tooLarge'));
+
+      await service.syncProject(store, username, slug);
+
+      expect(noted()).toEqual(['their-draft', 'their-map']);
+    });
+
+    it('do not include what came after the last sync', async () => {
+      await service.syncProject(store, username, slug);
+      const first = records.get(path);
+      await service.syncProject(store, username, slug);
+      expect(records.get(path)).toBe(first);
+
+      seedVersion('new-draft');
+      expect(noted()).toEqual(all);
+      await service.syncProject(store, username, slug);
+      expect(noted()).toEqual([...all, 'new-draft'].sort());
+    });
   });
 
   it('applies remote updates with the cloud-sync origin', async () => {
@@ -589,6 +828,16 @@ describe('CloudProjectMirrorService', () => {
         docs.doc(elementsId).getArray<{ id: string }>('elements').toArray()
       ).toEqual([expect.objectContaining({ id: 'e9' })]);
       expect(summary.pulled).toBe(2);
+    });
+
+    it('goes by the version alone when its note is damaged', async () => {
+      records.set(path, { ...records.get(path)!, localDigest: '%' });
+
+      await expect(
+        service.syncProject(store, username, slug)
+      ).resolves.toMatchObject({ failures: [] });
+
+      expect(store.log).not.toContain(`get ${path}`);
     });
 
     it('does not read it again for a local edit, which only adds state', async () => {

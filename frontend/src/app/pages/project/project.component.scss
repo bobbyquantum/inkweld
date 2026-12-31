@@ -10,6 +10,17 @@
   background: var(--sys-surface);
 }
 
+.moving-project {
+  align-items: center;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  justify-content: center;
+  min-height: var(--app-height);
+  padding: 16px;
+  text-align: center;
+}
+
 // Loading indicator
 .loading-indicator {
   position: fixed;

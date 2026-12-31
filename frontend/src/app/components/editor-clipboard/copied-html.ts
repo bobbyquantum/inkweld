@@ -4,6 +4,7 @@ import {
   COPY_ATTRIBUTE,
   PROJECT_ATTRIBUTE,
 } from '@components/image-paste/pasted-images';
+import { nanoid } from 'nanoid';
 import { DOMSerializer, type Fragment, type Schema } from 'prosemirror-model';
 
 import { type CopyHost, speakerCue } from './copied-text';
@@ -119,12 +120,12 @@ function takeNotes(copy: ParentNode): Record<string, Note> {
   const notes: Record<string, Note> = {};
   /** The keys by the notes: a comment may cover many pieces of a text. */
   const keys = new Map<string, string>();
-  const copiedAt = Date.now().toString(36);
+  const copyId = nanoid(8);
   for (const element of copy.querySelectorAll(MAY_HAVE_NOTE)) {
     const note = takeNote(element);
     const words = JSON.stringify(note);
     if (words === '{}') continue;
-    const key = keys.get(words) ?? `${copiedAt}-${keys.size}`;
+    const key = keys.get(words) ?? `${copyId}-${keys.size}`;
     keys.set(words, key);
     notes[key] = note;
     element.setAttribute(NOTE_KEY, key);

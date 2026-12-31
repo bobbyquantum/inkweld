@@ -50,6 +50,14 @@ export function syncCompletePath(username: string, slug: string): string {
   return `${projectFolder(username, slug)}/.sync-complete`;
 }
 
+/**
+ * Key of the local-only record of which files and versions of a project the
+ * cloud has. Under the project folder for the same reason.
+ */
+export function savedFilesPath(username: string, slug: string): string {
+  return `${projectFolder(username, slug)}/.saved-files`;
+}
+
 export function elementsPath(username: string, slug: string): string {
   return `${projectFolder(username, slug)}/elements${YJS_EXTENSION}`;
 }

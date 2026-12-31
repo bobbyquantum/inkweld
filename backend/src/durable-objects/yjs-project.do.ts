@@ -103,6 +103,7 @@ import {
   WS_CLOSE_FORBIDDEN,
   WS_CLOSE_INVALID_DOCUMENT,
   WS_CLOSE_INVALID_TOKEN,
+  WS_CLOSE_OTHER_PROJECT,
   WS_CLOSE_PROJECT_NOT_FOUND,
   WS_CLOSE_RATE_LIMITED,
   WS_CLOSE_SERVER_ERROR,
@@ -111,7 +112,13 @@ import {
   WS_CLOSE_ACCESS_CHANGED,
   WS_CLOSE_VERSION_MISMATCH,
 } from '../utils/ws-close-codes';
-import { checkSyncClient, VERSION_MISMATCH_REASON } from '../utils/sync-client-gate';
+import {
+  checkSyncClient,
+  isCopyOfOther,
+  OTHER_PROJECT_REASON,
+  readCopyProjectId,
+  VERSION_MISMATCH_REASON,
+} from '../utils/sync-client-gate';
 import {
   PREAUTH_TIMEOUT_MS,
   preAuthDeadlinePassed,
@@ -195,6 +202,8 @@ declare const WebSocketPair: any;
 
 interface ConnectionInfo {
   documentId: string; // Which document this connection is for
+  /** The project that the client has a copy of (see utils/sync-client-gate.ts) */
+  copyProjectId?: string;
   projectDbId?: string; // The project's id in the database (only set after auth)
   userId?: string;
   username?: string;
@@ -236,6 +245,8 @@ interface ConnectionInfo {
  */
 interface WSAttachment {
   documentId: string;
+  /** Kept until the socket has authenticated, see {@link ConnectionInfo}. */
+  copyProjectId?: string;
   authenticated: boolean;
   /**
    * Epoch ms the socket was accepted. Present only while unauthenticated so
@@ -1773,12 +1784,14 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
     // consume the cooldown, so an attacker can't exhaust it for legitimate
     // clients by opening unauthenticated connections.
 
+    const copyProjectId = readCopyProjectId((name) => url.searchParams.get(name));
     const pair = new WebSocketPair();
     const [client, server] = pair;
 
     // Track connection - NOT authenticated yet, no Yjs setup
     this.connections.set(server, {
       documentId,
+      copyProjectId,
       authenticated: false,
       canWrite: false,
       pendingMessages: [],
@@ -1790,6 +1803,7 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
     const connectedAt = Date.now();
     const attachment: WSAttachment = {
       documentId,
+      copyProjectId,
       authenticated: false,
       canWrite: false,
       connectedAt,
@@ -2320,6 +2334,7 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
   ): ConnectionInfo {
     return {
       documentId: attachment.documentId,
+      copyProjectId: attachment.copyProjectId,
       projectDbId: attachment.projectDbId,
       userId: attachment.userId,
       username: attachment.username,
@@ -2715,16 +2730,27 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
     return { canWrite, projectDbId: projectDbId as string };
   }
 
-  /** A member's access, or a public viewer's read-only access to a public project. */
-  private resolveSocketAccess(
+  /**
+   * A member's access, or a public viewer's read-only access to a public
+   * project. Null if there is none, and for a copy of another project
+   * (response already sent).
+   */
+  private async resolveSocketAccess(
     db: D1DatabaseInstance,
     parsed: { projectOwner: string; slug: string },
     sessionData: SessionData | null,
-    ws: WebSocket
+    ws: WebSocket,
+    copyProjectId: string | undefined
   ): ReturnType<YjsProject['checkAccessWithDb']> {
-    return sessionData
+    const access = await (sessionData
       ? this.checkAccessWithDb(db, parsed, sessionData, ws)
-      : this.resolvePublicViewerAccess(db, parsed, ws);
+      : this.resolvePublicViewerAccess(db, parsed, ws));
+    if (!access || !isCopyOfOther(copyProjectId, access.projectDbId)) return access;
+
+    projDOLog.info(`Refusing a copy of another project for ${parsed.projectOwner}/${parsed.slug}`);
+    safeSend(ws, `access-denied:${OTHER_PROJECT_REASON}`);
+    safeClose(ws, WS_CLOSE_OTHER_PROJECT, 'Copy of another project');
+    return null;
   }
 
   private async resolvePublicViewerAccess(
@@ -2860,7 +2886,13 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
         safeClose(ws, WS_CLOSE_FORBIDDEN, 'Access denied');
         return;
       }
-      const accessResult = await this.resolveSocketAccess(db, parsed, sessionData, ws);
+      const accessResult = await this.resolveSocketAccess(
+        db,
+        parsed,
+        sessionData,
+        ws,
+        connInfo.copyProjectId
+      );
       if (!accessResult) return;
       const { canWrite, projectDbId } = accessResult;
 

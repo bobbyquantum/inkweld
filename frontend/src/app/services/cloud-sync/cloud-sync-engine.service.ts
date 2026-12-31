@@ -27,10 +27,12 @@ import {
 import { LoggerService } from '@services/core/logger.service';
 import { SetupService } from '@services/core/setup.service';
 import { StorageContextService } from '@services/core/storage-context.service';
+import { isAside } from '@services/local/copy-plan';
 import { LocalProjectService } from '@services/local/local-project.service';
 import { LocalProjectDataService } from '@services/local/local-project-data.service';
 import { LocalProjectElementsService } from '@services/local/local-project-elements.service';
 import { ProjectActivationService } from '@services/local/project-activation.service';
+import { ProjectCopiesService } from '@services/local/project-copies.service';
 import { ProjectSyncService } from '@services/local/project-sync.service';
 import { LiveDocumentRegistryService } from '@services/project/live-document-registry.service';
 import { ProjectStateService } from '@services/project/project-state.service';
@@ -38,6 +40,7 @@ import { WorldbuildingService } from '@services/worldbuilding/worldbuilding.serv
 import type * as Y from 'yjs';
 
 import { reportSyncVersionMismatch } from '../core/sync-protocol';
+import { type CloudCopiesService } from './cloud-copies.service';
 import {
   CLOUD_SYNC_ORIGIN,
   CloudProjectMirrorService,
@@ -67,6 +70,7 @@ import {
   ensureCloudSyncProtocol,
 } from './cloud-sync-protocol';
 import { GoogleDriveAuthService } from './google-drive/google-drive-auth.service';
+import { ADOPTED_ID_PREFIX, OtherProjectError } from './project-origin';
 import {
   RemoteAuthError,
   RemoteConflictError,
@@ -77,6 +81,7 @@ import {
   RemoteReauthRequiredError,
   type RemoteStore,
 } from './remote-store.interface';
+import { YDocAccessService } from './ydoc-access.service';
 
 export type CloudSyncStatus =
   | 'disabled' // not in cloud mode
@@ -188,9 +193,6 @@ function isLeftOut(
   return !!failures.get(key)?.some(({ kind }) => kind === 'wholeProject');
 }
 
-/** Starts the id of a project that came from the project list in the cloud */
-const ADOPTED_ID_PREFIX = 'cloud-';
-
 /** Whether a deletion in the cloud also counts for the copy on this device */
 function isDeletedElsewhere(
   local: { updatedDate: string },
@@ -204,13 +206,18 @@ function isDeletedElsewhere(
  * coherent, delegating the per-project work to {@link CloudProjectMirrorService}.
  *
  * Triggers: app start, project open, a few seconds after the last local edit
- * (documents, worldbuilding, elements doc of the open project), window focus,
- * coming back online, a periodic timer, and an explicit "sync now".
+ * (documents, worldbuilding, elements doc of the open project) or a deletion,
+ * window focus, coming back online, a periodic timer, and an explicit "sync
+ * now".
  *
- * A full pass: carry out deletions made here, pull the manifest, adopt
- * projects created elsewhere (as deactivated cards with covers), apply
- * deletions made elsewhere, then mirror every activated project, then push the
- * merged manifest with optimistic concurrency on its version tag.
+ * A full pass: go on with moves that were cut short, carry out deletions made
+ * here, pull the manifest, adopt projects created elsewhere (as deactivated
+ * cards with covers), apply deletions made elsewhere, then mirror every
+ * activated project, then push the merged manifest with optimistic concurrency
+ * on its version tag.
+ *
+ * Two projects are never mixed: a copy that isn't of the project at its address
+ * in the cloud makes way for that one ({@link CloudCopiesService}).
  *
  * A single file that fails doesn't end a pass. The pass goes on without it, and
  * `failures` says what is missing.
@@ -224,10 +231,12 @@ export class CloudSyncEngineService {
   private readonly connect = inject(CloudSyncConnectService);
   private readonly mirror = inject(CloudProjectMirrorService);
   private readonly attempts = inject(CloudSyncAttemptsService);
+  private readonly docs = inject(YDocAccessService);
   private readonly localProjects = inject(LocalProjectService);
   private readonly localProjectData = inject(LocalProjectDataService);
   private readonly localElements = inject(LocalProjectElementsService);
   private readonly activation = inject(ProjectActivationService);
+  private readonly projectCopies = inject(ProjectCopiesService);
   private readonly projectSync = inject(ProjectSyncService);
   private readonly projectState = inject(ProjectStateService);
   private readonly liveDocs = inject(LiveDocumentRegistryService);
@@ -335,6 +344,7 @@ export class CloudSyncEngineService {
         // The folder may still be that of a deleted project with this address
         const failures = new Map(this.failures());
         failures.delete(projectKey);
+        await this.finishMoves(failures);
         const deletions = await this.listLocalDeletions(projectKey);
         await this.applyLocalDeletions(this.store, deletions, failures);
         if (isLeftOut(failures, projectKey)) {
@@ -398,8 +408,11 @@ export class CloudSyncEngineService {
       const { isDone, failures } = await this.syncProject(key);
       const { username, slug } = splitProjectKey(key)!;
       const isSent = isDone && !failures.some(isUnsent);
+      const isHere =
+        !!this.localProjects.getProject(username, slug) &&
+        this.activation.isActivated(key);
       // It still has to be sent when the page hides, if not by then
-      if (!isSent && this.localProjects.getProject(username, slug)) {
+      if (!isSent && isHere) {
         this.pendingProjects.update(edited => new Set([...edited, key]));
       }
     });
@@ -437,6 +450,9 @@ export class CloudSyncEngineService {
       const key = projectKeyFromDocId(connectionKey);
       if (key) this.markDirty(key);
     });
+    const deletionSub = this.localProjects.deleted$.subscribe(key =>
+      this.markDirty(key)
+    );
 
     // Resume once a paused sign-in is renewed
     effect(
@@ -469,6 +485,7 @@ export class CloudSyncEngineService {
       if (this.retryTimer) clearTimeout(this.retryTimer);
       editSub.unsubscribe();
       wbSub.unsubscribe();
+      deletionSub.unsubscribe();
       this.detachElementsListener();
     });
   }
@@ -569,6 +586,7 @@ export class CloudSyncEngineService {
     await this.checkProtocol(store);
     // At the start of the app no project would count as activated otherwise
     await this.activation.initialize();
+    await this.finishMoves(failures);
     const known = new Set(
       this.localProjects.projects().map(p => projectKeyOf(p.username, p.slug))
     );
@@ -600,6 +618,25 @@ export class CloudSyncEngineService {
       `Full pass complete: ${summaries.length} project(s), ${pushed} pushed, ${pulled} pulled`
     );
     return failures;
+  }
+
+  /**
+   * Go on with copies whose move was cut short. Half of a project must not be
+   * synced, neither where it was nor where it goes.
+   *
+   * @param failures - Gets the addresses of those that are still not complete
+   */
+  private async finishMoves(
+    failures: Map<string, readonly SyncFailure[]>
+  ): Promise<void> {
+    const unfinished = await this.projectCopies.finishMoves();
+    this.stopIfProfileLeft();
+    for (const [path, error] of unfinished) {
+      if (isAside(path)) continue;
+      failures.set(path, [
+        { path, kind: 'wholeProject', error, isUpload: false },
+      ]);
+    }
   }
 
   /**
@@ -752,7 +789,7 @@ export class CloudSyncEngineService {
    * @param known - The projects that this device had when the pass began. One
    *   that is missing now was deleted since, and the next pass says so.
    * @param failures - Gets the covers that couldn't be fetched, and the projects
-   *   that couldn't be stored here
+   *   that couldn't be stored here. Those that it has already are left out.
    */
   private async adoptRemoteEntries(
     store: RemoteStore,
@@ -768,7 +805,7 @@ export class CloudSyncEngineService {
       // Removing a project makes no request that would check this
       this.stopIfProfileLeft();
       const parts = splitProjectKey(entry.key);
-      if (!parts) return;
+      if (!parts || isLeftOut(failures, entry.key)) return;
       const local = this.localProjects.getProject(parts.username, parts.slug);
       if (!local && known.has(entry.key)) return;
       // Several authors can share one account. New remote projects are only
@@ -825,6 +862,9 @@ export class CloudSyncEngineService {
    * here and never synced can't be meant, only an earlier one at its address
    * that was deleted by a device whose clock is ahead. So it stays, and gets a
    * date with which it wins over the deletion.
+   *
+   * What never got into the cloud isn't removed without a question
+   * ({@link CloudCopiesService.leave}).
    */
   private async applyDeletion(
     project: Project,
@@ -840,8 +880,13 @@ export class CloudSyncEngineService {
     this.stopIfProfileLeft();
     const current = this.localProjects.getProject(username, slug);
     if (current?.id !== project.id || current.updatedDate > deletedAt) return;
-    if (!isNew) {
+    if (!this.activation.isActivated(key)) {
       await this.removeLocalProject(username, slug);
+      return;
+    }
+    if (!isNew) {
+      const copies = await this.cloudCopies();
+      await copies.leave(current);
       return;
     }
     const updatedDate = new Date(Date.parse(deletedAt) + 1).toISOString();
@@ -920,7 +965,7 @@ export class CloudSyncEngineService {
    * Mirror one project. Uploads nothing (more) and returns no summary when it
    * was deleted: on another device, or on this one before its turn or while it
    * is being mirrored. Its files and its entry in the manifest would bring it
-   * back.
+   * back. Neither when the cloud has another project at its address.
    */
   private async mirrorProject(
     store: RemoteStore,
@@ -932,7 +977,14 @@ export class CloudSyncEngineService {
     const project = this.localProjects.getProject(username, slug);
     const key = projectKeyOf(username, slug);
     const entry = manifest.projects.find(p => p.key === key);
-    if (!project || isDeletedElsewhere(project, entry)) return undefined;
+    if (
+      !project ||
+      !this.activation.isActivated(key) ||
+      isDeletedElsewhere(project, entry) ||
+      !(await this.closeRemoved(project))
+    ) {
+      return undefined;
+    }
 
     const isGone = (): boolean => {
       // First, since another profile has another list
@@ -946,16 +998,74 @@ export class CloudSyncEngineService {
         }),
         username,
         slug,
-        files
+        files,
+        entry?.deletedAt ? undefined : entry?.createdAt
       );
       if (!isGone()) return summary;
     } catch (error) {
+      if (error instanceof OtherProjectError && !isGone()) {
+        await this.makeWay(store, project, manifest, files);
+        return undefined;
+      }
       // Its documents are closed when it is deleted, so any step may fail then.
       // A file that has gone since it was listed: deleted on another device.
       if (!isGone() && !(error instanceof RemoteFileNotFoundError)) throw error;
     }
     this.logger.info('CloudSync', `Project ${key} was deleted during a sync`);
     return undefined;
+  }
+
+  /**
+   * Whether this window can sync a project. It can still have an earlier one
+   * open that another window removed from the address: if it shows that one,
+   * nothing is synced until the page is loaded again.
+   */
+  private async closeRemoved({ username, slug }: Project): Promise<boolean> {
+    if (!this.docs.isRemoved(username, slug)) return true;
+    const key = projectKeyOf(username, slug);
+    if (this.projectState.openProjectKey() === key) return false;
+    await this.localProjectData.close(username, slug);
+    return true;
+  }
+
+  /**
+   * The cloud has another project at the address of this one, which leaves it,
+   * and the other one is listed there at once.
+   */
+  private async makeWay(
+    store: RemoteStore,
+    project: Project,
+    manifest: CloudManifest,
+    files?: Map<string, RemoteFileInfo>
+  ): Promise<void> {
+    const { username, slug } = project;
+    const key = projectKeyOf(username, slug);
+    this.logger.info('CloudSync', `The cloud has another project at ${key}`);
+    const copies = await this.cloudCopies();
+    const taken = new Set(manifest.projects.map(entry => entry.key));
+    const newKey = await copies.makeWay(project, taken);
+    this.stopIfProfileLeft();
+    this.pendingProjects.update(
+      pending => new Set([...pending].filter(other => other !== key))
+    );
+    if (newKey) this.markDirty(newKey);
+
+    const entry = manifest.projects.find(other => other.key === key);
+    if (!entry) return;
+    // As in adoptRemoteEntries: without this file it's still being uploaded
+    const jsonPath = projectJsonPath(username, slug);
+    const isThere = files?.has(jsonPath) ?? !!(await store.stat(jsonPath));
+    if (!isThere) return;
+    // Another window may have made a project there meanwhile
+    this.localProjects.reloadProjects();
+    if (this.localProjects.getProject(username, slug)) return;
+    await this.adoptRemoteEntry(store, entry, project, null);
+  }
+
+  /** Not injected: it's only needed when a project goes. */
+  private async cloudCopies(): Promise<CloudCopiesService> {
+    const { CloudCopiesService } = await import('./cloud-copies.service');
+    return this.injector.get(CloudCopiesService);
   }
 
   private async removeLocalProject(

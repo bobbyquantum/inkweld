@@ -295,6 +295,27 @@ describe('LocalSnapshotService', () => {
     });
   });
 
+  describe('markAllUnsent', () => {
+    it('should forget that the server has the snapshots of a project', async () => {
+      const db = await storeForReal(snapshotsOfThreeProjects);
+      const [first, second, ofAnother] = snapshotsOfThreeProjects;
+      await service.markSynced(first, 'server-1');
+      await service.markSynced(second, 'server-2');
+      await service.markSynced(ofAnother, 'server-3');
+
+      await service.markAllUnsent('testuser/test-project');
+
+      const stored = await real.getAll<StoredSnapshot>(db, 'snapshots');
+      expect(stored.map(s => [s.id, s.synced, s.serverId])).toEqual([
+        ['other/project:doc-1:snap-4', false, undefined],
+        ['testuser/test-project-2:doc-1:snap-3', true, 'server-3'],
+        ['testuser/test-project:doc-1:snap-1', false, undefined],
+        ['testuser/test-project:doc-2:snap-2', false, undefined],
+      ]);
+      expect(stored[2]).toMatchObject({ xmlContent: mockSnapshot.xmlContent });
+    });
+  });
+
   describe('listSnapshotsForDocument', () => {
     it('should load only the snapshots of the document', async () => {
       await storeForReal(snapshotsOfThreeProjects);

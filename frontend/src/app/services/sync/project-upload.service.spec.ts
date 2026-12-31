@@ -11,6 +11,7 @@ import {
   MediaQuotaExceededError,
   MediaSyncService,
 } from '@services/local/media-sync.service';
+import { ProjectActivationService } from '@services/local/project-activation.service';
 import {
   ProjectSyncService,
   type ProjectSyncState,
@@ -60,6 +61,10 @@ describe('ProjectUploadService', () => {
   const localStorage = { listMedia: vi.fn() };
   const localSnapshots = { listIdsForProject: vi.fn() };
   const manifest = { getManifest: vi.fn() };
+  const activation = {
+    initialize: vi.fn<ProjectActivationService['initialize']>(),
+    projectIdOf: vi.fn<ProjectActivationService['projectIdOf']>(),
+  };
   const sendDocuments = vi.fn();
   const readServerCopy = vi.fn();
   /** Whether the server project is known to have held the tree */
@@ -122,6 +127,8 @@ describe('ProjectUploadService', () => {
     localStorage.listMedia.mockResolvedValue([]);
     localSnapshots.listIdsForProject.mockResolvedValue([]);
     manifest.getManifest.mockResolvedValue({ documents: [], unsaved: [] });
+    activation.initialize.mockResolvedValue();
+    activation.projectIdOf.mockReset();
     sendDocuments.mockImplementation((ids: string[]) => {
       const kept = ids.filter(id => !refused.has(id));
       return Promise.resolve({ digests: new Map(kept.map(id => [id, 'd'])) });
@@ -140,6 +147,7 @@ describe('ProjectUploadService', () => {
           },
         },
         { provide: ProjectsService, useValue: projectsApi },
+        { provide: ProjectActivationService, useValue: activation },
         {
           provide: ProjectSyncService,
           useValue: {
@@ -409,6 +417,23 @@ describe('ProjectUploadService', () => {
       expect(sent()).toEqual([TREE, document('one')]);
     });
 
+    it('goes by the project that this is noted to be a copy of', async () => {
+      const readTree = vi.spyOn(service as any, 'readTree');
+      readTree.mockResolvedValue(treeWith('Old'));
+      readServerCopy.mockResolvedValue(treeWith('New'));
+      activation.initialize.mockImplementation(() => {
+        activation.projectIdOf.mockReturnValue('p1');
+        return Promise.resolve();
+      });
+
+      const { missing } = await service.send(KEY);
+
+      expect(missing).toEqual([]);
+      expect(activation.projectIdOf).toHaveBeenCalledWith(KEY);
+      expect(sent()).toEqual([TREE, document('one')]);
+      expect(readServerCopy).not.toHaveBeenCalled();
+    });
+
     it('is sent to a project that shares its first edits', async () => {
       const local = treeWith('Chapter One');
       const remote = new Y.Doc();
@@ -581,6 +606,20 @@ describe('ProjectUploadService', () => {
     });
   });
 
+  it('keeps everything back from another project than the noted one', async () => {
+    await storeProject(element('one', 'Chapter One'));
+    state.update(s => ({ ...s, pendingMetadata: { title: 'Old title' } }));
+    activation.projectIdOf.mockReturnValue('p0');
+
+    const result = await service.send(KEY);
+
+    expect(result).toEqual({ reached: true, missing: ['the whole project'] });
+    expect(sent()).toEqual([]);
+    expect(backgroundSync.syncPendingItems).not.toHaveBeenCalled();
+    expect(media.checkSyncStatus).not.toHaveBeenCalled();
+    expect(snapshots.sendPendingSnapshots).not.toHaveBeenCalled();
+  });
+
   describe('sendChanges', () => {
     beforeEach(async () => {
       await storeProject(
@@ -630,6 +669,17 @@ describe('ProjectUploadService', () => {
 
       expect(manifest.getManifest).not.toHaveBeenCalled();
       expect(sent()).toEqual([]);
+    });
+
+    it('sends nothing to another project than the one this is a copy of', async () => {
+      doubtful = new Set([document('one')]);
+      activation.projectIdOf.mockReturnValue('p0');
+
+      await service.sendChanges(KEY);
+
+      expect(manifest.getManifest).not.toHaveBeenCalled();
+      expect(sent()).toEqual([]);
+      expect(snapshots.sendPendingSnapshots).not.toHaveBeenCalled();
     });
 
     it('takes two requests when the server has everything', async () => {
