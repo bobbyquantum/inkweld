@@ -141,6 +141,8 @@ test.describe('Changes that two devices make apart', () => {
         first.getByTestId('tag-name-input').fill('Haven')
       );
 
+      await expect(eventNamed(second, 'Coronation')).toBeVisible();
+      await expect(eventNamed(second, 'Fair')).toHaveCount(0);
       await addEvent(second, 'Siege', 1203);
       await pin(second, 'Storm');
       await openTags(second);
@@ -148,7 +150,6 @@ test.describe('Changes that two devices make apart', () => {
       await editTag(second, 'Harbour', () => colour.click());
       const chip = tagRow(second, 'Harbour').locator('.tag-chip');
       const chosen = await chip.evaluate(el => el.style.backgroundColor);
-      await expect(eventNamed(second, 'Fair')).toHaveCount(0);
       firstSync.release();
       secondSync.release();
 

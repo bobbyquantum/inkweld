@@ -14,6 +14,7 @@
  * No dependencies: the map is described structurally, and a `Y.Map` fits.
  */
 
+import { sameContent } from './plain-data';
 import { readRows, type RowArray, writeRow } from './rows';
 
 /** Name of the top-level `Y.Array` of the elements document with these rows. */
@@ -55,17 +56,21 @@ export function readProjectList(
 
 /**
  * Store `value` under `name`; undefined for nothing. Notes only what differs
- * from what is there. Call inside a transaction.
+ * from what is there, or from `initial`: what people see while nothing is
+ * stored. Call inside a transaction.
  */
 export function writeProjectList(
   meta: ProjectMetaMap,
   rows: RowArray<ProjectListRow>,
   name: ProjectListName,
   value: unknown,
+  initial: unknown = null,
 ): void {
   // First what is there, if only the text has it. Then the row can say what
   // was changed.
-  const before = readProjectList(meta, rows, name) ?? null;
+  const stored = readProjectList(meta, rows, name);
+  if (stored === undefined && sameContent(value ?? null, initial)) return;
+  const before = stored ?? initial;
   writeRow(rows, { id: name, value: before });
   writeRow(rows, { id: name, value: value ?? null });
   const text = JSON.stringify(value ?? null) + WITH_ROW;

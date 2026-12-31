@@ -24,7 +24,7 @@
  * Only this module and `rows.ts` know `changed`; readers don't hand it out.
  */
 
-import { isPlainObject, sameContent } from './plain-data';
+import { isDeeperThan, isPlainObject, sameContent } from './plain-data';
 
 /**
  * When the parts of a value were changed, in seconds since `START`. A number
@@ -52,6 +52,13 @@ const START = Date.UTC(2026, 0, 1) / 1000;
  * every stroke that was ever erased.
  */
 const KEPT_FOR = 90 * 24 * 60 * 60;
+
+/**
+ * How deep an object in a text may go to be taken apart. Each level compares
+ * all that is below it, and a text can hold any depth: without a limit, one
+ * small text could keep a server busy for half a minute.
+ */
+const MAX_DEPTH = 64;
 
 /** What `value` is one part of. */
 type Kind = 'row' | 'value' | 'thing' | 'together';
@@ -228,7 +235,13 @@ function join(a: Copy, b: Copy, kind: Kind, since: number): Joined {
   return division ? joinParts(a, b, division, since) : laterCopy(a, b);
 }
 
-/** The copy that was changed last, or the one that still has the value. */
+/**
+ * The copy that was changed last, or the one that still has the value.
+ *
+ * When something was deleted on one device and changed later on another, it
+ * stays with all that is in it by then, also what a third device had added
+ * before the deletion. Nothing tells whether whoever changed it had seen that.
+ */
 function laterCopy(a: Copy, b: Copy): Joined {
   const difference = latest(a.changes, a.since) - latest(b.changes, b.since);
   const isA = difference === 0 ? a.value !== undefined : difference > 0;
@@ -388,7 +401,9 @@ function objectIn(text: string): Row | undefined {
   if (!text.startsWith('{')) return undefined;
   try {
     const value: unknown = JSON.parse(text);
-    return isPlainObject(value) ? value : undefined;
+    return isPlainObject(value) && !isDeeperThan(value, MAX_DEPTH)
+      ? value
+      : undefined;
   } catch {
     return undefined;
   }

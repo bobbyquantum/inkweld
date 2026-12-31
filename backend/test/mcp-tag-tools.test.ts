@@ -686,6 +686,15 @@ describe('two Worker copies writing at once', () => {
   });
 });
 
+describe('an entry that is no tag, with the id of one', () => {
+  it('does not take its place when the tags are cleaned up', () => {
+    const doc = new Y.Doc();
+    doc.getArray('customTags').push([{ id: hero.id }, hero]);
+    compactTags(doc);
+    expect(readTagDefinitions(doc)).toEqual([hero]);
+  });
+});
+
 describe('two overlapping tag_element calls on Workers', () => {
   it('reads one assignment per tag and cleans up on the next write', async () => {
     // The project's Durable Object, faked: a server doc both calls load a

@@ -5,7 +5,12 @@ import {
   writeProjectList,
 } from '@inkweld/project-library';
 import { parseCoverSource, serializeCoverSource } from '@models/cover-source';
-import { parseHomePage } from '@models/home-page';
+import {
+  defaultHomeBlocks,
+  type HomePage,
+  isDefaultHomePage,
+  parseHomePage,
+} from '@models/home-page';
 import type * as Y from 'yjs';
 
 import type { ProjectMeta } from './element-sync-provider.interface';
@@ -14,6 +19,14 @@ const metaOf = (doc: Y.Doc): Y.Map<string> => doc.getMap('projectMeta');
 
 const listsOf = (doc: Y.Doc): Y.Array<ProjectListRow> =>
   doc.getArray(PROJECT_LISTS_KEY);
+
+/** The home page that is stored, or undefined if it is the default one. */
+function readHomePage(doc: Y.Doc): HomePage | undefined {
+  const page = parseHomePage(
+    readProjectList(metaOf(doc), listsOf(doc), 'homePage')
+  );
+  return page && isDefaultHomePage(page.blocks) ? undefined : page;
+}
 
 /** What a project's elements document says about the project itself. */
 export function readProjectMeta(doc: Y.Doc): ProjectMeta | undefined {
@@ -27,7 +40,7 @@ export function readProjectMeta(doc: Y.Doc): ProjectMeta | undefined {
     coverMediaId: meta.get('coverMediaId'),
     coverSource: parseCoverSource(meta.get('coverSource')),
     pinnedElementIds: Array.isArray(pins) ? (pins as string[]) : undefined,
-    homePage: parseHomePage(readProjectList(meta, listsOf(doc), 'homePage')),
+    homePage: readHomePage(doc),
     updatedAt: meta.get('updatedAt') ?? new Date().toISOString(),
   };
 }
@@ -56,7 +69,11 @@ export function writeProjectMeta(doc: Y.Doc, meta: Partial<ProjectMeta>): void {
     writeProjectList(map, lists, 'pinnedElementIds', meta.pinnedElementIds);
   }
   if ('homePage' in meta) {
-    writeProjectList(map, lists, 'homePage', meta.homePage);
+    // The default page is stored block by block, too, so that going back to it
+    // doesn't take away what somebody else changed in one of its blocks.
+    const initial: HomePage = { blocks: defaultHomeBlocks() };
+    const page = meta.homePage ?? initial;
+    writeProjectList(map, lists, 'homePage', page, initial);
   }
   map.set('updatedAt', new Date().toISOString());
 }

@@ -219,6 +219,11 @@ export class GeneratorEditPageComponent {
     const generator = cloneGenerator(stored);
 
     this.loadError.set(null);
+    this.fillDraft(generator);
+    this.loadedDraft.set(this.draft());
+  }
+
+  private fillDraft(generator: Generator): void {
     this.name.set(generator.name);
     this.description.set(generator.description);
     this.category.set(generator.category);
@@ -230,7 +235,6 @@ export class GeneratorEditPageComponent {
         entriesText: formatEntryLines(rule.entries),
       }))
     );
-    this.loadedDraft.set(this.draft());
   }
 
   /** The draft rules parsed back into their stored shape. */
@@ -305,10 +309,18 @@ export class GeneratorEditPageComponent {
     if (loaded && stored) {
       // Somebody else can have changed it since it was loaded.
       const theirs = cloneGenerator(stored);
-      this.library.updateGenerator(
-        stored.id,
-        changesOnTop(loaded, edited, theirs)
-      );
+      const merged = changesOnTop(loaded, edited, theirs);
+      if (
+        validateGenerator(merged).some(({ severity }) => severity === 'error')
+      ) {
+        // Each is right by itself, but not both: one uses a rule, say, that
+        // the other has removed. The editor shows them together, with what is
+        // wrong, and saves once that is put right.
+        this.loadFromLibrary(theirs);
+        this.fillDraft(merged);
+        return;
+      }
+      this.library.updateGenerator(stored.id, merged);
     } else {
       // A new one, or one that was deleted elsewhere meanwhile.
       const { id: _id, ...content } = edited;

@@ -14,6 +14,7 @@ import {
 import { PLAN_TEXTS_MAP_KEY } from '@inkweld/project-library';
 import { type CanvasContents } from '@models/canvas-edit';
 import { type ElementRelationship } from '@models/element-ref.model';
+import { defaultHomeBlocks } from '@models/home-page';
 import { createDefaultPublishStyles } from '@models/publish-style';
 import { type ElementTag, type TagDefinition } from '@models/tag.model';
 import { type TimeSystem } from '@models/time-system';
@@ -320,7 +321,7 @@ describe('YjsElementSyncProvider', () => {
     expect(provider.getProjectMeta()?.coverSource).toBeUndefined();
   });
 
-  it('stores the home page as JSON, and none when it is cleared', () => {
+  it('stores the home page as JSON, and the default one when it is cleared', () => {
     const doc = attachDoc();
     const homePage = {
       blocks: [
@@ -342,7 +343,7 @@ describe('YjsElementSyncProvider', () => {
     expect(provider.getProjectMeta()?.homePage).toEqual(homePage);
 
     provider.updateProjectMeta({ homePage: undefined });
-    expect(storedPage()).toBeNull();
+    expect(storedPage()).toEqual({ blocks: defaultHomeBlocks() });
     expect(provider.getProjectMeta()?.homePage).toBeUndefined();
   });
 

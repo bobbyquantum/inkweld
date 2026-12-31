@@ -161,7 +161,8 @@ export function serializeHomePage(page: HomePage): string {
 /**
  * Read a stored home page. Anyone who can edit the project can store any
  * value, so every field is checked: blocks that don't make sense are left
- * out, and a page with none left counts as not customized.
+ * out, and a page with none left counts as not customized. So is a second block
+ * of a type that says nothing new twice: two people can have added one each.
  */
 export function parseHomePage(raw: unknown): HomePage | undefined {
   let value = raw;
@@ -176,11 +177,14 @@ export function parseHomePage(raw: unknown): HomePage | undefined {
   if (!Array.isArray(stored)) return undefined;
 
   const seen = new Set<string>();
+  const types = new Set<HomeBlockType>();
   const blocks: HomeBlock[] = [];
   for (const candidate of stored as unknown[]) {
     const block = parseHomeBlock(candidate);
     if (!block || seen.has(block.id)) continue;
+    if (SINGLE_HOME_BLOCKS.has(block.type) && types.has(block.type)) continue;
     seen.add(block.id);
+    types.add(block.type);
     blocks.push(block);
   }
   return blocks.length > 0 ? { blocks } : undefined;

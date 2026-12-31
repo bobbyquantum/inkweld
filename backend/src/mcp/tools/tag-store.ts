@@ -126,6 +126,11 @@ function isElementTag(value: unknown): value is ElementTag {
   );
 }
 
+/** Key of a definition. Something else with the same id must not stand in for it. */
+function definitionKey(value: unknown): string | undefined {
+  return isTagDefinition(value) ? value.id : undefined;
+}
+
 /** Key of an assignment: an element carries each tag at most once. */
 function assignmentKey(a: unknown): string | undefined {
   return isElementTag(a) ? `${taggedElementId(a.elementId)}\u0000${a.tagId}` : undefined;
@@ -161,7 +166,7 @@ export function compactTags(doc: Y.Doc): number {
   const definitions = doc.getArray<unknown>('customTags');
   const assignments = doc.getArray<unknown>('elementTags');
   const before = definitions.length + assignments.length;
-  writeRows(definitions, joinRows(definitions.toArray()));
+  writeRows(definitions, joinRows(definitions.toArray(), definitionKey), definitionKey);
   writeRows(assignments, joinRows(assignments.toArray(), assignmentKey), assignmentKey);
   return before - definitions.length - assignments.length;
 }

@@ -3,7 +3,7 @@ import {
   type ProjectListRow,
   writeRow,
 } from '@inkweld/project-library';
-import { type HomePage } from '@models/home-page';
+import { defaultHomeBlocks, type HomePage } from '@models/home-page';
 import { describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 
@@ -130,6 +130,57 @@ describe('project metadata', () => {
       }
     }
   );
+
+  describe.each([[[1, 2]], [[2, 1]]])(
+    'has what two devices did to the default page, client ids %j',
+    clients => {
+      const [header, pinned, recent] = defaultHomeBlocks();
+      const wide = { ...pinned, width: 'full' as const };
+      const news = textBlock('news', 'Out!');
+      const devices = () =>
+        clients.map(clientID => {
+          const doc = new Y.Doc();
+          doc.clientID = clientID;
+          return doc;
+        });
+
+      it('when nothing was stored before', () => {
+        const [a, b] = devices();
+        write(a, { homePage: { blocks: [header, pinned] } });
+        write(b, { homePage: { blocks: [header, wide, recent] } });
+        sync(a, b);
+        for (const doc of [a, b]) {
+          expect(readProjectMeta(doc)?.homePage?.blocks).toEqual([
+            header,
+            wide,
+          ]);
+        }
+      });
+
+      it('when one of them went back to it', () => {
+        const [a, b] = devices();
+        write(a, { homePage: { blocks: [header, pinned, recent, news] } });
+        sync(a, b);
+        write(a, { homePage: undefined });
+        write(b, { homePage: { blocks: [header, wide, recent, news] } });
+        sync(a, b);
+        for (const doc of [a, b]) {
+          expect(readProjectMeta(doc)?.homePage?.blocks).toEqual([
+            header,
+            wide,
+            recent,
+          ]);
+        }
+      });
+    }
+  );
+
+  it('stores no home page while nobody has changed it', () => {
+    const doc = new Y.Doc();
+    write(doc, { name: 'Tide', homePage: undefined });
+    expect(doc.getMap('projectMeta').has('homePage')).toBe(false);
+    expect(doc.getArray(PROJECT_LISTS_KEY)).toHaveLength(0);
+  });
 
   it('does not write what stays the same', () => {
     const [a, b] = [1, 2].map(clientID => {

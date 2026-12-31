@@ -129,6 +129,25 @@ describe('the pinned elements and the home page of a project', () => {
     expect(read(now, 'pinnedElementIds')).toEqual(['b', 'c']);
   });
 
+  it('start from what people see while nothing is stored', () => {
+    const [a, b] = devices([1, 2]);
+    const seen = { blocks: [block('top'), block('bottom')] };
+    const save = (doc: Y.Doc, value: unknown) =>
+      writeProjectList(metaOf(doc), rowsOf(doc), 'homePage', value, seen);
+    save(a, seen);
+    expect(metaOf(a).has('homePage')).toBe(false);
+    expect(rowsOf(a)).toHaveLength(0);
+
+    save(a, { blocks: [block('top')] });
+    save(b, { blocks: [block('top', 'Hello!'), block('bottom')] });
+    sync(a, b);
+    for (const doc of [a, b]) {
+      expect(read(doc, 'homePage')).toEqual({
+        blocks: [block('top', 'Hello!')],
+      });
+    }
+  });
+
   it('are not written again without a change', () => {
     const doc = new Y.Doc();
     write(doc, 'pinnedElementIds', ['a']);

@@ -66,7 +66,7 @@ describe('unique-tags', () => {
 
       writeRows(array, uniqueElementTags(array.toArray()), elementTagKey);
 
-      expect(array.length).toBe(2);
+      expect(array).toHaveLength(2);
       expect(readRows(array)).toEqual([bare, { ...other, elementId: 'e1' }]);
     });
   });

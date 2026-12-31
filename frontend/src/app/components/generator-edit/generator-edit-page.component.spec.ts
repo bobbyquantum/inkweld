@@ -309,6 +309,40 @@ describe('GeneratorEditPageComponent', () => {
       ]);
     });
 
+    it('stays open when both changes are right but not together', async () => {
+      const { fixture, api, libraryMock } = await createComponent('gen-1', [
+        makeGenerator({ template: '#first#' }),
+      ]);
+      const done = vi.fn();
+      fixture.componentInstance.done.subscribe(done);
+      api.onRemoveRule(api.rules()[1]._id);
+      expect(api.canSave()).toBe(true);
+      libraryMock.generatorsSignal.set([
+        makeGenerator({ name: 'Theirs', template: '#last#' }),
+      ]);
+      api.onSave();
+
+      expect(libraryMock.updateGenerator).not.toHaveBeenCalled();
+      expect(done).not.toHaveBeenCalled();
+      expect(api.name()).toBe('Theirs');
+      expect(api.template()).toBe('#last#');
+      expect(api.rules().map(rule => rule.key)).toEqual(['first']);
+      expect(api.canSave()).toBe(false);
+
+      api.template.set('#first#');
+      api.onSave();
+
+      expect(libraryMock.updateGenerator).toHaveBeenCalledWith(
+        'gen-1',
+        expect.objectContaining({
+          name: 'Theirs',
+          template: '#first#',
+          rules: [makeGenerator().rules[0]],
+        })
+      );
+      expect(done).toHaveBeenCalledTimes(1);
+    });
+
     it('keeps what was typed when a collaborator deleted the generator', async () => {
       const { api, libraryMock } = await createComponent('gen-1', [
         makeGenerator(),

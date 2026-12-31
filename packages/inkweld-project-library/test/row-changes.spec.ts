@@ -798,6 +798,35 @@ describe('joinCopies', () => {
   });
 });
 
+describe('an object in a text', () => {
+  const nested = (depth: number, end: string) =>
+    `${'{"a":'.repeat(depth)}${end}${'}'.repeat(depth)}`;
+  /** What two devices have whose texts differ at the very end. */
+  const joined = (depth: number) => {
+    const [first, second] = ['{"b":1}', '{"c":2}'].map((end) =>
+      nested(depth - 1, end),
+    );
+    const row = apart(
+      [1, 2],
+      { id: 'x', text: nested(depth - 1, '{}') },
+      (old) => ({ ...old, text: first }),
+      (old) => ({ ...old, text: second }),
+    );
+    return { text: row['text'], second };
+  };
+
+  it('is taken apart as deep as anything goes that people make', () => {
+    expect(joined(64).text).toBe(nested(63, '{"b":1,"c":2}'));
+  });
+
+  it('is one value if it goes deeper, and takes no time', () => {
+    for (const depth of [65, 100_000]) {
+      const { text, second } = joined(depth);
+      expect(text === second).toBe(true);
+    }
+  });
+});
+
 describe('changesOnTop', () => {
   it('puts what was changed in an editor on top of what came in meanwhile', () => {
     const fields = (...keys: string[]) => keys.map((key) => ({ key }));

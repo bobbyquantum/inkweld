@@ -172,7 +172,7 @@ async function editProjectDoc<T>(
 }
 
 function readSchemas(doc: Y.Doc): StoredSchema[] {
-  return joinRows(doc.getArray<unknown>('schemas').toArray()).filter(isSchema);
+  return joinRows(doc.getArray<unknown>('schemas').toArray().filter(isSchema));
 }
 
 /** A copy of the schema, which the caller may change. */

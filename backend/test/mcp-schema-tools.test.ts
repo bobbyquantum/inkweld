@@ -328,6 +328,15 @@ describe('update_schema', () => {
     expect(project.types()).toEqual([leaderType]);
   });
 
+  it('finds a schema behind an entry that is none and has the same id', async () => {
+    const project = seedProject({ schemas: [{ id: faction.id }, faction], types: [leaderType] });
+    const json = await call('update_schema', { schemaId: faction.id, name: 'House' });
+
+    expect(textOf(json)).not.toContain('not found');
+    expect(project.schemas()).toHaveLength(1);
+    expect(project.schemas()[0]).toMatchObject({ name: 'House', tabs: faction.tabs });
+  });
+
   it('updates the relationship type when a relationship field changes', async () => {
     const project = seedProject({ schemas: [faction], types: [leaderType] });
     await call('update_schema', {
