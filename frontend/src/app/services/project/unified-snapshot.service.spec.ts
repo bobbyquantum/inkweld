@@ -17,7 +17,9 @@ import {
 } from 'y-prosemirror';
 import * as Y from 'yjs';
 
+import { linesIn, OpenChapter, paragraph } from '../../../testing/open-chapter';
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
+import { undo } from '../../components/editor-history';
 import { extendedSchema } from '../../components/element-ref/extended-schema';
 import { REQUEST_AUTH_TOKEN } from '../../interceptors/auth.interceptor';
 import { type ProjectElement } from '../../models/project-element';
@@ -51,7 +53,10 @@ describe('UnifiedSnapshotService', () => {
     canWrite: ReturnType<typeof signal<boolean>>;
     isOwner: ReturnType<typeof signal<boolean>>;
   };
-  let documentService: { getYDoc: ReturnType<typeof vi.fn> };
+  let documentService: {
+    getYDoc: ReturnType<typeof vi.fn>;
+    isInEditor: ReturnType<typeof vi.fn>;
+  };
   let localSnapshots: {
     createSnapshot: ReturnType<typeof vi.fn>;
     listSnapshotsForDocument: ReturnType<typeof vi.fn>;
@@ -145,6 +150,7 @@ describe('UnifiedSnapshotService', () => {
 
     documentService = {
       getYDoc: vi.fn().mockResolvedValue(new Y.Doc()),
+      isInEditor: vi.fn(),
     };
 
     localSnapshots = {
@@ -609,6 +615,24 @@ describe('UnifiedSnapshotService', () => {
     });
   });
 
+  describe('canUndoRestore', () => {
+    it.each([
+      ['a chapter', ElementType.Item, true, true],
+      ['a chapter that is still loading', ElementType.Item, false, false],
+      ['a character or a place', ElementType.Worldbuilding, true, false],
+    ])('is right for %s', (_name, type, isInEditor, canUndo) => {
+      documentService.isInEditor.mockImplementation(
+        id => isInEditor && id === 'testuser:test-project:mara'
+      );
+      elementsSignal.set([createElement('mara', 'Mara', type)]);
+
+      expect(service.canUndoRestore('mara')).toBe(canUndo);
+      expect(service.canUndoRestore('testuser:test-project:mara')).toBe(
+        canUndo
+      );
+    });
+  });
+
   describe('restoreFromSnapshot', () => {
     it('should leave the copy of somebody who can only read alone', async () => {
       const ydoc = new Y.Doc();
@@ -682,9 +706,21 @@ describe('UnifiedSnapshotService', () => {
       );
     });
 
+    it('lets Undo bring back the text that it has replaced', async () => {
+      const chapter = OpenChapter.with(paragraph('The newer version.'));
+      const view = chapter.openEditor();
+      documentService.getYDoc.mockResolvedValue(chapter.doc);
+
+      await service.restoreFromSnapshot('doc-123', mockStoredSnapshot.id);
+      expect(linesIn(view)).toEqual(['Test content']);
+
+      undo(view);
+      expect(linesIn(view)).toEqual(['The newer version.']);
+    });
+
     it('should bring back lists, tables and comments as they were', async () => {
       const { nodes, marks } = extendedSchema;
-      const paragraph = (text: string, commentAttrs?: object) =>
+      const line = (text: string, commentAttrs?: object) =>
         nodes['paragraph'].create(
           null,
           extendedSchema.text(
@@ -693,19 +729,19 @@ describe('UnifiedSnapshotService', () => {
           )
         );
       const cell = (text: string, attrs = {}) =>
-        nodes['table_cell'].create(attrs, paragraph(text));
+        nodes['table_cell'].create(attrs, line(text));
       const original = nodes['doc'].create(null, [
         nodes['heading'].create({ level: 2 }, extendedSchema.text('Crew')),
         nodes['ordered_list'].create(
           { order: 3 },
-          nodes['list_item'].create(null, paragraph('Third mate'))
+          nodes['list_item'].create(null, line('Third mate'))
         ),
         nodes['table'].create(null, [
           nodes['table_row'].create(null, cell('Watch', { colspan: 2 })),
           nodes['table_row'].create(null, [cell('Night'), cell('Marlow')]),
         ]),
-        paragraph('an open thread', { commentId: 'c1', messageCount: 2 }),
-        paragraph('a local thread', {
+        line('an open thread', { commentId: 'c1', messageCount: 2 }),
+        line('a local thread', {
           commentId: 'c2',
           localOnly: true,
           messages: JSON.stringify([{ id: 'm1', text: 'Who is this?' }]),

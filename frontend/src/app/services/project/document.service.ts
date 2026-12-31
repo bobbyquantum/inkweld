@@ -17,6 +17,7 @@ import {
   createCopyPlugin,
   createElementRefPlugin,
   createFindPlugin,
+  createHistoryPlugin,
   createImagePastePlugin,
   createKeyboardShortcutsPlugin,
   createOpenLinkPlugin,
@@ -64,7 +65,6 @@ import {
   absolutePositionToRelativePosition,
   ySyncPlugin,
   ySyncPluginKey,
-  yUndoPlugin,
   yXmlFragmentToProsemirrorJSON, // NOSONAR - replacement API modifies the Yjs document when encountering non-standard XmlElement("text") nodes created by importXmlString, making it unsafe for read-only use
 } from 'y-prosemirror';
 import { type WebsocketProvider } from 'y-websocket';
@@ -572,6 +572,11 @@ export class DocumentService {
     }
     ydoc.destroy();
     return null;
+  }
+
+  /** Whether an editor shows this document, so that Undo knows its text. */
+  isInEditor(documentId: string): boolean {
+    return !!this.connections.get(documentId)?.editors?.size;
   }
 
   /**
@@ -1346,8 +1351,8 @@ export class DocumentService {
     // Build core plugins - presence is added later once the live editor is connected.
     // ySyncPlugin is typed as `any` by y-prosemirror, so narrow it here.
     const plugins: Plugin[] = [
+      createHistoryPlugin(connection.type),
       ySyncPlugin(connection.type) as Plugin,
-      yUndoPlugin() as Plugin,
     ];
 
     // Note: presence is NOT added here - it will be added dynamically when

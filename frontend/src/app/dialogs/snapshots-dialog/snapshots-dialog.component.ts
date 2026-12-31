@@ -184,6 +184,7 @@ export class SnapshotsDialogComponent implements OnInit {
       data: {
         snapshot,
         currentWordCount: this.data.currentWordCount,
+        canUndo: this.snapshotService.canUndoRestore(this.data.documentId),
       },
     });
 

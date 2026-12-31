@@ -63,9 +63,9 @@ export function editorShortcutLabelKey(id: string): string {
 }
 
 /**
- * An editor shortcut Inkweld documents but does not bind itself: the editor
- * gets it from ngx-editor's history keymap. Listed in the shortcut sheet so
- * the sheet is complete; `editor-shortcuts-plugin.ts` never binds these.
+ * An editor shortcut that the history of a text binds, see `editor-history/`.
+ * Listed in the shortcut sheet so the sheet is complete;
+ * `editor-shortcuts-plugin.ts` never binds these.
  */
 export interface EditorDisplayOnlyShortcut {
   /** Stable id; its label is `editor.shortcuts.<id>`. */
@@ -78,9 +78,8 @@ export interface EditorDisplayOnlyShortcut {
 }
 
 /**
- * Undo and redo, as ngx-editor binds them (`getKeyboardShortcuts` with
- * `history: true`): Mod-z, and Mod-y for redo except on Mac, where it is
- * Shift-Mod-z.
+ * Undo and redo. Both keys for redo work everywhere, the sheet shows the one
+ * that people know from other programs on their platform.
  */
 export const EDITOR_DISPLAY_ONLY_SHORTCUTS: readonly EditorDisplayOnlyShortcut[] =
   [
@@ -96,10 +95,7 @@ export function displayOnlyShortcutKey(
   return isMac && shortcut.macKey ? shortcut.macKey : shortcut.key;
 }
 
-/**
- * Keys the editor handles, its own and ngx-editor's; app-wide shortcuts give
- * way to them in the editor.
- */
+/** Keys the editor handles; app-wide shortcuts give way to them in it. */
 export const EDITOR_SHORTCUT_KEYS: ReadonlySet<string> = new Set([
   ...EDITOR_SHORTCUTS.map(s => s.key),
   ...EDITOR_DISPLAY_ONLY_SHORTCUTS.flatMap(s =>

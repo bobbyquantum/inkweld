@@ -256,6 +256,9 @@ Read `e2e/BEST_PRACTICES.md` before writing one.
   throws the text away. In a spec, `closedDialog(result)`
   (`src/testing/closed-dialog.ts`) stands for the window.
 - **Markdown input rules** are opt-in (`components/editor-input-rules/AGENTS.md`).
+- **Undo** in a document takes back what the writer has done. A transaction that
+  isn't the writer's work gets `setMeta('addToHistory', false)`
+  (`components/editor-history/AGENTS.md`).
 - **Commands and keyboard shortcuts** go through `CommandRegistryService`;
   never add a raw global `keydown` listener for a shortcut
   (`services/core/AGENTS.md`, "Commands, the command palette and keyboard
@@ -358,4 +361,5 @@ first translation.
 | Template (schema) editor, prose and canvas tabs                                                                                                     | `src/app/components/worldbuilding/AGENTS.md`      |
 | Editor schema and tables                                                                                                                            | `src/app/components/element-ref/AGENTS.md`        |
 | Markdown input rules                                                                                                                                | `src/app/components/editor-input-rules/AGENTS.md` |
+| Undo and Redo in documents                                                                                                                          | `src/app/components/editor-history/AGENTS.md`     |
 | Conversations                                                                                                                                       | `src/app/components/conversation/AGENTS.md`       |

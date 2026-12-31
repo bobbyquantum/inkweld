@@ -7,7 +7,12 @@
   <div class="warning-message">
     <p>
       <strong>{{ 'dialogs.restoreSnapshot.warning' | transloco }}</strong>
-      {{ 'dialogs.restoreSnapshot.warningMessage' | transloco }}
+      {{
+        (data.canUndo
+          ? 'dialogs.restoreSnapshot.undoMessage'
+          : 'dialogs.restoreSnapshot.warningMessage'
+        ) | transloco
+      }}
     </p>
   </div>
 

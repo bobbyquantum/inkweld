@@ -98,8 +98,13 @@
   transition: background-color 0.2s ease;
   font-family: inherit;
 
-  &:hover {
+  &:hover:not([aria-disabled='true']) {
     background-color: var(--sys-surface-container-highest);
+  }
+
+  &[aria-disabled='true'] {
+    color: color-mix(in srgb, var(--sys-on-surface) 38%, transparent);
+    cursor: default;
   }
 
   &:focus-visible {

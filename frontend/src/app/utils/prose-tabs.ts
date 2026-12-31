@@ -6,6 +6,7 @@ import {
 import { yXmlFragmentToProsemirrorJSON } from 'y-prosemirror';
 import * as Y from 'yjs';
 
+import { RESTORED_TEXT } from './restored-text';
 import { countFragmentWords } from './word-count';
 import {
   applyXmlToFragment,
@@ -65,7 +66,7 @@ export function restoreProseTabs(
       fragment.delete(0, fragment.length);
     }
     writeProseTabs(ydoc, tabs);
-  });
+  }, RESTORED_TEXT);
 }
 
 /**

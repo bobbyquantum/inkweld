@@ -251,4 +251,4 @@ This removes character-level formatting such as bold, italic, underline, striket
 Made a mistake? Use the undo/redo buttons or keyboard shortcuts:
 
 - **Undo**: `Ctrl/Cmd + Z`
-- **Redo**: `Ctrl + Y` (Windows/Linux) or `Cmd + Shift + Z` (macOS)
+- **Redo**: `Ctrl/Cmd + Y` or `Ctrl/Cmd + Shift + Z`
