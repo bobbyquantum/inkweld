@@ -335,7 +335,11 @@ Docs: `docs/site/docs/developer/mcp-oauth.md`.
 - **Project rename** (`PUT /projects/:u/:s` with a new `slug`) moves
   everything stored under the slug before the database update, in
   `moveProjectData` (`services/project-data.service.ts`). A failed step undoes
-  the earlier ones, newest first, and the project keeps its old slug.
+  the earlier ones, newest first, and the project keeps its old slug. On a
+  server that keeps files itself it first clears what a deleted project left at
+  the new slug (`clearFreeSlug`), and moves and removals of one account wait
+  for each other (`afterOthers`), so that none of them clears what another one
+  has just moved there.
   - Files: `StorageService.moveProjectDirectory`, a directory rename on disk,
     and in R2 a copy of every `<user>/<slug>/` object followed by deleting the
     originals only after all copies succeed (a retry skips objects already

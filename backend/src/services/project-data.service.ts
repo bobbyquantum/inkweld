@@ -11,10 +11,14 @@
  * database. If any step fails before the commit lands, the steps already
  * taken are undone, newest first, so the project stays whole under its old
  * slug.
+ *
+ * What still lies under a slug that no project has is removed before another
+ * project gets it: older versions deleted only the row in the database.
  */
 
 import type { Context } from 'hono';
 import { forEachSequential } from '@inkweld/async';
+import { SlugTakenError } from '../errors';
 import type { AppContext } from '../types/context';
 import {
   destroyProjectDurableObject,
@@ -38,6 +42,33 @@ interface RenameStep {
 
 const nothingToUndo = (): Promise<void> => Promise.resolve();
 
+/** The last removal or move that was begun, by account. */
+const begun = new Map<string, Promise<void>>();
+
+/**
+ * Runs `work` once no other removal or move of the account's projects is under
+ * way: a rename that waited looks again whether its new slug is still free, and
+ * never empties a directory that another one has just filled. Only for a server
+ * that keeps the files on its own disk. On Workers a request can't wait for
+ * another one.
+ */
+async function afterOthers(
+  c: Context<AppContext>,
+  username: string,
+  work: () => Promise<void>
+): Promise<void> {
+  if (c.get('storage')) return work();
+  const account = directoryNameKey(username);
+  const mine = (begun.get(account) ?? Promise.resolve()).then(work);
+  const settled = mine.catch(() => undefined);
+  begun.set(account, settled);
+  try {
+    await mine;
+  } finally {
+    if (begun.get(account) === settled) begun.delete(account);
+  }
+}
+
 /**
  * Remove everything stored for `username/slug` outside the database: its Yjs
  * documents, its project directory (or R2 prefix) and, on Workers, its
@@ -54,11 +85,20 @@ const nothingToUndo = (): Promise<void> => Promise.resolve();
  * Order matters on Bun/Node: the LevelDB handle must be closed before the
  * directory that contains it is removed.
  */
-export async function removeProjectData(
+export function removeProjectData(
   c: Context<AppContext>,
   username: string,
   slug: string,
   options: { skipUnstorableFiles?: boolean } = {}
+): Promise<void> {
+  return afterOthers(c, username, () => removeNow(c, username, slug, options));
+}
+
+async function removeNow(
+  c: Context<AppContext>,
+  username: string,
+  slug: string,
+  options: { skipUnstorableFiles?: boolean }
 ): Promise<void> {
   await yjsService.destroyProject(username, slug);
   if (options.skipUnstorableFiles && !(isStorageSegment(username) && isStorageSegment(slug))) {
@@ -70,13 +110,13 @@ export async function removeProjectData(
 }
 
 /**
- * A username as a case-insensitive file system may compare it (the macOS and
- * Windows defaults): Unicode compatibility form, then letter case. It may
- * treat more names as one than a given file system does, which only refuses
+ * The name of a directory as a case-insensitive file system may compare it (the
+ * macOS and Windows defaults): Unicode compatibility form, then letter case. It
+ * may treat more names as one than a given file system does, which only refuses
  * more.
  */
-function directoryNameKey(username: string): string {
-  return username.normalize('NFKC').toUpperCase().toLowerCase();
+function directoryNameKey(name: string): string {
+  return name.normalize('NFKC').toUpperCase().toLowerCase();
 }
 
 /**
@@ -100,15 +140,45 @@ export async function sharesProjectDirectory(
 }
 
 /**
+ * Removes what lies on disk under `toSlug`, which no project has. The move
+ * refuses a directory that exists, and a store that was opened there meanwhile
+ * couldn't be used any more.
+ */
+async function clearFreeSlug(
+  c: Context<AppContext>,
+  username: string,
+  fromSlug: string,
+  toSlug: string
+): Promise<void> {
+  if (await projectService.findByUsernameAndSlug(c.get('db'), username, toSlug)) {
+    throw new SlugTakenError();
+  }
+  // To some file systems this is the directory of the project itself
+  if (directoryNameKey(fromSlug) === directoryNameKey(toSlug)) return;
+  await yjsService.destroyProject(username, toSlug);
+  await getStorageService().deleteProjectDirectory(username, toSlug);
+}
+
+/**
  * Move `username/fromSlug`'s documents and files to `toSlug`, then run
  * `commit` (the database update). Throws the first failure after undoing the
- * completed steps.
+ * completed steps. No project may have `toSlug`.
  *
  * On Workers the Durable Object is copied first: that locks the old object,
  * so no edit can land there while the rest moves. The old object is wiped
  * only after the commit; until then it is what an undo falls back to.
  */
-export async function moveProjectData(
+export function moveProjectData(
+  c: Context<AppContext>,
+  username: string,
+  fromSlug: string,
+  toSlug: string,
+  commit: () => Promise<void>
+): Promise<void> {
+  return afterOthers(c, username, () => moveNow(c, username, fromSlug, toSlug, commit));
+}
+
+async function moveNow(
   c: Context<AppContext>,
   username: string,
   fromSlug: string,
@@ -133,6 +203,11 @@ export async function moveProjectData(
         files,
       ]
     : [
+        {
+          name: 'new slug',
+          run: () => clearFreeSlug(c, username, fromSlug, toSlug),
+          undo: nothingToUndo,
+        },
         {
           // Closes the LevelDB store so its directory can move.
           name: 'open documents',
