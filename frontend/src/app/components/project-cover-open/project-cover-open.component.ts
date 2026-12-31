@@ -264,6 +264,15 @@ export class ProjectCoverOpenComponent implements OnDestroy {
       document.body.classList.toggle(COVER_LIFTED_BODY_CLASS, lifted);
     });
 
+    // Deleted on another device: there is no card left to put the cover back
+    // on.
+    effect(() => {
+      const isLeft = this.request()?.listed() === false;
+      if (isLeft && this.coverOpen.stage() === 'selecting') {
+        untracked(() => this.coverOpen.finish());
+      }
+    });
+
     effect(() => {
       const request = this.request();
       const stage = this.coverOpen.stage();

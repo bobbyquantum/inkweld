@@ -1,5 +1,6 @@
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { computed, inject, Injectable, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { forEachSequential } from '@inkweld/async';
 import {
   ImagesService,
@@ -7,6 +8,16 @@ import {
   type ProjectAccess,
   ProjectsService,
 } from '@inkweld/index';
+import { addressOf, isAside } from '@services/local/copy-plan';
+import {
+  projectCacheConfig,
+  PROJECTS_LIST_CACHE_KEY,
+} from '@services/local/project-cache';
+import {
+  type CopyMoving,
+  ProjectCopiesService,
+  readNewAddress,
+} from '@services/local/project-copies.service';
 import { projectCoverUrl } from '@utils/project-cover-url';
 import { encodePathSegment } from '@utils/url-path';
 import {
@@ -37,47 +48,6 @@ import {
   ProjectServiceError,
   slugTakenError,
 } from './project-service-error';
-
-/**
- * Error thrown when a project has been renamed.
- * Contains redirect information for the client to migrate local data.
- */
-export class ProjectRenamedError extends ProjectServiceError {
-  constructor(
-    public readonly oldSlug: string,
-    public readonly newSlug: string,
-    public readonly username: string,
-    public readonly renamedAt: string
-  ) {
-    super(
-      'PROJECT_RENAMED',
-      `Project renamed from ${oldSlug} to ${newSlug}`,
-      false
-    );
-    this.name = 'ProjectRenamedError';
-  }
-}
-
-/**
- * Type guard to check if response body is a project rename redirect
- */
-function isProjectRenameRedirect(body: unknown): body is {
-  renamed: true;
-  oldSlug: string;
-  newSlug: string;
-  username: string;
-  renamedAt: string;
-} {
-  return (
-    typeof body === 'object' &&
-    body !== null &&
-    'renamed' in body &&
-    (body as Record<string, unknown>)['renamed'] === true &&
-    'oldSlug' in body &&
-    'newSlug' in body &&
-    'username' in body
-  );
-}
 
 /**
  * Determines if an HTTP error is recoverable using cached data.
@@ -161,7 +131,8 @@ function refreshRetryDelay(
   const mayRecover =
     error instanceof HttpErrorResponse &&
     error.status !== 401 &&
-    !isRefusal(error);
+    !isRefusal(error) &&
+    !readNewAddress(error);
   return mayRecover
     ? timer(1000 * 2 ** (retryCount - 1))
     : throwError(() => error);
@@ -189,9 +160,6 @@ function localPlaceholder(
   };
 }
 
-const PROJECT_CACHE_DB_BASE_NAME = 'projectCache';
-
-const PROJECTS_LIST_CACHE_KEY = 'allProjects';
 const MAX_RETRIES = 3;
 /** Tries after the first one of a background refresh. */
 const REFRESH_RETRIES = 5;
@@ -208,19 +176,9 @@ export class ProjectService {
   private readonly setupService = inject(SetupService);
   private readonly localStorage = inject(LocalStorageService);
   private readonly projectSync = inject(ProjectSyncService);
+  private readonly projectCopies = inject(ProjectCopiesService);
   private readonly localProjectService = inject(LocalProjectService);
   private readonly storageContext = inject(StorageContextService);
-
-  private get projectCacheConfig() {
-    return {
-      dbName: this.storageContext.prefixDbName(PROJECT_CACHE_DB_BASE_NAME),
-      version: 1,
-      stores: {
-        projects: null,
-        projectsList: null,
-      },
-    } as const;
-  }
 
   readonly projects = signal<Project[]>([]);
   readonly isLoading = signal(false);
@@ -246,9 +204,17 @@ export class ProjectService {
   /** Tail of the project-list mutation queue. See {@link mutateProjectList}. */
   private listMutations: Promise<unknown> = Promise.resolve();
 
+  constructor() {
+    this.projectCopies.moves$
+      .pipe(takeUntilDestroyed())
+      .subscribe(move => void this.followMove(move));
+  }
+
   /** The active profile's cache. StorageService keeps the connection. */
   private projectCache(): Promise<IDBDatabase> {
-    return this.storage.initializeDatabase(this.projectCacheConfig);
+    return this.storage.initializeDatabase(
+      projectCacheConfig(this.storageContext)
+    );
   }
 
   async loadAllProjects(): Promise<void> {
@@ -298,6 +264,7 @@ export class ProjectService {
     cachedProjects: Project[] | undefined
   ): Promise<void> {
     try {
+      const asking = this.projectCopies.asking();
       const projects = await firstValueFrom(
         this.projectApi.listUserProjects().pipe(
           retry(MAX_RETRIES),
@@ -322,7 +289,11 @@ export class ProjectService {
       );
 
       if (projects) {
-        await this.setProjects(await this.withWaitingProjects(projects));
+        // Before the list is shown: it tells which projects are here
+        await this.projectCopies.follow({ projects, ...asking });
+        await this.queueListMutation(async () =>
+          this.setProjects(await this.withWaitingProjects(projects))
+        );
       }
     } catch (err) {
       const canRecover =
@@ -388,16 +359,7 @@ export class ProjectService {
       }
 
       // No cache available, fetch from API with retry mechanism
-      const project = await firstValueFrom(
-        this.projectApi.getProject(username, slug).pipe(
-          retry(MAX_RETRIES),
-          catchError((error: unknown) => {
-            const projectError = this.formatError(error);
-            this.error.set(projectError);
-            return throwError(() => projectError);
-          })
-        )
-      );
+      const project = await this.fetchProject(username, slug);
 
       if (project) {
         // Cache the individual project
@@ -418,9 +380,38 @@ export class ProjectService {
   }
 
   /**
+   * Get a project from the server. If the copy here turns out to be of one that
+   * isn't at this address any more, it follows that one.
+   */
+  private async fetchProject(username: string, slug: string): Promise<Project> {
+    const projectKey = `${username}/${slug}`;
+    try {
+      const project = await firstValueFrom(
+        this.projectApi.getProject(username, slug).pipe(retry(MAX_RETRIES))
+      );
+      const isOther =
+        project &&
+        (await this.projectCopies.isOfAnother(projectKey, project.id));
+      if (isOther) {
+        await this.projectCopies.check([projectKey], { found: project });
+      }
+      return project;
+    } catch (error) {
+      const to = readNewAddress(error);
+      if (to) {
+        const renamed = { from: projectKey, to };
+        await this.projectCopies.check([projectKey], { renamed });
+      }
+      throw this.formatError(error);
+    }
+  }
+
+  /**
    * Refreshes a project in the background without blocking UI
    * This helps keep cached data fresh without disrupting the user experience.
-   * The user's current access goes out on {@link accessUpdates$}. Never rejects.
+   * The user's current access goes out on {@link accessUpdates$}. If the
+   * project isn't at this address any more, its copy here follows it. Never
+   * rejects.
    */
   async refreshProject(username: string, slug: string): Promise<void> {
     const cacheKey = `${username}/${slug}`;
@@ -441,29 +432,69 @@ export class ProjectService {
         )
       );
 
-      if (project && this.isLatestAnswer(cacheKey, refresh)) {
-        if (project.access) {
-          this.accessUpdatesSubject.next({
-            username,
-            slug,
-            access: project.access,
-          });
-        }
-
-        // Queued, so an access lost later can't be written before this
-        await this.queueListMutation(() =>
-          this.storeRefreshedProject(cacheKey, project)
-        );
+      if (!project || !this.isLatestAnswer(cacheKey, refresh)) return;
+      if (await this.projectCopies.isOfAnother(cacheKey, project.id)) {
+        await this.projectCopies.check([cacheKey], { found: project });
+        return;
       }
+      if (project.access) {
+        this.accessUpdatesSubject.next({
+          username,
+          slug,
+          access: project.access,
+        });
+      }
+
+      // Queued, so an access lost later can't be written before this
+      await this.queueListMutation(() =>
+        this.storeRefreshedProject(cacheKey, project)
+      );
     } catch (error: unknown) {
       // Just log errors for background operations
       console.warn(`Background refresh failed for project ${cacheKey}:`, error);
-      if (isRefusal(error) && this.isLatestAnswer(cacheKey, refresh)) {
-        await this.queueListMutation(() =>
-          this.recordAccessLost(username, slug, refresh)
-        );
-      }
+      await this.followRefusal(username, slug, refresh, error);
     }
+  }
+
+  /** The server has no such project at this address, or not for this user. */
+  private async followRefusal(
+    username: string,
+    slug: string,
+    refresh: number,
+    error: unknown
+  ): Promise<void> {
+    const cacheKey = `${username}/${slug}`;
+    const newAddress = readNewAddress(error);
+    if (!newAddress && !isRefusal(error)) return;
+    if (!this.isLatestAnswer(cacheKey, refresh)) return;
+
+    const wasHere = this.projectCopies.has(cacheKey);
+    await this.projectCopies.check(
+      [cacheKey],
+      newAddress ? { renamed: { from: cacheKey, to: newAddress } } : {}
+    );
+    const hasLeft = wasHere && !this.projectCopies.has(cacheKey);
+    if (newAddress || hasLeft) return;
+    await this.queueListMutation(() =>
+      this.recordAccessLost(username, slug, refresh)
+    );
+  }
+
+  /** The list has the old address until the server is asked again. */
+  private async followMove({ from, to, done }: CopyMoving): Promise<void> {
+    await this.queueListMutation(async () => {
+      await done;
+      const projects = await this.projectList();
+      const isMoved = ({ username, slug }: Project) =>
+        `${username}/${slug}` === from;
+      if (!projects.some(isMoved)) return;
+      const moved = isAside(to)
+        ? projects.filter(project => !isMoved(project))
+        : projects.map(project =>
+            isMoved(project) ? { ...project, ...addressOf(to) } : project
+          );
+      await this.setProjects(moved, []);
+    });
   }
 
   /** False when a refresh that started later has already been answered. */
@@ -532,7 +563,9 @@ export class ProjectService {
    * For local-first creation with offline fallback, use UnifiedProjectService.createProject()
    * which wraps this method and handles network failures gracefully.
    */
-  async createProject(projectData: Project): Promise<Project> {
+  async createProject(
+    projectData: Pick<Project, 'title' | 'slug' | 'description'>
+  ): Promise<Project> {
     this.isLoading.set(true);
     this.error.set(undefined);
 
@@ -1150,9 +1183,9 @@ export class ProjectService {
    * filename, or null when there was nothing to send.
    */
   async syncPendingCoverUpload(projectKey: string): Promise<string | null> {
-    const state = this.projectSync.getSyncState(projectKey)();
-    const pendingCovers = state.pendingUploads
-      .filter(id => id.startsWith('cover'))
+    const state = await this.projectSync.getLoadedSyncState(projectKey);
+    const pendingCovers = state()
+      .pendingUploads.filter(id => id.startsWith('cover'))
       .sort((a, b) => coverTimestamp(b) - coverTimestamp(a));
     if (pendingCovers.length === 0) return null;
 
@@ -1187,9 +1220,9 @@ export class ProjectService {
   }
 
   private async clearPendingCoverUploads(projectKey: string): Promise<void> {
-    const state = this.projectSync.getSyncState(projectKey)();
+    const state = await this.projectSync.getLoadedSyncState(projectKey);
     // Sequential: each call read-modifies-writes the same sync state.
-    await forEachSequential(state.pendingUploads, async id => {
+    await forEachSequential(state().pendingUploads, async id => {
       if (id.startsWith('cover')) {
         await this.projectSync.clearPendingUpload(projectKey, id);
       }
@@ -1368,13 +1401,12 @@ export class ProjectService {
     if (error instanceof HttpErrorResponse) {
       const canUseCache = isRecoverableWithCache(error);
 
-      // Check for project rename redirect (301 with redirect body)
-      if (error.status === 301 && isProjectRenameRedirect(error.error)) {
-        return new ProjectRenamedError(
-          error.error.oldSlug,
-          error.error.newSlug,
-          error.error.username,
-          error.error.renamedAt
+      const newAddress = readNewAddress(error);
+      if (newAddress) {
+        return new ProjectServiceError(
+          'PROJECT_RENAMED',
+          `The project is at ${newAddress} now`,
+          false
         );
       }
 

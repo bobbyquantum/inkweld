@@ -34,12 +34,10 @@ import {
 import { DocumentSyncState } from '@models/document-sync-state';
 import { DialogGatewayService } from '@services/core/dialog-gateway.service';
 import { SetupService } from '@services/core/setup.service';
-import { StorageContextService } from '@services/core/storage-context.service';
 import { SystemConfigService } from '@services/core/system-config.service';
 import { LocalProjectDataService } from '@services/local/local-project-data.service';
 import { MediaSyncService } from '@services/local/media-sync.service';
-import { ProjectActivationService } from '@services/local/project-activation.service';
-import { ProjectRenameMigrationService } from '@services/local/project-rename-migration.service';
+import { ProjectCopiesService } from '@services/local/project-copies.service';
 import { UnifiedProjectService } from '@services/local/unified-project.service';
 import { AutoSnapshotService } from '@services/project/auto-snapshot.service';
 import {
@@ -118,9 +116,11 @@ describe('SettingsTabComponent', () => {
   let dialog: Partial<MatDialog>;
   let projectsService: Partial<ProjectsService>;
   let router: Partial<Router>;
-  let storageContext: StorageContextService;
-  let projectActivation: Partial<ProjectActivationService>;
-  let renameMigration: Partial<ProjectRenameMigrationService>;
+  const projectCopies = {
+    asking: vi.fn<ProjectCopiesService['asking']>(),
+    follow: vi.fn<ProjectCopiesService['follow']>(),
+    has: vi.fn<ProjectCopiesService['has']>(),
+  };
   let localProjectData: MockProxy<LocalProjectDataService>;
   let autoSnapshots: MockProxy<AutoSnapshotService>;
   const originalClipboardDescriptor = Object.getOwnPropertyDescriptor(
@@ -185,21 +185,15 @@ describe('SettingsTabComponent', () => {
       getSyncState: signal(DocumentSyncState.Synced),
     };
 
-    projectActivation = {
-      activate: vi.fn().mockResolvedValue(undefined),
-    };
+    projectCopies.asking.mockReset().mockReturnValue({
+      owner: 'testuser',
+      askedAt: '2026-12-31T00:00:00.000Z',
+    });
+    projectCopies.follow.mockReset().mockResolvedValue(true);
+    projectCopies.has.mockReset().mockReturnValue(true);
     localProjectData = mock<LocalProjectDataService>();
-    localProjectData.clearForNewProject.mockResolvedValue(undefined);
     localProjectData.removeDeleted.mockResolvedValue(undefined);
     autoSnapshots = mock<AutoSnapshotService>();
-    renameMigration = {
-      migrateProject: vi.fn().mockResolvedValue({
-        documentsMigrated: 0,
-        documentsFailed: 0,
-        errors: [],
-        success: true,
-      }),
-    };
 
     collaborationService = {
       listCollaborators: vi.fn().mockReturnValue(of(mockCollaborators)),
@@ -334,13 +328,9 @@ describe('SettingsTabComponent', () => {
         { provide: MatDialog, useValue: dialog },
         { provide: ProjectsService, useValue: projectsService },
         { provide: Router, useValue: router },
-        { provide: ProjectActivationService, useValue: projectActivation },
+        { provide: ProjectCopiesService, useValue: projectCopies },
         { provide: LocalProjectDataService, useValue: localProjectData },
         { provide: AutoSnapshotService, useValue: autoSnapshots },
-        {
-          provide: ProjectRenameMigrationService,
-          useValue: renameMigration,
-        },
         {
           provide: ActivatedRoute,
           useValue: {
@@ -355,11 +345,6 @@ describe('SettingsTabComponent', () => {
 
     fixture = TestBed.createComponent(SettingsTabComponent);
     component = fixture.componentInstance;
-    storageContext = TestBed.inject(StorageContextService);
-    vi.spyOn(storageContext, 'renameProjectInContext').mockResolvedValue({
-      databasesMoved: 0,
-      errors: [],
-    });
     fixture.detectChanges();
   });
 
@@ -1452,99 +1437,51 @@ describe('SettingsTabComponent', () => {
         'test-project',
         { slug: 'new-slug' }
       );
-      expect(snackBar.open).toHaveBeenCalledWith(
-        expect.stringContaining('renamed'),
-        'Close',
-        expect.any(Object)
-      );
     });
 
     describe('after a successful rename', () => {
-      let location: { href: string };
+      const assign = vi.fn<Location['assign']>();
+      const renamed = { id: 'p1', username: 'testuser', slug: 'new-slug' };
 
       beforeEach(() => {
-        location = { href: '' };
-        vi.stubGlobal('location', location);
+        assign.mockReset();
+        vi.stubGlobal('location', { assign });
+        vi.mocked(projectsService.updateProject!).mockReturnValue(
+          of(renamed) as never
+        );
+        component['renameModel'].set({ newProjectSlug: 'new-slug' });
       });
 
       afterEach(() => {
         vi.unstubAllGlobals();
       });
 
-      it('carries activation and local data to the new slug in one pass, then reloads there', async () => {
-        component['renameModel'].set({ newProjectSlug: 'new-slug' });
-        await component.renameProject();
-
-        const disconnectOrder = vi.mocked(projectStateService.disconnectSync!)
-          .mock.invocationCallOrder[0];
-        const clearOrder =
-          localProjectData.clearForNewProject.mock.invocationCallOrder[0];
-        const activateOrder = vi.mocked(projectActivation.activate!).mock
-          .invocationCallOrder[0];
-        const migrateOrder = vi.mocked(renameMigration.migrateProject!).mock
-          .invocationCallOrder[0];
-        expect(disconnectOrder).toBeLessThan(clearOrder);
-        expect(clearOrder).toBeLessThan(activateOrder);
-        expect(activateOrder).toBeLessThan(migrateOrder);
-        // What a deleted project left there would get into this one
-        expect(localProjectData.clearForNewProject).toHaveBeenCalledWith(
-          'testuser',
-          'new-slug'
-        );
-        expect(projectActivation.activate).toHaveBeenCalledWith(
-          'testuser/new-slug'
-        );
-        // One migration does the whole move; the storage rename is not
-        // run a second time on top of it
-        expect(renameMigration.migrateProject).toHaveBeenCalledTimes(1);
-        expect(renameMigration.migrateProject).toHaveBeenCalledWith(
-          'testuser',
-          'test-project',
-          'new-slug'
-        );
-        expect(storageContext.renameProjectInContext).not.toHaveBeenCalled();
-        expect(location.href).toBe('/testuser/new-slug/settings');
-      });
-
-      it('still reloads on the new slug when moving local data fails', async () => {
-        const errorSpy = vi
-          .spyOn(console, 'error')
-          .mockImplementation(() => {});
-        (
-          projectActivation.activate as ReturnType<typeof vi.fn>
-        ).mockRejectedValue(new Error('idb closed'));
-        (
-          renameMigration.migrateProject as ReturnType<typeof vi.fn>
-        ).mockRejectedValue(new Error('migrate failed'));
-
-        component['renameModel'].set({ newProjectSlug: 'new-slug' });
-        await component.renameProject();
-
-        expect(location.href).toBe('/testuser/new-slug/settings');
-        expect(component['renameError']()).toBeNull();
-        expect(errorSpy).toHaveBeenCalledTimes(2);
-      });
-
-      it('logs databases that could not be moved and still reloads', async () => {
-        const errorSpy = vi
-          .spyOn(console, 'error')
-          .mockImplementation(() => {});
-        (
-          renameMigration.migrateProject as ReturnType<typeof vi.fn>
-        ).mockResolvedValue({
-          documentsMigrated: 1,
-          documentsFailed: 1,
-          errors: ['Failed to copy a to b: boom'],
-          success: false,
+      it('lets the copy on this device follow, and the project page with it', async () => {
+        projectCopies.has.mockReturnValue(true);
+        projectCopies.asking.mockImplementation(() => {
+          // By then the copy could be newer than the answer
+          expect(projectsService.updateProject).not.toHaveBeenCalled();
+          return { owner: 'testuser', askedAt: '2026-12-31T00:00:00.000Z' };
         });
 
-        component['renameModel'].set({ newProjectSlug: 'new-slug' });
         await component.renameProject();
 
-        expect(errorSpy).toHaveBeenCalledWith('Failed to migrate local data:', [
-          'Failed to copy a to b: boom',
-        ]);
-        expect(location.href).toBe('/testuser/new-slug/settings');
+        expect(projectCopies.follow).toHaveBeenCalledExactlyOnceWith(
+          { projects: [renamed], askedAt: '2026-12-31T00:00:00.000Z' },
+          { from: 'testuser/test-project', to: 'testuser/new-slug' }
+        );
+        expect(projectCopies.has).toHaveBeenCalledWith('testuser/new-slug');
+        expect(assign).not.toHaveBeenCalled();
+        expect(component['renameError']()).toBeNull();
+      });
+
+      it('goes to the bookshelf when the copy could not be moved', async () => {
+        projectCopies.has.mockReturnValue(false);
+
+        await component.renameProject();
+
+        expect(assign).toHaveBeenCalledExactlyOnceWith('/');
+        expect(component['renameError']()).toBeNull();
       });
     });
 
@@ -1556,9 +1493,7 @@ describe('SettingsTabComponent', () => {
       component['renameModel'].set({ newProjectSlug: 'existing-slug' });
       await component.renameProject();
 
-      expect(projectStateService.disconnectSync).not.toHaveBeenCalled();
-      expect(projectActivation.activate).not.toHaveBeenCalled();
-      expect(renameMigration.migrateProject).not.toHaveBeenCalled();
+      expect(projectCopies.follow).not.toHaveBeenCalled();
     });
 
     it('should set isRenaming during rename operation', async () => {

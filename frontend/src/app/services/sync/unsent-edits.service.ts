@@ -6,10 +6,12 @@ import {
   map,
   merge,
   mergeMap,
-  type Observable,
   type Subscription,
+  switchMap,
+  take,
+  takeUntil,
   throttleTime,
-  withLatestFrom,
+  timer,
 } from 'rxjs';
 
 import { DocumentSyncState } from '../../models/document-sync-state';
@@ -19,9 +21,16 @@ import { ProjectSyncService } from '../local/project-sync.service';
 import { LiveDocumentRegistryService } from '../project/live-document-registry.service';
 import { WorldbuildingService } from '../worldbuilding/worldbuilding.service';
 import { DocumentSyncStateService } from './document-sync-state.service';
+import { type IElementSyncProvider } from './element-sync-provider.interface';
 
 /** How often the edits of a document are noted while somebody writes in it. */
 const NOTE_INTERVAL_MS = 10_000;
+
+/**
+ * An edit counts as sent when the connection holds for this long after it. One
+ * that breaks without a word is only noticed after half a minute of silence.
+ */
+const BREAK_NOTICED_MS = 45_000;
 
 /**
  * How long a project has to be connected before its changes are sent: the tree
@@ -29,10 +38,13 @@ const NOTE_INTERVAL_MS = 10_000;
  */
 const SEND_DELAY_MS = 5_000;
 
-/** When a document was edited last. */
-interface Edit {
-  documentId: string;
-  editedAt: string;
+const NOTE_THROTTLE = { leading: true, trailing: true };
+
+function isAway(connection: DocumentSyncState): boolean {
+  return (
+    connection === DocumentSyncState.Local ||
+    connection === DocumentSyncState.Unavailable
+  );
 }
 
 /**
@@ -57,27 +69,43 @@ export class UnsentEditsService {
    */
   follow(
     projectKey: string,
-    connection$: Observable<DocumentSyncState>
+    {
+      syncState$: connection$,
+      localEdit$: treeEdit$,
+    }: Pick<IElementSyncProvider, 'syncState$' | 'localEdit$'>
   ): Subscription {
-    const edits$ = merge(
+    const documentEdit$ = merge(
       this.liveDocuments.localEdit$,
       this.worldbuilding.localEdit$.pipe(map(id => `worldbuilding:${id}`))
-    ).pipe(
-      map(documentId => ({ documentId, editedAt: new Date().toISOString() })),
-      groupBy(({ documentId }) => documentId),
-      mergeMap(edits =>
-        edits.pipe(
-          throttleTime(NOTE_INTERVAL_MS, undefined, {
-            leading: true,
-            trailing: true,
-          })
-        )
-      ),
-      withLatestFrom(connection$)
     );
-    const following = edits$.subscribe(([edit, connection]) => {
-      void this.note(projectKey, edit, connection);
-    });
+    const following = documentEdit$
+      .pipe(
+        map(documentId => ({ documentId, editedAt: new Date().toISOString() })),
+        groupBy(({ documentId }) => documentId),
+        mergeMap(edits =>
+          edits.pipe(throttleTime(NOTE_INTERVAL_MS, undefined, NOTE_THROTTLE))
+        )
+      )
+      .subscribe(({ documentId, editedAt }) => {
+        void this.note(documentId, editedAt);
+      });
+    // Then the app also looks after the project when it isn't opened again
+    following.add(
+      merge(documentEdit$, treeEdit$)
+        .pipe(
+          switchMap(() =>
+            connection$.pipe(
+              filter(isAway),
+              take(1),
+              takeUntil(timer(BREAK_NOTICED_MS))
+            )
+          ),
+          throttleTime(NOTE_INTERVAL_MS, undefined, NOTE_THROTTLE)
+        )
+        .subscribe(() => {
+          void this.projectSync.setContentPending(projectKey, true);
+        })
+    );
     following.add(
       connection$
         .pipe(
@@ -91,18 +119,9 @@ export class UnsentEditsService {
     return following;
   }
 
-  private async note(
-    projectKey: string,
-    { documentId, editedAt }: Edit,
-    connection: DocumentSyncState
-  ): Promise<void> {
-    const isAway =
-      connection === DocumentSyncState.Local ||
-      connection === DocumentSyncState.Unavailable;
+  private async note(documentId: string, editedAt: string): Promise<void> {
     try {
       await this.syncState.noteEdit(documentId, editedAt);
-      // Then the app also looks after it when the project isn't opened again.
-      if (isAway) await this.projectSync.setContentPending(projectKey, true);
     } catch (error) {
       this.logger.warn(
         'UnsentEdits',

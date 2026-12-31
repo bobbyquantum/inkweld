@@ -52,13 +52,13 @@ import { PublicProjectContextService } from '@services/core/public-project-conte
 import { SetupService } from '@services/core/setup.service';
 import { StorageContextService } from '@services/core/storage-context.service';
 import { SystemConfigService } from '@services/core/system-config.service';
+import { addressKey } from '@services/local/copy-plan';
 import { LocalProjectDataService } from '@services/local/local-project-data.service';
 import {
   MediaQuotaExceededError,
   MediaSyncService,
 } from '@services/local/media-sync.service';
-import { ProjectActivationService } from '@services/local/project-activation.service';
-import { ProjectRenameMigrationService } from '@services/local/project-rename-migration.service';
+import { ProjectCopiesService } from '@services/local/project-copies.service';
 import { UnifiedProjectService } from '@services/local/unified-project.service';
 import { AutoSnapshotService } from '@services/project/auto-snapshot.service';
 import {
@@ -229,8 +229,7 @@ export class SettingsTabComponent implements OnDestroy {
   private readonly systemConfigService = inject(SystemConfigService);
   protected readonly exportService = inject(ProjectExportService);
   private readonly transloco = inject(TranslocoService);
-  private readonly projectActivation = inject(ProjectActivationService);
-  private readonly renameMigration = inject(ProjectRenameMigrationService);
+  private readonly projectCopies = inject(ProjectCopiesService);
   private readonly localProjectData = inject(LocalProjectDataService);
   private readonly autoSnapshots = inject(AutoSnapshotService);
 
@@ -1117,26 +1116,24 @@ export class SettingsTabComponent implements OnDestroy {
 
     try {
       // Call the API to rename the project
-      await firstValueFrom(
+      const { askedAt } = this.projectCopies.asking();
+      const renamed = await firstValueFrom(
         this.projectsService.updateProject(project.username, oldSlug, {
           slug: newSlug,
         })
       );
+      const from = addressKey(project);
+      const to = addressKey(renamed);
 
-      this.snackBar.open(
-        this.transloco.translate('settings.dangerZone.rename.renamed', {
-          slug: newSlug,
-        }),
-        this.transloco.translate('close'),
-        { duration: 3000 }
+      // The project page goes to the new address with the copy
+      await this.projectCopies.follow(
+        { projects: [renamed], askedAt },
+        { from, to }
       );
-
-      await this.carryLocalStateToNewSlug(project.username, oldSlug, newSlug);
-
-      // Full reload so every service starts over on the new slug
-      globalThis.location.href = appUrl(
-        `/${project.username}/${newSlug}/settings`
-      );
+      if (!this.projectCopies.has(to)) {
+        // The bookshelf has it at its new address, and tries to move the copy
+        globalThis.location.assign(appUrl('/'));
+      }
     } catch (error) {
       console.error('Failed to rename project:', error);
       const message =
@@ -1146,45 +1143,6 @@ export class SettingsTabComponent implements OnDestroy {
       this.renameError.set(message);
     } finally {
       this.isRenaming.set(false);
-    }
-  }
-
-  /**
-   * Move this device's state for a renamed project to its new slug before
-   * reloading. Without the activation record the project page would treat the
-   * renamed project as never downloaded here and send the user home.
-   * Best-effort: the server already holds the project under the new slug.
-   */
-  private async carryLocalStateToNewSlug(
-    username: string,
-    oldSlug: string,
-    newSlug: string
-  ): Promise<void> {
-    // Stop the old-slug connections first: the server now rejects them, and
-    // they would otherwise keep writing to the databases being moved
-    this.projectState.disconnectSync();
-    // Or the text of a project that was deleted there would get into this one
-    await this.localProjectData.clearForNewProject(username, newSlug);
-
-    try {
-      await this.projectActivation.activate(`${username}/${newSlug}`);
-    } catch (error) {
-      console.error('Failed to activate renamed project:', error);
-    }
-
-    // Move the Yjs docs, media, snapshots, activation and project list
-    // entry to the new slug, and drop the old-slug databases
-    try {
-      const result = await this.renameMigration.migrateProject(
-        username,
-        oldSlug,
-        newSlug
-      );
-      if (!result.success) {
-        console.error('Failed to migrate local data:', result.errors);
-      }
-    } catch (error) {
-      console.error('Failed to migrate local data:', error);
     }
   }
 

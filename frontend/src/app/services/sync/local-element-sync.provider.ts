@@ -85,6 +85,8 @@ export class LocalElementSyncProvider implements IElementSyncProvider {
   private readonly syncStateSubject = new BehaviorSubject<DocumentSyncState>(
     DocumentSyncState.Unavailable
   );
+  /** Nothing here has to be sent, so nobody follows this. */
+  readonly localEdit$: Observable<void> = EMPTY;
   private readonly elementsSubject = new BehaviorSubject<Element[]>([]);
   private readonly publishPlansSubject = new BehaviorSubject<PublishPlan[]>([]);
   private readonly relationshipsSubject = new BehaviorSubject<

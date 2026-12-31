@@ -21,6 +21,7 @@ describe('UnsentEditsService', () => {
   const logger = { warn: vi.fn() };
   let chapterEdit$: Subject<string>;
   let entryEdit$: Subject<string>;
+  let treeEdit$: Subject<void>;
   let connection$: BehaviorSubject<DocumentSyncState>;
   let following: Subscription;
 
@@ -32,6 +33,7 @@ describe('UnsentEditsService', () => {
     backgroundSync.sendChanges.mockResolvedValue(undefined);
     chapterEdit$ = new Subject();
     entryEdit$ = new Subject();
+    treeEdit$ = new Subject();
     connection$ = new BehaviorSubject<DocumentSyncState>(
       DocumentSyncState.Synced
     );
@@ -50,10 +52,10 @@ describe('UnsentEditsService', () => {
         { provide: LoggerService, useValue: logger },
       ],
     });
-    following = TestBed.inject(UnsentEditsService).follow(
-      'ada/road',
-      connection$
-    );
+    following = TestBed.inject(UnsentEditsService).follow('ada/road', {
+      syncState$: connection$,
+      localEdit$: treeEdit$,
+    });
   });
 
   afterEach(() => {
@@ -90,35 +92,6 @@ describe('UnsentEditsService', () => {
       expect(syncState.noteEdit).toHaveBeenCalledTimes(2);
     });
 
-    it.each([DocumentSyncState.Local, DocumentSyncState.Unavailable])(
-      'marks the project as unfinished without a connection (%s)',
-      async state => {
-        connection$.next(state);
-
-        chapterEdit$.next('ada:road:one');
-
-        await vi.waitFor(() =>
-          expect(projectSync.setContentPending).toHaveBeenCalledWith(
-            'ada/road',
-            true
-          )
-        );
-      }
-    );
-
-    it.each([DocumentSyncState.Synced, DocumentSyncState.Syncing])(
-      'leaves the project alone with one (%s)',
-      async state => {
-        connection$.next(state);
-
-        chapterEdit$.next('ada:road:one');
-        await vi.advanceTimersByTimeAsync(0);
-
-        expect(syncState.noteEdit).toHaveBeenCalledOnce();
-        expect(projectSync.setContentPending).not.toHaveBeenCalled();
-      }
-    );
-
     it('goes on when a note cannot be stored', async () => {
       syncState.noteEdit.mockRejectedValueOnce(new Error('disk full'));
 
@@ -131,6 +104,76 @@ describe('UnsentEditsService', () => {
         'ada:road:two',
         START
       );
+    });
+  });
+
+  describe('marking the project as unfinished', () => {
+    const edits = [
+      ['a chapter', () => chapterEdit$.next('ada:road:one')],
+      ['an entry', () => entryEdit$.next('ada:road:hero')],
+      ['the tree', () => treeEdit$.next()],
+    ] as const;
+
+    it.each(edits)('happens when %s is edited offline', (_, edit) => {
+      connection$.next(DocumentSyncState.Local);
+      expect(projectSync.setContentPending).not.toHaveBeenCalled();
+
+      edit();
+
+      expect(projectSync.setContentPending).toHaveBeenCalledExactlyOnceWith(
+        'ada/road',
+        true
+      );
+    });
+
+    it('happens when the server refuses the connection', () => {
+      connection$.next(DocumentSyncState.Unavailable);
+      treeEdit$.next();
+
+      expect(projectSync.setContentPending).toHaveBeenCalledOnce();
+    });
+
+    it.each([DocumentSyncState.Synced, DocumentSyncState.Syncing])(
+      'does not happen as long as the connection holds (%s)',
+      state => {
+        connection$.next(state);
+        for (const [, edit] of edits) edit();
+        vi.advanceTimersByTime(300_000);
+
+        expect(syncState.noteEdit).toHaveBeenCalledTimes(2);
+        expect(projectSync.setContentPending).not.toHaveBeenCalled();
+      }
+    );
+
+    it('happens when the connection turns out to be broken after an edit', () => {
+      treeEdit$.next();
+      vi.advanceTimersByTime(20_000);
+      chapterEdit$.next('ada:road:one');
+      vi.advanceTimersByTime(35_000);
+      expect(projectSync.setContentPending).not.toHaveBeenCalled();
+
+      connection$.next(DocumentSyncState.Local);
+
+      expect(projectSync.setContentPending).toHaveBeenCalledOnce();
+    });
+
+    it('does not happen when it breaks long after the last one', () => {
+      chapterEdit$.next('ada:road:one');
+      vi.advanceTimersByTime(46_000);
+
+      connection$.next(DocumentSyncState.Local);
+
+      expect(projectSync.setContentPending).not.toHaveBeenCalled();
+    });
+
+    it('happens every ten seconds while somebody writes', () => {
+      connection$.next(DocumentSyncState.Local);
+      for (let n = 0; n < 15; n++) {
+        chapterEdit$.next('ada:road:one');
+        vi.advanceTimersByTime(1_000);
+      }
+
+      expect(projectSync.setContentPending).toHaveBeenCalledTimes(2);
     });
   });
 
@@ -167,10 +210,13 @@ describe('UnsentEditsService', () => {
 
   it('ends with the subscription', () => {
     following.unsubscribe();
+    connection$.next(DocumentSyncState.Local);
     chapterEdit$.next('ada:road:one');
+    treeEdit$.next();
     vi.advanceTimersByTime(60_000);
 
     expect(syncState.noteEdit).not.toHaveBeenCalled();
+    expect(projectSync.setContentPending).not.toHaveBeenCalled();
     expect(backgroundSync.sendChanges).not.toHaveBeenCalled();
   });
 });

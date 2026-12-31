@@ -382,11 +382,4 @@ export class ProjectActivationService {
       throw error;
     }
   }
-
-  /**
-   * Get all activated project keys.
-   */
-  getActivatedProjects(): string[] {
-    return this.copies().map(({ projectKey }) => projectKey);
-  }
 }

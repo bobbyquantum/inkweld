@@ -106,6 +106,7 @@ function createMockSyncProvider(): IElementSyncProvider & {
     updateProjectMeta: vi.fn(),
 
     syncState$: syncStateSubject.asObservable(),
+    localEdit$: EMPTY,
     elements$: elementsSubject.asObservable(),
     publishPlans$: publishPlansSubject.asObservable(),
     relationships$: relationshipsSubject.asObservable(),

@@ -182,7 +182,7 @@ describe('SyncQueueService', () => {
       const syncPromise = service.syncAllProjects(projects);
 
       // Check that status was created
-      const status = service.getProjectStatus('testuser/project-1');
+      const status = service.getProjectStatus('1');
       expect(status).toBeDefined();
       expect(service.isSyncing()).toBe(true);
 
@@ -217,9 +217,28 @@ describe('SyncQueueService', () => {
       expect(service.queueState().failedProjects).toBe(1);
       expect(service.queueState().completedProjects).toBe(0);
 
-      const status = service.getProjectStatus('testuser/project-1');
+      const status = service.getProjectStatus('1');
       expect(status?.().stage).toBe(SyncStage.Failed);
       expect(status?.().error).toBe('Network error');
+    });
+
+    it('keeps to itself why the server refused the connection', async () => {
+      mockDocumentService.syncElementsToServer.mockRejectedValue(
+        new Error('WebSocket authentication denied: other-project')
+      );
+
+      await service.syncAllProjects([createMockProject('1', 'project-1')]);
+
+      const status = service.getProjectStatus('1');
+      expect(status?.().stage).toBe(SyncStage.Failed);
+      expect(status?.().error).toBeUndefined();
+      expect(mockLogger.error).toHaveBeenCalledWith(
+        'SyncQueueService',
+        'Failed to sync project: testuser/project-1',
+        expect.objectContaining({
+          message: 'WebSocket authentication denied: other-project',
+        })
+      );
     });
 
     it.each([
@@ -235,7 +254,7 @@ describe('SyncQueueService', () => {
 
         await service.syncAllProjects([createMockProject('1', 'project-1')]);
 
-        const status = service.getProjectStatus('testuser/project-1');
+        const status = service.getProjectStatus('1');
         expect(status?.().stage).toBe(SyncStage.Failed);
         expect(status?.().error).toBe(reason);
       }
@@ -348,7 +367,7 @@ describe('SyncQueueService', () => {
       void service.syncAllProjects(projects);
 
       // Remove status for one project to simulate missing entry
-      (service as any).projectStatuses.delete('testuser/project-2');
+      (service as any).projectStatuses.delete('2');
 
       // Cancel should not throw despite missing status
       expect(() => service.cancelSync()).not.toThrow();
@@ -358,35 +377,42 @@ describe('SyncQueueService', () => {
 
   describe('getProjectStatus', () => {
     it('should return undefined for unknown project', () => {
-      expect(service.getProjectStatus('unknown/project')).toBeUndefined();
+      expect(service.getProjectStatus('unknown')).toBeUndefined();
     });
 
     it('should return status signal for known project', async () => {
       const projects = [createMockProject('1', 'project-1')];
       await service.syncAllProjects(projects);
 
-      const status = service.getProjectStatus('testuser/project-1');
+      const status = service.getProjectStatus('1');
       expect(status).toBeDefined();
       expect(status?.().projectKey).toBe('testuser/project-1');
+    });
+
+    it('says nothing of the project that has the address by now', async () => {
+      await service.syncAllProjects([createMockProject('1', 'project-1')]);
+
+      const next = createMockProject('2', 'project-1');
+      expect(service.getProjectStatus(next.id)).toBeUndefined();
     });
   });
 
   describe('isProjectSyncing', () => {
     it('should return false for unknown project', () => {
-      expect(service.isProjectSyncing('unknown/project')).toBe(false);
+      expect(service.isProjectSyncing('unknown')).toBe(false);
     });
 
     it('should return false for completed project', async () => {
       const projects = [createMockProject('1', 'project-1')];
       await service.syncAllProjects(projects);
 
-      expect(service.isProjectSyncing('testuser/project-1')).toBe(false);
+      expect(service.isProjectSyncing('1')).toBe(false);
     });
   });
 
   describe('isProjectInQueue', () => {
     it('should return false for unknown project', () => {
-      expect(service.isProjectInQueue('unknown/project')).toBe(false);
+      expect(service.isProjectInQueue('unknown')).toBe(false);
     });
 
     it('should return true for project in queue', async () => {
@@ -394,7 +420,7 @@ describe('SyncQueueService', () => {
       await service.syncAllProjects(projects);
 
       // After sync, project is still tracked
-      expect(service.isProjectInQueue('testuser/project-1')).toBe(true);
+      expect(service.isProjectInQueue('1')).toBe(true);
     });
   });
 
@@ -412,7 +438,7 @@ describe('SyncQueueService', () => {
         failedProjects: 0,
         currentProjectKey: null,
       });
-      expect(service.getProjectStatus('testuser/project-1')).toBeUndefined();
+      expect(service.getProjectStatus('1')).toBeUndefined();
     });
   });
 

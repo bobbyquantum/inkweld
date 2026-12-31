@@ -15,6 +15,7 @@ import { type ProjectUploadService } from '../sync/project-upload.service';
 import { UserService } from '../user/user.service';
 import { LocalProjectService } from './local-project.service';
 import { ProjectActivationService } from './project-activation.service';
+import { ProjectCopiesService } from './project-copies.service';
 import {
   type PendingProjectCreation,
   ProjectSyncService,
@@ -48,6 +49,7 @@ export class BackgroundSyncService implements OnDestroy {
   private readonly setupService = inject(SetupService);
   private readonly projectSync = inject(ProjectSyncService);
   private readonly projectService = inject(ProjectService);
+  private readonly projectCopies = inject(ProjectCopiesService);
   private readonly projectsApi = inject(ProjectsService);
   private readonly localProjectService = inject(LocalProjectService);
   private readonly activationService = inject(ProjectActivationService);
@@ -228,6 +230,10 @@ export class BackgroundSyncService implements OnDestroy {
     allSuccess =
       (await this.syncPendingCreations(isWanted, deletions)) && allSuccess;
 
+    // Titles and covers go to an address, whatever project is there by now
+    const queued = await this.findQueuedChanges(isWanted);
+    if (!(await this.projectCopies.check(queued))) return false;
+
     // Sync pending metadata updates
     allSuccess = (await this.syncPendingMetadata(isWanted)) && allSuccess;
 
@@ -235,6 +241,19 @@ export class BackgroundSyncService implements OnDestroy {
     allSuccess = (await this.syncPendingCoverUploads(isWanted)) && allSuccess;
 
     return allSuccess;
+  }
+
+  /** The projects on the server for which a title or a cover waits here. */
+  private async findQueuedChanges(isWanted: IsWanted): Promise<string[]> {
+    try {
+      const queued = await this.projectSync.getProjectsWithPendingChanges();
+      return queued.filter(
+        key => isWanted(key) && !this.projectSync.hasPendingCreation(key)
+      );
+    } catch {
+      // Whoever sends them says so
+      return [];
+    }
   }
 
   /**

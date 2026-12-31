@@ -1,0 +1,45 @@
+@for (copy of copies(); track copy.projectKey) {
+  @let title =
+    'home.leftCopies.' + copy.aside.reason + 'Title'
+      | transloco: { title: copy.aside.title };
+  <div class="moved-banner-area">
+    <section
+      class="moved-banner"
+      data-testid="left-copy"
+      [attr.aria-label]="title">
+      <mat-icon class="moved-icon" aria-hidden="true">inventory_2</mat-icon>
+      <div class="moved-text">
+        <h2 class="moved-title">{{ title }}</h2>
+        <p class="moved-body">
+          {{ 'home.leftCopies.' + copy.aside.reason + 'Body' | transloco }}
+        </p>
+      </div>
+      <div class="moved-actions">
+        <button
+          mat-button
+          type="button"
+          [disabled]="keeping() === copy.projectKey"
+          disabledInteractive
+          (click)="remove(copy)"
+          data-testid="left-copy-remove">
+          {{ 'home.leftCopies.remove' | transloco }}
+        </button>
+        <button
+          mat-flat-button
+          color="primary"
+          type="button"
+          [disabled]="keeping() !== null"
+          disabledInteractive
+          (click)="keep(copy)"
+          data-testid="left-copy-keep">
+          {{
+            (keeping() === copy.projectKey
+              ? 'home.leftCopies.keeping'
+              : 'home.leftCopies.keep'
+            ) | transloco
+          }}
+        </button>
+      </div>
+    </section>
+  </div>
+}

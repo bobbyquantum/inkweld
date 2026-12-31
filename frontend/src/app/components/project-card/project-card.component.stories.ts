@@ -26,7 +26,6 @@ const project: Project = {
   createdDate: '2025-10-01T09:00:00Z',
   updatedDate: '2026-03-02T09:00:00Z',
 };
-const projectKey = `${project.username}/${project.slug}`;
 
 let cover: Blob;
 
@@ -46,9 +45,12 @@ const onServer = (api: StoryRoutes = {}, setup?: () => void) =>
 
 /** Sync the project as the home page does; `answer` decides how far it gets. */
 const syncing = (answer: unknown) =>
-  onServer({ [`GET /api/v1/projects/${projectKey}`]: answer }, () => {
-    void inject(SyncQueueService).syncAllProjects([project]);
-  });
+  onServer(
+    { [`GET /api/v1/projects/${project.username}/${project.slug}`]: answer },
+    () => {
+      void inject(SyncQueueService).syncAllProjects([project]);
+    }
+  );
 
 const meta: Meta<ProjectCardComponent> = {
   title: 'Components/Project Card',
@@ -60,7 +62,7 @@ const meta: Meta<ProjectCardComponent> = {
   ],
   args: {
     project,
-    projectKey,
+    projectId: project.id,
     isShared: false,
     isActivated: true,
     activationRequired: true,

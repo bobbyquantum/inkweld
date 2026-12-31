@@ -140,7 +140,6 @@ You can change your project's URL slug (the part that appears in the browser add
 Changing the project URL has important consequences:
 
 - **Existing bookmarks and links will stop working once the redirect ends** — anyone who saved a link to the old URL will need the new one
-- **Collaborators with offline copies will need to re-sync** — only the device you renamed from moves its offline copy; everyone else's old offline copy is not moved
 - The old URL will temporarily redirect to the new one, but this is not permanent
 - **Public links stop working at once** — the redirect only helps people who are signed in, so share the new [public link](../collaboration/sharing.md#public-project-link) with your readers straight away
   :::
@@ -156,6 +155,8 @@ Renaming is available on an **Inkweld Server** profile, where the server moves t
 5. Click **Rename Project** to confirm
 
 After renaming, you'll be automatically redirected to the new project URL. All your documents, worldbuilding elements, and media will be preserved.
+
+Other devices that have downloaded the project, yours and your collaborators', follow by themselves the next time they are online. What was written there offline moves along and is synced to the new URL. Whoever has the project open stays in it, and is told the new URL.
 
 ### What Gets Migrated
 
@@ -190,6 +191,17 @@ Deleting is done from the **Danger Zone** section of the Project Settings tab, a
 You can also delete a project from the bookshelf with the cover's **⋮** menu, **Delete project**, which asks for the same confirmation.
 
 Its text, files and versions are removed from the device you are using as well, so a new or imported project can use the same URL name and starts with its own content.
+
+### On Your Other Devices
+
+Your other devices remove their copy of the project the next time you open the bookshelf there while online, and a message tells you.
+
+A copy that may hold something that was never synced is kept, for example because you wrote on that device while it was offline. The bookshelf then shows a card that says what happened, with two buttons:
+
+- **Keep as a new project** makes a project of its own from the copy, with everything that is in it
+- **Delete from this device** removes the copy for good
+
+The same card appears when you deleted a project and made a new one with the same URL name. The old copy and the new project are never mixed.
 
 ---
 

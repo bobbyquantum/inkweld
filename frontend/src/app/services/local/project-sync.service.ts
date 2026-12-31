@@ -1,6 +1,8 @@
 import { inject, Injectable, signal } from '@angular/core';
+import { whenComplete } from '@utils/indexed-db';
 
 import { StorageContextService } from '../core/storage-context.service';
+import { isAside } from './copy-plan';
 import { type StorageConfig, StorageService } from './storage.service';
 
 /**
@@ -83,6 +85,28 @@ export interface LocalTombstone {
   projectKey: string;
   /** When the project was deleted (ISO string) */
   deletedAt: string;
+}
+
+/** The state of a project of which this device had two copies. */
+function joinStates(
+  older: ProjectSyncState,
+  newer: ProjectSyncState
+): ProjectSyncState {
+  const pendingMetadata = {
+    ...older.pendingMetadata,
+    ...newer.pendingMetadata,
+  };
+  return {
+    ...older,
+    ...newer,
+    pendingUploads: [
+      ...new Set([...older.pendingUploads, ...newer.pendingUploads]),
+    ],
+    pendingMetadata:
+      Object.keys(pendingMetadata).length > 0 ? pendingMetadata : undefined,
+    createdAs: newer.createdAs ?? older.createdAs,
+    status: older.status === 'pending' ? 'pending' : newer.status,
+  };
 }
 
 /**
@@ -207,6 +231,19 @@ export class ProjectSyncService {
   }
 
   /**
+   * What is stored about a project, also by other windows. Null if nothing is.
+   * Rejects when that can't be read, for whoever has to be sure of it.
+   */
+  async readStored(projectKey: string): Promise<ProjectSyncState | null> {
+    const stored = await this.storageService.get<ProjectSyncState>(
+      await this.ensureDb(),
+      STORE_NAME,
+      projectKey
+    );
+    return this.withUnstoredChanges(projectKey, stored);
+  }
+
+  /**
    * Check if a project has pending changes that need syncing
    */
   hasPendingChanges(projectKey: string): boolean {
@@ -286,7 +323,8 @@ export class ProjectSyncService {
   }
 
   /**
-   * Get all projects that have pending creations
+   * Get all projects that have pending creations. Copies that are set aside are
+   * in none of these lists: nothing of them is sent.
    */
   async getProjectsWithPendingCreations(): Promise<
     { projectKey: string; creation: PendingProjectCreation }[]
@@ -309,7 +347,7 @@ export class ProjectSyncService {
         const cursor = request.result;
         if (cursor) {
           const state = cursor.value as ProjectSyncState;
-          if (state.pendingCreation) {
+          if (state.pendingCreation && !isAside(state.projectKey)) {
             results.push({
               projectKey: state.projectKey,
               creation: state.pendingCreation,
@@ -345,7 +383,7 @@ export class ProjectSyncService {
       STORE_NAME
     );
     return states
-      .filter(state => state.contentPending)
+      .filter(state => state.contentPending && !isAside(state.projectKey))
       .map(state => state.projectKey);
   }
 
@@ -468,7 +506,8 @@ export class ProjectSyncService {
             state.pendingMetadata?.title !== undefined ||
             state.pendingMetadata?.description !== undefined ||
             state.pendingMetadata?.isPublic !== undefined;
-          if (hasPendingUploads || hasPendingMetadata) {
+          const isPending = hasPendingUploads || hasPendingMetadata;
+          if (isPending && !isAside(state.projectKey)) {
             results.push(state.projectKey);
           }
           cursor.continue();
@@ -484,6 +523,59 @@ export class ProjectSyncService {
           )
         );
     });
+  }
+
+  /**
+   * Take what is noted about a project along to its new address. Its content is
+   * sent again there: the server refused what was written since it moved. If a
+   * copy of it was there already, what waits of either is sent.
+   */
+  async moveState(from: string, to: string): Promise<void> {
+    const db = await this.ensureDb();
+    const transaction = db.transaction(STORE_NAME, 'readwrite');
+    const store = transaction.objectStore(STORE_NAME);
+    const moved = store.get(from) as IDBRequest<ProjectSyncState | undefined>;
+    const there = store.get(to) as IDBRequest<ProjectSyncState | undefined>;
+    // Requests are answered in order, so the other one has its result as well
+    there.onsuccess = () => {
+      const older = this.withUnstoredChanges(from, moved.result);
+      const newer = this.withUnstoredChanges(to, there.result);
+      const state =
+        older && newer ? joinStates(older, newer) : (older ?? newer);
+      store.delete(from);
+      store.put({
+        ...(state ?? this.createDefaultState(to)),
+        projectKey: to,
+        contentPending: true,
+      });
+    };
+    await whenComplete(transaction);
+    await Promise.all([this.reload(from), this.reload(to)]);
+  }
+
+  /** A state with what the browser refused to store. Null if there is none. */
+  private withUnstoredChanges(
+    projectKey: string,
+    stored: ProjectSyncState | undefined
+  ): ProjectSyncState | null {
+    const changes = this.unstoredChanges.get(this.stateKey(projectKey)) ?? [];
+    if (!stored && changes.length === 0) return null;
+    return changes.reduce(
+      (state, change) => change(state),
+      stored ?? this.createDefaultState(projectKey)
+    );
+  }
+
+  /** Read a state again that was changed where it's stored. */
+  private async reload(projectKey: string): Promise<void> {
+    const key = this.stateKey(projectKey);
+    this.unstoredChanges.delete(key);
+    const state = this.syncStates.get(key);
+    if (!state) return;
+    state.set(this.createDefaultState(projectKey));
+    const load = this.loadSyncState(projectKey, state);
+    this.loads.set(key, load);
+    await load;
   }
 
   /**

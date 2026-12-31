@@ -151,6 +151,14 @@ describe('LocalProjectDataService', () => {
     });
   });
 
+  it('closes a project without removing anything of it', async () => {
+    await service.close('ann', 'novel');
+
+    expect(steps).toEqual(['close tree', 'close entries']);
+    expect(closeTree).toHaveBeenCalledWith('ann', 'novel');
+    expect(closeEntries).toHaveBeenCalledWith('ann', 'novel');
+  });
+
   describe('removeDeleted', () => {
     it('removes everything, and the record of the deletion last', async () => {
       await service.removeDeleted('ann', 'novel');

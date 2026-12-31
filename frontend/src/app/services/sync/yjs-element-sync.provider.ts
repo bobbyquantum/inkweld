@@ -299,6 +299,8 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
   // Public observables
   readonly syncState$: Observable<DocumentSyncState> =
     this.syncStateSubject.asObservable();
+  private readonly localEditSubject = new Subject<void>();
+  readonly localEdit$: Observable<void> = this.localEditSubject.asObservable();
   readonly elements$: Observable<Element[]> =
     this.elementsSubject.asObservable();
   readonly publishPlans$: Observable<PublishPlan[]> =
@@ -388,6 +390,10 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
       // Create new Yjs document
       const doc = new Y.Doc();
       this.doc = doc;
+      // Neither what was stored nor what others change is local
+      doc.on('update', (_update, _origin, _doc, { local }: Y.Transaction) => {
+        if (local) this.localEditSubject.next();
+      });
 
       // Set up IndexedDB persistence FIRST for local-first experience
       // This ensures we have local data available immediately

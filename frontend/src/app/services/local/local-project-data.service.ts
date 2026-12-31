@@ -56,6 +56,17 @@ export class LocalProjectDataService {
     );
   }
 
+  /**
+   * Close what this window has open of a project. A page that was left keeps
+   * some of it for the next time.
+   */
+  async close(username: string, slug: string): Promise<void> {
+    await this.run(
+      projectKeyOf(username, slug),
+      this.closingSteps(username, slug)
+    );
+  }
+
   /** Remove everything that this device has of a project that was deleted. */
   removeDeleted(username: string, slug: string): Promise<void> {
     const projectKey = projectKeyOf(username, slug);
@@ -143,13 +154,19 @@ export class LocalProjectDataService {
     }
   }
 
+  private closingSteps(username: string, slug: string): Step[] {
+    return [
+      () => this.localElements.closeConnection(username, slug),
+      () => this.worldbuilding.closeProject(username, slug),
+    ];
+  }
+
   private contentSteps(username: string, slug: string): Step[] {
     const projectKey = projectKeyOf(username, slug);
     const steps: Step[] = [
       // An open document would block the deletion of its database, and show
       // text that isn't stored any more.
-      () => this.localElements.closeConnection(username, slug),
-      () => this.worldbuilding.closeProject(username, slug),
+      ...this.closingSteps(username, slug),
       ...this.inProfile(id => [
         () => this.storageContext.deleteProjectDatabases(id, username, slug),
       ]),

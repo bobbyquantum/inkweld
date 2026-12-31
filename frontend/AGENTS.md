@@ -154,8 +154,8 @@ Read `e2e/BEST_PRACTICES.md` before writing one.
 - **Local document databases are profile-scoped.** Every path that opens a
   prose or worldbuilding IndexedDB database uses
   `storageContext.prefixDocumentId(docId)`; the WebSocket id stays bare. See
-  `services/core/AGENTS.md`, which also covers the single project-rename path
-  (`renameProjectInContext()`; don't add a second copy step).
+  `services/core/AGENTS.md`, which also says how a copy follows its project to a
+  new address (`ProjectCopiesService`; don't move one in any other way).
 - **The app must work under a path prefix** (Home Assistant ingress). Use
   relative asset URLs (`assets/…`, not `/assets/…`) and `appUrl()` /
   `appOrigin()` from `utils/app-base.ts` for full-page navigations, new

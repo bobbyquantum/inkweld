@@ -12,6 +12,7 @@ import { filter, firstValueFrom, of, timeout } from 'rxjs';
 import { LoggerService } from '../core/logger.service';
 import { SetupService } from '../core/setup.service';
 import { MediaSyncService } from '../local/media-sync.service';
+import { ProjectSyncService } from '../local/project-sync.service';
 import { ProjectStateService } from '../project/project-state.service';
 
 /** How long the first sync waits to learn whether the person can write. */
@@ -44,6 +45,7 @@ export class MediaAutoSyncService implements OnDestroy {
   private readonly logger = inject(LoggerService);
   private readonly setupService = inject(SetupService);
   private readonly mediaSyncService = inject(MediaSyncService);
+  private readonly projectSync = inject(ProjectSyncService);
   private readonly projectState = inject(ProjectStateService);
 
   /**
@@ -211,6 +213,10 @@ export class MediaAutoSyncService implements OnDestroy {
         `${trigger} sync failed for ${projectKey}: ${message}`
       );
       // Don't rethrow — sync failures shouldn't break the app
+      if (trigger === 'after-upload') {
+        // The file is sent with the rest, also if the project isn't opened again
+        await this.projectSync.setContentPending(projectKey, true);
+      }
     } finally {
       this.isSyncing = false;
     }

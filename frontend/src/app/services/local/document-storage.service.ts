@@ -207,15 +207,49 @@ export class DocumentStorageService implements DocumentKeeper {
 
   /** This window deletes databases, or moves them to other names. */
   private followRemoval({ prefix, newPrefix }: DatabaseRemoval): void {
+    if (newPrefix === undefined) this.abandon(prefix);
+    else this.carryOver(prefix, newPrefix);
+  }
+
+  /**
+   * Store what is open or held under `prefix` in databases with other names
+   * from now on, since their project has another address. Another window may
+   * have moved the databases themselves already.
+   */
+  carryOver(prefix: string, newPrefix: string): void {
+    const { inUse, held } = this.abandon(prefix);
+    const newName = (name: string) => newPrefix + name.slice(prefix.length);
+    // Before the documents are opened, which take what is held for them
+    for (const [name, text] of held) this.hold(newName(name), text);
+    for (const { name, doc, options } of inUse) {
+      this.open(newName(name), doc, { isSent: options.isSent });
+    }
+  }
+
+  /** Store nothing under `prefix` any more. Returns what was open and held. */
+  private abandon(prefix: string) {
+    const inUse = this.opened().filter(
+      document => document.name.startsWith(prefix) && document.isInUse()
+    );
+    const held = [...this.held()].filter(([name]) => name.startsWith(prefix));
     for (const document of this.opened()) {
       if (document.name.startsWith(prefix)) document.abandon();
     }
-    for (const [name, held] of this.held()) {
-      if (!name.startsWith(prefix)) continue;
-      this.forget(name);
-      if (newPrefix === undefined) continue;
-      this.hold(newPrefix + name.slice(prefix.length), held);
-    }
+    for (const [name] of held) this.forget(name);
+    return { inUse, held };
+  }
+
+  /**
+   * Resolves once the browser has all that is in the documents that are open
+   * or just being closed. Also when it refuses something, which it's asked
+   * again and again then.
+   */
+  async storeAll(): Promise<void> {
+    await Promise.allSettled(
+      this.opened().map(document =>
+        document.isInUse() ? document.flush() : document.close()
+      )
+    );
   }
 
   /**

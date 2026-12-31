@@ -14,6 +14,7 @@ import { translocoTestProvider } from '../../../testing/transloco-test-provider'
 import { LoggerService } from '../core/logger.service';
 import { SetupService } from '../core/setup.service';
 import { MediaSyncService } from '../local/media-sync.service';
+import { ProjectSyncService } from '../local/project-sync.service';
 import { ProjectStateService } from '../project/project-state.service';
 import { MediaAutoSyncService } from './media-auto-sync.service';
 
@@ -30,8 +31,10 @@ describe('MediaAutoSyncService', () => {
   const accessLoaded = signal(true);
   const project = signal({ username: 'Alice', slug: 'novel' });
   let mockLogger: { info: Mock; warn: Mock; error: Mock; debug: Mock };
+  const setContentPending = vi.fn<ProjectSyncService['setContentPending']>();
 
   beforeEach(() => {
+    setContentPending.mockReset();
     canWrite.set(true);
     accessLoaded.set(true);
     project.set({ username: 'Alice', slug: 'novel' });
@@ -70,6 +73,7 @@ describe('MediaAutoSyncService', () => {
           provide: ProjectStateService,
           useValue: { canWrite, accessLoaded, project },
         },
+        { provide: ProjectSyncService, useValue: { setContentPending } },
         { provide: LoggerService, useValue: mockLogger },
       ],
     });
@@ -231,6 +235,7 @@ describe('MediaAutoSyncService', () => {
         'alice/novel',
         { background: true, downloadOnly: false }
       );
+      expect(setContentPending).not.toHaveBeenCalled();
     });
 
     it('should not sync if no project is active', async () => {
@@ -239,15 +244,18 @@ describe('MediaAutoSyncService', () => {
       expect(mockMediaSyncService.fullSync).not.toHaveBeenCalled();
     });
 
-    it('should handle sync errors gracefully', async () => {
+    it('should note that a file is left to send when that fails', async () => {
+      mockMediaSyncService.fullSync.mockRejectedValue(new Error('offline'));
+      // Only downloads can be missing here
       await service.startAutoSync('alice/novel');
-      mockMediaSyncService.fullSync.mockClear();
-      mockMediaSyncService.fullSync.mockRejectedValue(
-        new Error('Upload failed')
-      );
+      expect(setContentPending).not.toHaveBeenCalled();
 
-      // Should not throw
-      await expect(service.triggerSyncAfterUpload()).resolves.toBeUndefined();
+      await service.triggerSyncAfterUpload();
+
+      expect(setContentPending).toHaveBeenCalledExactlyOnceWith(
+        'alice/novel',
+        true
+      );
     });
   });
 

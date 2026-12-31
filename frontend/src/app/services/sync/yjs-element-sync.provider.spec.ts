@@ -838,6 +838,35 @@ describe('YjsElementSyncProvider', () => {
       );
     });
 
+    it('tells of edits made here, not of what is read or comes in', async () => {
+      const config = {
+        username: 'testuser',
+        slug: 'edited-project',
+        webSocketUrl: 'ws://localhost:8333',
+      };
+      const edited = vi.fn();
+      provider.localEdit$.subscribe(edited);
+      authTokenService.getToken.mockReturnValue(null);
+      await provider.connect(config);
+
+      const others = new Y.Doc();
+      others.getArray('customTags').push(sampleCustomTags);
+      const { doc } = provider as unknown as { doc: Y.Doc };
+      Y.applyUpdate(doc, Y.encodeStateAsUpdate(others));
+      expect(provider.getCustomTags()).toEqual(sampleCustomTags);
+      expect(edited).not.toHaveBeenCalled();
+
+      provider.updateElements(sampleElements);
+      expect(edited).toHaveBeenCalled();
+
+      edited.mockClear();
+      provider.disconnect();
+      await provider.connect(config);
+      expect(provider.getElements()).toEqual(sampleElements);
+      expect(edited).not.toHaveBeenCalled();
+      provider.disconnect();
+    });
+
     it('falls back to local mode when sync is blocked by version compatibility', async () => {
       versionCompatibility.syncBlocked.mockReturnValue(true);
 

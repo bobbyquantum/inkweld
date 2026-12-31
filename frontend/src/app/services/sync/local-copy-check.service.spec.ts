@@ -11,7 +11,9 @@ import { syncFailure } from '@services/cloud-sync/testing/sync-failure';
 import { type ProfileInfo } from '@services/core/profile-manager.service';
 import { SetupService } from '@services/core/setup.service';
 import { StorageContextService } from '@services/core/storage-context.service';
+import { type ProjectCopy } from '@services/local/copy-plan';
 import { ProjectActivationService } from '@services/local/project-activation.service';
+import { ProjectCopiesService } from '@services/local/project-copies.service';
 import { ProjectSyncService } from '@services/local/project-sync.service';
 import { UnifiedProjectService } from '@services/local/unified-project.service';
 import { PublishedFilesService } from '@services/publish/published-files.service';
@@ -40,10 +42,16 @@ describe('LocalCopyCheckService', () => {
   let cloudAttempts: MockProxy<CloudSyncAttemptsService>;
   let cloudState: MockProxy<CloudSyncStateService>;
   let projectSync: MockProxy<ProjectSyncService>;
-  let activated: string[];
+  let copies: ProjectCopy[];
   let databases: string[];
   let publishedHere: number;
   let onProgress: Mock<(step: string) => void>;
+  const checkCopies = vi.fn<ProjectCopiesService['checkAll']>();
+
+  const copyOf = (projectKey: string): ProjectCopy => ({
+    projectKey,
+    activatedAt: '2026-01-01T00:00:00.000Z',
+  });
 
   /** What the server is found to lack. Projects not named are all there. */
   function serverLacks(
@@ -61,7 +69,7 @@ describe('LocalCopyCheckService', () => {
 
   beforeEach(() => {
     mode = 'server';
-    activated = [];
+    copies = [];
     databases = [];
     publishedHere = 0;
     onProgress = vi.fn<(step: string) => void>();
@@ -79,6 +87,7 @@ describe('LocalCopyCheckService', () => {
     projectSync = mock<ProjectSyncService>();
     projectSync.getProjectsWithPendingCreations.mockResolvedValue([]);
     projectSync.getProjectsWithPendingChanges.mockResolvedValue([]);
+    checkCopies.mockReset().mockResolvedValue(true);
 
     TestBed.configureTestingModule({
       imports: [translocoTestProvider()],
@@ -98,7 +107,14 @@ describe('LocalCopyCheckService', () => {
           provide: ProjectActivationService,
           useValue: {
             initialize: () => Promise.resolve(),
-            getActivatedProjects: () => activated,
+            copies: () => copies,
+          },
+        },
+        {
+          provide: ProjectCopiesService,
+          useValue: {
+            checkAll: checkCopies,
+            asideCopies: () => copies.filter(copy => copy.aside),
           },
         },
         {
@@ -264,7 +280,7 @@ describe('LocalCopyCheckService', () => {
 
   describe('for a profile', () => {
     it('sends every project it holds, each once', async () => {
-      activated = ['vera/train'];
+      copies = [copyOf('vera/train')];
       projectSync.getProjectsWithPendingCreations.mockResolvedValue([
         {
           projectKey: 'vera/new',
@@ -300,8 +316,67 @@ describe('LocalCopyCheckService', () => {
       expect(question.requireConfirmationText).toBe('DELETE');
     });
 
+    it('looks for copies at the addresses that their projects have by now', async () => {
+      copies = [copyOf('vera/old')];
+      databases = ['srv:srv1:vera:old:elements'];
+      checkCopies.mockImplementation(() => {
+        copies = [copyOf('vera/train')];
+        databases = ['srv:srv1:vera:train:elements'];
+        return Promise.resolve(true);
+      });
+
+      await service.checkProfile(profile, onProgress);
+
+      expect(checkCopies).toHaveBeenCalledTimes(1);
+      expect(upload.sendAll.mock.calls[0][0]).toEqual([
+        { projectKey: 'vera/train', title: 'Train' },
+      ]);
+    });
+
+    it('names a copy that was set aside, without asking the server for it', async () => {
+      const aside = {
+        projectKey: 'vera/train',
+        title: 'Older Train',
+        reason: 'replaced' as const,
+      };
+      copies = [copyOf('vera/train'), { ...copyOf('vera/~old-id'), aside }];
+      databases = [
+        'srv:srv1:vera:train:elements',
+        'srv:srv1:vera:~old-id:elements',
+      ];
+
+      const question = await service.checkProfile(profile, onProgress);
+
+      expect(upload.sendAll.mock.calls[0][0]).toEqual([
+        { projectKey: 'vera/train', title: 'Train' },
+      ]);
+      expect(question.message).toContain('exists only on this device');
+      expect(question.details).toEqual(['Older Train: the whole project']);
+      expect(question.requireConfirmationText).toBe('DELETE');
+    });
+
+    it('names such a copy also with Cloud Sync, which syncs the others', async () => {
+      mode = 'cloud';
+      const aside = {
+        projectKey: 'vera/train',
+        title: 'Older Train',
+        reason: 'deleted' as const,
+      };
+      copies = [copyOf('vera/train'), { ...copyOf('vera/~old-id'), aside }];
+      databases = [
+        'srv:srv1:vera:train:elements',
+        'srv:srv1:vera:~old-id:elements',
+      ];
+
+      const question = await service.checkProfile(profile, onProgress);
+
+      expect(cloud.syncProject).toHaveBeenCalledExactlyOnceWith('vera/train');
+      expect(question.details).toEqual(['Older Train: the whole project']);
+      expect(question.requireConfirmationText).toBe('DELETE');
+    });
+
     it('leaves the question alone once everything is there', async () => {
-      activated = ['vera/train'];
+      copies = [copyOf('vera/train')];
 
       await expect(service.checkProfile(profile, onProgress)).resolves.toEqual(
         {}

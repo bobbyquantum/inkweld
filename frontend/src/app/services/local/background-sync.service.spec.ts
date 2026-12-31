@@ -29,6 +29,7 @@ import { UserService } from '../user/user.service';
 import { BackgroundSyncService } from './background-sync.service';
 import { LocalProjectService } from './local-project.service';
 import { ProjectActivationService } from './project-activation.service';
+import { ProjectCopiesService } from './project-copies.service';
 import { ProjectSyncService } from './project-sync.service';
 import { StorageService } from './storage.service';
 
@@ -70,6 +71,8 @@ describe('BackgroundSyncService', () => {
     activate: vi.fn().mockResolvedValue(undefined),
   };
 
+  const mockProjectCopies = { check: vi.fn<ProjectCopiesService['check']>() };
+
   const mockSetupService = {
     getMode: vi.fn(),
   };
@@ -90,6 +93,7 @@ describe('BackgroundSyncService', () => {
     // Default mock for tombstones check - no tombstones by default
     mockProjectsApi.checkTombstones.mockReturnValue(of({ tombstones: [] }));
     mockLocalProjectService.getMigratedProjectsInConfig.mockReturnValue([]);
+    mockProjectCopies.check.mockReset().mockResolvedValue(true);
     mockUserService.isAuthenticated.set(true);
 
     // Mock navigator.onLine
@@ -110,6 +114,7 @@ describe('BackgroundSyncService', () => {
         { provide: ProjectService, useValue: mockProjectService },
         { provide: LocalProjectService, useValue: mockLocalProjectService },
         { provide: ProjectActivationService, useValue: mockActivationService },
+        { provide: ProjectCopiesService, useValue: mockProjectCopies },
         { provide: ProjectUploadService, useValue: mockProjectUpload },
         { provide: UserService, useValue: mockUserService },
         { provide: LoggerService, useValue: mockLoggerService },
@@ -326,6 +331,112 @@ describe('BackgroundSyncService', () => {
         const state = projectSyncService.getSyncState(projectKey);
         expect(state().pendingCreation).toBeDefined();
       });
+    });
+  });
+
+  describe('while another project may have an address', () => {
+    const novel = {
+      id: 'novel-id',
+      username: 'bob',
+      slug: 'novel',
+      title: 'Old title',
+    };
+
+    beforeEach(async () => {
+      mockProjectService.getProjectByUsernameAndSlug.mockImplementation(
+        (username: string, slug: string) =>
+          Promise.resolve({ ...novel, username, slug })
+      );
+      mockProjectService.updateProject.mockResolvedValue(undefined);
+      mockProjectService.syncPendingCoverUpload.mockResolvedValue(undefined);
+      await projectSyncService.markPendingMetadata('bob/novel', {
+        title: 'New title',
+      });
+      await projectSyncService.markPendingUpload('bob/essay', 'cover-1');
+    });
+
+    it('asks where the projects are before it sends a title or a cover', async () => {
+      mockProjectCopies.check.mockImplementation(() => {
+        expect(mockProjectService.updateProject).not.toHaveBeenCalled();
+        expect(
+          mockProjectService.syncPendingCoverUpload
+        ).not.toHaveBeenCalled();
+        return Promise.resolve(true);
+      });
+
+      await expect(service.syncPendingItems()).resolves.toBe(true);
+
+      expect(mockProjectCopies.check).toHaveBeenCalledTimes(1);
+      expect(new Set(mockProjectCopies.check.mock.calls[0][0])).toEqual(
+        new Set(['bob/novel', 'bob/essay'])
+      );
+      expect(mockProjectService.updateProject).toHaveBeenCalledTimes(1);
+      expect(mockProjectService.syncPendingCoverUpload).toHaveBeenCalledTimes(
+        1
+      );
+    });
+
+    it('sends neither when that is not known', async () => {
+      mockProjectCopies.check.mockResolvedValue(false);
+
+      await expect(service.syncPendingItems()).resolves.toBe(false);
+
+      expect(mockProjectService.updateProject).not.toHaveBeenCalled();
+      expect(mockProjectService.syncPendingCoverUpload).not.toHaveBeenCalled();
+      await expect(
+        projectSyncService.getProjectsWithPendingChanges()
+      ).resolves.toContain('bob/novel');
+    });
+
+    it('sends a title to the address that its project has by now', async () => {
+      mockProjectCopies.check.mockImplementation(async () => {
+        await projectSyncService.moveState('bob/novel', 'bob/my-novel');
+        return true;
+      });
+
+      await service.syncPendingItems();
+
+      expect(mockProjectService.updateProject).toHaveBeenCalledExactlyOnceWith(
+        'bob',
+        'my-novel',
+        { title: 'New title' },
+        { queueIfOffline: false }
+      );
+    });
+
+    it('sends nothing of a copy that was set aside', async () => {
+      mockProjectCopies.check.mockImplementation(async () => {
+        await projectSyncService.moveState('bob/novel', 'bob/~novel-id');
+        return true;
+      });
+
+      await service.syncPendingItems();
+
+      expect(mockProjectService.updateProject).not.toHaveBeenCalled();
+    });
+
+    it('asks only about what it was told to send', async () => {
+      await service.syncPendingItems('bob/novel');
+
+      expect(mockProjectCopies.check).toHaveBeenCalledExactlyOnceWith([
+        'bob/novel',
+      ]);
+    });
+
+    it('does not ask about a project that the server never had', async () => {
+      await projectSyncService.markPendingCreation('bob/essay', {
+        title: 'Essay',
+        slug: 'essay',
+      });
+      mockProjectsApi.createProject.mockReturnValue(
+        throwError(() => new Error('offline'))
+      );
+
+      await service.syncPendingItems();
+
+      expect(mockProjectCopies.check).toHaveBeenCalledExactlyOnceWith([
+        'bob/novel',
+      ]);
     });
   });
 

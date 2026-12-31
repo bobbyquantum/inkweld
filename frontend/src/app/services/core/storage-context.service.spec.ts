@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { environment } from '../../../environments/environment';
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
+import { addressOf } from '../local/copy-plan';
 import {
   APP_CONFIG_STORAGE_KEY,
   type AppConfigV2,
@@ -19,6 +20,7 @@ import {
   isLocalOrCloudMode,
   LOCAL_CONFIG_ID,
   ProfileNotEmptyError,
+  type ProjectMoveResult,
   projectTreeStateKey,
   StorageContextService,
 } from './storage-context.service';
@@ -1545,13 +1547,21 @@ describe('StorageContextService', () => {
     });
   });
 
-  describe('renameProjectInContext', () => {
+  describe('moveProjectInContext', () => {
     // A fresh factory per test: specs share fake-indexeddb (isolate: false),
     // and a connection another spec file left open would block the drops
     // below, stalling every later open of that database.
     beforeEach(() => {
       vi.stubGlobal('indexedDB', new IDBFactory());
     });
+
+    function move(from: string, to: string): Promise<ProjectMoveResult> {
+      return service.moveProjectInContext(
+        LOCAL_CONFIG_ID,
+        addressOf(from),
+        addressOf(to)
+      );
+    }
 
     function open(
       name: string,
@@ -1612,21 +1622,24 @@ describe('StorageContextService', () => {
       const removals: DatabaseRemoval[] = [];
       service.databaseRemoval$.subscribe(removal => removals.push(removal));
 
-      const renaming = service.renameProjectInContext(
-        LOCAL_CONFIG_ID,
-        'a',
-        'novel',
-        'my-novel'
-      );
+      const moving = move('a/novel', 'a/my-novel');
       // Before anything else happens
-      expect(removals).toEqual([
+      const moved = [
         { prefix: 'local:a:novel:', newPrefix: 'local:a:my-novel:' },
         {
           prefix: 'local:worldbuilding:a:novel:',
           newPrefix: 'local:worldbuilding:a:my-novel:',
         },
-      ]);
-      await renaming;
+      ];
+      expect(removals).toEqual(moved);
+      await moving;
+
+      // Also when another window has moved them
+      removals.length = 0;
+      service.addLocalConfig({ name: 'A', username: 'a' });
+      service.switchToConfig(LOCAL_CONFIG_ID);
+      service.announceMove(addressOf('a/novel'), addressOf('a/my-novel'));
+      expect(removals).toEqual(moved);
 
       removals.length = 0;
       await service.removeProjectInContext(LOCAL_CONFIG_ID, 'a', 'my-novel');
@@ -1640,7 +1653,7 @@ describe('StorageContextService', () => {
       expect(removals).toEqual([{ prefix: 'local:' }]);
     });
 
-    it('moves databases, composite records and the list entry to the new slug', async () => {
+    it('moves databases, composite records and the list entry to the new address', async () => {
       service.addLocalConfig({ name: 'A', username: 'a' });
       mockStorage['local:inkweld-local-projects'] = JSON.stringify([
         { username: 'a', slug: 'novel', title: 'Novel' },
@@ -1657,26 +1670,8 @@ describe('StorageContextService', () => {
       await write(media, 'media', { id: 'a/novel:m1', projectKey: 'a/novel' });
       await write(media, 'media', { id: 'a/other:m2', projectKey: 'a/other' });
       media.close();
-      const acts = await open('local:inkweld-activations', db => {
-        db.createObjectStore('activations', { keyPath: 'projectKey' });
-      });
-      await write(acts, 'activations', { projectKey: 'a/novel' });
-      acts.close();
-      const sync = await open('local:inkweld-sync', db => {
-        db.createObjectStore('sync-state', { keyPath: 'projectKey' });
-      });
-      await write(sync, 'sync-state', {
-        projectKey: 'a/novel',
-        contentPending: true,
-      });
-      sync.close();
 
-      await service.renameProjectInContext(
-        LOCAL_CONFIG_ID,
-        'a',
-        'novel',
-        'my-novel'
-      );
+      await move('a/novel', 'a/my-novel');
 
       expect(await dbExists('local:a:my-novel:elements')).toBe(true);
       expect(await dbExists('local:a:novel:elements')).toBe(false);
@@ -1684,23 +1679,12 @@ describe('StorageContextService', () => {
         'a/my-novel:m1',
         'a/other:m2',
       ]);
-      expect(await keysOf('local:inkweld-activations', 'activations')).toEqual([
-        'a/my-novel',
-      ]);
-      expect(await keysOf('local:inkweld-sync', 'sync-state')).toEqual([
-        'a/my-novel',
-      ]);
       const list = JSON.parse(mockStorage['local:inkweld-local-projects']) as {
         slug: string;
       }[];
       expect(list.map(p => p.slug)).toEqual(['my-novel', 'other']);
 
-      for (const name of [
-        'local:a:my-novel:elements',
-        'local:inkweld-media',
-        'local:inkweld-activations',
-        'local:inkweld-sync',
-      ]) {
+      for (const name of ['local:a:my-novel:elements', 'local:inkweld-media']) {
         await drop(name);
       }
     });
@@ -1790,12 +1774,44 @@ describe('StorageContextService', () => {
       });
     }
 
-    it('merges into an existing new-slug database without losing its edits', async () => {
+    it('moves the list of published files, and joins it with one that is there', async () => {
+      const file = (id: string, projectId: string) => ({ id, projectId });
+      mockStorage['local:a/novel:published-files'] = JSON.stringify([
+        // One is only on this device, one is on the server as well
+        file('here', 'a/novel'),
+        file('there', 'server-id'),
+      ]);
+      mockStorage['local:a/saga:published-files'] = JSON.stringify([
+        file('there', 'older'),
+        file('other', 'server-id'),
+      ]);
+
+      await move('a/novel', 'a/saga');
+
+      expect(mockStorage['local:a/novel:published-files']).toBeUndefined();
+      expect(JSON.parse(mockStorage['local:a/saga:published-files'])).toEqual([
+        file('other', 'server-id'),
+        file('here', 'a/saga'),
+        file('there', 'server-id'),
+      ]);
+    });
+
+    it('leaves a list of published files that it cannot read', async () => {
+      mockStorage['local:a/novel:published-files'] = '{';
+
+      await expect(move('a/novel', 'a/saga')).resolves.toMatchObject({
+        errors: [],
+      });
+
+      expect(mockStorage['local:a/novel:published-files']).toBe('{');
+    });
+
+    it('merges into an existing database without losing its edits', async () => {
       service.addLocalConfig({ name: 'M', username: 'm' });
       await yDoc('local:m:old:doc1', [1]);
       await yDoc('local:m:new:doc1', [9]);
 
-      await service.renameProjectInContext(LOCAL_CONFIG_ID, 'm', 'old', 'new');
+      await move('m/old', 'm/new');
 
       expect(await updatesOf('local:m:new:doc1')).toEqual([[9], [1]]);
       expect(await dbExists('local:m:old:doc1')).toBe(false);
@@ -1803,7 +1819,7 @@ describe('StorageContextService', () => {
       await drop('local:m:new:doc1');
     });
 
-    it('moves saved tabs and tree state to the new slug', async () => {
+    it('moves saved tabs and tree state to the new address', async () => {
       service.addLocalConfig({ name: 'T', username: 't' });
       const tabs = [{ id: 'doc-1', type: 'document' }];
       const cache = await open('local:documentCache', db => {
@@ -1821,7 +1837,7 @@ describe('StorageContextService', () => {
       const treeState = JSON.stringify({ expanded: ['f1'], scrollTop: 40 });
       mockStorage[`local:${projectTreeStateKey('t', 'old')}`] = treeState;
 
-      await service.renameProjectInContext(LOCAL_CONFIG_ID, 't', 'old', 'new');
+      await move('t/old', 't/new');
 
       expect(
         (await keysOf('local:documentCache', 'openedDocuments')).sort()
@@ -1858,7 +1874,7 @@ describe('StorageContextService', () => {
       await drop('local:documentCache');
     });
 
-    it('moves the cached project to the new slug', async () => {
+    it('moves the cached project to the new address', async () => {
       service.addLocalConfig({ name: 'C', username: 'c' });
       const cache = await open('local:projectCache', db => {
         db.createObjectStore('projects');
@@ -1867,7 +1883,7 @@ describe('StorageContextService', () => {
       await write(cache, 'projects', { slug: 'old', title: 'T' }, 'c/old');
       cache.close();
 
-      await service.renameProjectInContext(LOCAL_CONFIG_ID, 'c', 'old', 'new');
+      await move('c/old', 'c/new');
 
       expect(await keysOf('local:projectCache', 'projects')).toEqual(['c/new']);
       const moved = await new Promise<unknown>((resolve, reject) => {
@@ -1885,7 +1901,7 @@ describe('StorageContextService', () => {
         };
         req.onerror = () => reject(req.error ?? new Error('open failed'));
       });
-      expect(moved).toEqual({ slug: 'new', title: 'T' });
+      expect(moved).toEqual({ username: 'c', slug: 'new', title: 'T' });
 
       await drop('local:projectCache');
     });
@@ -1897,12 +1913,7 @@ describe('StorageContextService', () => {
         throw new Error('boom');
       });
 
-      const result = await service.renameProjectInContext(
-        LOCAL_CONFIG_ID,
-        'f',
-        'old',
-        'new'
-      );
+      const result = await move('f/old', 'f/new');
       openSpy.mockRestore();
 
       expect(result.databasesMoved).toBe(0);
@@ -1914,13 +1925,14 @@ describe('StorageContextService', () => {
       await drop('local:f:old:doc1');
     });
 
-    it('does nothing when the slug is unchanged', async () => {
-      expect(
-        await service.renameProjectInContext(LOCAL_CONFIG_ID, 'a', 'x', 'x')
-      ).toEqual({ databasesMoved: 0, errors: [] });
+    it('does nothing when the address is unchanged', async () => {
+      expect(await move('a/x', 'a/x')).toEqual({
+        databasesMoved: 0,
+        errors: [],
+      });
     });
 
-    it('renames worldbuilding databases, also when the username equals the slug', async () => {
+    it('moves worldbuilding databases, also when the username equals the slug', async () => {
       service.addLocalConfig({ name: 'A', username: 'a' });
       for (const name of [
         'local:worldbuilding:novel:novel:w1',
@@ -1936,12 +1948,7 @@ describe('StorageContextService', () => {
         db.close();
       }
 
-      await service.renameProjectInContext(
-        LOCAL_CONFIG_ID,
-        'novel',
-        'novel',
-        'saga'
-      );
+      await move('novel/novel', 'novel/saga');
 
       const names = (await indexedDB.databases())
         .map(d => d.name ?? '')

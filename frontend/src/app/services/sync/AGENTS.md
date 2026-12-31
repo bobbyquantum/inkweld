@@ -100,6 +100,24 @@ because `parseHomePage()` drops blocks it doesn't know. An older build that
 then edits and saves the page loses those blocks, though, as a save replaces
 the whole page.
 
+## Which project a copy is of
+
+Another project can be at the address of a copy by now
+(`services/core/AGENTS.md`, "A copy follows its project").
+
+- Build the address of a sync socket with `SyncAddressService.socketUrl()`. It
+  names the project that the copy is of, and the server refuses it with
+  `access-denied:other-project` when another one is there. That is a hard denial;
+  `recheckAccess$` lets `ProjectService.refreshProject` find out where the
+  project is.
+- `SyncQueueService` knows projects by their id, since the address can change
+  while one waits.
+- With Cloud Sync `isOfAnotherProject()` compares the writers of the two trees
+  before anything is merged, and `CloudCopiesService` decides about the copy.
+- A copy may only go by itself if everything in it was sent.
+  `UnsentEditsService` notes edits as they are made; a copy from before it did so
+  counts as not sent (`ProjectCopy.notesEdits`).
+
 ## Lists in the elements document
 
 Every top-level array of the elements doc (`elements`, `relationships`,

@@ -14,7 +14,9 @@ import { LoggerService } from '@services/core/logger.service';
 import { type ProfileInfo } from '@services/core/profile-manager.service';
 import { SetupService } from '@services/core/setup.service';
 import { StorageContextService } from '@services/core/storage-context.service';
+import { addressKey, isAside } from '@services/local/copy-plan';
 import { ProjectActivationService } from '@services/local/project-activation.service';
+import { ProjectCopiesService } from '@services/local/project-copies.service';
 import { ProjectSyncService } from '@services/local/project-sync.service';
 import { UnifiedProjectService } from '@services/local/unified-project.service';
 import { PublishedFilesService } from '@services/publish/published-files.service';
@@ -53,6 +55,7 @@ export class LocalCopyCheckService {
   private readonly projects = inject(UnifiedProjectService);
   private readonly projectSync = inject(ProjectSyncService);
   private readonly activation = inject(ProjectActivationService);
+  private readonly projectCopies = inject(ProjectCopiesService);
   private readonly projectUpload = inject(ProjectUploadService);
   private readonly publishedFiles = inject(PublishedFilesService);
   private readonly cloudSync = inject(CloudSyncEngineService);
@@ -113,7 +116,19 @@ export class LocalCopyCheckService {
     };
   }
 
-  private sendAll(
+  private async sendAll(
+    projects: StoredProject[],
+    onProgress: (step: string) => void,
+    scope?: UploadScope
+  ): Promise<SentProject[]> {
+    // There is no project that those could be sent to
+    const aside = projects.filter(({ projectKey }) => isAside(projectKey));
+    const others = projects.filter(project => !aside.includes(project));
+    const sent = await this.send(others, onProgress, scope);
+    return [...sent, ...this.onlyHere(aside)];
+  }
+
+  private send(
     projects: StoredProject[],
     onProgress: (step: string) => void,
     scope?: UploadScope
@@ -123,16 +138,17 @@ export class LocalCopyCheckService {
         return this.sendToServer(projects, onProgress, scope);
       case 'cloud':
         return this.saveToCloud(projects, onProgress);
-      default: {
+      default:
         // A Browser profile: there is nowhere to send them.
-        const missing = [
-          this.transloco.translate('dialogs.projectUpload.wholeProject'),
-        ];
-        return Promise.resolve(
-          projects.map(project => ({ ...project, reached: true, missing }))
-        );
-      }
+        return Promise.resolve(this.onlyHere(projects));
     }
+  }
+
+  private onlyHere(projects: StoredProject[]): SentProject[] {
+    const missing = [
+      this.transloco.translate('dialogs.projectUpload.wholeProject'),
+    ];
+    return projects.map(project => ({ ...project, reached: true, missing }));
   }
 
   private async sendToServer(
@@ -197,6 +213,11 @@ export class LocalCopyCheckService {
    * and those with a tree here, which older versions didn't mark.
    */
   private async findStoredProjects(configId: string): Promise<StoredProject[]> {
+    await this.activation.initialize();
+    // One that got a new address would look as if the server had lost it
+    await this.projectCopies.checkAll();
+    const copies = this.activation.copies();
+
     const prefix = this.storageContext.getPrefixForConfig(configId);
     const databases =
       await this.storageContext.listDatabasesForContext(configId);
@@ -205,17 +226,18 @@ export class LocalCopyCheckService {
       .filter(parts => parts.length === 3 && parts[2] === 'elements');
     const waiting = await this.projectSync.getProjectsWithPendingCreations();
     const changed = await this.projectSync.getProjectsWithPendingChanges();
-    await this.activation.initialize();
 
     const keys = new Set([
-      ...this.activation.getActivatedProjects(),
+      ...copies.map(({ projectKey }) => projectKey),
       ...waiting.map(({ projectKey }) => projectKey),
       ...changed,
       ...trees.map(([username, slug]) => `${username}/${slug}`),
     ]);
-    const titles = new Map(
-      this.projects.projects().map(p => [`${p.username}/${p.slug}`, p.title])
-    );
+    const aside = this.projectCopies.asideCopies();
+    const titles = new Map([
+      ...this.projects.projects().map(p => [addressKey(p), p.title] as const),
+      ...aside.map(copy => [copy.projectKey, copy.aside.title] as const),
+    ]);
     return Array.from(keys, projectKey => ({
       projectKey,
       title: titles.get(projectKey) ?? projectKey,
