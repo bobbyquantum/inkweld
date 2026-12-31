@@ -106,6 +106,34 @@ export async function controlServer(page: Page) {
 }
 
 /**
+ * Holds back everything a page and the server send each other over the Yjs
+ * sockets, so that edits in two browsers are made without either having seen the
+ * other's, as when they happen at the same moment.
+ */
+export async function controlSync(page: Page) {
+  let held = false;
+  const waiting: Array<() => void> = [];
+  const pass = (send: () => void) => {
+    if (held) waiting.push(send);
+    else send();
+  };
+  await page.routeWebSocket(/\/api\/v1\/ws\/yjs/, ws => {
+    const server = ws.connectToServer();
+    ws.onMessage(message => pass(() => server.send(message)));
+    server.onMessage(message => pass(() => ws.send(message)));
+  });
+  return {
+    hold: () => {
+      held = true;
+    },
+    release: () => {
+      held = false;
+      waiting.splice(0).forEach(send => send());
+    },
+  };
+}
+
+/**
  * Default admin credentials (must match playwright.online.config.ts)
  */
 export const DEFAULT_ADMIN = {

@@ -213,7 +213,7 @@
       "altHint": "Read out to people who can't see the image.",
       "caption": "Caption (optional)",
       "conflictTitle": "Home page changed",
-      "conflictMessage": "Someone else saved this home page while you were editing it. Replace their version with yours?",
+      "conflictMessage": "Someone else changed the same part of this home page while you were editing it. Replace their change with yours?",
       "conflictConfirm": "Replace",
       "types": {
         "text": "Text",

@@ -19,7 +19,7 @@ The **Home** tab is the first thing people see when they open your project. Out 
 
 Everyone with access to the project sees the saved page, including people who only view it. You need edit access to change it. On a project you can only view, the button isn't shown.
 
-Until you save, your changes are only on this device. You can open other tabs and come back to them, but reloading Inkweld discards them. If someone else saved the page in the meantime, Inkweld asks before replacing their version.
+Until you save, your changes are only on this device. You can open other tabs and come back to them, but reloading Inkweld discards them. If someone else saved the page in the meantime, saving keeps their changes as well as yours. If both of you changed the same block, Inkweld asks before replacing theirs.
 
 ## Blocks
 

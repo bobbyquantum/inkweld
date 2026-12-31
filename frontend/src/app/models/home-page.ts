@@ -6,9 +6,10 @@ import { stableStringify } from '../utils/schema-hash';
  * A project's own home page: the blocks shown on the project's Home tab, in
  * order. A project without one shows {@link defaultHomeBlocks}.
  *
- * Stored as one JSON string in the elements document's `projectMeta` map, so
- * it syncs to collaborators, public links and Cloud Sync with the rest of the
- * project. Saving replaces the whole page (the last save wins).
+ * Stored in the elements document (see `project-lists.ts` of
+ * `@inkweld/project-library`), so it syncs to collaborators, public links and
+ * Cloud Sync with the rest of the project. When two people change the page,
+ * the changes to different blocks all count.
  *
  * Blocks point at elements and media by id. Something deleted since is simply
  * not shown, so a restored element comes back on its own.

@@ -8,4 +8,5 @@ export * from './worldbuilding-tab';
 export * from './rows';
 export { changesOnTop } from './row-changes';
 export * from './plan-texts';
+export * from './project-lists';
 export * from './names';

@@ -1083,7 +1083,10 @@ describe('LocalProjectElementsService', () => {
       await service.saveProjectMeta(TEST_USERNAME, TEST_SLUG, {
         description: 'changed',
       });
-      expect(service.projectMeta()?.coverSource).toEqual(source);
+      expect(service.projectMeta()).toMatchObject({
+        description: 'changed',
+        coverSource: source,
+      });
     });
 
     it('deletes the cover source when the key is present but undefined', async () => {
@@ -1137,7 +1140,7 @@ describe('LocalProjectElementsService', () => {
       ]);
     });
 
-    it('should delete pinnedElementIds key when array is empty', async () => {
+    it('has no pins after the last one was taken away', async () => {
       await service.loadElements(TEST_USERNAME, TEST_SLUG);
       await service.saveProjectMeta(TEST_USERNAME, TEST_SLUG, {
         name: 'My Project',
@@ -1147,7 +1150,7 @@ describe('LocalProjectElementsService', () => {
         pinnedElementIds: [],
       });
 
-      expect(service.projectMeta()?.pinnedElementIds).toBeUndefined();
+      expect(service.projectMeta()?.pinnedElementIds).toEqual([]);
     });
 
     it('should not write name if empty', async () => {

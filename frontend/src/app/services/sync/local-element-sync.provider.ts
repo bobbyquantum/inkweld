@@ -959,14 +959,10 @@ export class LocalElementSyncProvider implements IElementSyncProvider {
     // Update local state immediately
     this.projectMetaSubject.next(updated);
 
-    // The home page is only stored when it is what changed, so saving a new
-    // title can't undo a page saved elsewhere or drop blocks it doesn't know.
-    const { homePage, ...rest } = updated;
-    const stored = 'homePage' in meta ? { ...rest, homePage } : rest;
-
-    // Save to offline service asynchronously
+    // Save to offline service asynchronously. Only what changed: a new title
+    // must not undo pins or a home page that were saved elsewhere.
     void this.localService
-      .saveProjectMeta(this.currentUsername, this.currentSlug, stored)
+      .saveProjectMeta(this.currentUsername, this.currentSlug, meta)
       .then(() => {
         this.logger.debug('OfflineSync', 'Saved project metadata', updated);
       })
