@@ -2238,6 +2238,26 @@ describe('ProjectStateService', () => {
       expect(mockSyncProvider.updateProjectMeta).not.toHaveBeenCalled();
     });
 
+    it('writes only what has changed, also without a connection', async () => {
+      await service.loadProject('testuser', 'test-project');
+      mockSyncProvider.isConnected.mockReturnValue(false);
+      const write = vi.mocked(mockSyncProvider.updateProjectMeta);
+      const change = (changes: Partial<Project>, cover?: string) => {
+        write.mockClear();
+        service.updateProject({ ...service.project()!, ...changes }, cover);
+        return write.mock.calls;
+      };
+
+      expect(change({ title: 'High Tide' })).toEqual([[{ name: 'High Tide' }]]);
+      expect(change({ description: 'A novel' })).toEqual([
+        [{ description: 'A novel' }],
+      ]);
+      expect(change({ description: '' })).toEqual([[{ description: '' }]]);
+      expect(change({ description: undefined })).toEqual([]);
+      expect(change({}, 'cover-1')).toEqual([[{ coverMediaId: 'cover-1' }]]);
+      expect(change({}, 'cover-1')).toEqual([]);
+    });
+
     it('should not sync to Yjs if metadata unchanged', async () => {
       await service.loadProject('testuser', 'test-project');
       const originalProject = service.project();
@@ -2301,6 +2321,7 @@ describe('ProjectStateService', () => {
 
     it('setCoverSource writes the link and can clear it', async () => {
       await service.loadProject('testuser', 'test-project');
+      mockSyncProvider.isConnected.mockReturnValue(false);
 
       service.setCoverSource(source);
       expect(service.coverSource()).toEqual(source);
@@ -2320,6 +2341,7 @@ describe('ProjectStateService', () => {
 
     it('setRenderedCover writes the raster id and hash together', async () => {
       await service.loadProject('testuser', 'test-project');
+      mockSyncProvider.isConnected.mockReturnValue(false);
       const rendered = { ...source, renderedHash: 'abc' };
 
       service.setRenderedCover('cover-9', rendered);
@@ -2592,6 +2614,49 @@ describe('ProjectStateService', () => {
     it('returns undefined without a project', () => {
       service.project.set(undefined);
       expect(service.createElement(ElementType.Item, 'Lost')).toBeUndefined();
+    });
+  });
+
+  describe('description from projectMeta$', () => {
+    const receive = async (description: string) => {
+      mockSyncProvider._projectMetaSubject.next({
+        name: 'Test Project',
+        description,
+        updatedAt: new Date().toISOString(),
+      });
+      await Promise.resolve();
+      return service.project()?.description;
+    };
+
+    beforeEach(async () => {
+      mockUnifiedProjectService.getProject.mockResolvedValue({
+        ...mockProject,
+        description: 'From the server',
+      });
+      await service.loadProject('testuser', 'test-project');
+    });
+
+    it('stays while the shared data has none', async () => {
+      expect(await receive('')).toBe('From the server');
+      expect(await receive('')).toBe('From the server');
+    });
+
+    it('goes when somebody else removes it', async () => {
+      expect(await receive('A novel')).toBe('A novel');
+      expect(await receive('')).toBe('');
+    });
+
+    it('goes when somebody else removes what was written here', async () => {
+      service.updateProject({ ...service.project()!, description: 'Mine' });
+      await receive('Mine');
+      expect(await receive('')).toBe('');
+    });
+
+    it('stays away when it was removed here', async () => {
+      await receive('A novel');
+      service.updateProject({ ...service.project()!, description: '' });
+      await Promise.resolve();
+      expect(await receive('')).toBe('');
     });
   });
 

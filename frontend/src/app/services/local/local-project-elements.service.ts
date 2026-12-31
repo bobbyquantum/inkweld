@@ -641,15 +641,10 @@ export class LocalProjectElementsService {
     try {
       const connection = await this.getOrCreateConnection(username, slug);
 
-      // Only write name/description if they're non-empty; avoid overwriting
-      // an existing value (or the absence of one) with an empty placeholder.
-      const { name, description, ...others } = meta;
+      // A project always has a name: an empty one is only a placeholder
+      const { name, ...others } = meta;
       connection.doc.transact(() =>
-        writeProjectMeta(connection.doc, {
-          ...others,
-          ...(name && { name }),
-          ...(description && { description }),
-        })
+        writeProjectMeta(connection.doc, { ...others, ...(name && { name }) })
       );
 
       // Update signal with current values

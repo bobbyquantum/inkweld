@@ -732,7 +732,8 @@ export class ProjectService {
     try {
       const updateRequest = {
         title: Project.title,
-        description: Project.description || undefined,
+        // An empty one is sent too: the server keeps what isn't given
+        description: Project.description ?? undefined,
         isPublic: Project.isPublic,
         publicComments: Project.publicComments,
         publicActivity: Project.publicActivity,

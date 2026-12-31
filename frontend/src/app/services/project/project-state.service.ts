@@ -828,6 +828,7 @@ export class ProjectStateService implements OnDestroy {
     // Clean up any existing subscriptions
     this.cleanupProviderSubscriptions();
 
+    let sharedDescription: string | undefined;
     this.providerSubscriptions.push(
       // Elements changes - wrap in NgZone for proper change detection
       this.syncProvider.elements$.subscribe(elements => {
@@ -889,6 +890,9 @@ export class ProjectStateService implements OnDestroy {
       // Project metadata changes (name, description, cover)
       // This receives updates from Yjs (both local and remote changes)
       this.syncProvider.projectMeta$.subscribe(meta => {
+        const isEmptied = !!sharedDescription && meta?.description === '';
+        sharedDescription = meta?.description;
+
         // Skip if we're the source of this change (prevents feedback loop)
         // We already updated signals directly in updateProject()
         if (this.isUpdatingMeta) {
@@ -915,13 +919,14 @@ export class ProjectStateService implements OnDestroy {
               // Merge Yjs metadata (name/description) into the project model only
               // when the API project is already loaded, and only when the values
               // are non-empty (avoids blanking the title in local mode where the
-              // Y.Map may not have a name yet).
+              // Y.Map may not have a name yet). An empty description only says
+              // something when there was one a moment ago.
               const current = this.project();
               if (current) {
                 this.project.set({
                   ...current,
                   ...(meta.name ? { title: meta.name } : {}),
-                  ...(meta.description
+                  ...(meta.description || isEmptied
                     ? { description: meta.description }
                     : {}),
                 });
@@ -1954,28 +1959,18 @@ export class ProjectStateService implements OnDestroy {
       this.coverSource.set(undefined);
     }
 
-    // Sync metadata changes to Yjs if provider is connected
-    if (this.syncProvider?.isConnected()) {
-      // Only update Yjs if metadata actually changed
-      const metaChanged =
-        previousProject?.title !== project.title ||
-        previousProject?.description !== project.description ||
-        coverChanged;
-
-      if (metaChanged) {
-        const meta: Partial<ProjectMeta> = {
-          name: project.title,
-          description: project.description || '',
-        };
-        if (coverMediaId !== undefined) {
-          meta.coverMediaId = coverMediaId;
-        }
-        if (unlinkSource) {
-          meta.coverSource = undefined;
-        }
-        this.writeProjectMeta(meta);
-      }
-    }
+    // Only what has changed: the rest may be newer in the shared data. Without
+    // a connection, too, or the old values there would come back.
+    const description = project.description ?? '';
+    const meta: Partial<ProjectMeta> = {
+      ...(previousProject?.title !== project.title && { name: project.title }),
+      ...((previousProject?.description ?? '') !== description && {
+        description,
+      }),
+      ...(coverChanged && { coverMediaId }),
+      ...(unlinkSource && { coverSource: undefined }),
+    };
+    if (Object.keys(meta).length > 0) this.writeProjectMeta(meta);
     return true;
   }
 
@@ -1986,7 +1981,6 @@ export class ProjectStateService implements OnDestroy {
    */
   setCoverSource(source: CoverSource | undefined): void {
     this.coverSource.set(source);
-    if (!this.syncProvider?.isConnected()) return;
     this.writeProjectMeta({ coverSource: source });
   }
 
@@ -2002,7 +1996,6 @@ export class ProjectStateService implements OnDestroy {
   ): void {
     this.coverMediaId.set(coverMediaId);
     this.coverSource.set(source);
-    if (!this.syncProvider?.isConnected()) return;
     this.writeProjectMeta({ coverMediaId, coverSource: source });
   }
 

@@ -1438,6 +1438,18 @@ describe('ProjectService', () => {
       ).resolves.toEqual(BASE[0]);
     });
 
+    it('sends a description that was emptied', async () => {
+      const emptied: Project = { ...BASE[0], description: '' };
+      api.updateProject.mockReturnValue(apiOk(emptied));
+      api.listUserProjects.mockReturnValue(apiOk(BASE));
+
+      await service.updateProject('alice', 'project-1', emptied);
+
+      expect(api.updateProject.mock.lastCall?.[2]).toMatchObject({
+        description: '',
+      });
+    });
+
     it('handles API errors correctly', async () => {
       const updatedProject: Project = {
         ...BASE[0],
