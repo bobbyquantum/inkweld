@@ -147,9 +147,14 @@ test.describe('Changes that two devices make apart', () => {
       await pin(second, 'Storm');
       await openTags(second);
       const colour = second.getByTestId('tag-color-option-3');
-      await editTag(second, 'Harbour', () => colour.click());
+      let chosen = '';
+      await editTag(second, 'Harbour', async () => {
+        chosen = await colour.evaluate(el => el.style.backgroundColor);
+        await colour.click();
+      });
+      // The dialog closes a moment before the page has the change.
       const chip = tagRow(second, 'Harbour').locator('.tag-chip');
-      const chosen = await chip.evaluate(el => el.style.backgroundColor);
+      await expect(chip).toHaveCSS('background-color', chosen);
       firstSync.release();
       secondSync.release();
 
