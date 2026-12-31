@@ -65,6 +65,7 @@ Ideal for trying Inkweld, complete privacy, or writing on a single machine.
 - Inkweld saves into its own folder in your cloud account: Dropbox (where it can only see that folder), Google Drive (a hidden app folder it cannot see past) or your own Nextcloud server
 - Your projects still live in the browser and work offline; changes sync a few seconds after you stop typing, about once a minute while the app is on screen, and whenever you open or return to it
 - Open Inkweld on another device, connect the same account, and your projects appear. Edits made on two devices before they sync are merged automatically
+- A project you delete on one device goes from the others too, unless one of them [holds something that was never synced](../organizing/local-first-design#when-a-project-was-renamed-or-deleted-elsewhere)
 - There is no Inkweld server and no Inkweld account involved
 
 Ideal for a single writer with a laptop and a phone, or anyone who wants an off-device copy without running a server.

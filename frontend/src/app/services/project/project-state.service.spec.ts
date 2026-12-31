@@ -5,7 +5,6 @@ import {
 } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { MatDialog } from '@angular/material/dialog';
-import { Router } from '@angular/router';
 import {
   type Element,
   ElementType,
@@ -49,7 +48,7 @@ import {
 import { StoragePersistenceService } from '../core/storage-persistence.service';
 import { BackgroundSyncService } from '../local/background-sync.service';
 import { LocalProjectElementsService } from '../local/local-project-elements.service';
-import { ProjectRenameMigrationService } from '../local/project-rename-migration.service';
+import { ProjectCopiesService } from '../local/project-copies.service';
 import { ProjectSyncService } from '../local/project-sync.service';
 import { StorageService } from '../local/storage.service';
 import { UnifiedProjectService } from '../local/unified-project.service';
@@ -61,11 +60,7 @@ import {
 import { UnsentEditsService } from '../sync/unsent-edits.service';
 import { UnifiedUserService } from '../user/unified-user.service';
 import { WorldbuildingService } from '../worldbuilding/worldbuilding.service';
-import {
-  type ProjectAccessUpdate,
-  ProjectRenamedError,
-  ProjectService,
-} from './project.service';
+import { type ProjectAccessUpdate, ProjectService } from './project.service';
 import { ProjectStateService } from './project-state.service';
 import { RecentFilesService } from './recent-files.service';
 import { type AppTab, TabManagerService } from './tab-manager.service';
@@ -204,6 +199,7 @@ function createMockSyncProvider(): MockedObject<IElementSyncProvider> & {
     }),
 
     syncState$: syncStateSubject.asObservable(),
+    localEdit$: EMPTY,
     elements$: elementsSubject.asObservable(),
     publishPlans$: publishPlansSubject.asObservable(),
     relationships$: relationshipsSubject.asObservable(),
@@ -242,6 +238,7 @@ describe('ProjectStateService', () => {
   let mockLoggerService: MockedObject<LoggerService>;
   let mockProjectSyncService: MockedObject<ProjectSyncService>;
   let mockBackgroundSyncService: MockedObject<BackgroundSyncService>;
+  const noteProject = vi.fn<ProjectCopiesService['noteProject']>();
   const storagePersistence = { projectOpened: vi.fn() };
   let unsentEdits: { follow: Mock<UnsentEditsService['follow']> };
 
@@ -361,6 +358,7 @@ describe('ProjectStateService', () => {
     } as unknown as MockedObject<ProjectSyncService>;
 
     unsentEdits = { follow: vi.fn(() => new Subscription()) };
+    noteProject.mockReset().mockResolvedValue();
 
     mockBackgroundSyncService = {
       syncPendingItems: vi.fn().mockResolvedValue(true),
@@ -399,6 +397,7 @@ describe('ProjectStateService', () => {
           useValue: mockBackgroundSyncService,
         },
         { provide: UnsentEditsService, useValue: unsentEdits },
+        { provide: ProjectCopiesService, useValue: { noteProject } },
       ],
     });
 
@@ -407,6 +406,30 @@ describe('ProjectStateService', () => {
   });
 
   describe('Project Loading', () => {
+    it('notes which project the copy is of before it is synced', async () => {
+      noteProject.mockImplementation(async () => {
+        expect(mockSyncProvider.connect).not.toHaveBeenCalled();
+        await Promise.resolve();
+      });
+
+      await service.loadProject('testuser', 'test-project');
+
+      expect(noteProject).toHaveBeenCalledWith('testuser/test-project', '1');
+      expect(mockSyncProvider.connect).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not connect a project that was left while it was noted', async () => {
+      noteProject.mockImplementation(() => {
+        service.disconnectSync();
+        return Promise.resolve();
+      });
+
+      await service.loadProject('testuser', 'test-project');
+
+      expect(noteProject).toHaveBeenCalledTimes(1);
+      expect(mockSyncProvider.connect).not.toHaveBeenCalled();
+    });
+
     it('should load project metadata and connect sync provider', async () => {
       await service.loadProject('testuser', 'test-project');
 
@@ -630,7 +653,7 @@ describe('ProjectStateService', () => {
 
       expect(unsentEdits.follow).toHaveBeenCalledExactlyOnceWith(
         'testuser/test-project',
-        mockSyncProvider.syncState$
+        mockSyncProvider
       );
       expect(following.closed).toBe(false);
       service.disconnectSync();
@@ -2757,38 +2780,6 @@ describe('ProjectStateService', () => {
       expect(service.error()).toBeUndefined();
     });
 
-    it('stays where the user went while a renamed project was moved', async () => {
-      const navigate = vi
-        .spyOn(TestBed.inject(Router), 'navigate')
-        .mockResolvedValue(true);
-      let endMove!: () => void;
-      const move = vi
-        .spyOn(TestBed.inject(ProjectRenameMigrationService), 'migrateProject')
-        .mockImplementation(
-          () =>
-            new Promise(resolve => {
-              endMove = () =>
-                resolve({
-                  success: true,
-                  documentsMigrated: 1,
-                  documentsFailed: 0,
-                  errors: [],
-                });
-            })
-        );
-      mockUnifiedProjectService.getProject.mockRejectedValue(
-        new ProjectRenamedError('old', 'renamed', 'testuser', '2026-01-01')
-      );
-
-      const load = service.loadProject('testuser', 'old');
-      await vi.waitFor(() => expect(move).toHaveBeenCalled());
-      service.disconnectSync();
-      endMove();
-      await load;
-
-      expect(navigate).not.toHaveBeenCalled();
-    });
-
     it('saves no tabs for a project left before its own were restored', async () => {
       let endRestore!: () => void;
       vi.spyOn(
@@ -2807,19 +2798,10 @@ describe('ProjectStateService', () => {
       expect(service.restoredTabsProjectKey()).toBeNull();
     });
 
-    it.each([
-      ['local', new Error('Storage unavailable')],
-      [
-        'server',
-        new ProjectRenamedError('slow', 'renamed', 'testuser', '2026-01-01'),
-      ],
-    ] as const)(
+    it.each(['local', 'server'] as const)(
       'ignores the late failure of a project no longer wanted (%s)',
-      async (mode, failure) => {
+      async mode => {
         mockSetupService.getMode.mockReturnValue(mode);
-        const navigate = vi
-          .spyOn(TestBed.inject(Router), 'navigate')
-          .mockResolvedValue(true);
         let failSlow!: (error: Error) => void;
         mockUnifiedProjectService.getProject
           .mockImplementationOnce(
@@ -2830,12 +2812,11 @@ describe('ProjectStateService', () => {
         const slow = service.loadProject('testuser', 'slow');
         await vi.waitFor(() => expect(failSlow).toBeDefined());
         await service.loadProject('testuser', 'next');
-        failSlow(failure);
+        failSlow(new Error('Storage unavailable'));
         await slow;
 
         expect(service.projectKey()).toBe('testuser/next');
         expect(service.error()).toBeUndefined();
-        expect(navigate).not.toHaveBeenCalled();
       }
     );
   });

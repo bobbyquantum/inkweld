@@ -4,6 +4,7 @@ import { provideZonelessChangeDetection } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { refuseWrites } from '../../../testing/document-database';
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
 import { StorageContextService } from '../core/storage-context.service';
 import { ProjectSyncService } from './project-sync.service';
@@ -73,9 +74,45 @@ describe('ProjectSyncService', () => {
       expect(await service.getProjectsWithPendingChanges()).toContain(
         TEST_PROJECT_KEY
       );
-      await service.clearPendingMetadata(TEST_PROJECT_KEY);
+      await service.clearPendingMetadata(TEST_PROJECT_KEY, { isPublic: false });
       expect(service.hasPendingChanges(TEST_PROJECT_KEY)).toBe(false);
     });
+
+    it('keeps a field in the queue that a later change does not name', async () => {
+      await service.markPendingMetadata(TEST_PROJECT_KEY, {
+        description: 'Long',
+      });
+      await service.markPendingMetadata(TEST_PROJECT_KEY, {
+        title: 'New',
+        description: undefined,
+      });
+
+      expect(service.getSyncState(TEST_PROJECT_KEY)().pendingMetadata).toEqual({
+        title: 'New',
+        description: 'Long',
+      });
+    });
+
+    it('keeps what was changed since, or was not sent', async () => {
+      await service.markPendingMetadata(TEST_PROJECT_KEY, {
+        title: 'Newer',
+        description: 'Long',
+        isPublic: true,
+      });
+
+      await service.clearPendingMetadata(TEST_PROJECT_KEY, {
+        title: 'Older',
+        isPublic: true,
+      });
+
+      const state = service.getSyncState(TEST_PROJECT_KEY)();
+      expect(state.pendingMetadata).toEqual({
+        title: 'Newer',
+        description: 'Long',
+      });
+      expect(state.status).toBe('pending');
+    });
+
     it('should return false for new project', () => {
       expect(service.hasPendingChanges(TEST_PROJECT_KEY)).toBe(false);
     });
@@ -390,6 +427,146 @@ describe('ProjectSyncService', () => {
         'alice/other',
       ]);
     });
+  });
+
+  describe('readStored', () => {
+    it('resolves to null for a project that nothing was noted about', async () => {
+      await expect(service.readStored(TEST_PROJECT_KEY)).resolves.toBeNull();
+    });
+
+    it('sees what another window has stored meanwhile', async () => {
+      await service.getLoadedSyncState(TEST_PROJECT_KEY);
+      const other = TestBed.runInInjectionContext(
+        () => new ProjectSyncService()
+      );
+      await other.setContentPending(TEST_PROJECT_KEY, true);
+
+      await expect(service.readStored(TEST_PROJECT_KEY)).resolves.toMatchObject(
+        { contentPending: true }
+      );
+    });
+
+    it('sees what the browser has refused to store', async () => {
+      const full = refuseWrites();
+      await service.setContentPending(TEST_PROJECT_KEY, true);
+      full.mockRestore();
+
+      await expect(service.readStored(TEST_PROJECT_KEY)).resolves.toMatchObject(
+        { contentPending: true }
+      );
+    });
+
+    it('rejects when the browser cannot read it', async () => {
+      vi.spyOn(storageService, 'get').mockRejectedValue(new Error('damaged'));
+
+      await expect(service.readStored(TEST_PROJECT_KEY)).rejects.toThrow(
+        'damaged'
+      );
+    });
+  });
+
+  describe('moveState', () => {
+    const NEW_KEY = 'alice/new-address';
+
+    it('takes what waits to the new address, and has the content sent again', async () => {
+      await service.markPendingMetadata(TEST_PROJECT_KEY, { title: 'New' });
+      await service.markPendingUpload(TEST_PROJECT_KEY, 'cover-1');
+      const [there, old] = [NEW_KEY, TEST_PROJECT_KEY].map(key =>
+        service.getSyncState(key)
+      );
+
+      await service.moveState(TEST_PROJECT_KEY, NEW_KEY);
+
+      const moved = {
+        projectKey: NEW_KEY,
+        pendingMetadata: { title: 'New' },
+        pendingUploads: ['cover-1'],
+        contentPending: true,
+        status: 'pending',
+      };
+      expect(there()).toMatchObject(moved);
+      expect(old()).toMatchObject({ pendingUploads: [] });
+      expect(old().pendingMetadata).toBeUndefined();
+      await expect(service.readStored(NEW_KEY)).resolves.toMatchObject(moved);
+      await expect(service.readStored(TEST_PROJECT_KEY)).resolves.toBeNull();
+    });
+
+    it('has the content of a project sent that nothing was noted about', async () => {
+      await service.moveState(TEST_PROJECT_KEY, NEW_KEY);
+
+      await expect(service.getProjectsWithPendingContent()).resolves.toEqual([
+        NEW_KEY,
+      ]);
+    });
+
+    it('sends what waits of either of two copies, the later title last', async () => {
+      await service.markPendingMetadata(TEST_PROJECT_KEY, {
+        title: 'Older',
+        description: 'Only there',
+      });
+      await service.markPendingUpload(TEST_PROJECT_KEY, 'cover-1');
+      await service.clearPendingCreation(TEST_PROJECT_KEY, 'project-1');
+      await service.markPendingMetadata(NEW_KEY, { title: 'Newer' });
+      await service.markPendingUpload(NEW_KEY, 'cover-2');
+
+      await service.moveState(TEST_PROJECT_KEY, NEW_KEY);
+
+      await expect(service.readStored(NEW_KEY)).resolves.toMatchObject({
+        pendingMetadata: { title: 'Newer', description: 'Only there' },
+        pendingUploads: ['cover-1', 'cover-2'],
+        createdAs: 'project-1',
+      });
+    });
+
+    it.each([
+      ['older', TEST_PROJECT_KEY],
+      ['newer', NEW_KEY],
+    ])('waits when something of the %s copy does', async (_, key) => {
+      await service.markSynced(TEST_PROJECT_KEY);
+      await service.markSynced(NEW_KEY);
+      await service.markPendingUpload(key, 'cover-1');
+
+      await service.moveState(TEST_PROJECT_KEY, NEW_KEY);
+
+      const state = await service.readStored(NEW_KEY);
+      expect(state).toMatchObject({
+        status: 'pending',
+        pendingUploads: ['cover-1'],
+      });
+      expect(state?.pendingMetadata).toBeUndefined();
+    });
+
+    it('takes along what the browser has refused to store', async () => {
+      const full = refuseWrites();
+      await service.markPendingUpload(TEST_PROJECT_KEY, 'cover-1');
+      full.mockRestore();
+
+      await service.moveState(TEST_PROJECT_KEY, NEW_KEY);
+
+      await expect(service.readStored(NEW_KEY)).resolves.toMatchObject({
+        pendingUploads: ['cover-1'],
+      });
+      expect(service.getSyncState(TEST_PROJECT_KEY)().pendingUploads).toEqual(
+        []
+      );
+      await expect(service.readStored(TEST_PROJECT_KEY)).resolves.toBeNull();
+    });
+  });
+
+  it('lists nothing of a copy that is set aside', async () => {
+    const ASIDE_KEY = 'alice/~project-1';
+    await service.markPendingCreation(ASIDE_KEY, {
+      title: 'My Novel',
+      slug: 'my-novel',
+    });
+    await service.markPendingUpload(ASIDE_KEY, 'cover-1');
+    await service.setContentPending(ASIDE_KEY, true);
+
+    await expect(service.getProjectsWithPendingCreations()).resolves.toEqual(
+      []
+    );
+    await expect(service.getProjectsWithPendingChanges()).resolves.toEqual([]);
+    await expect(service.getProjectsWithPendingContent()).resolves.toEqual([]);
   });
 
   describe('tombstones', () => {

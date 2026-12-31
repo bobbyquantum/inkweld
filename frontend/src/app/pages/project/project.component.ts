@@ -46,8 +46,13 @@ import { PopoutService } from '@services/core/popout.service';
 import { PublicProjectContextService } from '@services/core/public-project-context.service';
 import { SettingsService } from '@services/core/settings.service';
 import { TutorialService } from '@services/core/tutorial.service';
+import { addressOf, isAside } from '@services/local/copy-plan';
 import { DocumentStorageService } from '@services/local/document-storage.service';
 import { ProjectActivationService } from '@services/local/project-activation.service';
+import {
+  type CopyMoving,
+  ProjectCopiesService,
+} from '@services/local/project-copies.service';
 import { UnifiedProjectService } from '@services/local/unified-project.service';
 import { AutoSnapshotService } from '@services/project/auto-snapshot.service';
 import { DocumentService } from '@services/project/document.service';
@@ -61,6 +66,7 @@ import {
   projectRouteCommands,
   projectUrlSegments,
   tabRouteCommands,
+  urlAtAddress,
 } from '@utils/tab-route';
 import { filter, Subject, type Subscription, takeUntil } from 'rxjs';
 
@@ -89,6 +95,12 @@ import {
   type ProjectCommandHost,
 } from './project-commands';
 import { TabInterfaceComponent } from './tabs/tab-interface.component';
+
+/** sessionStorage: the new address of a project, until its page has said so */
+const NEW_ADDRESS_KEY = 'inkweld-new-address';
+
+/** How long the browser may take to store what was open at the old address. */
+const STORING_LIMIT_MS = 5_000;
 
 /** URL segments of the tabs that show one element of the project. */
 const ELEMENT_TAB_PATHS = new Set([
@@ -152,6 +164,7 @@ export class ProjectComponent implements OnInit, OnDestroy, AfterViewInit {
   private readonly autoSnapshotService = inject(AutoSnapshotService);
   private readonly mediaAutoSync = inject(MediaAutoSyncService);
   private readonly activationService = inject(ProjectActivationService);
+  private readonly projectCopies = inject(ProjectCopiesService);
   private readonly logger = inject(LoggerService);
   private readonly elementNavigation = inject(ElementNavigationService);
   private readonly tutorialService = inject(TutorialService);
@@ -314,6 +327,12 @@ export class ProjectComponent implements OnInit, OnDestroy, AfterViewInit {
   /** Removes this page's palette commands and leaves the project context. */
   private readonly commandCleanups: (() => void)[] = [];
   private hasUnsavedChanges = false;
+
+  /** The server is asked where the copy is that isn't at this address. */
+  protected readonly isLocating = signal(false);
+
+  /** The copy of this project is getting another address, and the page too. */
+  protected readonly isMoving = signal(false);
   private fullscreenListener?: () => void;
 
   // Sidebar width in pixels for the expanded desktop sidebar (single-outlet layout)
@@ -499,7 +518,7 @@ export class ProjectComponent implements OnInit, OnDestroy, AfterViewInit {
 
   @HostListener('window:beforeunload', ['$event'])
   onBeforeUnload(event: BeforeUnloadEvent) {
-    if (this.hasUnsavedChanges) {
+    if (this.hasUnsavedChanges && !this.isMoving()) {
       event.preventDefault();
       return '';
     }
@@ -537,20 +556,13 @@ export class ProjectComponent implements OnInit, OnDestroy, AfterViewInit {
       await this.projectState.loadProject(username, slug);
       return;
     }
-    if (!(await this.isOnThisDevice(`${username}/${slug}`))) {
-      // Tell the user WHY they were bounced — a silent redirect here reads
-      // as the app mysteriously "going back to the main screen" (e.g. after
-      // clearing browser data, activations are per-device and gone).
-      this.snackBar.open(
-        this.transloco.translate('project.snackbar.notActivated', {
-          project: `${username}/${slug}`,
-        }),
-        this.transloco.translate('close'),
-        { duration: 6000 }
-      );
-      this.router.navigate(['/']).catch(() => {});
-      return;
-    }
+    const projectKey = `${username}/${slug}`;
+    const isHere = await this.isOnThisDevice(projectKey);
+    const isReady = isHere
+      ? await this.finishMove(projectKey)
+      : await this.bringHere(projectKey);
+    if (!isReady) return;
+    this.sayNewAddress(projectKey);
 
     this.logger.debug(
       'ProjectComponent',
@@ -583,6 +595,128 @@ export class ProjectComponent implements OnInit, OnDestroy, AfterViewInit {
       return true;
     }
     return this.activationService.isActivated(projectKey);
+  }
+
+  /**
+   * Some of the project may still be at the address that it had before, if its
+   * move was cut short. Without that, chapters would seem to be missing.
+   * Resolves to whether the page still has to show it.
+   */
+  private async finishMove(projectKey: string): Promise<boolean> {
+    if (!this.activationService.isArriving(projectKey)) return true;
+    this.isLocating.set(true);
+    let isWhole = false;
+    try {
+      const unfinished = await this.projectCopies.finishMoves();
+      isWhole = !unfinished.has(projectKey);
+    } catch (error) {
+      this.logger.warn(
+        'ProjectComponent',
+        `Could not bring along the rest of ${projectKey}`,
+        error
+      );
+    }
+    this.isLocating.set(false);
+    if (!isUrlOfProject(this.router.url, addressOf(projectKey))) return false;
+    if (!isWhole) this.sayUnfinished(projectKey);
+    return true;
+  }
+
+  /** Say why some of the project, or all of it, isn't shown. */
+  private sayUnfinished(projectKey: string): void {
+    // One message at a time, and this one matters more than the address
+    if (sessionStorage.getItem(NEW_ADDRESS_KEY) === projectKey) {
+      sessionStorage.removeItem(NEW_ADDRESS_KEY);
+    }
+    this.snackBar.open(
+      this.transloco.translate('project.snackbar.moveUnfinished'),
+      this.transloco.translate('close')
+    );
+  }
+
+  /**
+   * The project isn't on this device under its address. That can be an old
+   * address, or a new one, of a project that is. Resolves to whether this page
+   * can show it now, and leaves it otherwise.
+   */
+  private async bringHere(projectKey: string): Promise<boolean> {
+    this.isLocating.set(true);
+    const address = await this.projectCopies.locate(projectKey);
+    this.isLocating.set(false);
+    // Somebody may have left the page meanwhile
+    if (!isUrlOfProject(this.router.url, addressOf(projectKey))) return false;
+    if (address === projectKey) return true;
+    if (address) {
+      sessionStorage.setItem(NEW_ADDRESS_KEY, address);
+      const url = urlAtAddress(this.router.url, addressOf(address));
+      void this.router.navigateByUrl(url, { replaceUrl: true });
+      return false;
+    }
+    // Tell the user WHY they were bounced — a silent redirect here reads
+    // as the app mysteriously "going back to the main screen" (e.g. after
+    // clearing browser data, activations are per-device and gone). A copy that
+    // was set aside has a card there, which says more.
+    if (!this.projectCopies.isSetAside(projectKey)) {
+      this.snackBar.open(
+        this.transloco.translate('project.snackbar.notActivated', {
+          project: projectKey,
+        }),
+        this.transloco.translate('close'),
+        { duration: 6000 }
+      );
+    }
+    this.router.navigate(['/']).catch(() => undefined);
+    return false;
+  }
+
+  /**
+   * The copy that this page shows goes to another address. So does the page,
+   * and it starts over there: whatever is open belongs to the old one.
+   */
+  private async followMove(move: CopyMoving): Promise<void> {
+    const { from, done } = move;
+    const isShown = () => isUrlOfProject(this.router.url, addressOf(from));
+    if (!isShown() || this.publicContext.active()) return;
+    this.isMoving.set(true);
+    this.documentService.disconnect();
+    this.projectState.disconnectSync();
+    // What isn't there after a failure is brought along when the project is
+    // opened at its new address. Where the copy was meant to go on to, another
+    // project may still be.
+    const to = await done.then(
+      () => move.goal ?? move.to,
+      () => move.to
+    );
+    // The browser would ask before it closes a page with something unsaved
+    const stored = this.documentStorage.storeAll();
+    const limit = new Promise(resolve => setTimeout(resolve, STORING_LIMIT_MS));
+    await Promise.race([stored, limit]);
+    // Somebody may have left the page meanwhile
+    if (!isShown()) {
+      this.isMoving.set(false);
+      return;
+    }
+
+    if (isAside(to)) {
+      globalThis.location.replace(appUrl('/'));
+      return;
+    }
+    sessionStorage.setItem(NEW_ADDRESS_KEY, to);
+    const url = urlAtAddress(this.router.url, addressOf(to));
+    globalThis.location.replace(appUrl(url));
+  }
+
+  /** Say why the address isn't the one that was opened. */
+  private sayNewAddress(projectKey: string): void {
+    if (sessionStorage.getItem(NEW_ADDRESS_KEY) !== projectKey) return;
+    sessionStorage.removeItem(NEW_ADDRESS_KEY);
+    this.snackBar.open(
+      this.transloco.translate('project.snackbar.newAddress', {
+        address: projectKey,
+      }),
+      this.transloco.translate('close'),
+      { duration: 6000 }
+    );
   }
 
   ngOnInit() {
@@ -631,6 +765,10 @@ export class ProjectComponent implements OnInit, OnDestroy, AfterViewInit {
         buildProjectCommands(this.createCommandHost())
       )
     );
+
+    this.projectCopies.moves$
+      .pipe(takeUntil(this.destroy$))
+      .subscribe(move => void this.followMove(move));
 
     // Zen mode requests from inside tabs (e.g. the document status bar)
     this.zenModeService.toggleRequested$

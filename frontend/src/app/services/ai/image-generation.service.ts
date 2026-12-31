@@ -708,7 +708,7 @@ export class ImageGenerationService {
     if (added.length === 0) return;
     this.savedCount.update(count => count + added.length);
     this.tagWithWorldbuildingElements(added, job);
-    void this.mediaAutoSync.triggerSyncAfterUpload();
+    void this.mediaAutoSync.triggerSyncAfterUpload(job.projectKey);
   }
 
   /**

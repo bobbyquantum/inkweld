@@ -19,8 +19,17 @@ export const SYNC_PROTOCOL_PARAM = 'syncProtocol';
 /** Socket query parameter carrying this build's app version. */
 export const CLIENT_VERSION_PARAM = 'clientVersion';
 
+/** Socket query parameter carrying the id of the project a copy is of. */
+export const COPY_PROJECT_ID_PARAM = 'projectId';
+
 /** `access-denied:<reason>` the server sends a client it won't sync with. */
 export const VERSION_MISMATCH_REASON = 'version-mismatch';
+
+/**
+ * `access-denied:<reason>` for the copy of a project that isn't at the address
+ * any more, because the address was given to another one.
+ */
+export const OTHER_PROJECT_REASON = 'other-project';
 
 /** The current client version from the build environment. */
 export function getClientVersion(): string {
@@ -42,6 +51,24 @@ export function withSyncClientParams(wsUrl: string): string {
   const rest = wsUrl.slice(query + 1);
   const tail = rest ? '&' + rest : '';
   return `${wsUrl.slice(0, query + 1)}${params}${tail}`;
+}
+
+/**
+ * The address of a document's sync socket. A client that syncs a stored copy
+ * names the project that the copy is of (`copyProjectId`): documents are found
+ * by username and slug, and without it the copy of a deleted project would be
+ * mixed into a new one of the same name. The document comes last, see
+ * {@link withSyncClientParams}.
+ */
+export function documentSyncUrl(
+  webSocketUrl: string,
+  documentId: string,
+  copyProjectId?: string
+): string {
+  const copy = copyProjectId
+    ? `${COPY_PROJECT_ID_PARAM}=${encodeURIComponent(copyProjectId)}&`
+    : '';
+  return `${webSocketUrl}/api/v1/ws/yjs?${copy}documentId=${documentId}`;
 }
 
 const mismatchListeners = new Set<() => void>();

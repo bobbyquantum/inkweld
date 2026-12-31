@@ -13,7 +13,7 @@
  */
 import { type Page } from '@playwright/test';
 
-import { openProjectFromGrid } from '../common/test-helpers';
+import { openProjectFromGrid, pressShortcut } from '../common/test-helpers';
 import { expect, test } from './fixtures';
 // ---------------------------------------------------------------------------
 // Helpers
@@ -190,6 +190,9 @@ test.describe('Document Snapshots', () => {
       await page.locator('[data-testid^="restore-snapshot-"]').click();
 
       await expect(page.getByTestId('confirm-restore-btn')).toBeVisible();
+      await expect(page.locator('app-restore-snapshot-dialog')).toContainText(
+        'Undo brings your current text back'
+      );
       await page.getByTestId('confirm-restore-btn').click();
       await expect(page.getByTestId('confirm-restore-btn')).not.toBeVisible();
 
@@ -199,6 +202,14 @@ test.describe('Document Snapshots', () => {
       ).not.toBeVisible();
 
       await expect(editor).toContainText('Original content before snapshot.');
+    });
+
+    await test.step('Undo brings back what the restore has replaced', async () => {
+      await editor.click();
+      await pressShortcut(page, 'z');
+      await expect(editor).toHaveText('Modified content after snapshot.');
+      await pressShortcut(page, 'y');
+      await expect(editor).toHaveText('Original content before snapshot.');
     });
 
     await test.step('deleting the snapshot removes it and restores empty state', async () => {

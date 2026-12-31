@@ -9,6 +9,9 @@ import {
   mapSequential,
 } from '../src/index';
 
+/** The garbage collector (see `execArgv` in vitest.config.ts). */
+declare const gc: () => void;
+
 describe('sequential helpers', () => {
   const delay = (ms: number) =>
     new Promise<void>(resolve => setTimeout(resolve, ms));
@@ -109,6 +112,24 @@ describe('sequential helpers', () => {
       );
       expect(requested).toEqual([undefined, 'second']);
       expect(seen).toEqual([[1, 2], [3]]);
+    });
+
+    it('lets go of each page when it is done with it', async () => {
+      const pages: WeakRef<number[]>[] = [];
+      const kept: number[] = [];
+      await forEachPage<number[], number>(
+        async (cursor = 0) => {
+          // Weak references hold on until the next task.
+          await delay(1);
+          gc();
+          kept.push(pages.filter(page => page.deref()).length);
+          const page = [cursor];
+          pages.push(new WeakRef(page));
+          return { page, next: cursor < 4 ? cursor + 1 : undefined };
+        },
+        () => undefined
+      );
+      expect(kept).toEqual([0, 0, 0, 0, 0]);
     });
 
     it('propagates fetch errors', async () => {

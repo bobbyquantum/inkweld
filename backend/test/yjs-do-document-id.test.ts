@@ -4,8 +4,10 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, mock, spyOn } fro
  * The Yjs Durable Object reads every document id with the parser the Worker
  * route and the Bun route share. A malformed id is refused on the socket
  * upgrade and on the HTTP API before any socket is accepted or any project is
- * looked up, and every id form real clients send keeps working. Same
- * cloudflare:workers stub approach as yjs-do-get-document.test.ts.
+ * looked up, and every id form real clients send keeps working. A client can
+ * also name the project that its copy is of, and is refused when another one
+ * has the address by now. Same cloudflare:workers stub approach as
+ * yjs-do-get-document.test.ts.
  */
 
 mock.module('cloudflare:workers', () => ({
@@ -102,6 +104,7 @@ interface DoInstance {
   fetch(request: Request): Promise<Response>;
   handleHttpApi(request: Request, url: URL): Promise<Response>;
   handleAuthMessage(ws: unknown, connInfo: unknown, token: string): Promise<void>;
+  webSocketMessage(ws: unknown, message: string): Promise<void>;
   projectKeyForDocumentId(documentId: string): string | null;
   isElementsDocumentId(documentId: string): boolean;
 }
@@ -120,8 +123,9 @@ function makeDO(env: Record<string, unknown> = {}) {
     acceptWebSocket: (ws: FakeSocket, tags: string[]) => accepted.push({ ws, tags }),
     setWebSocketAutoResponse: () => {},
   };
-  const instance = new YjsProject(state, { DATABASE_KEY: SECRET, ...env });
-  return { instance, accepted };
+  /** The object as it is after a hibernation: only its sockets are left. */
+  const wake = () => new YjsProject(state, { DATABASE_KEY: SECRET, ...env });
+  return { instance: wake(), accepted, wake };
 }
 
 const MALFORMED_IDS = [
@@ -288,6 +292,40 @@ describe('YjsProject DO document ids', () => {
         if (hadPair) globals.WebSocketPair = savedPair;
         else delete globals.WebSocketPair;
       }
+    });
+  });
+
+  describe('copies of other projects', () => {
+    /** Open a socket that names `copyOf`, and sign in, usually after a hibernation. */
+    async function signInWithCopyOf(copyOf: string, isAwake = false): Promise<FakeSocket> {
+      return withSocketPairs(async () => {
+        const { instance, accepted, wake } = makeDO({ DB: {} });
+        spyOn(projectService, 'findByUsernameAndSlug').mockResolvedValue({
+          id: 'project-1',
+          userId: 'owner-1',
+        });
+        await instance.fetch(upgradeRequest('alice:proj:elements/', `projectId=${copyOf}&`));
+        const { ws } = accepted[0];
+        const object = isAwake ? instance : wake();
+        await object.webSocketMessage(ws, await ownerToken());
+        return ws;
+      });
+    }
+
+    it.each([
+      ['at once', true],
+      ['after a hibernation', false],
+    ])('refuses the copy of a project that had the address before, %s', async (_, isAwake) => {
+      const ws = await signInWithCopyOf('project-0', isAwake);
+      expect(ws.sent).toEqual(['access-denied:other-project']);
+      expect(ws.closes).toEqual([
+        { code: closeCodes.WS_CLOSE_OTHER_PROJECT, reason: 'Copy of another project' },
+      ]);
+    });
+
+    it('lets a copy of the project at the address in', async () => {
+      const ws = await signInWithCopyOf('project-1');
+      expect(ws.sent[0]).toBe('authenticated');
     });
   });
 

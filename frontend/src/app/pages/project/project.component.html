@@ -18,8 +18,13 @@
       </button>
     </app-unreadable-notice>
   </main>
+} @else if (isMoving()) {
+  <main id="main-content" class="moving-project" data-testid="project-moving">
+    <mat-spinner diameter="40" aria-hidden="true"></mat-spinner>
+    <output>{{ 'project.moving' | transloco }}</output>
+  </main>
 } @else {
-  @if (projectState.isLoading()) {
+  @if (projectState.isLoading() || isLocating()) {
     <div class="loading-indicator">
       <mat-spinner
         diameter="40"

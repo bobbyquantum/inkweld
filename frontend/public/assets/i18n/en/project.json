@@ -16,6 +16,7 @@
     "showActivity": "Show activity",
     "showActivityHint": "Readers can see the project's activity feed."
   },
+  "moving": "This project is no longer at this address. Moving the copy on this device…",
   "publicView": {
     "loading": "Loading story…",
     "unavailableTitle": "This project is not public",
@@ -387,6 +388,8 @@
     "projectExportedMediaMissing": "Project exported, but some media files could not be downloaded from the server and may be missing from it. Export again when you are back online to include them.",
     "reconnecting": "Reconnecting...",
     "reconnected": "Reconnected successfully",
+    "moveUnfinished": "This project has a new address, but not all of it could be moved there. What is missing is still on this device. Free some storage, then open the project again.",
+    "newAddress": "This project now has the address {{address}}",
     "notActivated": "{{project}} isn't activated on this device — activate it from the home screen to open it",
     "stillOffline": "Could not reach the server — working offline, changes are saved locally",
     "reconnectFailed": "Failed to reconnect to server",

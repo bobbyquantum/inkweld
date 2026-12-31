@@ -34,6 +34,10 @@ import { StorageContextService } from '@services/core/storage-context.service';
 import { TutorialService } from '@services/core/tutorial.service';
 import { DocumentStorageService } from '@services/local/document-storage.service';
 import { ProjectActivationService } from '@services/local/project-activation.service';
+import {
+  type CopyMoving,
+  ProjectCopiesService,
+} from '@services/local/project-copies.service';
 import { UnifiedProjectService } from '@services/local/unified-project.service';
 import { AutoSnapshotService } from '@services/project/auto-snapshot.service';
 import { CoverSourceService } from '@services/project/cover-source.service';
@@ -204,6 +208,11 @@ describe('ProjectComponent', () => {
   const startLiveCover = vi.fn();
   let routerUrl = '/testuser/test-project';
   let routerEvents: Subject<NavigationEnd>;
+  let copyMoves$: Subject<CopyMoving>;
+  const locate = vi.fn<ProjectCopiesService['locate']>();
+  const finishMoves = vi.fn<ProjectCopiesService['finishMoves']>();
+  const isArriving = vi.fn<ProjectActivationService['isArriving']>();
+  const isSetAside = vi.fn<ProjectCopiesService['isSetAside']>();
 
   beforeEach(async () => {
     // Reset signals
@@ -224,6 +233,12 @@ describe('ProjectComponent', () => {
     isOwnerSignal.set(true);
     startLiveCover.mockClear();
     routerUrl = '/testuser/test-project';
+    copyMoves$ = new Subject();
+    locate.mockReset().mockResolvedValue(null);
+    finishMoves.mockReset().mockResolvedValue(new Map());
+    isArriving.mockReset().mockReturnValue(false);
+    isSetAside.mockReset().mockReturnValue(false);
+    sessionStorage.clear();
 
     paramsSubject = new BehaviorSubject<Record<string, string>>({
       username: 'testuser',
@@ -295,6 +310,7 @@ describe('ProjectComponent', () => {
     routerEvents = new Subject<NavigationEnd>();
     router = {
       navigate: vi.fn().mockResolvedValue(true),
+      navigateByUrl: vi.fn().mockResolvedValue(true),
       events: routerEvents.asObservable(),
       get url() {
         return routerUrl;
@@ -395,8 +411,13 @@ describe('ProjectComponent', () => {
           provide: ProjectActivationService,
           useValue: {
             isActivated: vi.fn().mockReturnValue(true),
+            isArriving,
             initialize: vi.fn().mockResolvedValue(undefined),
           },
+        },
+        {
+          provide: ProjectCopiesService,
+          useValue: { finishMoves, locate, isSetAside, moves$: copyMoves$ },
         },
       ],
       schemas: [NO_ERRORS_SCHEMA],
@@ -413,6 +434,19 @@ describe('ProjectComponent', () => {
     fixture.destroy();
     vi.restoreAllMocks();
   });
+
+  /** Open the page with a public link, as a visitor. */
+  function openAsVisitor(): void {
+    Object.defineProperty(
+      TestBed.inject(PublicProjectContextService),
+      'active',
+      { value: signal(true) }
+    );
+    // A public link is public from the first render
+    fixture.destroy();
+    fixture = TestBed.createComponent(ProjectComponent);
+    component = fixture.componentInstance;
+  }
 
   describe('initialization', () => {
     it('should not select a tab on init (that would save over the tab cache)', async () => {
@@ -1570,6 +1604,7 @@ describe('ProjectComponent', () => {
       ).mockReturnValue(false);
 
       // Trigger route params change
+      routerUrl = '/testuser/deactivated-project';
       paramsSubject.next({ username: 'testuser', slug: 'deactivated-project' });
 
       await vi.waitFor(() => {
@@ -1619,6 +1654,324 @@ describe('ProjectComponent', () => {
         );
       });
       expect(router.navigate).not.toHaveBeenCalledWith(['/']);
+    });
+  });
+
+  describe('a project whose copy is at another address', () => {
+    const shown = (selector: string) =>
+      (fixture.nativeElement as HTMLElement).querySelector(selector);
+
+    /** Somebody opens an address that isn't on this device. */
+    function open(url: string): void {
+      vi.mocked(
+        TestBed.inject(ProjectActivationService).isActivated
+      ).mockReturnValue(false);
+      vi.mocked(projectStateService.loadProject!).mockClear();
+      const [, username, slug] = url.split('/');
+      routerUrl = url;
+      paramsSubject.next({ username, slug });
+    }
+
+    it('is opened once the copy has been brought here', async () => {
+      let bring!: (address: string) => void;
+      locate.mockReturnValue(new Promise(resolve => (bring = resolve)));
+
+      open('/testuser/new-address');
+      await vi.waitFor(() =>
+        expect(locate).toHaveBeenCalledExactlyOnceWith('testuser/new-address')
+      );
+      fixture.detectChanges();
+      expect(shown('.loading-indicator')).not.toBeNull();
+      expect(projectStateService.loadProject).not.toHaveBeenCalled();
+
+      bring('testuser/new-address');
+      await vi.waitFor(() =>
+        expect(projectStateService.loadProject).toHaveBeenCalledWith(
+          'testuser',
+          'new-address'
+        )
+      );
+      fixture.detectChanges();
+      expect(shown('.loading-indicator')).toBeNull();
+      expect(snackBar.open).not.toHaveBeenCalled();
+    });
+
+    it('is opened at the address that it has by now, on the same page', async () => {
+      locate.mockResolvedValue('testuser/new-address');
+
+      open('/testuser/old-address/document/doc1');
+      await vi.waitFor(() =>
+        expect(router.navigateByUrl).toHaveBeenCalledExactlyOnceWith(
+          '/testuser/new-address/document/doc1',
+          { replaceUrl: true }
+        )
+      );
+      expect(projectStateService.loadProject).not.toHaveBeenCalled();
+
+      vi.mocked(
+        TestBed.inject(ProjectActivationService).isActivated
+      ).mockReturnValue(true);
+      paramsSubject.next({ username: 'testuser', slug: 'new-address' });
+      await vi.waitFor(() =>
+        expect(projectStateService.loadProject).toHaveBeenCalled()
+      );
+      paramsSubject.next({ username: 'testuser', slug: 'new-address' });
+      await vi.waitFor(() =>
+        expect(projectStateService.loadProject).toHaveBeenCalledTimes(2)
+      );
+      expect(snackBar.open).toHaveBeenCalledExactlyOnceWith(
+        'This project now has the address testuser/new-address',
+        'Close',
+        { duration: 6000 }
+      );
+    });
+
+    it('is opened once the rest of a move that was cut short is here', async () => {
+      isArriving.mockReturnValue(true);
+      let finish!: (left: Map<string, unknown>) => void;
+      finishMoves.mockReturnValue(new Promise(resolve => (finish = resolve)));
+
+      open('/testuser/new-address');
+      vi.mocked(
+        TestBed.inject(ProjectActivationService).isActivated
+      ).mockReturnValue(true);
+      await vi.waitFor(() => expect(finishMoves).toHaveBeenCalledOnce());
+      expect(projectStateService.loadProject).not.toHaveBeenCalled();
+
+      finish(new Map());
+      await vi.waitFor(() =>
+        expect(projectStateService.loadProject).toHaveBeenCalledOnce()
+      );
+      expect(snackBar.open).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['fails', () => Promise.reject(new Error('disk is full'))],
+      [
+        'is left to do',
+        () => Promise.resolve(new Map([['testuser/new-address', 'full']])),
+      ],
+    ])('is opened, and says so, when that %s', async (_, answer) => {
+      isArriving.mockReturnValue(true);
+      finishMoves.mockImplementation(answer);
+      sessionStorage.setItem('inkweld-new-address', 'testuser/new-address');
+
+      open('/testuser/new-address');
+      vi.mocked(
+        TestBed.inject(ProjectActivationService).isActivated
+      ).mockReturnValue(true);
+
+      await vi.waitFor(() =>
+        expect(projectStateService.loadProject).toHaveBeenCalledOnce()
+      );
+      expect(snackBar.open).toHaveBeenCalledExactlyOnceWith(
+        expect.stringContaining('not all of it could be moved'),
+        'Close'
+      );
+      expect(sessionStorage.getItem('inkweld-new-address')).toBeNull();
+    });
+
+    it('is not opened over a page that somebody went to meanwhile', async () => {
+      locate.mockImplementation(() => {
+        routerUrl = '/settings';
+        return Promise.resolve('testuser/new-address');
+      });
+
+      open('/testuser/old-address');
+      await vi.waitFor(() => expect(locate).toHaveBeenCalled());
+      await fixture.whenStable();
+
+      expect(router.navigateByUrl).not.toHaveBeenCalled();
+      expect(router.navigate).not.toHaveBeenCalled();
+      expect(snackBar.open).not.toHaveBeenCalled();
+    });
+
+    it('leaves it to the bookshelf to speak about a copy that was set aside', async () => {
+      isSetAside.mockImplementation(key => key === 'testuser/deleted');
+
+      open('/testuser/deleted');
+      await vi.waitFor(() =>
+        expect(router.navigate).toHaveBeenCalledWith(['/'])
+      );
+
+      expect(snackBar.open).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('when the open project gets another address', () => {
+    const replace = vi.fn<(url: string) => void>();
+    let arrive: () => void;
+
+    /** The copy leaves the address that is open. */
+    function move(to: string, from = 'testuser/test-project'): void {
+      const done = new Promise<void>(resolve => (arrive = resolve));
+      copyMoves$.next({ from, to, done });
+      fixture.detectChanges();
+    }
+
+    const isMovingShown = () =>
+      !!(fixture.nativeElement as HTMLElement).querySelector(
+        '[data-testid="project-moving"]'
+      );
+
+    beforeEach(() => {
+      replace.mockReset();
+      vi.stubGlobal('location', { ...globalThis.location, replace });
+      vi.mocked(documentService.disconnect!).mockClear();
+      vi.mocked(projectStateService.disconnectSync!).mockClear();
+    });
+
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
+
+    it('closes everything, and starts over there once all is stored', async () => {
+      let isStored!: () => void;
+      const storeAll = vi
+        .spyOn(TestBed.inject(DocumentStorageService), 'storeAll')
+        .mockReturnValue(new Promise(resolve => (isStored = resolve)));
+      routerUrl = '/testuser/test-project/document/doc1';
+      component['hasUnsavedChanges'] = true;
+
+      move('testuser/new-address');
+
+      expect(isMovingShown()).toBe(true);
+      expect(documentService.disconnect).toHaveBeenCalledOnce();
+      expect(projectStateService.disconnectSync).toHaveBeenCalledOnce();
+      expect(storeAll).not.toHaveBeenCalled();
+
+      arrive();
+      await vi.waitFor(() => expect(storeAll).toHaveBeenCalledOnce());
+      expect(replace).not.toHaveBeenCalled();
+      isStored();
+      await vi.waitFor(() =>
+        expect(replace).toHaveBeenCalledExactlyOnceWith(
+          '/testuser/new-address/document/doc1'
+        )
+      );
+      expect(sessionStorage.getItem('inkweld-new-address')).toBe(
+        'testuser/new-address'
+      );
+      // Nothing is lost, so the browser has nothing to ask
+      const leaving = new Event('beforeunload', { cancelable: true });
+      component.onBeforeUnload(leaving);
+      expect(leaving.defaultPrevented).toBe(false);
+    });
+
+    it('does not wait forever for a browser that stores nothing', async () => {
+      vi.spyOn(
+        TestBed.inject(DocumentStorageService),
+        'storeAll'
+      ).mockReturnValue(new Promise(() => undefined));
+      vi.useFakeTimers();
+
+      move('testuser/new-address');
+      arrive();
+      await vi.advanceTimersByTimeAsync(4_999);
+      expect(replace).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      vi.useRealTimers();
+
+      expect(replace).toHaveBeenCalledOnce();
+    });
+
+    it('goes to the bookshelf when the project is gone', async () => {
+      move('testuser/~project-1');
+      arrive();
+
+      await vi.waitFor(() =>
+        expect(replace).toHaveBeenCalledExactlyOnceWith('/')
+      );
+      expect(sessionStorage.getItem('inkweld-new-address')).toBeNull();
+    });
+
+    it('goes there also when some of the copy is still missing', async () => {
+      const done = Promise.reject(new Error('disk is full'));
+      copyMoves$.next({
+        from: 'testuser/test-project',
+        to: 'testuser/new-address',
+        done,
+      });
+
+      await vi.waitFor(() => expect(replace).toHaveBeenCalledOnce());
+    });
+
+    it.each([
+      [
+        'its last address when it gets there',
+        () => Promise.resolve(),
+        '/testuser/other',
+      ],
+      // The other project may still be there
+      [
+        'the bookshelf otherwise',
+        () => Promise.reject(new Error('disk is full')),
+        '/',
+      ],
+    ])('that another one has to leave, goes to %s', async (_, end, url) => {
+      copyMoves$.next({
+        from: 'testuser/test-project',
+        to: 'testuser/~project-1',
+        goal: 'testuser/other',
+        done: end(),
+      });
+
+      await vi.waitFor(() =>
+        expect(replace).toHaveBeenCalledExactlyOnceWith(url)
+      );
+    });
+
+    it('leaves a page alone that somebody went to meanwhile', async () => {
+      move('testuser/new-address');
+      routerUrl = '/testuser/other/document/doc2';
+      arrive();
+      await vi.waitFor(() => {
+        fixture.detectChanges();
+        expect(isMovingShown()).toBe(false);
+      });
+
+      expect(replace).not.toHaveBeenCalled();
+      expect(sessionStorage.getItem('inkweld-new-address')).toBeNull();
+    });
+
+    it('stays when it is another project', async () => {
+      move('testuser/new-address', 'testuser/other');
+      arrive();
+      await fixture.whenStable();
+
+      expect(isMovingShown()).toBe(false);
+      expect(documentService.disconnect).not.toHaveBeenCalled();
+      expect(replace).not.toHaveBeenCalled();
+    });
+
+    it('stays when it is the public page of the project', async () => {
+      openAsVisitor();
+      routerUrl = '/public/testuser/test-project';
+      fixture.detectChanges();
+      vi.mocked(documentService.disconnect!).mockClear();
+
+      move('testuser/new-address');
+      arrive();
+      await fixture.whenStable();
+
+      expect(isMovingShown()).toBe(false);
+      expect(documentService.disconnect).not.toHaveBeenCalled();
+      expect(replace).not.toHaveBeenCalled();
+    });
+
+    it('leaves the news to the page of that project', async () => {
+      sessionStorage.setItem('inkweld-new-address', 'testuser/new-address');
+      vi.mocked(projectStateService.loadProject!).mockClear();
+
+      paramsSubject.next({ username: 'testuser', slug: 'test-project' });
+      await vi.waitFor(() =>
+        expect(projectStateService.loadProject).toHaveBeenCalledOnce()
+      );
+
+      expect(snackBar.open).not.toHaveBeenCalled();
+      expect(sessionStorage.getItem('inkweld-new-address')).toBe(
+        'testuser/new-address'
+      );
     });
   });
 
@@ -1803,15 +2156,7 @@ describe('ProjectComponent', () => {
     );
 
     it.each(layouts)('hides them from a reader ($layout)', async layout => {
-      Object.defineProperty(
-        TestBed.inject(PublicProjectContextService),
-        'active',
-        { value: signal(true) }
-      );
-      // A public link is public from the first render
-      fixture.destroy();
-      fixture = TestBed.createComponent(ProjectComponent);
-      component = fixture.componentInstance;
+      openAsVisitor();
       expect(await settingsButtonIn(layout)).toBeNull();
     });
   });

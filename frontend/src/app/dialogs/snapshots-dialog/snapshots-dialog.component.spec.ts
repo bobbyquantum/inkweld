@@ -15,6 +15,7 @@ import { type MockedObject, vi } from 'vitest';
 
 import { closedDialog } from '../../../testing/closed-dialog';
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
+import { RestoreSnapshotDialogComponent } from '../restore-snapshot-dialog/restore-snapshot-dialog.component';
 import {
   SnapshotsDialogComponent,
   type SnapshotsDialogData,
@@ -63,6 +64,7 @@ describe('SnapshotsDialogComponent', () => {
         .mockResolvedValue({ snapshots: [...mockSnapshots], isComplete: true }),
       createSnapshot: vi.fn().mockResolvedValue(mockSnapshots[0]),
       restoreFromSnapshot: vi.fn().mockResolvedValue(true),
+      canUndoRestore: vi.fn().mockReturnValue(true),
       deleteSnapshot: vi.fn().mockResolvedValue(undefined),
     } as unknown as MockedObject<UnifiedSnapshotService>;
 
@@ -329,6 +331,23 @@ describe('SnapshotsDialogComponent', () => {
     );
     expect(dialogRefMock.close).toHaveBeenCalledWith(true);
   });
+
+  it.each([true, false])(
+    'says before a restore whether it can be undone: %s',
+    async canUndo => {
+      snapshotServiceMock.canUndoRestore.mockReturnValue(canUndo);
+
+      await component.restoreSnapshot(mockSnapshots[0]);
+
+      expect(snapshotServiceMock.canUndoRestore).toHaveBeenCalledWith('doc-1');
+      expect(dialogMock.open).toHaveBeenCalledWith(
+        RestoreSnapshotDialogComponent,
+        expect.objectContaining({
+          data: { snapshot: mockSnapshots[0], currentWordCount: 150, canUndo },
+        })
+      );
+    }
+  );
 
   it('should not restore snapshot when cancelled', async () => {
     dialogMock.open.mockReturnValue({

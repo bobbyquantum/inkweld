@@ -1,3 +1,4 @@
+import { MovedPositions } from '@utils/moved-positions';
 import { type Slice } from 'prosemirror-model';
 import {
   type EditorState,
@@ -6,7 +7,6 @@ import {
   type StateField,
   type Transaction,
 } from 'prosemirror-state';
-import { type Mappable, type MapResult } from 'prosemirror-transform';
 import { type EditorView } from 'prosemirror-view';
 
 /** Where something goes as soon as it is stored. */
@@ -35,7 +35,7 @@ export const placesState: StateField<readonly Place[]> = {
     const change = tr.getMeta(imagePastePluginKey) as PlacesChange | undefined;
     // What arrives at a place comes before what still waits there. What the
     // writer types there comes behind it.
-    const moves = new Moves(tr, change?.remove ? 1 : -1);
+    const moves = new MovedPositions(tr, change?.remove ? 1 : -1);
     const left = places
       .filter(({ id }) => id !== change?.remove)
       .map(({ id, bookmark }) => ({ id, bookmark: bookmark.map(moves) }));
@@ -76,36 +76,3 @@ export function pasteAt(
 function placeOf(state: EditorState, id: string): Place | undefined {
   return imagePastePluginKey.getState(state)?.find(place => place.id === id);
 }
-
-/**
- * Where positions are after a transaction. What somebody else has written
- * comes as a new text in place of the whole old one. Then the first and the
- * last difference between the two say what has moved.
- */
-class Moves implements Mappable {
-  constructor(
-    private readonly tr: Transaction,
-    private readonly side: 1 | -1
-  ) {}
-
-  map(position: number): number {
-    return this.mapResult(position).pos;
-  }
-
-  mapResult(position: number): MapResult {
-    const { before, doc, mapping } = this.tr;
-    const result = mapping.mapResult(position, this.side);
-    if (!result.deleted) return result;
-    const start = before.content.findDiffStart(doc.content);
-    const end = before.content.findDiffEnd(doc.content);
-    if (start === null || !end) return unmoved(position);
-    // "aa" in place of "a" differs from both ends, and those overlap.
-    const overlap = Math.max(0, start - Math.min(end.a, end.b));
-    if (position <= start) return unmoved(position);
-    if (position < end.a + overlap) return gone(start);
-    return unmoved(position + end.b - end.a);
-  }
-}
-
-const unmoved = (pos: number) => ({ pos, deleted: false }) as MapResult;
-const gone = (pos: number) => ({ pos, deleted: true }) as MapResult;

@@ -4828,11 +4828,17 @@
             "type": "number",
             "example": 5,
             "description": "Total number of items"
+          },
+          "projectId": {
+            "type": "string",
+            "example": "550e8400-e29b-41d4-a716-446655440000",
+            "description": "The project that has this address now"
           }
         },
         "required": [
           "items",
-          "total"
+          "total",
+          "projectId"
         ]
       },
       "MediaItem": {

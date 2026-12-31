@@ -57,6 +57,14 @@ export class YDocAccessService {
   }
 
   /**
+   * Whether this window still has a project open that another window removed or
+   * moved. Nothing of it may be synced: another project can be at its address.
+   */
+  isRemoved(username: string, slug: string): boolean {
+    return this.documentStorage.isRemoved(this.elementsDocId(username, slug));
+  }
+
+  /**
    * Whether a prose document has any persisted content, without creating its
    * database. Takes the bare `user:slug:elementId` id; the local database
    * name is profile-scoped. Rejects when it can't be read: left out of a sync

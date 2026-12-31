@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 
 import { CloudSyncAttemptsService } from './cloud-sync-attempts.service';
+import { OtherProjectError } from './project-origin';
 import {
   RemoteAuthError,
   RemoteConflictError,
@@ -80,7 +81,8 @@ describe('CloudSyncAttemptsService', () => {
       new RemoteRateLimitError(1000),
       new RemoteAuthError(),
       new RemoteReauthRequiredError(),
-    ])('fails when nothing else can be asked for: $name', async error => {
+      new OtherProjectError('bobby/novel'),
+    ])('fails when the rest cannot go on: $message', async error => {
       await expect(
         service.attempt(store, part, () => Promise.reject(error))
       ).rejects.toBe(error);

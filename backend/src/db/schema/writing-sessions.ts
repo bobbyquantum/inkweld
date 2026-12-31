@@ -3,20 +3,22 @@ import { projects } from './projects';
 import { users } from './users';
 
 /**
- * Writing sessions track per-user, per-document editing sessions derived from
- * the Yjs WebSocket connection lifecycle.
+ * Who has written how many words in which document, one row for each stretch
+ * of writing (`utils/word-ledger.ts`): what somebody has written over one
+ * connection to a document in about a quarter of an hour. Rows that follow
+ * each other closely are one session for whoever has written them
+ * (`services/profile-activity.service.ts`).
  *
- * - A session starts when an authenticated WebSocket connects to a document
- *   and the starting word count is captured from the live Yjs doc.
- * - A session ends when the WebSocket disconnects (or the server tears down
- *   the connection); at that point the ending word count is captured and
- *   `wordsDelta` is computed.
- * - While a session is open, `sessionEnd`, `endWordCount`, and `wordsDelta`
- *   are null.
+ * - `sessionStart` and `sessionEnd` are the times of its first and its last
+ *   change, so a tab that stays open for days counts for the day on which
+ *   something was written in it.
+ * - `wordsDelta` is what that person's own changes have added, less what they
+ *   have taken away. It is not the difference of the two word counts, because
+ *   others may have written at the same time.
  *
- * Multiple users editing the same element each have their own session row;
- * concurrent editing can be derived by querying overlapping time windows
- * for the same `elementId`.
+ * Rows of releases up to 1.0.0-beta.13 stand for whole connections. In those,
+ * `sessionEnd`, `endWordCount` and `wordsDelta` are null when the end was never
+ * noted, and most of them hold no words.
  *
  * Timestamps are stored in milliseconds (consistent with sibling tables like
  * document_snapshots and projects, NOT the seconds convention used by passkey

@@ -9,7 +9,7 @@ import type * as Y from 'yjs';
 import type { ActivityEventType } from '../db/schema/activity-events';
 
 /** What the activity feed needs to know about a project's elements document. */
-export interface ElementsSnapshot {
+interface ElementsSnapshot {
   elements: Map<string, { name: string; type: string }>;
   /** Every element in the Trash, mapped to the root of the entry holding it. */
   trashRoots: Map<string, string>;
@@ -29,7 +29,7 @@ function fieldText(value: unknown): string {
 }
 
 /** Read the element list and the Trash out of an elements document. */
-export function readElementsSnapshot(doc: Y.Doc): ElementsSnapshot {
+function readElementsSnapshot(doc: Y.Doc): ElementsSnapshot {
   const elements: ElementsSnapshot['elements'] = new Map();
   for (const row of readElementRows(doc.getArray<OrderedRow>('elements'))) {
     const element = row as unknown as Record<string, unknown>;
@@ -97,9 +97,30 @@ function isBelowRoot(id: string, root: string | undefined, snapshot: ElementsSna
  * subtree's root, flagged `trashed` or `restored` in the metadata, so the
  * feed doesn't report a restored folder as a run of new items.
  */
-export function elementActivityBetween(
-  prev: ElementsSnapshot,
-  next: ElementsSnapshot
-): ElementActivity[] {
+function elementActivityBetween(prev: ElementsSnapshot, next: ElementsSnapshot): ElementActivity[] {
   return [...createdOrRenamed(prev, next), ...deleted(prev, next)];
+}
+
+/**
+ * Follow a project's tree. After every change of its elements or its Trash
+ * `onChange` gets the origin of the change, and a function that tells what has
+ * happened by it.
+ *
+ * The tree is read again after every change, also one that nobody has to be
+ * told about: what an assistant or a repair did would otherwise be taken for
+ * the work of the next person who changes something.
+ */
+export function watchElements(
+  doc: Y.Doc,
+  onChange: (origin: unknown, activity: () => ElementActivity[]) => void
+): void {
+  let known = readElementsSnapshot(doc);
+  const look = (_event: unknown, { origin }: Y.Transaction) => {
+    const before = known;
+    const now = readElementsSnapshot(doc);
+    known = now;
+    onChange(origin, () => elementActivityBetween(before, now));
+  };
+  doc.getArray('elements').observe(look);
+  doc.getMap(TRASH_MAP_KEY).observe(look);
 }

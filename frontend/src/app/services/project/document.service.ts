@@ -17,6 +17,7 @@ import {
   createCopyPlugin,
   createElementRefPlugin,
   createFindPlugin,
+  createHistoryPlugin,
   createImagePastePlugin,
   createKeyboardShortcutsPlugin,
   createOpenLinkPlugin,
@@ -64,7 +65,6 @@ import {
   absolutePositionToRelativePosition,
   ySyncPlugin,
   ySyncPluginKey,
-  yUndoPlugin,
   yXmlFragmentToProsemirrorJSON, // NOSONAR - replacement API modifies the Yjs document when encountering non-standard XmlElement("text") nodes created by importXmlString, making it unsafe for read-only use
 } from 'y-prosemirror';
 import { type WebsocketProvider } from 'y-websocket';
@@ -81,6 +81,7 @@ import { PasteService } from '../core/paste.service';
 import { PublicProjectContextService } from '../core/public-project-context.service';
 import { SetupService } from '../core/setup.service';
 import { StorageContextService } from '../core/storage-context.service';
+import { documentSyncUrl } from '../core/sync-protocol';
 import { SystemConfigService } from '../core/system-config.service';
 import { VersionCompatibilityService } from '../core/version-compatibility.service';
 import { AutoReviewApiService } from '../lint/auto-review.service';
@@ -102,6 +103,7 @@ import {
   retryAfterInitialConnectFailure,
 } from '../sync/reconnect-scheduler';
 import { serverHoldsDocument } from '../sync/server-copy';
+import { SyncAddressService } from '../sync/sync-address.service';
 import { UnifiedUserService } from '../user/unified-user.service';
 import { AppearanceService } from '../worldbuilding/appearance.service';
 import {
@@ -292,6 +294,7 @@ export class DocumentService {
   private readonly documentStorage = inject(DocumentStorageService);
   private readonly storageContext = inject(StorageContextService);
   private readonly versionCompatibility = inject(VersionCompatibilityService);
+  private readonly syncAddress = inject(SyncAddressService);
   private readonly commentService = inject(CommentService);
   private readonly autoReviewApi = inject(AutoReviewApiService);
   private readonly presenceService = inject(PresenceService);
@@ -574,6 +577,11 @@ export class DocumentService {
     return null;
   }
 
+  /** Whether an editor shows this document, so that Undo knows its text. */
+  isInEditor(documentId: string): boolean {
+    return !!this.connections.get(documentId)?.editors?.size;
+  }
+
   /**
    * The token a document socket authenticates with: `public-view` while
    * browsing a public project, otherwise the session for `url`'s server
@@ -646,7 +654,10 @@ export class DocumentService {
     };
     this.connections.set(documentId, connection);
     try {
-      const wsUrl = `${this.setupService.getWebSocketUrl()}/api/v1/ws/yjs?documentId=${encodeURIComponent(documentId)}`;
+      const wsUrl = documentSyncUrl(
+        this.setupService.getWebSocketUrl() ?? '',
+        encodeURIComponent(documentId)
+      );
       const provider = await this.createAuthWsProvider(
         wsUrl,
         '',
@@ -1346,8 +1357,8 @@ export class DocumentService {
     // Build core plugins - presence is added later once the live editor is connected.
     // ySyncPlugin is typed as `any` by y-prosemirror, so narrow it here.
     const plugins: Plugin[] = [
+      createHistoryPlugin(connection.type),
       ySyncPlugin(connection.type) as Plugin,
-      yUndoPlugin() as Plugin,
     ];
 
     // Note: presence is NOT added here - it will be added dynamically when
@@ -1644,7 +1655,7 @@ export class DocumentService {
       return 'stop';
     }
 
-    const wsUrl = `${websocketUrl}/api/v1/ws/yjs?documentId=${formattedDocId}`;
+    const wsUrl = this.syncAddress.socketUrl(websocketUrl, formattedDocId);
     let provider: WebsocketProvider | null;
     // Nullable handle assigned once auth succeeds, so the `markDenied`
     // closure (declared below, before the `try`) can stop the provider on a
@@ -2911,7 +2922,7 @@ export class DocumentService {
 
     // Format documentId for WebSocket URL
     const formattedDocId = documentId.replace(/^\/+/, '');
-    const wsUrl = `${websocketUrl}/api/v1/ws/yjs?documentId=${formattedDocId}`;
+    const wsUrl = this.syncAddress.socketUrl(websocketUrl, formattedDocId);
 
     // The LOCAL document ID (may differ from server ID during migration)
     return this.documentStorage.use(localDocId, new Y.Doc(), async stored => {
@@ -3113,7 +3124,7 @@ export class DocumentService {
     // Convert IndexedDB key format (worldbuilding:username:slug:elementId)
     // to server document ID format (username:slug:elementId)
     const serverDocId = worldbuildingId.replace(/^worldbuilding:/, '');
-    const wsUrl = `${websocketUrl}/api/v1/ws/yjs?documentId=${serverDocId}`;
+    const wsUrl = this.syncAddress.socketUrl(websocketUrl, serverDocId);
 
     // The LOCAL document ID (may differ from server ID during migration)
     const entry = createEntryDoc(() => rowName);
@@ -3267,7 +3278,7 @@ export class DocumentService {
     }
 
     // Connect to WebSocket with the SERVER (unprefixed) document ID
-    const wsUrl = `${websocketUrl}/api/v1/ws/yjs?documentId=${serverDocId}`;
+    const wsUrl = this.syncAddress.socketUrl(websocketUrl, serverDocId);
 
     // The LOCAL (prefixed) document ID
     await this.documentStorage.use(localDocId, new Y.Doc(), stored => {
@@ -3302,7 +3313,7 @@ export class DocumentService {
     const ydoc = new Y.Doc();
     await this.withServerConnection(
       {
-        wsUrl: `${websocketUrl}/api/v1/ws/yjs?documentId=${documentId}`,
+        wsUrl: documentSyncUrl(websocketUrl, documentId),
         ydoc,
         authToken,
         // Other tabs would add what this device has.

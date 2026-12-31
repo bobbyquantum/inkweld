@@ -8,6 +8,7 @@ import {
   relationshipFieldLinkErrors,
   worldbuildingTabType,
 } from '@inkweld/project-library';
+import { countXmlWords } from '@inkweld/prosemirror/xml';
 import type {
   ElementTypeSchema,
   FieldSchema,
@@ -19,7 +20,6 @@ import { xmlFragmentToXmlString } from '@utils/yjs-xml-serializer';
 import type * as Y from 'yjs';
 
 import { xmlToProjectMarkdown } from './document.tools';
-import { countWords } from './document-sections';
 import { fieldTabs } from './element-tabs';
 import type { ProjectToolContext } from './project-context';
 import { schema, ToolError, type WebMcpToolDefinition } from './tool';
@@ -69,7 +69,7 @@ function describeProse(
     : '';
   const markdown = xml ? xmlToProjectMarkdown(xml, project) : '';
   return {
-    wordCount: countWords(xml),
+    wordCount: countXmlWords(xml),
     text: markdown.slice(0, MAX_TAB_TEXT_CHARS),
     ...(markdown.length > MAX_TAB_TEXT_CHARS ? { truncated: true } : {}),
   };

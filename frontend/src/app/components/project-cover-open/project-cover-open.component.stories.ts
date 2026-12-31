@@ -19,6 +19,7 @@ const nightFerry: CoverOpenProject = {
     'Ada Quill pilots the last ferry across the Low River. The night her ' +
     'missing brother pays for a ticket, she has until morning to find out ' +
     'where he has been.',
+  listed: signal(true),
   activated: signal(true),
   pinned: signal(false),
   activationRequired: true,

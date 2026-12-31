@@ -130,10 +130,10 @@ through BroadcastChannel. Anonymous HTTP reads opt in with
 Both WebSocket runtimes authenticate `public-view` as read-only. Their frame
 filter decodes varuint message types, rejecting mutation frames even when the
 type has a noncanonical encoding. Public sockets carry a sentinel identity for
-revocation, not a real user or writing session. Only the owner may change
-visibility; disabling it closes existing public sockets, including hibernated
-Durable Object connections, without closing collaborators' sockets. Data already
-downloaded while public cannot be recalled.
+revocation, not a real user. Only the owner may change visibility; disabling it
+closes existing public sockets, including hibernated Durable Object connections,
+without closing collaborators' sockets. Data already downloaded while public
+cannot be recalled.
 
 ### Editor Schema
 
@@ -258,7 +258,7 @@ Entry points per runtime are `bun-app.ts` / `bun-runner.ts`, `node-app.ts` / `no
 | Home Assistant ingress                    | `utils/ingress.ts`, `services/ingress-auth.service.ts`                                                                                                                               |
 | MCP and its OAuth server                  | `mcp/`, `services/mcp-oauth.service.ts`; guide: [MCP & OAuth](./mcp-oauth.md)                                                                                                        |
 | Runtime configuration, email, appearance  | `services/config.service.ts`, `email.service.ts`, `appearance.service.ts`                                                                                                            |
-| Presence, activity, writing sessions      | `services/presence.service.ts`, `activity.service.ts`, `writing-session.service.ts`                                                                                                  |
+| Presence, activity, writing sessions      | `services/presence.service.ts`, `activity.service.ts`, `writing-session.service.ts`, `utils/word-ledger.ts`                                                                          |
 
 ### Shared Packages
 
@@ -304,6 +304,22 @@ graph TD
     style YIdb fill:#fce4ec,stroke:#c2185b,stroke-width:2px
     style YLevel fill:#f3e5f5,stroke:#7b1fa2,stroke-width:2px
 ```
+
+### Undo and Redo in a Document
+
+ProseMirror's own history isn't used. A change by a co-author, by another window
+or by Undo itself reaches an editor as a whole new text, and that history takes
+nothing back any more after one. Each shared text has one history of its own
+instead (`components/editor-history/`), used by every editor of the window that
+shows the text. It holds only what the writer has done there. A change of a
+shared text outside an editor, such as those of the browser assistants, is
+somebody else's work, unless its transaction has the origin `RESTORED_TEXT`, as
+when a snapshot is restored.
+
+A step is a list of Yjs ids: what it has added and what it has deleted. Undo
+deletes the one and makes copies of the other, in one transaction that reaches
+co-authors like any other change. The `UndoManager` of Yjs isn't used for this,
+because it mixes up letters once a paragraph was deleted and brought back.
 
 ### Lists in the Elements Document
 
@@ -427,9 +443,12 @@ Both runtimes read the document id with one parser, `utils/yjs-document-id.ts`, 
 
 The socket URL also carries the client's sync protocol and app version. Before any token or document work, both runtimes refuse a client whose protocol differs from `PROTOCOL_VERSION`, or whose version is below `MIN_CLIENT_VERSION` (`config/protocol.ts`, checked by `utils/sync-client-gate.ts`), with `access-denied:version-mismatch` (code 4426), because an old build that can't read newer content would delete it for everyone. The version check compares `MAJOR.MINOR.PATCH` only, so it can't tell betas of one version apart, and it skips clients that send no version. To lock out older betas, raise `PROTOCOL_VERSION`.
 
+A client also names the project that its copy is of: `projectId`, the project's id on the server. An address can change hands, after a rename or when a project was deleted and its name is used again. Merging the copy of the old project into the new one would mix the two for everybody, so once the access check has passed, both runtimes refuse it with `access-denied:other-project` (code 4409). The app then finds out where its project is by now (see [A Copy Follows Its Project](#a-copy-follows-its-project)). A client that sends no id is let in, as builds from before this don't know the parameter.
+
 - **Bun / Node** - `services/yjs.service.ts` keeps `WSSharedDoc` instances in memory, persists every update to the project's LevelDB, compacts a document after 50 incremental updates (`LEVELDB_COMPACT_THRESHOLD`), and evicts idle documents. When a write fails, as on a full disk, it keeps the project's documents in memory, tries at least every 30 seconds to open the store again, and then writes each of them whole: LevelDB would lose whatever it took after the failed write. `services/presence.service.ts` holds the in-process presence registry. Every socket handler in `routes/yjs.routes.ts` catches its own errors, so a problem with one socket's input only affects that socket, and binary frames whose message type cannot be read are dropped. `bun-runner.ts` and `node-runner.ts` log any promise rejection nothing handled (`utils/unhandled-rejection.ts`) and keep running.
-- **Cloudflare Workers** - `durable-objects/yjs-project.do.ts` is one Durable Object per `username:slug` that manages all of the project's documents (rather than one object per document, which is far cheaper). It uses WebSocket hibernation, keeps connection state in socket attachments, enforces the auth deadline with an alarm, persists update frames in batches (`yjs-do-write-batch.ts`: the first update after a pause at once, then the rest merged into one row a second) and a compacted snapshot through `yjs-do-storage.ts`, and owns its own presence registry. `durable-objects/ws-rate-limiter.ts` throttles reconnect storms per document and account (readers of a public project share a larger budget), and `utils/ws-guards.ts` holds the guards for its asynchronous auth step.
+- **Cloudflare Workers** - `durable-objects/yjs-project.do.ts` is one Durable Object per `username:slug` that manages all of the project's documents (rather than one object per document, which is far cheaper). It uses WebSocket hibernation, keeps connection state in socket attachments, enforces the auth deadline with an alarm, persists update frames in batches (`yjs-do-write-batch.ts`: the first update after a pause at once, then the rest merged into one row a second) and compacted snapshots through `yjs-do-storage.ts`, and owns its own presence registry, which it fills again from the attachments when it wakes up. A document is compacted after 50 rows or 8 MB of them (`yjs-do-compactor.ts`), and a snapshot that is too large for one stored value is written in parts (`yjs-do-snapshot.ts`), so opening a project takes little more memory than the project itself, however much was written to it. `durable-objects/ws-rate-limiter.ts` throttles reconnect storms per document and account (readers of a public project share a larger budget), and `utils/ws-guards.ts` holds the guards for its asynchronous auth step.
 - **Access** - Access is resolved once when a socket authenticates, so a collaborator removal or role change closes that user's open sockets (`utils/collaborator-revocation.ts`) and the client's reconnect re-runs the access check, after which the app asks for the user's access again and switches the open project between editable and read-only.
+- **Who has written what** - Both runtimes apply a client's update with its socket as the origin, so each document with text has a `WordLedger` (`utils/word-ledger.ts`) that credits the words an update adds to the socket that sent it. What a co-author writes at the same time goes to them, and what an assistant writes or a restored version brings goes to nobody. `WritingSessionService.record` stores a stretch of writing when its socket closes, or after about a quarter of an hour. The Durable Object keeps the stretch in the socket's attachment until then, so that a sleep doesn't lose it.
 
 ### Bulk Sync Fast Path
 
@@ -525,6 +544,34 @@ connection returns is sent later:
 - A project that was written in without a connection also gets the mark for
   projects that aren't complete on the server (`contentPending`). So it is sent
   even if nobody opens it again.
+
+### A Copy Follows Its Project
+
+A device finds everything it stores of a project by the project's address,
+`username/slug`. On another device the project can get a new address, or be
+deleted, and another project can then be made at the old one. So a copy also
+knows the id of its project, and `ProjectCopiesService` (`services/local/`)
+keeps it where the project is:
+
+- Whenever the server lists projects, `planMoves()` (`copy-plan.ts`) compares
+  the ids and addresses with those of the copies. One whose project is at another
+  address moves there with everything that is noted about it, and a page that
+  shows the project goes along.
+- When a sync socket is refused with `access-denied:other-project`, or the server
+  doesn't find a project, the app asks for the list at once.
+- What is sent by the address alone, such as a title, a cover or a picture, is
+  held back until the server says that the address is still that of the project.
+- A copy whose project was deleted goes from the device too, if the server is
+  known to have had everything in it. If not, or if another project has its
+  address, the copy is set aside at an address that no project can have
+  (`username/~<id>`). `LeftCopiesService` and the card on the bookshelf then let
+  the writer decide: keep it as a new project, or delete it.
+- Edits are noted since version 1.0.0-beta.13. A copy that an older version made
+  may hold something that nobody noted, so it is set aside rather than removed.
+
+With Cloud Sync no server knows the ids. How two projects at one address are told
+apart there is described in
+[Cloud Sync](./cloud-sync.md#another-project-at-the-same-address).
 
 ## Database Schema
 

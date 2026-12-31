@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import type { DoStorage } from '../src/durable-objects/yjs-do-storage';
+import { type DoStorage, LIST_PAGE_SIZE } from '../src/durable-objects/do-storage';
 import {
   RENAME_LOCK_KEY,
   decodeTransferRows,
@@ -9,32 +9,7 @@ import {
   rekeyDocumentRow,
   writeTransferPage,
 } from '../src/durable-objects/yjs-do-transfer';
-
-/** In-memory Durable Object storage with the real `list` ordering and paging. */
-function memoryStorage(entries: Record<string, unknown> = {}): DoStorage & {
-  data: Map<string, unknown>;
-} {
-  const data = new Map<string, unknown>(Object.entries(entries));
-  return {
-    data,
-    async get<T>(key: string) {
-      return data.get(key) as T | undefined;
-    },
-    async list<T>(opts: { prefix: string; limit?: number; startAfter?: string }) {
-      const keys = [...data.keys()]
-        .filter((k) => k.startsWith(opts.prefix) && (!opts.startAfter || k > opts.startAfter))
-        .sort()
-        .slice(0, opts.limit ?? Infinity);
-      return new Map(keys.map((k) => [k, data.get(k) as T]));
-    },
-    async put<T>(key: string, value: T) {
-      data.set(key, value);
-    },
-    async delete(keys: string | string[]) {
-      for (const key of Array.isArray(keys) ? keys : [keys]) data.delete(key);
-    },
-  };
-}
+import { StorageDouble } from './do-storage-double';
 
 const bytes = (...values: number[]) => new Uint8Array(values);
 
@@ -52,14 +27,14 @@ async function readAll(storage: DoStorage, limits: { rows?: number; bytes?: numb
 
 describe('readTransferPage', () => {
   it('pages every document row in key order and leaves other keys out', async () => {
-    const storage = memoryStorage({
-      'doc:alice:old:a:snapshot': bytes(1),
-      'doc:alice:old:a:update:1:00000000:x': bytes(2),
-      'doc:alice:old:b:revision': bytes(3),
-      'doc:alice:old:elements:snapshot': [4, 5], // legacy number[] row
-      'doc:alice:old:elements/:update:1:00000001:y': bytes(6), // trailing-slash ghost row
-      [RENAME_LOCK_KEY]: 123,
-    });
+    const storage = new StorageDouble([
+      ['doc:alice:old:a:snapshot', bytes(1)],
+      ['doc:alice:old:a:update:1:00000000:x', bytes(2)],
+      ['doc:alice:old:b:revision', bytes(3)],
+      ['doc:alice:old:elements:snapshot', [4, 5]], // legacy number[] row
+      ['doc:alice:old:elements/:update:1:00000001:y', bytes(6)], // trailing-slash ghost row
+      [RENAME_LOCK_KEY, 123],
+    ]);
 
     const pages = await readAll(storage, { rows: 2 });
 
@@ -77,11 +52,11 @@ describe('readTransferPage', () => {
   });
 
   it('ends a page early once it carries the byte budget, but always takes one row', async () => {
-    const storage = memoryStorage({
-      'doc:p:x:a': new Uint8Array(10),
-      'doc:p:x:b': new Uint8Array(10),
-      'doc:p:x:c': new Uint8Array(10),
-    });
+    const storage = new StorageDouble([
+      ['doc:p:x:a', new Uint8Array(10)],
+      ['doc:p:x:b', new Uint8Array(10)],
+      ['doc:p:x:c', new Uint8Array(10)],
+    ]);
 
     const pages = await readAll(storage, { rows: 10, bytes: 5 });
 
@@ -92,8 +67,27 @@ describe('readTransferPage', () => {
     ]);
   });
 
+  it('reads a few rows at a time, and takes along only what they say', async () => {
+    // Up to 1.0.0-beta.13 a renamed project stored each row with a whole page.
+    const storage = new StorageDouble(
+      Array.from({ length: 20 }, (_, n) => [
+        `doc:p:x:${String(n).padStart(2, '0')}`,
+        new Uint8Array(new ArrayBuffer(100_000), n, 10).fill(n),
+      ])
+    );
+
+    const { rows, next } = await readTransferPage(storage, null);
+
+    expect(next).toBeNull();
+    expect(rows.map(({ value }) => value)).toEqual(
+      Array.from({ length: 20 }, (_, n) => new Uint8Array(10).fill(n))
+    );
+    expect(rows.map(({ value }) => value.buffer.byteLength)).toEqual(Array(20).fill(10));
+    expect(storage.largestList).toBe(LIST_PAGE_SIZE * 100_000);
+  });
+
   it('returns a single empty last page for an empty object', async () => {
-    const page = await readTransferPage(memoryStorage(), null);
+    const page = await readTransferPage(new StorageDouble(), null);
     expect(page).toEqual({ rows: [], next: null });
   });
 });
@@ -133,7 +127,7 @@ describe('rekeyDocumentRow', () => {
 
 describe('writeTransferPage', () => {
   it('writes rows under the new project and skips foreign rows', async () => {
-    const storage = memoryStorage();
+    const storage = new StorageDouble();
 
     const result = await writeTransferPage(
       storage,
@@ -146,7 +140,21 @@ describe('writeTransferPage', () => {
     );
 
     expect(result).toEqual({ written: 1, skipped: 1 });
-    expect([...storage.data.entries()]).toEqual([['doc:alice:new:a:snapshot', bytes(1)]]);
+    expect([...storage.rows.entries()]).toEqual([['doc:alice:new:a:snapshot', bytes(1)]]);
+  });
+
+  it('stores each row by itself, without the page that it came in', async () => {
+    const storage = new StorageDouble();
+    const rows = Array.from({ length: 20 }, (_, n) => ({
+      key: `doc:alice:old:chapter-${n}:snapshot`,
+      value: new Uint8Array(500_000).fill(n),
+    }));
+    const page = decodeTransferRows(encodeTransferPage({ rows, next: null }));
+
+    await writeTransferPage(storage, page, 'alice:old', 'alice:new');
+
+    expect(storage.size()).toBe(20 * 500_000);
+    expect(storage.rows.get('doc:alice:new:chapter-7:snapshot')).toEqual(rows[7].value);
   });
 });
 

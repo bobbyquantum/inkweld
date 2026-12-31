@@ -181,7 +181,8 @@ test.describe('Danger Zone', () => {
    * slug (a Durable Object and R2 prefix on Workers, LevelDB and a directory
    * on Bun), so a rename has to move them. The document text is written from
    * another device, so the renaming device never holds it and cannot push it
-   * back; both are then read from the server under the new slug.
+   * back. That one takes its copy along to the new slug, so both are read from
+   * the server on a third device, which has none.
    */
   test('rename keeps document text and media on the server', async ({
     authenticatedPage: page,
@@ -266,13 +267,16 @@ test.describe('Danger Zone', () => {
         expect(Buffer.from(await res.body()).equals(PNG)).toBe(true);
       });
 
-      await test.step('the other device downloads the renamed project with the text', async () => {
-        // Nothing of the new slug is stored on that device, so it all comes
-        // from the server.
-        await openFromServer(other.page, title);
-        await expect(other.page).toHaveURL(new RegExp(`/${newSlug}`));
-        await other.page.getByTestId('element-README').click();
-        await expect(other.page.locator('.ProseMirror')).toContainText(text);
+      await test.step('a third device downloads the renamed project with the text', async () => {
+        const third = await openOtherDevice(browser, token);
+        try {
+          await openFromServer(third.page, title);
+          await expect(third.page).toHaveURL(new RegExp(`/${newSlug}`));
+          await third.page.getByTestId('element-README').click();
+          await expect(third.page.locator('.ProseMirror')).toContainText(text);
+        } finally {
+          await third.context.close();
+        }
       });
     } finally {
       await other.context.close();

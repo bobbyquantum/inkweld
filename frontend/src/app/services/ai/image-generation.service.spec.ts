@@ -502,7 +502,9 @@ describe('ImageGenerationService', () => {
     it('should be tagged with their elements and uploaded', async () => {
       service.startGeneration('user/project', createMockRequest(request));
 
-      await vi.waitFor(() => expect(upload).toHaveBeenCalledOnce());
+      await vi.waitFor(() =>
+        expect(upload).toHaveBeenCalledExactlyOnceWith('user/project')
+      );
       const mediaId = service.jobs()[0].savedMediaIds[0];
       expect(addTag.mock.calls).toEqual([
         [mediaId, 'ada'],

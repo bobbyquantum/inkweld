@@ -151,6 +151,10 @@ release-please cuts releases (`.github/workflows/release-please.yml`,
 - **Local document databases are profile-scoped**: IndexedDB names carry
   `storageContext.prefixDocumentId(docId)`; WebSocket ids stay bare.
   (`frontend/src/app/services/core/AGENTS.md`)
+- **The address of a project is not its identity**: `username/slug` can pass to
+  another project after a rename or a deletion. Whatever sends or merges what a
+  device has stored needs the project's id.
+  (`frontend/src/app/services/core/AGENTS.md`)
 - **AI kill switch**: every new endpoint that sends content to an AI provider
   must be gated with `requireAiEnabled` and listed in
   `backend/test/ai-kill-switch.test.ts`. Frontend AI features gate on the
@@ -205,7 +209,7 @@ release-please cuts releases (`.github/workflows/release-please.yml`,
 | Angular conventions, tests, e2e, i18n, frontend-wide rules | `frontend/AGENTS.md` |
 | Hono conventions, migrations, AI kill switch, quotas, serving `index.html`, canvas rendering, auth, rename, share links, sync manifest | `backend/AGENTS.md` |
 | Durable Object storage and revision tokens | `backend/src/durable-objects/AGENTS.md` |
-| Profile-scoped storage, server profile ids, profile upgrades, project rename, APP_MODE, app backgrounds, update dialog, command palette and keyboard shortcuts | `frontend/src/app/services/core/AGENTS.md` |
+| Profile-scoped storage, server profile ids, profile upgrades, copies that follow a renamed or deleted project, APP_MODE, app backgrounds, update dialog, command palette and keyboard shortcuts | `frontend/src/app/services/core/AGENTS.md` |
 | Starting offline, bulk sync planner | `frontend/src/app/services/sync/AGENTS.md` |
 | Canvas Yjs model | `frontend/src/app/services/canvas/AGENTS.md` |
 | Where the session token is sent, passkeys and policy acceptance (frontend) | `frontend/src/app/services/auth/AGENTS.md` |
@@ -215,6 +219,7 @@ release-please cuts releases (`.github/workflows/release-please.yml`,
 | Template (schema) editor, prose and canvas tabs of elements | `frontend/src/app/components/worldbuilding/AGENTS.md` |
 | Editor schema and tables | `frontend/src/app/components/element-ref/AGENTS.md` |
 | Markdown input rules | `frontend/src/app/components/editor-input-rules/AGENTS.md` |
+| Undo and Redo in documents | `frontend/src/app/components/editor-history/AGENTS.md` |
 | Conversations (speech-bubble documents) | `frontend/src/app/components/conversation/AGENTS.md` |
 | Shared ProseMirror specs | `packages/inkweld-prosemirror/AGENTS.md` |
 | Architecture, real-time layer, bulk sync design | `docs/site/docs/developer/architecture.md` |

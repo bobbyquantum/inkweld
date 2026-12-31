@@ -12,14 +12,14 @@ import {
   writeHello,
   writeUpdate,
   type PresenceSession,
+  type PresenceUpdateFields,
 } from '@inkweld/presence';
 
 import {
   ProjectPresenceService,
   Y_MESSAGE_PRESENCE,
-  isPresenceMessageTag,
-  encodeLeaveFrame,
   peekFrameTag,
+  type PresenceSocket,
 } from './presence.service';
 
 class MockSocket {
@@ -57,6 +57,16 @@ function handle(
   readVarUint(decoder);
   service.handleMessage(projectKey, socket, decoder, frame, authUser);
 }
+
+const PROJECT = 'alice:novel';
+
+const account = (name: string) => ({ id: name, username: name });
+
+const hello = (sessionId: string, username: string) =>
+  encodePresenceFrame((encoder) => writeHello(encoder, session(sessionId, username)));
+
+const update = (sessionId: string, fields: PresenceUpdateFields) =>
+  encodePresenceFrame((encoder) => writeUpdate(encoder, sessionId, fields));
 
 describe('ProjectPresenceService', () => {
   it('registers hello, sends snapshot to joining socket, and broadcasts hello', () => {
@@ -220,6 +230,86 @@ describe('ProjectPresenceService', () => {
     expect(victim.sent.filter((f) => decode(f).type === PRESENCE_MSG_LEAVE)).toHaveLength(0);
   });
 
+  it('refuses it to a socket of another signed-in user, too', () => {
+    const service = new ProjectPresenceService();
+    const victim = new MockSocket();
+    const attacker = new MockSocket();
+    handle(service, PROJECT, victim, hello('s1', 'victim'), account('victim'));
+
+    handle(service, PROJECT, attacker, hello('s1', 'victim'), account('attacker'));
+
+    expect(service.getProjectSessions(PROJECT)?.get('s1')?.user.username).toBe('victim');
+    expect(attacker.sent).toHaveLength(0);
+  });
+
+  it('hands a session over to a newer socket of the same user', () => {
+    const service = new ProjectPresenceService();
+    const [alice, before, after] = [new MockSocket(), new MockSocket(), new MockSocket()];
+    handle(service, PROJECT, alice, hello('sa', 'alice'), account('alice'));
+    handle(service, PROJECT, before, hello('sb', 'bob'), account('bob'));
+
+    // Bob's connection broke off, and his app is back before the server knows.
+    handle(service, PROJECT, after, hello('sb', 'bob'), account('bob'));
+
+    expect(after.sent.map(decode)).toMatchObject([
+      { type: PRESENCE_MSG_SNAPSHOT, sessions: [{ user: { username: 'alice' } }] },
+    ]);
+
+    // What the server still reads from the old socket, and its end, are nobody's.
+    handle(service, PROJECT, before, update('sb', { status: 'idle' }), account('bob'));
+    service.removeSocket(before);
+    handle(service, PROJECT, after, update('sb', { status: 'editing' }), account('bob'));
+
+    expect(service.getProjectSessions(PROJECT)?.get('sb')?.status).toBe('editing');
+    expect(alice.sent.map((frame) => decode(frame).type)).toEqual([
+      PRESENCE_MSG_HELLO,
+      PRESENCE_MSG_HELLO,
+      PRESENCE_MSG_UPDATE,
+    ]);
+
+    service.removeSocket(after);
+    expect(decode(alice.sent.at(-1)!)).toMatchObject({ type: PRESENCE_MSG_LEAVE, sessionId: 'sb' });
+  });
+
+  it('tells whoever keeps the sessions about each change of one', () => {
+    const kept = new Map<PresenceSocket, PresenceSession | undefined>();
+    const service = new ProjectPresenceService((socket, session) => kept.set(socket, session));
+    const [before, after] = [new MockSocket(), new MockSocket()];
+
+    handle(service, PROJECT, before, hello('sb', 'bob'), account('bob'));
+    expect(kept.get(before)).toMatchObject({ sessionId: 'sb', status: 'active' });
+
+    handle(service, PROJECT, before, update('sb', { status: 'idle' }), account('bob'));
+    expect(kept.get(before)).toMatchObject({ sessionId: 'sb', status: 'idle' });
+
+    handle(service, PROJECT, after, hello('sb', 'bob'), account('bob'));
+    expect(kept.get(before)).toBeUndefined();
+    expect(kept.get(after)).toMatchObject({ sessionId: 'sb', status: 'active' });
+
+    service.removeSocket(after);
+    expect(kept.get(after)).toBeUndefined();
+  });
+
+  it('goes on with the sessions that it is given back', () => {
+    const service = new ProjectPresenceService();
+    const [alice, bob] = [new MockSocket(), new MockSocket()];
+    service.restore(PROJECT, alice, session('sa', 'alice'));
+    service.restore(PROJECT, bob, session('sb', 'bob'));
+    // The others have never stopped seeing them.
+    expect([...alice.sent, ...bob.sent]).toHaveLength(0);
+
+    handle(service, PROJECT, bob, update('sb', { status: 'editing' }), account('bob'));
+    // It knows more than what was kept by now.
+    service.restore(PROJECT, bob, session('sb', 'bob'));
+    expect(service.getProjectSessions(PROJECT)?.get('sb')?.status).toBe('editing');
+
+    service.removeSocket(bob);
+    expect(alice.sent.map(decode)).toMatchObject([
+      { type: PRESENCE_MSG_UPDATE, sessionId: 'sb', fields: { status: 'editing' } },
+      { type: PRESENCE_MSG_LEAVE, sessionId: 'sb' },
+    ]);
+  });
+
   it("applies updates to the sender's own session regardless of the sessionId on the wire", () => {
     const service = new ProjectPresenceService();
     const a = new MockSocket();
@@ -286,31 +376,12 @@ describe('ProjectPresenceService', () => {
     expect(PRESENCE_KEEPALIVE_PONG).toBe('inkweld:presence:pong');
   });
 
-  it('isPresenceMessageTag returns true for Y_MESSAGE_PRESENCE and false otherwise', () => {
-    expect(isPresenceMessageTag(Y_MESSAGE_PRESENCE)).toBe(true);
-    expect(isPresenceMessageTag(0)).toBe(false);
-    expect(isPresenceMessageTag(1)).toBe(false);
-  });
-
-  it('encodeLeaveFrame builds a valid Leave frame with the outer multiplex byte', () => {
-    const frame = encodeLeaveFrame('sess-xyz');
-    const result = peekFrameTag(frame);
-    expect(result).not.toBeNull();
-    expect(result!.tag).toBe(Y_MESSAGE_PRESENCE);
-    // Verify full decode works
-    const msg = decode(frame);
-    expect(msg.type).toBe(PRESENCE_MSG_LEAVE);
-    if (msg.type === PRESENCE_MSG_LEAVE) {
-      expect(msg.sessionId).toBe('sess-xyz');
-    }
-  });
-
   it('peekFrameTag returns null for an empty frame', () => {
     expect(peekFrameTag(new Uint8Array(0))).toBeNull();
   });
 
   it('peekFrameTag returns tag and positioned decoder for non-empty frames', () => {
-    const frame = encodeLeaveFrame('s1');
+    const frame = hello('s1', 'alice');
     const result = peekFrameTag(frame);
     expect(result).not.toBeNull();
     expect(result!.tag).toBe(Y_MESSAGE_PRESENCE);

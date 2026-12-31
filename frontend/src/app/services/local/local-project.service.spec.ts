@@ -8,6 +8,7 @@ import { SetupService } from '../core/setup.service';
 import { StorageContextService } from '../core/storage-context.service';
 import { LocalProjectService } from './local-project.service';
 import { LocalProjectElementsService } from './local-project-elements.service';
+import { ProjectActivationService } from './project-activation.service';
 import { ProjectSyncService } from './project-sync.service';
 
 type MockedObject<T> = {
@@ -476,6 +477,25 @@ describe('LocalProjectService', () => {
 
       expect(mockProjectSyncService.createTombstone).not.toHaveBeenCalled();
     });
+
+    it('tells which one was deleted here, once that is noted', async () => {
+      const deleted: string[] = [];
+      service.deleted$.subscribe(key => deleted.push(key));
+      let note: () => void = () => undefined;
+      const noted = new Promise<void>(resolve => (note = resolve));
+      mockProjectSyncService.createTombstone.mockReturnValue(noted);
+
+      service.deleteProject('testuser', 'project-2', {
+        createTombstone: false,
+      });
+      service.deleteProject('testuser', 'project-1');
+      await Promise.resolve();
+      expect(deleted).toEqual([]);
+
+      note();
+      await noted;
+      expect(deleted).toEqual(['testuser/project-1']);
+    });
   });
 
   describe('while another tab changes the same list', () => {
@@ -591,6 +611,78 @@ describe('LocalProjectService', () => {
       );
 
       expect(slugs(service.projects())).toEqual(['first']);
+    });
+  });
+
+  describe('a copy that gets another address', () => {
+    const DATE = '2026-01-01T00:00:00.000Z';
+    let first: Project;
+    let second: Project;
+
+    beforeEach(() => {
+      const make = (slug: string): Project => ({
+        id: `${slug}-id`,
+        title: slug,
+        slug,
+        username: 'testuser',
+        createdDate: DATE,
+        updatedDate: DATE,
+      });
+      first = make('first');
+      second = make('second');
+      let stored = JSON.stringify([first, second]);
+      mockLocalStorage.getItem.mockImplementation(key =>
+        key === PREFIXED_PROJECTS_KEY ? stored : null
+      );
+      mockLocalStorage.setItem.mockImplementation((_, value) => {
+        stored = value;
+      });
+      service.reloadProjects();
+    });
+
+    it('is listed there, with its old date', () => {
+      service.followCopy('first-id', 'testuser/first', 'testuser/first-2');
+
+      expect(service.projects()).toEqual([
+        { ...first, slug: 'first-2' },
+        second,
+      ]);
+    });
+
+    it('is found also when another window has listed it', () => {
+      const third = { ...first, id: 'third-id', slug: 'third' };
+      mockLocalStorage.setItem(PREFIXED_PROJECTS_KEY, JSON.stringify([third]));
+
+      service.followCopy('third-id', 'testuser/third', 'testuser/third-2');
+
+      expect(service.projects()).toEqual([{ ...third, slug: 'third-2' }]);
+    });
+
+    it('is not listed any more when it is set aside', () => {
+      service.followCopy('first-id', 'testuser/first', 'testuser/~first-id');
+
+      expect(service.projects()).toEqual([second]);
+    });
+
+    it('leaves another project alone that has its address by now', () => {
+      service.followCopy('old-id', 'testuser/first', 'testuser/~old-id');
+      service.followCopy('second-id', 'testuser/first', 'testuser/first-2');
+
+      expect(service.projects()).toEqual([first, second]);
+    });
+
+    it('keeps its old address until all of it has left', async () => {
+      vi.spyOn(
+        TestBed.inject(ProjectActivationService),
+        'isBeingLeft'
+      ).mockImplementation(key => key === 'testuser/third');
+
+      await expect(service.createProject({ title: 'Third' })).rejects.toThrow(
+        'already exists'
+      );
+      await expect(
+        service.createProject({ title: 'Fourth' })
+      ).resolves.toMatchObject({ slug: 'fourth' });
     });
   });
 

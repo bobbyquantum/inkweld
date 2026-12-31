@@ -1,6 +1,9 @@
+import { undo } from '@components/editor-history';
+import { proseTabFragmentName } from '@inkweld/project-library';
 import { describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
 
+import { linesIn, OpenChapter } from '../../testing/open-chapter';
 import {
   countProseTabWords,
   proseTabHasContent,
@@ -69,6 +72,19 @@ describe('prose tabs', () => {
       a: paragraph('Old A'),
       gone: paragraph('Back'),
     });
+  });
+
+  it('lets Undo bring back the text that a restore has replaced', () => {
+    const ydoc = new Y.Doc();
+    writeProseTabs(ydoc, { journal: paragraph('Day two') });
+    const journal = ydoc.getXmlFragment(proseTabFragmentName('journal'));
+    const view = new OpenChapter(journal).openEditor();
+
+    restoreProseTabs(ydoc, { journal: paragraph('Day one') });
+    expect(linesIn(view)).toEqual(['Day one']);
+
+    undo(view);
+    expect(linesIn(view)).toEqual(['Day two']);
   });
 
   it('tells an empty tab from one with something to read', () => {

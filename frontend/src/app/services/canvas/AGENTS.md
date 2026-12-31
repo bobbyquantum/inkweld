@@ -8,9 +8,12 @@ as a JSON blob on the owning element. Each object is its own entry, so two
 people drawing at once keep both sets of strokes and a stroke costs a small
 delta instead of a rewrite of the whole element array.
 
-- The element's `canvasConfig` metadata is still written, but only after
-  drawing pauses — it is the interchange format for archives, templates and
-  the media-usage scan, not the live editing surface.
+- The element's `canvasConfig` metadata is a copy of the whole canvas, written
+  once nobody has drawn for half a minute, and when the project is left. It is
+  how archives and templates hold a drawing (the export takes the live canvas
+  for it), and what versions up to 1.0.0-beta.11 make their archives from. Never
+  write it while someone draws: every copy of a large map is a megabyte that is
+  sent, stored and read again with the tree of the project.
 - The stored model, the Yjs layout and the mirroring live in `@inkweld/canvas`
   (`packages/inkweld-canvas`), so the sync provider and the backend's MCP tools
   write the same thing. `canvas.model.ts` and `canvas-edit.ts` re-export it.

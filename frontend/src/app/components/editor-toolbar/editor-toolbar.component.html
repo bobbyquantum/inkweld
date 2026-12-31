@@ -22,6 +22,7 @@
         appTooltipAriaLabel
         ngToolbarWidget
         value="undo"
+        [disabled]="!canUndo()"
         [matTooltip]="'editor.toolbar.undo' | transloco"
         (click)="undo()"
         data-testid="toolbar-undo">
@@ -31,6 +32,7 @@
         appTooltipAriaLabel
         ngToolbarWidget
         value="redo"
+        [disabled]="!canRedo()"
         [matTooltip]="'editor.toolbar.redo' | transloco"
         (click)="redo()"
         data-testid="toolbar-redo">
@@ -382,11 +384,19 @@
         <!-- History in overflow -->
         @if (isOverflowed('history')) {
           <div class="overflow-group" data-testid="overflow-history">
-            <button mat-menu-item (click)="undo()" data-testid="overflow-undo">
+            <button
+              mat-menu-item
+              [disabled]="!canUndo()"
+              (click)="undo()"
+              data-testid="overflow-undo">
               <mat-icon>undo</mat-icon>
               <span>{{ 'editor.toolbar.undo' | transloco }}</span>
             </button>
-            <button mat-menu-item (click)="redo()" data-testid="overflow-redo">
+            <button
+              mat-menu-item
+              [disabled]="!canRedo()"
+              (click)="redo()"
+              data-testid="overflow-redo">
               <mat-icon>redo</mat-icon>
               <span>{{ 'editor.toolbar.redo' | transloco }}</span>
             </button>

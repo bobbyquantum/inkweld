@@ -1,5 +1,6 @@
 import type { Project } from '@inkweld/index';
 import type { AppTab } from '@services/project/tab-manager.service';
+import { encodePathSegment } from '@utils/url-path';
 
 /** A project's root router commands, preserving anonymous browsing. */
 export function projectRouteCommands(
@@ -34,6 +35,17 @@ export function isUrlOfProject(
 ): boolean {
   const [username, slug] = projectUrlSegments(url);
   return username === project.username && slug === project.slug;
+}
+
+/** The URL of the same page in a project that has another address now. */
+export function urlAtAddress(
+  url: string,
+  { username, slug }: Pick<Project, 'username' | 'slug'>
+): string {
+  const [path] = url.split(/[?#]/);
+  const [, , ...page] = path.split('/').filter(Boolean);
+  const address = [username, slug].map(encodePathSegment);
+  return `/${[...address, ...page].join('/')}${url.slice(path.length)}`;
 }
 
 function decodeSegment(segment: string): string {

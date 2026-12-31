@@ -44,6 +44,7 @@ import {
   StorageContextService,
 } from '../core/storage-context.service';
 import { VersionCompatibilityService } from '../core/version-compatibility.service';
+import { ProjectActivationService } from '../local/project-activation.service';
 import { type SyncConnectionResult } from './element-sync-provider.interface';
 import { YjsElementSyncProvider } from './yjs-element-sync.provider';
 
@@ -837,6 +838,35 @@ describe('YjsElementSyncProvider', () => {
       );
     });
 
+    it('tells of edits made here, not of what is read or comes in', async () => {
+      const config = {
+        username: 'testuser',
+        slug: 'edited-project',
+        webSocketUrl: 'ws://localhost:8333',
+      };
+      const edited = vi.fn();
+      provider.localEdit$.subscribe(edited);
+      authTokenService.getToken.mockReturnValue(null);
+      await provider.connect(config);
+
+      const others = new Y.Doc();
+      others.getArray('customTags').push(sampleCustomTags);
+      const { doc } = provider as unknown as { doc: Y.Doc };
+      Y.applyUpdate(doc, Y.encodeStateAsUpdate(others));
+      expect(provider.getCustomTags()).toEqual(sampleCustomTags);
+      expect(edited).not.toHaveBeenCalled();
+
+      provider.updateElements(sampleElements);
+      expect(edited).toHaveBeenCalled();
+
+      edited.mockClear();
+      provider.disconnect();
+      await provider.connect(config);
+      expect(provider.getElements()).toEqual(sampleElements);
+      expect(edited).not.toHaveBeenCalled();
+      provider.disconnect();
+    });
+
     it('falls back to local mode when sync is blocked by version compatibility', async () => {
       versionCompatibility.syncBlocked.mockReturnValue(true);
 
@@ -1553,10 +1583,12 @@ describe('YjsElementSyncProvider', () => {
       ).toEqual(['seed']);
     });
 
-    it('mirrors the canvas onto its element after the drawing pauses', () => {
-      vi.useFakeTimers();
-      try {
-        const doc = attachDoc();
+    describe('the copy on its element', () => {
+      let doc: Y.Doc;
+
+      beforeEach(() => {
+        vi.useFakeTimers();
+        doc = attachDoc();
         doc.getArray<Element>('elements').insert(0, [
           {
             id: 'canvas-1',
@@ -1570,59 +1602,56 @@ describe('YjsElementSyncProvider', () => {
             metadata: {},
           },
         ]);
+      });
 
+      afterEach(() => vi.useRealTimers());
+
+      const draw = (id: string) =>
         provider.applyCanvasEdit('canvas-1', {
           layers,
-          upserts: [makePath('a')],
+          upserts: [makePath(id)],
         });
 
-        // Nothing written while the pen is still moving.
-        expect(
-          doc.getArray<Element>('elements').get(0).metadata?.['canvasConfig']
-        ).toBeUndefined();
-
-        vi.advanceTimersByTime(5000);
-
-        const snapshot = doc.getArray<Element>('elements').get(0).metadata?.[
-          'canvasConfig'
-        ];
-        expect(snapshot).toBeDefined();
-        expect(JSON.parse(snapshot).objects).toHaveLength(1);
-      } finally {
-        vi.useRealTimers();
+      /** The ids of the strokes it holds, or null when there is no copy yet. */
+      function copied(): string[] | null {
+        const [element] = doc.getArray<Element>('elements').toArray();
+        const copy = element.metadata['canvasConfig'];
+        if (!copy) return null;
+        const { objects } = JSON.parse(copy) as { objects: { id: string }[] };
+        return objects.map(({ id }) => id);
       }
-    });
 
-    it('writes a pending snapshot out on disconnect', () => {
-      vi.useFakeTimers();
-      try {
-        const doc = attachDoc();
-        doc.getArray<Element>('elements').insert(0, [
-          {
-            id: 'canvas-1',
-            name: 'Canvas',
-            type: ElementType.Canvas,
-            parentId: null,
-            order: 0,
-            level: 0,
-            expandable: false,
-            version: 1,
-            metadata: {},
-          },
-        ]);
-        provider.applyCanvasEdit('canvas-1', {
-          layers,
-          upserts: [makePath('a')],
-        });
+      it('is written once nobody has drawn for half a minute', () => {
+        // Someone draws for two minutes, with a break of 20 seconds at most.
+        for (const id of ['a', 'b', 'c', 'd', 'e', 'f']) {
+          draw(id);
+          vi.advanceTimersByTime(20_000);
+        }
+        expect(copied()).toBeNull();
+
+        vi.advanceTimersByTime(10_000);
+
+        expect(copied()).toEqual(['a', 'b', 'c', 'd', 'e', 'f']);
+      });
+
+      it('is written again when the drawing goes on after a rest', () => {
+        draw('a');
+        vi.advanceTimersByTime(30_000);
+        draw('b');
+        expect(copied()).toEqual(['a']);
+
+        vi.advanceTimersByTime(30_000);
+
+        expect(copied()).toEqual(['a', 'b']);
+      });
+
+      it('is written at once when the project is left', () => {
+        draw('a');
 
         provider.disconnect();
 
-        expect(
-          doc.getArray<Element>('elements').get(0).metadata?.['canvasConfig']
-        ).toBeDefined();
-      } finally {
-        vi.useRealTimers();
-      }
+        expect(copied()).toEqual(['a']);
+      });
     });
   });
 
@@ -2317,7 +2346,7 @@ describe('YjsElementSyncProvider', () => {
       expect(createWs).toHaveBeenCalledTimes(2);
     });
 
-    it.each(['forbidden', 'project-not-found'])(
+    it.each(['forbidden', 'project-not-found', 'other-project'])(
       'has the access checked again when the first contact after going online is refused (%s)',
       async reason => {
         setOnline(false);
@@ -2444,6 +2473,22 @@ describe('YjsElementSyncProvider', () => {
       );
       expect(createWs).toHaveBeenCalledTimes(1);
       expect(provider.getSyncState()).toBe(DocumentSyncState.Local);
+    });
+
+    it('names the project that the copy on this device is of', async () => {
+      vi.spyOn(
+        TestBed.inject(ProjectActivationService),
+        'projectIdOf'
+      ).mockImplementation(key =>
+        key === 'testuser/test-project' ? 'project-1' : undefined
+      );
+      createWs.mockResolvedValue(websocketProvider);
+
+      await provider.connect(config);
+
+      expect(createWs.mock.calls[0][0]).toBe(
+        'ws://localhost:8333/api/v1/ws/yjs?projectId=project-1&documentId=testuser:test-project:elements'
+      );
     });
 
     it("re-authenticates only with the token of the socket's server", async () => {

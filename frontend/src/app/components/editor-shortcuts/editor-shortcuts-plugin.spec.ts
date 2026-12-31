@@ -212,7 +212,7 @@ describe('buildEditorKeyBindings', () => {
     );
   });
 
-  it('should not bind the display-only undo/redo keys (ngx-editor does)', () => {
+  it('should leave the undo/redo keys to the history of the text', () => {
     const bindings = buildEditorKeyBindings(testSchema, {
       onInsertLink: vi.fn(),
       onOpenFind: vi.fn(),
@@ -254,7 +254,7 @@ describe('EDITOR_SHORTCUTS', () => {
 });
 
 describe('EDITOR_DISPLAY_ONLY_SHORTCUTS', () => {
-  it('should document undo and redo as ngx-editor binds them', () => {
+  it('should document undo and redo with the keys of each platform', () => {
     const [undo, redo] = EDITOR_DISPLAY_ONLY_SHORTCUTS;
     expect(displayOnlyShortcutKey(undo, false)).toBe('Mod-z');
     expect(displayOnlyShortcutKey(undo, true)).toBe('Mod-z');

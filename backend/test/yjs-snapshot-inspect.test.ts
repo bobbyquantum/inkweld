@@ -4,24 +4,24 @@ import * as Y from 'yjs';
 import {
   decodeSnapshotMetrics,
   hasDocContent,
-  isBlankStateVector,
+  isBlankDoc,
 } from '../src/utils/yjs-snapshot-inspect';
 
 function encoded(doc: Y.Doc): Uint8Array {
   return Y.encodeStateAsUpdate(doc);
 }
 
-describe('isBlankStateVector', () => {
+describe('isBlankDoc', () => {
   it('is true for a never-touched doc', () => {
     const doc = new Y.Doc();
-    expect(isBlankStateVector(encoded(doc))).toBe(true);
+    expect(isBlankDoc(doc)).toBe(true);
     doc.destroy();
   });
 
   it('is false once any element is inserted', () => {
     const doc = new Y.Doc();
     doc.getArray('elements').push([{ id: 'a' }]);
-    expect(isBlankStateVector(encoded(doc))).toBe(false);
+    expect(isBlankDoc(doc)).toBe(false);
     doc.destroy();
   });
 
@@ -34,12 +34,21 @@ describe('isBlankStateVector', () => {
     doc.transact(() => doc.getArray('elements').push([{ id: 'a' }, { id: 'b' }]));
     doc.transact(() => doc.getArray('elements').delete(0, 2));
     expect(doc.getArray('elements')).toHaveLength(0);
-    expect(isBlankStateVector(encoded(doc))).toBe(false);
+    expect(isBlankDoc(doc)).toBe(false);
     doc.destroy();
   });
 
-  it('is false (safe default) on undecodable bytes', () => {
-    expect(isBlankStateVector(new Uint8Array([0xff, 0xff, 0xff]))).toBe(false);
+  it('is true while all that was loaded waits for an update that is missing', () => {
+    // Its rows are there, but the ones before them are not: nothing to go by.
+    const author = new Y.Doc();
+    author.getArray('elements').push([{ id: 'a' }]);
+    const missed = Y.encodeStateVector(author);
+    author.getArray('elements').push([{ id: 'b' }]);
+    const doc = new Y.Doc();
+    Y.applyUpdate(doc, Y.encodeStateAsUpdate(author, missed));
+    expect(isBlankDoc(doc)).toBe(true);
+    doc.destroy();
+    author.destroy();
   });
 });
 

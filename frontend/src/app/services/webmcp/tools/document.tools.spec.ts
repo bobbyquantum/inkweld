@@ -139,8 +139,7 @@ describe('document tools', () => {
         elementId: 'ch1',
         format: 'text',
       });
-      expect(asText.data.content).toContain('It was dark');
-      expect(asText.data.content).not.toContain('<');
+      expect(asText.data.content).toBe('Start\nIt was dark, see Elena.');
     });
 
     it('flags conversations', async () => {

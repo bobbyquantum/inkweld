@@ -845,11 +845,12 @@ export class DocumentElementEditorComponent
    * prose commonly starts a line with "#" or "-". Its own links for pasted
    * text are off: it takes every word with a dot for an address ("9 p.m.") and
    * replaces the addresses of real links. createClipboardPlugin makes them, and
-   * createOpenLinkPlugin opens them.
+   * createOpenLinkPlugin opens them. So is its history, which doesn't get over
+   * a co-author's changes: createHistoryPlugin keeps one.
    */
   private createEditor(): Editor {
     return new Editor({
-      history: true,
+      history: false,
       inputRules: this.settingsService.markdownShortcuts(),
       schema: extendedSchema,
       features: { linkOnPaste: false, resizeImage: true },

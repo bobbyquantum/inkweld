@@ -1,11 +1,13 @@
-import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'bun:test';
+import { describe, it, expect, beforeAll, afterAll, beforeEach, mock } from 'bun:test';
 import { eq } from 'drizzle-orm';
 
 import { getDatabase } from '../src/db/index';
 import type { DatabaseInstance } from '../src/types/context';
 import { users, projects } from '../src/db/schema/index';
+import { activityEvents } from '../src/db/schema/activity-events';
 import { writingSessions } from '../src/db/schema/writing-sessions';
 import { writingSessionService } from '../src/services/writing-session.service';
+import type { WritingStretch } from '../src/utils/word-ledger';
 import { projectService } from '../src/services/project.service';
 import { startTestServer, stopTestServer } from './server-test-helper';
 
@@ -73,135 +75,75 @@ beforeEach(async () => {
   await db.delete(writingSessions).where(eq(writingSessions.projectId, OTHER_PROJECT_ID));
 });
 
-describe('WritingSessionService – start', () => {
-  it('inserts a row with null sessionEnd/endWordCount/wordsDelta', async () => {
-    const id = await writingSessionService.start(db, {
-      projectId: PROJECT_ID,
-      elementId: ELEMENT_ID,
-      userId: USER_ID,
-      startWordCount: 100,
-    });
+describe('WritingSessionService – record', () => {
+  /** 12 minutes of writing that began at noon: 30 words, while somebody else wrote 15. */
+  const stretch: WritingStretch = {
+    startedAt: Date.UTC(2026, 11, 24, 12, 0),
+    changedAt: Date.UTC(2026, 11, 24, 12, 12),
+    startWordCount: 100,
+    endWordCount: 145,
+    wordsDelta: 30,
+  };
+  const written = { projectId: '', elementId: ELEMENT_ID, userId: USER_ID, stretch };
 
-    const [row] = await db.select().from(writingSessions).where(eq(writingSessions.id, id));
+  const rows = () =>
+    db.select().from(writingSessions).where(eq(writingSessions.projectId, PROJECT_ID));
+  const feed = () =>
+    db.select().from(activityEvents).where(eq(activityEvents.projectId, PROJECT_ID));
 
-    expect(row).toBeDefined();
-    expect(row.projectId).toBe(PROJECT_ID);
-    expect(row.userId).toBe(USER_ID);
-    expect(row.elementId).toBe(ELEMENT_ID);
-    expect(row.startWordCount).toBe(100);
-    expect(row.sessionEnd).toBeNull();
-    expect(row.endWordCount).toBeNull();
-    expect(row.wordsDelta).toBeNull();
-    expect(row.sessionStart).toBeGreaterThan(0);
-  });
-});
-
-describe('WritingSessionService – finalize', () => {
-  it('records positive wordsDelta and durationMs', async () => {
-    const id = await writingSessionService.start(db, {
-      projectId: PROJECT_ID,
-      elementId: ELEMENT_ID,
-      userId: USER_ID,
-      startWordCount: 50,
-    });
-    // small delay so durationMs > 0
-    await new Promise((r) => setTimeout(r, 10));
-    const result = await writingSessionService.finalize(db, id, 75);
-
-    expect(result).not.toBeNull();
-    expect(result!.wordsDelta).toBe(25);
-    expect(result!.durationMs).toBeGreaterThan(0);
-
-    const [row] = await db.select().from(writingSessions).where(eq(writingSessions.id, id));
-    expect(row.sessionEnd).not.toBeNull();
-    expect(row.endWordCount).toBe(75);
-    expect(row.wordsDelta).toBe(25);
+  beforeEach(async () => {
+    written.projectId = PROJECT_ID;
+    await db.delete(activityEvents).where(eq(activityEvents.projectId, PROJECT_ID));
   });
 
-  it('records negative wordsDelta when content shrinks', async () => {
-    const id = await writingSessionService.start(db, {
-      projectId: PROJECT_ID,
-      elementId: ELEMENT_ID,
-      userId: USER_ID,
-      startWordCount: 100,
-    });
-    const result = await writingSessionService.finalize(db, id, 60);
-    expect(result!.wordsDelta).toBe(-40);
+  it('stores who has written how many words, and when', async () => {
+    await writingSessionService.record(db, written, () => Promise.resolve(null));
+
+    expect(await rows()).toEqual([
+      expect.objectContaining({
+        projectId: PROJECT_ID,
+        elementId: ELEMENT_ID,
+        userId: USER_ID,
+        sessionStart: stretch.startedAt,
+        sessionEnd: stretch.changedAt,
+        startWordCount: 100,
+        endWordCount: 145,
+        wordsDelta: 30,
+      }),
+    ]);
   });
 
-  it('returns null when the session id does not exist', async () => {
-    const result = await writingSessionService.finalize(db, crypto.randomUUID(), 10);
-    expect(result).toBeNull();
+  it('tells the feed at the time of the writing, with the name of the chapter', async () => {
+    await writingSessionService.record(db, written, () => Promise.resolve('The Storm'));
+
+    expect(await feed()).toEqual([
+      expect.objectContaining({
+        eventType: 'document_edit',
+        userId: USER_ID,
+        entityId: ELEMENT_ID,
+        entityName: 'The Storm',
+        createdAt: stretch.changedAt,
+        metadata: { wordsDelta: 30, endWordCount: 145, durationMs: 12 * 60 * 1000 },
+      }),
+    ]);
   });
 
-  it('returns null and does not double-finalize an already-closed session', async () => {
-    const id = await writingSessionService.start(db, {
-      projectId: PROJECT_ID,
-      elementId: ELEMENT_ID,
-      userId: USER_ID,
-      startWordCount: 0,
-    });
-    const first = await writingSessionService.finalize(db, id, 10);
-    expect(first).not.toBeNull();
-    const second = await writingSessionService.finalize(db, id, 999);
-    expect(second).toBeNull();
+  it('stores words that were taken away', async () => {
+    const shorter = { ...written, stretch: { ...stretch, endWordCount: 60, wordsDelta: -40 } };
+    await writingSessionService.record(db, shorter, () => Promise.resolve(null));
 
-    const [row] = await db.select().from(writingSessions).where(eq(writingSessions.id, id));
-    expect(row.endWordCount).toBe(10); // unchanged
-  });
-});
-
-describe('WritingSessionService – closeStaleSessions', () => {
-  it('zeros out sessions older than the cutoff and leaves recent ones alone', async () => {
-    const now = Date.now();
-    // Stale (started 2 days ago)
-    const staleId = crypto.randomUUID();
-    await db.insert(writingSessions).values({
-      id: staleId,
-      projectId: PROJECT_ID,
-      elementId: ELEMENT_ID,
-      userId: USER_ID,
-      sessionStart: now - 2 * DAY_MS,
-      sessionEnd: null,
-      startWordCount: 200,
-      endWordCount: null,
-      wordsDelta: null,
-    });
-    // Recent open session
-    const recentId = await writingSessionService.start(db, {
-      projectId: PROJECT_ID,
-      elementId: ELEMENT_ID,
-      userId: USER_ID,
-      startWordCount: 5,
-    });
-
-    const closed = await writingSessionService.closeStaleSessions(db);
-    expect(closed).toBe(1);
-
-    const [staleRow] = await db
-      .select()
-      .from(writingSessions)
-      .where(eq(writingSessions.id, staleId));
-    expect(staleRow.sessionEnd).toBe(staleRow.sessionStart);
-    expect(staleRow.endWordCount).toBe(200);
-    expect(staleRow.wordsDelta).toBe(0);
-
-    const [recentRow] = await db
-      .select()
-      .from(writingSessions)
-      .where(eq(writingSessions.id, recentId));
-    expect(recentRow.sessionEnd).toBeNull();
+    expect((await rows()).map(({ wordsDelta }) => wordsDelta)).toEqual([-40]);
+    expect(await feed()).toHaveLength(1);
   });
 
-  it('returns 0 when no stale sessions exist', async () => {
-    await writingSessionService.start(db, {
-      projectId: PROJECT_ID,
-      elementId: ELEMENT_ID,
-      userId: USER_ID,
-      startWordCount: 0,
-    });
-    const closed = await writingSessionService.closeStaleSessions(db);
-    expect(closed).toBe(0);
+  it('leaves out a connection that has brought no words', async () => {
+    const elementName = mock(() => Promise.resolve('The Storm'));
+    const formatted = { ...written, stretch: { ...stretch, wordsDelta: 0 } };
+    await writingSessionService.record(db, formatted, elementName);
+
+    expect(await rows()).toEqual([]);
+    expect(await feed()).toEqual([]);
+    expect(elementName).not.toHaveBeenCalled();
   });
 });
 
@@ -231,10 +173,11 @@ describe('WritingSessionService – aggregations', () => {
     await seedClosed(PROJECT_ID, USER_ID, 5, now);
     await seedClosed(PROJECT_ID, USER_ID, -3, now); // negative excluded
     // Skip-open: an open session must not be counted
-    await writingSessionService.start(db, {
+    await db.insert(writingSessions).values({
       projectId: PROJECT_ID,
       elementId: ELEMENT_ID,
       userId: USER_ID,
+      sessionStart: now,
       startWordCount: 0,
     });
 
@@ -263,6 +206,7 @@ describe('WritingSessionService – aggregations', () => {
     const now = Date.now();
     await seedClosed(PROJECT_ID, USER_ID, 4, now);
     await seedClosed(OTHER_PROJECT_ID, USER_ID, 6, now);
+    await seedClosed(OTHER_PROJECT_ID, USER_ID, -5, now); // excluded
 
     const days = await writingSessionService.dailyWordsForProjects(
       db,

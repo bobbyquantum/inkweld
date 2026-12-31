@@ -30,7 +30,14 @@ import {
   refuseWrites,
   seedDatabase,
 } from '../../../testing/document-database';
+import {
+  linesIn,
+  OpenChapter,
+  paragraph,
+  type,
+} from '../../../testing/open-chapter';
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
+import { undo } from '../../components/editor-history';
 import { extendedSchema } from '../../components/element-ref/extended-schema';
 import { DocumentSyncState } from '../../models/document-sync-state';
 import { AuthTokenService } from '../auth/auth-token.service';
@@ -42,6 +49,7 @@ import {
   UnreadableDocumentError,
 } from '../local/document-persistence';
 import { DocumentStorageService } from '../local/document-storage.service';
+import { ProjectActivationService } from '../local/project-activation.service';
 import { type BroadcastSyncProvider } from '../sync/broadcast-sync.provider';
 import { UnifiedUserService } from '../user/unified-user.service';
 import { isKnownEmpty } from '../worldbuilding/entry-values';
@@ -1910,6 +1918,39 @@ describe('DocumentService', () => {
       expect(plugins.map(p => p.spec.key?.key)).toContain('y-sync$');
     });
 
+    it('lets Undo take back what was written before others came along', async () => {
+      const view = new EditorView(document.createElement('div'), {
+        state: EditorState.create({ schema: extendedSchema }),
+        handleScrollToSelection: () => true,
+      });
+      onTestFinished(() => view.destroy());
+      const editor = { view } as unknown as Editor;
+      const opening = service.setupCollaboration(editor, testDocumentId);
+      expect(service.isInEditor(testDocumentId)).toBe(false);
+      await opening;
+      expect(service.isInEditor(testDocumentId)).toBe(true);
+      type(view, 'The ferry left.');
+
+      // The connection comes up, and with it what a co-author has written.
+      await vi.waitFor(() =>
+        expect(view.state.plugins.map(pluginKey)).toContainEqual(
+          expect.stringMatching(/^remote-presence-/)
+        )
+      );
+      const ydoc = await service.getYDoc(testDocumentId);
+      const other = new OpenChapter();
+      Y.applyUpdate(other.doc, Y.encodeStateAsUpdate(ydoc!));
+      const { state, dispatch } = other.openEditor();
+      dispatch(
+        state.tr.insert(state.doc.content.size, paragraph('She waved.'))
+      );
+      Y.applyUpdate(ydoc!, Y.encodeStateAsUpdate(other.doc));
+      expect(linesIn(view)).toEqual(['The ferry left.', 'She waved.']);
+
+      undo(view);
+      expect(linesIn(view)).toEqual(['She waved.']);
+    });
+
     it('keeps the empty lines of a text that is pasted', async () => {
       const { editor, plugins } = makeEditor();
       await service.setupCollaboration(editor, testDocumentId);
@@ -3115,6 +3156,50 @@ describe('DocumentService', () => {
         expect(mockWebSocketProvider.destroy).toHaveBeenCalledTimes(1);
       });
     });
+
+    it.each([
+      [
+        'a chapter',
+        'test-doc',
+        () => service.syncDocumentToServer(testDocumentId, 1000),
+      ],
+      [
+        'the values of a character',
+        'hero',
+        () =>
+          service.syncWorldbuildingToServer(
+            'worldbuilding:testuser:test-project:hero',
+            1000
+          ),
+      ],
+      [
+        'the list of elements',
+        'elements',
+        () => service.syncElementsToServer('testuser', 'test-project', 1000),
+      ],
+    ])(
+      'names the project of the copy when it sends %s',
+      async (_, id, send) => {
+        vi.spyOn(
+          TestBed.inject(ProjectActivationService),
+          'projectIdOf'
+        ).mockImplementation(key =>
+          key === 'testuser/test-project' ? 'project-1' : undefined
+        );
+        mockWebSocketProvider.on.mockImplementation(
+          (event: string, callback: any) => {
+            if (event === 'sync') callback(true);
+            return () => {};
+          }
+        );
+
+        await send();
+
+        expect(mockCreateAuthWsProvider.mock.calls[0][0]).toBe(
+          `ws://localhost:8333/api/v1/ws/yjs?projectId=project-1&documentId=testuser:test-project:${id}`
+        );
+      }
+    );
 
     describe('what the server holds in the end', () => {
       const entryId = 'worldbuilding:testuser:test-project:hero';

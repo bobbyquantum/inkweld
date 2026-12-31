@@ -33,6 +33,19 @@ const snapshot: RestoreSnapshotDialogData['snapshot'] = {
 export const Default: Story = restoreDialog({
   snapshot,
   currentWordCount: 1896,
+  canUndo: true,
+});
+
+/** The fields of a character or a place can't be brought back by Undo. */
+export const Character: Story = restoreDialog({
+  snapshot: {
+    ...snapshot,
+    documentId: 'ada:story-project:char-tomas',
+    name: 'Before he became the ferryman',
+    description: undefined,
+    wordCount: undefined,
+  },
+  canUndo: false,
 });
 
 /** An automatic snapshot has only a name and a date. */
@@ -43,10 +56,11 @@ export const NameOnly: Story = restoreDialog({
     description: undefined,
     wordCount: undefined,
   },
+  canUndo: true,
 });
 
 /** The full details on a phone. */
 export const Phone: Story = {
-  ...restoreDialog({ snapshot, currentWordCount: 1896 }),
+  ...restoreDialog({ snapshot, currentWordCount: 1896, canUndo: true }),
   globals: { viewport: { value: 'mobile2', isRotated: false } },
 };

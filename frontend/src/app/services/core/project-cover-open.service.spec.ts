@@ -15,6 +15,7 @@ function makeProject(
     title: 'The Salt Road',
     username: 'testuser',
     description: 'A caravan master walks a drying sea.',
+    listed: signal(true),
     activated: signal(true),
     pinned: signal(false),
     activationRequired: true,

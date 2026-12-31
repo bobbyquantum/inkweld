@@ -65,6 +65,10 @@ Each project cover has a **⋮** menu (**Project options**):
 
 With a Server profile, **Sync All** updates every project you have downloaded to this device. It first asks the server which documents have changed, so projects with nothing new are quick. While it runs the button shows a progress percentage; click it to cancel. It also refreshes the project list, so projects you created on another device appear. If you are offline or have no downloaded projects, a message says so. The button is not shown with a Browser or Cloud Sync profile.
 
+### Projects Deleted on Another Device
+
+When you delete a project on one device, your other devices remove their copy too, and a message on the bookshelf tells you. A copy that may hold something that was never synced stays, and a card asks whether to **Keep as a new project** or **Delete from this device**. See [Deleting a Project](../settings/project-settings#on-your-other-devices).
+
 ### Pending Invitations
 
 When someone invites you to collaborate, a **Pending Invitations** section appears above your projects. Each invitation shows the project, who owns it and the role you were offered. Choose **Accept** to add the project to your bookshelf, or **Decline** to dismiss it. See [Sharing & Collaborators](../collaboration/sharing).

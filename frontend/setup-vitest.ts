@@ -291,18 +291,6 @@ vi.mock('prosemirror-commands', async importOriginal => ({
     },
 }));
 
-// Mock prosemirror-history for editor-toolbar
-vi.mock('prosemirror-history', () => ({
-  undo: (_state: unknown, dispatch?: (tr: unknown) => void): boolean => {
-    if (dispatch) dispatch({});
-    return true;
-  },
-  redo: (_state: unknown, dispatch?: (tr: unknown) => void): boolean => {
-    if (dispatch) dispatch({});
-    return true;
-  },
-}));
-
 // Mock @bobbyquantum/ngx-editor globally to avoid intermittent vi.mock failures
 // from Angular's vitest-mock-patch with isolate: false. Individual specs used to
 // mock this per-file, but the hoisted vi.mock races with the shared module cache.

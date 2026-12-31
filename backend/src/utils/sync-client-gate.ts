@@ -29,6 +29,22 @@ export const LEGACY_SYNC_PROTOCOL = 1;
 /** Wire reason sent as `access-denied:<reason>` before the close. */
 export const VERSION_MISMATCH_REASON = 'version-mismatch';
 
+/**
+ * Query parameter with the id of the project that the client has a copy of.
+ *
+ * A client finds everything it stores of a project by the address, and an
+ * address can change hands: after a rename, or when a project was deleted and
+ * its name is used again. Without the id the copy of the old project would be
+ * merged into the new one, for everybody in it.
+ */
+export const COPY_PROJECT_ID_PARAM = 'projectId';
+
+/** Wire reason for the copy of another project than the one at the address. */
+export const OTHER_PROJECT_REASON = 'other-project';
+
+/** Ids are UUIDs. A longer text is cut, and then matches none. */
+const MAX_PROJECT_ID_LENGTH = 64;
+
 export type SyncClientVerdict = { ok: true } | { ok: false; detail: string };
 
 /** MAJOR.MINOR.PATCH of a version string, or null when it has none. */
@@ -51,6 +67,22 @@ export function meetsMinimumVersion(version: string, minimum: string): boolean {
     if (have[i] !== need[i]) return have[i] > need[i];
   }
   return true;
+}
+
+/** The project that the client says it has a copy of, if it says so. */
+export function readCopyProjectId(
+  query: (name: string) => string | null | undefined
+): string | undefined {
+  return query(COPY_PROJECT_ID_PARAM)?.slice(0, MAX_PROJECT_ID_LENGTH) || undefined;
+}
+
+/**
+ * Whether the client's copy is of another project than the one at the address.
+ * Clients that name none are let in: older builds, and those that only read.
+ * Ask after the check of their access, or anybody could try out ids.
+ */
+export function isCopyOfOther(copyProjectId: string | undefined, projectId: string): boolean {
+  return copyProjectId !== undefined && copyProjectId !== projectId;
 }
 
 /**
