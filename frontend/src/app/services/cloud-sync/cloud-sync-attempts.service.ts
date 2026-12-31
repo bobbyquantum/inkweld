@@ -2,6 +2,7 @@ import { inject, Injectable } from '@angular/core';
 import { LoggerService } from '@services/core/logger.service';
 
 import { type SyncFailure, type SyncPart } from './cloud-sync-failures';
+import { OtherProjectError } from './project-origin';
 import {
   RemoteAuthError,
   RemoteConflictError,
@@ -35,7 +36,7 @@ export class CloudSyncAttemptsService {
   /**
    * Run one part of a sync. Returns what failed if the rest can go on without
    * it. Throws if it can't: the storage doesn't answer, wants a pause or a new
-   * sign-in, or the project is gone.
+   * sign-in, or the project is gone or another one.
    */
   async attempt(
     store: RemoteStore,
@@ -100,7 +101,8 @@ export class CloudSyncAttemptsService {
     if (
       error instanceof RemoteRateLimitError ||
       error instanceof RemoteAuthError ||
-      error instanceof RemoteReauthRequiredError
+      error instanceof RemoteReauthRequiredError ||
+      error instanceof OtherProjectError
     ) {
       throw error;
     }

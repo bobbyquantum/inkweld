@@ -4,7 +4,7 @@ import {
   forEachSequential,
   mapSequential,
 } from '@inkweld/async';
-import { type Element, ElementType } from '@inkweld/index';
+import { type Element } from '@inkweld/index';
 import { elementsIncludingTrash } from '@models/trash';
 import { LoggerService } from '@services/core/logger.service';
 import { StorageContextService } from '@services/core/storage-context.service';
@@ -30,8 +30,6 @@ import * as Y from 'yjs';
 import { CloudSyncAttemptsService } from './cloud-sync-attempts.service';
 import { type SyncFailure, type SyncPart } from './cloud-sync-failures';
 import {
-  documentDocId,
-  documentPath,
   elementsPath,
   mediaIndexPath,
   mediaPath,
@@ -41,14 +39,22 @@ import {
   projectJsonPath,
   projectKeyOf,
   type RemotePathKind,
+  savedFilesPath,
   snapshotPath,
   snapshotsFolder,
   syncCompletePath,
-  worldbuildingDocId,
-  worldbuildingPath,
 } from './cloud-sync-layout';
 import { CLOUD_SYNC_ORIGIN } from './cloud-sync-origin';
-import { CloudSyncStateService } from './cloud-sync-state.service';
+import {
+  type CloudFileRecord,
+  CloudSyncStateService,
+} from './cloud-sync-state.service';
+import { elementDocument } from './element-document';
+import {
+  ADOPTED_ID_PREFIX,
+  isOfAnotherProject,
+  OtherProjectError,
+} from './project-origin';
 import {
   RemoteConflictError,
   type RemoteFile,
@@ -143,7 +149,18 @@ interface ProjectSyncContext {
   slug: string;
   files: Map<string, RemoteFileInfo>;
   summary: ProjectSyncSummary;
+  /** When the project list in the cloud got its entry, unless it's deleted */
+  listedAt: string | undefined;
+  /** The files and versions that are both here and in the cloud by now */
+  savedIds: string[];
 }
+
+/** Looks at what the cloud has of a document before it's merged with the copy */
+type RemoteCheck = (
+  record: CloudFileRecord | null,
+  /** Missing when the cloud has no file for the document */
+  update?: Uint8Array
+) => void;
 
 /** Remote project.json */
 interface RemoteProjectJson {
@@ -213,6 +230,18 @@ function stateVectorDigest(doc: Y.Doc): string {
   return base64(Y.encodeStateVector(doc));
 }
 
+/** The state vector that a record holds. Empty if it can't be read. */
+function recordedState(record: CloudFileRecord | null): Map<number, number> {
+  if (!record) return new Map();
+  try {
+    return Y.decodeStateVector(
+      Uint8Array.from(atob(record.localDigest), c => c.codePointAt(0)!)
+    );
+  } catch {
+    return new Map();
+  }
+}
+
 /**
  * Whether the doc lacks state this device already recorded as synced. Local
  * edits only ever add to a state vector, so a clock below the recorded one
@@ -220,17 +249,12 @@ function stateVectorDigest(doc: Y.Doc): string {
  * (an editor that read IndexedDB before a pull was flushed). Either way the
  * remote has to be read again even though its version has not moved.
  */
-function lacksRecordedState(doc: Y.Doc, recordedDigest: string): boolean {
-  let recorded: Map<number, number>;
-  try {
-    recorded = Y.decodeStateVector(
-      Uint8Array.from(atob(recordedDigest), c => c.codePointAt(0)!)
-    );
-  } catch {
-    return false;
-  }
+function lacksRecordedState(
+  doc: Y.Doc,
+  record: CloudFileRecord | null
+): boolean {
   const local = Y.decodeStateVector(Y.encodeStateVector(doc));
-  for (const [client, clock] of recorded) {
+  for (const [client, clock] of recordedState(record)) {
     if ((local.get(client) ?? 0) < clock) return true;
   }
   return false;
@@ -297,13 +321,18 @@ export class CloudProjectMirrorService {
 
   /**
    * Full two-way sync of a project. `remoteFiles` lets the caller pass a
-   * listing it already has (e.g. one recursive list of /projects).
+   * listing it already has (e.g. one recursive list of /projects). `listedAt`
+   * says when the project list in the cloud got its entry for the address.
+   *
+   * Throws an {@link OtherProjectError} before anything is exchanged when the
+   * cloud has another project at the address.
    */
   async syncProject(
     store: RemoteStore,
     username: string,
     slug: string,
-    remoteFiles?: Map<string, RemoteFileInfo>
+    remoteFiles?: Map<string, RemoteFileInfo>,
+    listedAt?: string
   ): Promise<ProjectSyncSummary> {
     const projectKey = projectKeyOf(username, slug);
     // Until this pass finishes, the project counts as not fully synced (the
@@ -324,7 +353,15 @@ export class CloudProjectMirrorService {
       title: '',
       updatedAt: new Date().toISOString(),
     };
-    const ctx: ProjectSyncContext = { store, username, slug, files, summary };
+    const ctx: ProjectSyncContext = {
+      store,
+      username,
+      slug,
+      files,
+      summary,
+      listedAt,
+      savedIds: [],
+    };
 
     // 1. Elements doc first: it tells us which documents exist
     const shownCover = this.localProjects.getProject(
@@ -352,6 +389,7 @@ export class CloudProjectMirrorService {
       { path: snapshotsFolder(username, slug), kind: 'allSnapshots' },
       () => this.syncSnapshots(ctx)
     );
+    await this.noteSavedFiles(ctx);
 
     // 4. Project metadata, and the cover now that its image is here
     this.takeOverCover(username, slug, summary.coverMediaId, shownCover);
@@ -385,6 +423,24 @@ export class CloudProjectMirrorService {
   ): Promise<void> {
     const failure = await this.attempts.attempt(store, part, step);
     if (failure) summary.failures.push(failure);
+  }
+
+  /** So that a later look at the files here finds those that are only here */
+  private async noteSavedFiles({
+    username,
+    slug,
+    savedIds,
+  }: ProjectSyncContext): Promise<void> {
+    const path = savedFilesPath(username, slug);
+    const noted = (await this.state.get(path))?.savedIds;
+    if (noted?.join() === savedIds.join()) return;
+    await this.state.set({
+      path,
+      remoteVersion: '',
+      localDigest: '',
+      savedIds,
+      syncedAt: new Date().toISOString(),
+    });
   }
 
   /** Whether this device has ever synced a project with the cloud */
@@ -448,7 +504,9 @@ export class CloudProjectMirrorService {
     await this.syncPart(ctx, { path, kind: 'tree' }, async () => {
       const elements = await this.docs.acquireElements(username, slug);
       try {
-        await this.syncYDoc(ctx, path, elements);
+        await this.syncYDoc(ctx, path, elements, (record, update) =>
+          this.requireSameProject(ctx, elements.doc, record, update)
+        );
         const meta = elements.doc.getMap<string>('projectMeta');
         summary.coverMediaId = meta.get('coverMediaId') ?? undefined;
       } finally {
@@ -459,37 +517,48 @@ export class CloudProjectMirrorService {
     return list;
   }
 
+  /**
+   * The elements tell which project a folder belongs to. If this device hasn't
+   * synced since the project was deleted elsewhere, another one can be at its
+   * address by now. Merged, the two would be one for good, on every device.
+   */
+  private requireSameProject(
+    { username, slug, listedAt = '' }: ProjectSyncContext,
+    doc: Y.Doc,
+    record: CloudFileRecord | null,
+    update: Uint8Array | undefined
+  ): void {
+    const project = this.localProjects.getProject(username, slug);
+    let isOther: boolean;
+    if (update) {
+      // What was written into one that came from the cloud, before it was
+      // downloaded, belongs to it
+      const isUnread = !record && project?.id.startsWith(ADOPTED_ID_PREFIX);
+      const recorded = recordedState(record).keys();
+      isOther = !isUnread && isOfAnotherProject(doc, recorded, update);
+    } else {
+      // Listed after everything that is known here: another device is about to
+      // upload a new project, which must not find the old one in its place
+      isOther =
+        !!record &&
+        !isEmptyDoc(doc) &&
+        listedAt > record.syncedAt &&
+        listedAt > (project?.updatedDate ?? '');
+    }
+    if (isOther) throw new OtherProjectError(projectKeyOf(username, slug));
+  }
+
   private syncElementDoc(
     ctx: ProjectSyncContext,
     element: Element
   ): Promise<void> {
     const { username, slug } = ctx;
-    const { id, name } = element;
-    if (element.type === ElementType.Item) {
-      const path = documentPath(username, slug, id);
-      const docId = documentDocId(username, slug, id);
-      return this.syncPart(ctx, { path, kind: 'text', name }, () =>
-        this.syncOptionalDoc(
-          ctx,
-          path,
-          () => this.docs.documentExists(docId),
-          () => this.docs.acquireDocument(docId)
-        )
-      );
-    }
-    if (element.type === ElementType.Worldbuilding) {
-      const path = worldbuildingPath(username, slug, id);
-      const docId = worldbuildingDocId(username, slug, id);
-      return this.syncPart(ctx, { path, kind: 'text', name }, () =>
-        this.syncOptionalDoc(
-          ctx,
-          path,
-          () => this.docs.worldbuildingExists(docId),
-          () => this.docs.acquireWorldbuilding(username, slug, element, docId)
-        )
-      );
-    }
-    return Promise.resolve();
+    const document = elementDocument(this.docs, username, slug, element);
+    if (!document) return Promise.resolve();
+    const { path, exists, acquire } = document;
+    return this.syncPart(ctx, { path, kind: 'text', name: element.name }, () =>
+      this.syncOptionalDoc(ctx, path, exists, acquire)
+    );
   }
 
   /**
@@ -515,10 +584,11 @@ export class CloudProjectMirrorService {
   private async syncYDoc(
     ctx: ProjectSyncContext,
     path: string,
-    acquired: AcquiredDoc
+    acquired: AcquiredDoc,
+    check?: RemoteCheck
   ): Promise<void> {
     await this.retryOnConflict(ctx, path, () =>
-      this.exchangeYDoc(ctx, path, acquired)
+      this.exchangeYDoc(ctx, path, acquired, check)
     );
   }
 
@@ -551,7 +621,8 @@ export class CloudProjectMirrorService {
   private async exchangeYDoc(
     ctx: ProjectSyncContext,
     path: string,
-    acquired: AcquiredDoc
+    acquired: AcquiredDoc,
+    check?: RemoteCheck
   ): Promise<void> {
     const { store, files, summary } = ctx;
     const { doc } = acquired;
@@ -560,10 +631,13 @@ export class CloudProjectMirrorService {
     let remoteVersion = record?.remoteVersion ?? '';
     let remoteDigest = record?.snapshotDigest ?? null;
 
-    const stale = !!record && lacksRecordedState(doc, record.localDigest);
+    if (!remote) check?.(record);
+    const stale = lacksRecordedState(doc, record);
     if (remote && (remote.version !== record?.remoteVersion || stale)) {
       const file = await store.get(path);
-      remoteDigest = await this.mergeRemote(file, acquired, summary);
+      remoteDigest = await this.mergeRemote(file, acquired, summary, update =>
+        check?.(record, update)
+      );
       // Some proxies hide the version of a download, but not that of a listing
       remoteVersion = file.version || remote.version;
     }
@@ -604,7 +678,8 @@ export class CloudProjectMirrorService {
   private async mergeRemote(
     file: RemoteFile,
     acquired: AcquiredDoc,
-    summary: ProjectSyncSummary
+    summary: ProjectSyncSummary,
+    check: (update: Uint8Array) => void
   ): Promise<string | null> {
     const { doc } = acquired;
     const digest = updateDigest(file.content);
@@ -613,6 +688,7 @@ export class CloudProjectMirrorService {
       this.logger.warn('CloudSync', `Replacing damaged file ${file.path}`);
       return null;
     }
+    check(file.content);
     const before = yjsStateDigest(doc);
     Y.applyUpdate(doc, file.content, CLOUD_SYNC_ORIGIN);
     if (yjsStateDigest(doc) !== before) {
@@ -727,6 +803,7 @@ export class CloudProjectMirrorService {
     await forEachSequential(local, async item => {
       const alreadyRemote = remoteIds.has(item.mediaId);
       if (!alreadyRemote && !(await this.uploadMedia(ctx, item))) return;
+      ctx.savedIds.push(item.mediaId);
       const entry = index.items[item.mediaId];
       if (!alreadyRemote || !entry || completes(item, entry)) {
         index.items[item.mediaId] = {
@@ -784,6 +861,7 @@ export class CloudProjectMirrorService {
         const file = await this.getIfPresent(store, part.path);
         if (!file) return;
         await this.saveRemoteMedia(projectKey, mediaId, file, entry);
+        ctx.savedIds.push(mediaId);
         downloaded++;
         summary.pulled++;
       });
@@ -849,7 +927,10 @@ export class CloudProjectMirrorService {
     // Sequential: remote uploads are rate limited, and pushes finish before
     // pulls start.
     await forEachSequential(localIds, async ([snapshotId, id]) => {
-      if (remotePaths.has(snapshotId)) return;
+      if (remotePaths.has(snapshotId)) {
+        ctx.savedIds.push(snapshotId);
+        return;
+      }
       const snap = await this.snapshots.getSnapshotById(id);
       if (!snap) return;
       const path = snapshotPath(
@@ -865,6 +946,7 @@ export class CloudProjectMirrorService {
           JSON.stringify(toRemoteSnapshot(snapshotId, snap))
         );
         files.set(info.path, info);
+        ctx.savedIds.push(snapshotId);
         summary.pushed++;
       });
     });
@@ -889,6 +971,7 @@ export class CloudProjectMirrorService {
           },
           { snapshotId }
         );
+        ctx.savedIds.push(snapshotId);
         summary.pulled++;
       });
     });
