@@ -353,6 +353,9 @@ Docs: `docs/site/docs/developer/mcp-oauth.md`.
     new slug (`prepareProjectDurableObjectMove`, see
     `src/durable-objects/AGENTS.md`) and the old object is wiped once the
     database has the new slug.
+  - Comments: `commentService.moveThreads`. A thread, and what somebody has
+    seen of a document's threads, name the document by its full id
+    (`u:slug:docId`). **A new column that holds such an id must move too.**
 - **A new project starts empty**: `POST /projects` runs `removeProjectData`
   (Yjs documents, project directory or R2 prefix, Durable Object; the same
   helper delete and account deletion use) for the new slug right after

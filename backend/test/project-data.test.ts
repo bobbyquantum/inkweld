@@ -85,6 +85,7 @@ let removeProjectData: typeof import('../src/services/project-data.service').rem
 let projectService: { findByUsernameAndSlug: (...args: unknown[]) => Promise<unknown> };
 let collaborationService: { checkAccess: (...args: unknown[]) => Promise<unknown> };
 let userService: { findById: (...args: unknown[]) => Promise<unknown> };
+let commentService: { moveThreads: (...args: unknown[]) => Promise<void> };
 let closeCodes: typeof import('../src/utils/ws-close-codes');
 
 /** A namespace that creates one real Durable Object per name, on demand. */
@@ -144,12 +145,15 @@ describe('Project data on Workers', () => {
   let slugInDatabase: string;
   let objects: ReturnType<typeof durableObjects>;
   let files: ReturnType<typeof createObjectBucket>;
+  /** The slugs between which the comments were moved. */
+  let commentMoves: string[];
 
   beforeAll(async () => {
     closeCodes = await import('../src/utils/ws-close-codes');
     ({ projectService } = await import('../src/services/project.service'));
     ({ collaborationService } = await import('../src/services/collaboration.service'));
     ({ userService } = await import('../src/services/user.service'));
+    ({ commentService } = await import('../src/services/comment.service'));
     ({ moveProjectData, removeProjectData } = await import('../src/services/project-data.service'));
     ({ YjsProject } = (await import('../src/durable-objects/yjs-project.do')) as unknown as {
       YjsProject: typeof YjsProject;
@@ -173,6 +177,12 @@ describe('Project data on Workers', () => {
       approved: true,
       sessionsValidFrom: null,
     }));
+    spyOn(commentService, 'moveThreads').mockImplementation(
+      async (_db: unknown, _project: unknown, slug: unknown, newSlug: unknown) => {
+        commentMoves.push(`${slug} to ${newSlug}`);
+      }
+    );
+    commentMoves = [];
 
     objects = durableObjects();
     const old = objects.storage('alice:old');
@@ -188,6 +198,7 @@ describe('Project data on Workers', () => {
   afterEach(() => {
     (projectService.findByUsernameAndSlug as ReturnType<typeof spyOn>).mockRestore?.();
     (userService.findById as ReturnType<typeof spyOn>).mockRestore?.();
+    (commentService.moveThreads as ReturnType<typeof spyOn>).mockRestore?.();
     try {
       (collaborationService.checkAccess as ReturnType<typeof spyOn>).mockRestore?.();
     } catch {
@@ -294,6 +305,7 @@ describe('Project data on Workers', () => {
       'alice/old/cover.jpg',
       'alice/old/media/pic.png',
     ]);
+    expect(commentMoves).toEqual(['old to new', 'new to old']);
     // Unlocked: the project serves its documents again.
     expect(await documentXml('old')).toContain('Hello from the server, twice');
   });

@@ -7,10 +7,10 @@
  * prefix on Workers) holds its media, covers and published files, and its Yjs
  * documents live in a LevelDB store inside that directory on Bun/Node, or in
  * a Durable Object named `username:slug` on Workers, under keys that carry the
- * slug too. A rename moves all of them and then commits the new slug to the
- * database. If any step fails before the commit lands, the steps already
- * taken are undone, newest first, so the project stays whole under its old
- * slug.
+ * slug too. In the database, comments name their document by such a key. A
+ * rename moves all of them and then commits the new slug to the database. If
+ * any step fails before the commit lands, the steps already taken are undone,
+ * newest first, so the project stays whole under its old slug.
  *
  * What still lies under a slug that no project has is removed before another
  * project gets it: older versions deleted only the row in the database.
@@ -25,6 +25,7 @@ import {
   prepareProjectDurableObjectMove,
 } from '../utils/project-durable-object';
 import { isStorageSegment } from '../utils/storage-segment';
+import { commentService } from './comment.service';
 import { logger } from './logger.service';
 import { projectService } from './project.service';
 import { getStorageService } from './storage.service';
@@ -185,6 +186,7 @@ async function moveNow(
   toSlug: string,
   commit: () => Promise<void>
 ): Promise<void> {
+  const db = c.get('db');
   const storage = getStorageService(c.get('storage'));
   const durableObject = prepareProjectDurableObjectMove(c, username, fromSlug, toSlug);
 
@@ -233,6 +235,14 @@ async function moveNow(
             }),
         },
       ];
+  const project = await projectService.findByUsernameAndSlug(db, username, fromSlug);
+  if (project) {
+    steps.push({
+      name: 'comments',
+      run: () => commentService.moveThreads(db, { id: project.id, username }, fromSlug, toSlug),
+      undo: () => commentService.moveThreads(db, { id: project.id, username }, toSlug, fromSlug),
+    });
+  }
   steps.push({ name: 'database', run: commit, undo: nothingToUndo });
 
   const done: RenameStep[] = [];

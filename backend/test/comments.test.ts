@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll } from 'bun:test';
+import { describe, it, expect, beforeAll, afterAll, beforeEach, spyOn } from 'bun:test';
 import { getDatabase } from '../src/db/index';
 import { users, projects } from '../src/db/schema/index';
 import { commentThreads } from '../src/db/schema/comment-threads';
@@ -6,6 +6,7 @@ import { commentMessages } from '../src/db/schema/comment-messages';
 import { commentReadStatus } from '../src/db/schema/comment-read-status';
 import { eq } from 'drizzle-orm';
 import * as bcrypt from 'bcryptjs';
+import { projectService } from '../src/services/project.service';
 import {
   startTestServer,
   stopTestServer,
@@ -377,6 +378,122 @@ describe('Comments', () => {
       const { response } = await ownerClient.request(`${commentsPath()}/threads/${threadId}`);
 
       expect(response.status).toBe(404);
+    });
+  });
+
+  // ──────────────── A renamed project ────────────────
+
+  describe('When the project is renamed', () => {
+    const send = async (path: string, method: string, body: unknown) =>
+      (
+        await ownerClient.request(`/api/v1/${path}`, {
+          method,
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        })
+      ).response;
+    const read = async (path: string) =>
+      (await ownerClient.request(`/api/v1/comments/${ownerUsername}/${path}`)).json();
+    const documentsOf = (rows: unknown) =>
+      (rows as { documentId: string }[]).map((r) => r.documentId);
+    const comment = async (slug: string, document: string) => {
+      const documentId = `${ownerUsername}:${slug}:${document}`;
+      const thread = { id: crypto.randomUUID(), documentId, text: document };
+      const made = await send(`comments/${ownerUsername}/${slug}`, 'POST', thread);
+      expect(made.status).toBe(201);
+    };
+    const markSeen = (slug: string, document: string) =>
+      send(`comments/${ownerUsername}/${slug}/seen`, 'POST', {
+        documentId: `${ownerUsername}:${slug}:${document}`,
+      });
+    const rename = () => send(`projects/${ownerUsername}/harbour`, 'PUT', { slug: 'lighthouse' });
+
+    beforeEach(async () => {
+      const db = getDatabase();
+      await db.delete(commentReadStatus);
+      await db.delete(projects).where(eq(projects.slug, 'harbour'));
+      await db.delete(projects).where(eq(projects.slug, 'lighthouse'));
+      expect((await send('projects', 'POST', { slug: 'harbour', title: 'Harbour' })).status).toBe(
+        201
+      );
+      await comment('harbour', 'chapter');
+      await comment('harbour', 'sheet#tab');
+    });
+
+    it('takes its comments along', async () => {
+      expect((await rename()).status).toBe(200);
+
+      expect(documentsOf(await read('lighthouse')).toSorted()).toEqual([
+        `${ownerUsername}:lighthouse:chapter`,
+        `${ownerUsername}:lighthouse:sheet#tab`,
+      ]);
+      expect(await read('lighthouse/doc/chapter')).toMatchObject([
+        { messages: [{ text: 'chapter' }] },
+      ]);
+    });
+
+    it('still knows what somebody has seen', async () => {
+      await markSeen('harbour', 'chapter');
+      // Left there by a project that had the name before
+      await getDatabase()
+        .insert(commentReadStatus)
+        .values({
+          userId: ownerUserId,
+          documentId: `${ownerUsername}:lighthouse:chapter`,
+          lastSeenAt: 1,
+        });
+
+      expect((await rename()).status).toBe(200);
+      expect(documentsOf(await read('lighthouse/unread'))).toEqual([
+        `${ownerUsername}:lighthouse:sheet#tab`,
+      ]);
+
+      await markSeen('lighthouse', 'sheet#tab');
+      expect(await read('lighthouse/unread')).toEqual([]);
+    });
+
+    it('leaves the comments of all other projects where they are', async () => {
+      // Filed under the same address by a project that had the name before
+      await getDatabase()
+        .update(commentThreads)
+        .set({ documentId: `${ownerUsername}:harbour:theirs` })
+        .where(eq(commentThreads.documentId, `${ownerUsername}:harbour:sheet#tab`));
+      await send('projects', 'POST', { slug: 'other', title: 'Other' });
+      const other = await projectService.findByUsernameAndSlug(
+        getDatabase(),
+        ownerUsername,
+        'other'
+      );
+      await getDatabase()
+        .update(commentThreads)
+        .set({ projectId: other?.id })
+        .where(eq(commentThreads.documentId, `${ownerUsername}:harbour:theirs`));
+      const seen = {
+        userId: ownerUserId,
+        documentId: `${ownerUsername}:harbour-2:chapter`,
+        lastSeenAt: 1,
+      };
+      await getDatabase().insert(commentReadStatus).values(seen);
+
+      expect((await rename()).status).toBe(200);
+      expect(documentsOf(await read('other'))).toEqual([`${ownerUsername}:harbour:theirs`]);
+      expect(await getDatabase().select().from(commentReadStatus)).toEqual([seen]);
+    });
+
+    it('brings them back when the rename fails', async () => {
+      await markSeen('harbour', 'chapter');
+      const update = spyOn(projectService, 'update').mockRejectedValue(new Error('No more room'));
+
+      expect((await rename()).status).toBe(500);
+      update.mockRestore();
+
+      expect(documentsOf(await read('harbour')).toSorted()).toEqual([
+        `${ownerUsername}:harbour:chapter`,
+        `${ownerUsername}:harbour:sheet#tab`,
+      ]);
+      expect(documentsOf(await read('harbour/unread'))).toEqual([
+        `${ownerUsername}:harbour:sheet#tab`,
+      ]);
     });
   });
 

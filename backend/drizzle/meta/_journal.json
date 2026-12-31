@@ -57,6 +57,13 @@
       "when": 1795131632778,
       "tag": "0007_rate_limit_buckets",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1798710532276,
+      "tag": "0008_comment_addresses",
+      "breakpoints": true
     }
   ]
 }
