@@ -139,7 +139,9 @@ also knows the id of its project, and **only `ProjectCopiesService`
   names the project itself (`services/sync/AGENTS.md`).
 - **Whoever holds a project while something is open** (a question, a lifted
   cover, a menu) looks it up again by its id before acting on it. A page that
-  shows a project listens to `moves$` and goes along.
+  shows a project listens to `moves$` and goes along. Whoever opens a project
+  hands its id to that page (`ProjectPageState` in `utils/tab-route.ts`), so
+  that it finds a copy that moves at the same moment.
 - `StorageContextService.moveProjectInContext()` moves what is stored under the
   address: the Yjs databases, media, snapshots, saved tabs, caches, the entry in
   the project list. `ProjectCopiesService` moves what services have noted about

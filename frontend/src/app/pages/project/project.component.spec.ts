@@ -1,4 +1,5 @@
 import { BreakpointObserver, type BreakpointState } from '@angular/cdk/layout';
+import { Location } from '@angular/common';
 import { provideHttpClient, withXhr } from '@angular/common/http';
 import {
   ChangeDetectionStrategy,
@@ -219,6 +220,7 @@ describe('ProjectComponent', () => {
   const finishMoves = vi.fn<ProjectCopiesService['finishMoves']>();
   const isArriving = vi.fn<ProjectActivationService['isArriving']>();
   const isSetAside = vi.fn<ProjectCopiesService['isSetAside']>();
+  const addressNow = vi.fn<ProjectCopiesService['addressNow']>();
 
   beforeEach(async () => {
     // Reset signals
@@ -244,6 +246,7 @@ describe('ProjectComponent', () => {
     finishMoves.mockReset().mockResolvedValue(new Map());
     isArriving.mockReset().mockReturnValue(false);
     isSetAside.mockReset().mockReturnValue(false);
+    addressNow.mockReset().mockImplementation(key => key);
     sessionStorage.clear();
 
     paramsSubject = new BehaviorSubject<Record<string, string>>({
@@ -425,7 +428,13 @@ describe('ProjectComponent', () => {
         },
         {
           provide: ProjectCopiesService,
-          useValue: { finishMoves, locate, isSetAside, moves$: copyMoves$ },
+          useValue: {
+            addressNow,
+            finishMoves,
+            locate,
+            isSetAside,
+            moves$: copyMoves$,
+          },
         },
       ],
       schemas: [NO_ERRORS_SCHEMA],
@@ -1696,6 +1705,78 @@ describe('ProjectComponent', () => {
         'Close',
         { duration: 6000 }
       );
+    });
+
+    describe('and that was chosen on the bookshelf just before it moved', () => {
+      /** Somebody presses its card, which has the old address still. */
+      function choose(): void {
+        const url = '/testuser/old-address';
+        TestBed.inject(Location).replaceState(url, '', { projectId: 'p1' });
+        open(url);
+      }
+
+      it.each([
+        ['nothing', false],
+        ['another project', true],
+      ])(
+        'is opened where it is now, when %s is at the old address',
+        async (_, isActivated) => {
+          addressNow.mockReturnValue('testuser/new-address');
+
+          choose();
+          vi.mocked(
+            TestBed.inject(ProjectActivationService).isActivated
+          ).mockReturnValue(isActivated);
+
+          await vi.waitFor(() =>
+            expect(router.navigateByUrl).toHaveBeenCalledExactlyOnceWith(
+              '/testuser/new-address',
+              { replaceUrl: true }
+            )
+          );
+          expect(addressNow).toHaveBeenCalledWith('testuser/old-address', 'p1');
+          expect(locate).not.toHaveBeenCalled();
+          expect(projectStateService.loadProject).not.toHaveBeenCalled();
+          expect(router.navigate).not.toHaveBeenCalledWith(['/']);
+          // The page there says so
+          expect(sessionStorage.getItem('inkweld-new-address')).toBe(
+            'testuser/new-address'
+          );
+        }
+      );
+
+      it.each([
+        ['is not on this device', undefined],
+        ['was set aside', 'testuser/~p1'],
+      ])('is looked for at its address when it %s', async (_, address) => {
+        addressNow.mockReturnValue(address);
+
+        choose();
+
+        await vi.waitFor(() =>
+          expect(locate).toHaveBeenCalledExactlyOnceWith('testuser/old-address')
+        );
+        expect(router.navigateByUrl).not.toHaveBeenCalled();
+      });
+
+      it('is left alone when somebody has gone on to another one', async () => {
+        addressNow.mockReturnValue('testuser/new-address');
+        vi.mocked(
+          TestBed.inject(ProjectActivationService).initialize
+        ).mockImplementationOnce(() => {
+          routerUrl = '/testuser/other';
+          return Promise.resolve();
+        });
+
+        choose();
+        await vi.waitFor(() => expect(locate).toHaveBeenCalled());
+
+        expect(addressNow).not.toHaveBeenCalledWith(
+          'testuser/old-address',
+          'p1'
+        );
+        expect(router.navigateByUrl).not.toHaveBeenCalled();
+      });
     });
 
     it('is opened once the rest of a move that was cut short is here', async () => {

@@ -2,6 +2,12 @@ import type { Project } from '@inkweld/index';
 import type { AppTab } from '@services/project/tab-manager.service';
 import { encodePathSegment } from '@utils/url-path';
 
+/** What the browser's history keeps about the page of a project. */
+export interface ProjectPageState {
+  /** The project that was chosen, which may get another address meanwhile. */
+  projectId?: string;
+}
+
 /** A project's root router commands, preserving anonymous browsing. */
 export function projectRouteCommands(
   project: Pick<Project, 'username' | 'slug'>,

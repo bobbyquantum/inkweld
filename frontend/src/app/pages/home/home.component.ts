@@ -78,6 +78,7 @@ import { LocalCopyCheckService } from '@services/sync/local-copy-check.service';
 import { SyncQueueService } from '@services/sync/sync-queue.service';
 import { UnifiedUserService } from '@services/user/unified-user.service';
 import { formatBytes } from '@utils/format-bytes';
+import { type ProjectPageState } from '@utils/tab-route';
 import { firstValueFrom, Subject } from 'rxjs';
 import { takeUntil } from 'rxjs/operators';
 
@@ -1103,10 +1104,12 @@ export class HomeComponent implements OnInit, OnDestroy {
 
   /** Navigate to a project. Resolves to whether the project page was reached. */
   selectProject(project: Project): Promise<boolean> {
+    const state: ProjectPageState = { projectId: project.id };
     return this.router.navigate([project.username || '', project.slug || ''], {
       onSameUrlNavigation: 'reload',
       skipLocationChange: false,
       replaceUrl: false,
+      state,
     });
   }
 

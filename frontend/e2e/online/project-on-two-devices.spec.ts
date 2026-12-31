@@ -64,6 +64,8 @@ test.describe('A project on two devices', () => {
   test('that is renamed takes along what the other one had not sent', async ({
     devices,
   }) => {
+    // It starts both devices again several times.
+    test.slow();
     const { first, second, username, slug } = devices;
     await writeOnTheTrain(devices);
     const newAddress = await rename(devices);
