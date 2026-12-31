@@ -14,6 +14,7 @@ export interface ActivityDay {
   /** ISO date YYYY-MM-DD in the requested timezone. */
   day: string;
   words: number;
+  /** How often they sat down to write (see {@link SESSION_PAUSE_MS}). */
   sessions: number;
 }
 
@@ -31,6 +32,13 @@ export interface ActivityYear {
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Words that come after a longer pause than this begin a new session. One
+ * session makes many rows: writing is recorded about every quarter of an hour,
+ * and in every document by itself.
+ */
+const SESSION_PAUSE_MS = 30 * 60 * 1000;
 
 /** Is `tz` an IANA zone the runtime understands? */
 export function isValidTimeZone(tz: string | undefined): tz is string {
@@ -127,12 +135,16 @@ class ProfileActivityService {
     ]);
 
     const buckets = new Map<string, { words: number; sessions: number }>();
-    for (const r of rows) {
+    let lastEnd = 0;
+    for (const r of rows.toSorted((a, b) => a.sessionEnd - b.sessionEnd)) {
+      const isNewSession = r.sessionStart - lastEnd > SESSION_PAUSE_MS;
+      lastEnd = r.sessionEnd;
       const key = dayKeyInZone(r.sessionEnd, timeZone);
       if (!key.startsWith(String(year))) continue;
       const b = buckets.get(key) ?? { words: 0, sessions: 0 };
       b.words += r.wordsDelta;
-      b.sessions += 1;
+      // One that lasts past midnight counts for both days.
+      if (isNewSession || b.sessions === 0) b.sessions += 1;
       buckets.set(key, b);
     }
 

@@ -180,6 +180,55 @@ test.describe('Yjs Collaboration Regressions', () => {
     }
   });
 
+  test('takes back only what one has written oneself', async ({
+    authenticatedPage: pageA,
+    browser,
+  }) => {
+    const textOf = (page: Page) => page.locator('.ProseMirror');
+    const syncA = await controlSync(pageA);
+    await createProject(pageA, `yjs-undo-${Date.now()}`);
+
+    // Before the chapter is connected: that adds to the open editor later.
+    syncA.hold();
+    await createDocument(pageA, 'Ferry');
+    await textOf(pageA).click();
+    await pageA.keyboard.insertText('The ferry left.');
+    await expect(textOf(pageA)).toHaveText('The ferry left.');
+    syncA.release();
+
+    const contextB = await browser.newContext({
+      storageState: await pageA.context().storageState(),
+    });
+    try {
+      const pageB = await contextB.newPage();
+      await pageB.goto('/');
+      // The first press downloads the project to this device.
+      await openProjectFromGrid(pageB);
+      const begin = pageB.getByTestId('cover-open-begin');
+      await expect(begin).toContainText('Begin');
+      await begin.click();
+      await pageB.getByTestId('element-Ferry').click();
+      await expect(textOf(pageB)).toHaveText('The ferry left.');
+      await textOf(pageB).click();
+      await pageB.keyboard.press('Control+End');
+      await pageB.keyboard.insertText(' Nobody saw it.');
+      const both = 'The ferry left. Nobody saw it.';
+      await expect(textOf(pageA)).toHaveText(both);
+
+      await textOf(pageA).click();
+      await pageA.keyboard.press('ControlOrMeta+z');
+      for (const page of [pageA, pageB]) {
+        await expect(textOf(page)).toHaveText('Nobody saw it.');
+      }
+      await pageA.keyboard.press('ControlOrMeta+Shift+Z');
+      for (const page of [pageA, pageB]) {
+        await expect(textOf(page)).toHaveText(both);
+      }
+    } finally {
+      await contextB.close();
+    }
+  });
+
   test('merges simultaneous changes to the tree without duplicating it', async ({
     authenticatedPage: pageA,
     browser,

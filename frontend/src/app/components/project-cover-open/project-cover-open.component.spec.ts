@@ -26,6 +26,7 @@ function makeRequest(
     description: 'A caravan master walks a drying sea.',
     coverUrl: null,
     origin: ORIGIN,
+    listed: signal(true),
     activated: signal(true),
     pinned: signal(false),
     activationRequired: true,
@@ -452,6 +453,27 @@ describe('ProjectCoverOpenComponent', () => {
       expect(begin().textContent).toContain('Begin');
       begin().click();
       expect(service.open).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('a project that goes from the bookshelf', () => {
+    it.each([
+      ['while its cover is lifted', 'selecting', 1],
+      ['while it is being opened', 'opening', 0],
+    ] as const)('%s', async (_when, moment, times) => {
+      service.pageReady = new Promise<void>(() => undefined);
+      const listed = signal(true);
+      request.set(makeRequest({ listed }));
+      fixture.detectChanges();
+      await settle();
+      stage.set(moment);
+      await settle();
+      expect(service.finish).not.toHaveBeenCalled();
+
+      listed.set(false);
+      TestBed.tick();
+
+      expect(service.finish).toHaveBeenCalledTimes(times);
     });
   });
 

@@ -153,6 +153,58 @@ describe('DocumentSyncStateService', () => {
     });
   });
 
+  describe('moveProject', () => {
+    const from = { username: 'u', slug: 'old' };
+    const to = { username: 'u', slug: 'new' };
+
+    it('takes what is known of each document to the new address', async () => {
+      await service.setMany([
+        { ...record('u:old:elements'), projectId: 'id-1' },
+        record('u:old:chapter', 'r2'),
+        record('worldbuilding:u:old:hero', 'r3'),
+        record('u:old-times:chapter', 'r4'),
+        record('worldbuilding:other:old:hero', 'r5'),
+      ]);
+
+      await service.moveProject(from, to);
+
+      expect(await service.get('u:new:elements')).toEqual({
+        ...record('u:new:elements'),
+        projectId: 'id-1',
+      });
+      expect(await service.get('u:new:chapter')).toEqual(
+        record('u:new:chapter', 'r2')
+      );
+      expect(await service.get('worldbuilding:u:new:hero')).toEqual(
+        record('worldbuilding:u:new:hero', 'r3')
+      );
+      expect(await service.get('u:old:chapter')).toBeNull();
+      expect(await service.get('worldbuilding:u:old:hero')).toBeNull();
+      expect(await service.get('u:old-times:chapter')).not.toBeNull();
+      expect(await service.get('worldbuilding:other:old:hero')).not.toBeNull();
+    });
+
+    it('says of two copies that were joined that nobody has seen the result', async () => {
+      vi.useFakeTimers({ toFake: ['Date'], now: Date.UTC(2026, 9, 1) });
+      await service.setMany([
+        record('u:old:chapter', 'r2'),
+        record('u:new:chapter', 'r7'),
+      ]);
+
+      await service.moveProject(from, to);
+      vi.useRealTimers();
+
+      expect(await service.get('u:old:chapter')).toBeNull();
+      expect(await service.get('u:new:chapter')).toEqual({
+        documentId: 'u:new:chapter',
+        serverRevision: null,
+        stateDigest: '',
+        syncedAt: '',
+        editedAt: '2026-10-01T00:00:00.000Z',
+      });
+    });
+  });
+
   it('keeps each account context in its own database', async () => {
     const accountA = prefix;
     await service.set(record('u:p:d', 'rA'));

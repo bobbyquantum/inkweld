@@ -170,9 +170,9 @@ export function formatMigrationDate(record: MigrationRecord): string {
   });
 }
 
-/** Outcome of {@link StorageContextService.renameProjectInContext} */
-export interface ProjectRenameResult {
-  /** Yjs databases copied to the new slug */
+/** Outcome of {@link StorageContextService.moveProjectInContext} */
+export interface ProjectMoveResult {
+  /** Yjs databases copied to the new address */
   databasesMoved: number;
   /** Databases that could not be copied; their originals are kept */
   errors: string[];
@@ -556,14 +556,14 @@ async function deleteProjectRecords(
 
 /**
  * Move the cached project record (ProjectService's `projects` store, keyed by
- * `username/slug`) to its new key with the new slug. A missing database or
+ * `username/slug`) to its new key with the new address. A missing database or
  * record is skipped; a record already under the new key is kept.
  */
 async function moveCachedProject(
   dbName: string,
   oldKey: string,
   newKey: string,
-  newSlug: string
+  address: ProjectAddress
 ): Promise<void> {
   const db = await openExistingDatabase(dbName);
   if (!db) return;
@@ -577,7 +577,7 @@ async function moveCachedProject(
         const cached = read.result as Record<string, unknown> | undefined;
         if (!cached) return;
         store.delete(oldKey);
-        const write = store.add({ ...cached, slug: newSlug }, newKey);
+        const write = store.add({ ...cached, ...address }, newKey);
         write.onerror = event => {
           if (write.error?.name !== 'ConstraintError') return;
           event.preventDefault();
@@ -593,6 +593,44 @@ async function moveCachedProject(
   } finally {
     db.close();
   }
+}
+
+/**
+ * Move the list of a project's published files, whose files are among the
+ * media, and join it with one that is there already.
+ */
+function movePublishedFiles(
+  prefix: string,
+  oldKey: string,
+  newKey: string
+): void {
+  const read = (
+    projectKey: string
+  ): { id: string; projectId: string }[] | null => {
+    const list = localStorage.getItem(`${prefix}${projectKey}:published-files`);
+    try {
+      return JSON.parse(list ?? '[]') as { id: string; projectId: string }[];
+    } catch {
+      return null;
+    }
+  };
+  const files = read(oldKey);
+  // Unparseable, now and at the next try: it stays where it is
+  if (!files) return;
+  const moved = files.map(file =>
+    // In place of an id, the address says that only this device has the file
+    file.projectId === oldKey ? { ...file, projectId: newKey } : file
+  );
+  if (moved.length > 0) {
+    const others = (read(newKey) ?? []).filter(
+      ({ id }) => !moved.some(file => file.id === id)
+    );
+    localStorage.setItem(
+      `${prefix}${newKey}:published-files`,
+      JSON.stringify([...others, ...moved])
+    );
+  }
+  localStorage.removeItem(`${prefix}${oldKey}:published-files`);
 }
 
 /** How the names of what a project stores begin */
@@ -2001,44 +2039,37 @@ export class StorageContextService implements OnDestroy {
   }
 
   /**
-   * Rename a project inside one profile's storage without loading it. This is
-   * the one path for moving a project's local data to a new slug; it covers:
+   * Move what a profile stores of a project to another address, without loading
+   * it. It covers:
    *
    * 1. Yjs databases: elements and prose docs (`<prefix>user:slug:id`) and
    *    worldbuilding docs (`<prefix>worldbuilding:user:slug:id`) are merged
    *    into their new name and the original deleted.
-   * 2. Composite keys in the media, snapshot and activation stores, the note
-   *    of what still has to be sent to the server, and the saved tabs in the
-   *    document cache.
-   * 3. The cached project record, the project list entry and the project
-   *    tree's saved state.
+   * 2. Composite keys in the media and snapshot stores, and the saved tabs in
+   *    the document cache.
+   * 3. The cached project record, the project list entry, the project tree's
+   *    saved state and the list of published files.
    *
    * A database that fails to copy keeps its original and is reported in
-   * `errors`; the other steps still run. Used for a rename on the server
-   * (from settings, or noticed while loading).
+   * `errors`; the other steps still run. Only `ProjectCopiesService` calls it,
+   * which moves what other services have noted about the project as well.
    */
-  async renameProjectInContext(
+  async moveProjectInContext(
     configId: string,
-    username: string,
-    oldSlug: string,
-    newSlug: string
-  ): Promise<ProjectRenameResult> {
-    const result: ProjectRenameResult = { databasesMoved: 0, errors: [] };
-    if (oldSlug === newSlug) return result;
+    from: ProjectAddress,
+    to: ProjectAddress
+  ): Promise<ProjectMoveResult> {
+    const result: ProjectMoveResult = { databasesMoved: 0, errors: [] };
+    const oldKey = `${from.username}/${from.slug}`;
+    const newKey = `${to.username}/${to.slug}`;
+    if (oldKey === newKey) return result;
     const prefix = this.getPrefixForConfig(configId);
-    const oldKey = `${username}/${oldSlug}`;
-    const newKey = `${username}/${newSlug}`;
 
     // 1. Yjs document databases: <prefix><user>:<slug>:... and the
     //    worldbuilding variant <prefix>worldbuilding:<user>:<slug>:...
-    const oldMarkers = documentPrefixes(prefix, username, oldSlug);
-    const newMarkers = documentPrefixes(prefix, username, newSlug);
-    oldMarkers.forEach((marker, index) =>
-      this.databaseRemoval$.next({
-        prefix: marker,
-        newPrefix: newMarkers[index],
-      })
-    );
+    const oldMarkers = documentPrefixes(prefix, from.username, from.slug);
+    const newMarkers = documentPrefixes(prefix, to.username, to.slug);
+    this.announceMove(from, to, configId);
     // Sequential: each database is copied and then removed before the next,
     // so a failure leaves at most one database half moved.
     await forEachSequential(await this.listAllDatabaseNames(), async name => {
@@ -2056,22 +2087,15 @@ export class StorageContextService implements OnDestroy {
       await deleteDatabase(name);
     });
 
-    // 2. Composite-key stores: media, snapshots, activations, what still has
-    //    to be sent, saved tabs
-    // Sequential: separate stores, but one rename step at a time.
+    // 2. Composite-key stores: media, snapshots, saved tabs
+    // Sequential: separate stores, but one step of the move at a time.
     await forEachSequential(
-      [
-        'inkweld-media',
-        'inkweld-snapshots',
-        'inkweld-activations',
-        'inkweld-sync',
-        'documentCache',
-      ],
+      [...PROJECT_CONTENT_DATABASES, 'documentCache'],
       base => rekeyProjectRecords(`${prefix}${base}`, oldKey, newKey)
     );
 
     // 3. The cached project and the project list itself
-    await moveCachedProject(`${prefix}projectCache`, oldKey, newKey, newSlug);
+    await moveCachedProject(`${prefix}projectCache`, oldKey, newKey, to);
     const listKey = `${prefix}inkweld-local-projects`;
     try {
       const raw = localStorage.getItem(listKey);
@@ -2080,9 +2104,9 @@ export class StorageContextService implements OnDestroy {
         const updated = (parsed as unknown[]).map((p): unknown =>
           typeof p === 'object' &&
           p !== null &&
-          (p as { username?: string }).username === username &&
-          (p as { slug?: string }).slug === oldSlug
-            ? { ...p, slug: newSlug }
+          (p as { username?: string }).username === from.username &&
+          (p as { slug?: string }).slug === from.slug
+            ? { ...p, ...to }
             : p
         );
         localStorage.setItem(listKey, JSON.stringify(updated));
@@ -2091,11 +2115,11 @@ export class StorageContextService implements OnDestroy {
       // Unparseable list: nothing to rename
     }
     try {
-      const oldTreeKey = prefix + projectTreeStateKey(username, oldSlug);
+      const oldTreeKey = prefix + projectTreeStateKey(from.username, from.slug);
       const treeState = localStorage.getItem(oldTreeKey);
       if (treeState !== null) {
         localStorage.setItem(
-          prefix + projectTreeStateKey(username, newSlug),
+          prefix + projectTreeStateKey(to.username, to.slug),
           treeState
         );
         localStorage.removeItem(oldTreeKey);
@@ -2103,8 +2127,33 @@ export class StorageContextService implements OnDestroy {
     } catch {
       // Storage unavailable: the tree just starts collapsed
     }
+    try {
+      movePublishedFiles(prefix, oldKey, newKey);
+    } catch (error) {
+      // The storage is full: the list stays where it is until the next try
+      const message = error instanceof Error ? error.message : String(error);
+      result.errors.push(`Failed to move the published files: ${message}`);
+    }
 
     return result;
+  }
+
+  /**
+   * Tell those who keep documents open that the documents of a project are
+   * stored under another address from now on: by {@link moveProjectInContext},
+   * or because another window has moved them.
+   */
+  announceMove(
+    from: ProjectAddress,
+    to: ProjectAddress,
+    configId = this.getActiveConfig()?.id
+  ): void {
+    if (!configId) return;
+    const prefix = this.getPrefixForConfig(configId);
+    const newPrefixes = documentPrefixes(prefix, to.username, to.slug);
+    documentPrefixes(prefix, from.username, from.slug).forEach((old, index) =>
+      this.databaseRemoval$.next({ prefix: old, newPrefix: newPrefixes[index] })
+    );
   }
 
   /**

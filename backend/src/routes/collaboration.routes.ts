@@ -296,7 +296,7 @@ collaborationRoutes.openapi(inviteCollaboratorRoute, async (c) => {
     user.id
   );
 
-  void activityService.record(db, {
+  await activityService.record(db, {
     projectId,
     userId: user.id,
     eventType: 'collaborator_invited',
@@ -371,7 +371,7 @@ collaborationRoutes.openapi(updateCollaboratorRoute, async (c) => {
   // Open sockets cached the old role; make them reconnect and pick up the new one.
   await revokeCollaboratorSockets(c, username, slug, collaboratorId, 'changed');
 
-  void activityService.record(db, {
+  await activityService.record(db, {
     projectId,
     userId: user!.id,
     eventType: 'collaborator_role_changed',
@@ -434,7 +434,7 @@ collaborationRoutes.openapi(removeCollaboratorRoute, async (c) => {
   // effect now rather than at the next reconnect.
   await revokeCollaboratorSockets(c, username, slug, collaboratorId, 'removed');
 
-  void activityService.record(db, {
+  await activityService.record(db, {
     projectId,
     userId: user!.id,
     eventType: 'collaborator_removed',
@@ -528,7 +528,7 @@ collaborationRoutes.openapi(acceptInvitationRoute, async (c) => {
 
   const collaborator = await collaborationService.acceptInvitation(db, projectId, user.id);
 
-  void activityService.record(db, {
+  await activityService.record(db, {
     projectId,
     userId: user.id,
     eventType: 'collaborator_joined',

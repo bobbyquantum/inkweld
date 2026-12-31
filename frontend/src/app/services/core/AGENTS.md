@@ -21,11 +21,11 @@ that opens a document database must use the prefixed name: the editor and
 `LiveDocumentRegistryService.hasLocalContent`,
 `ProjectStateService.isDocumentUnavailable`, import, Cloud Sync's
 `YDocAccessService` (which takes bare ids and prefixes them), the project
-reset/purge paths, and the project rename/migration services. Because of this,
-`StorageContextService.clearContextData()` (profile disconnect, account
-deletion) removes a profile's documents and worldbuilding data without
+reset/purge paths, the move to a server and the moves of `ProjectCopiesService`.
+Because of this, `StorageContextService.clearContextData()` (profile disconnect,
+account deletion) removes a profile's documents and worldbuilding data without
 touching another profile's copy of the same `username:slug`, and
-`renameProjectInContext()` moves both.
+`moveProjectInContext()` moves both.
 
 ## The browser's storage can fail for a moment
 
@@ -121,19 +121,45 @@ key, so it is fixed for good and a profile never moves to another server.
   profiles keep their ids, local data and sessions; under ingress, where the
   profile switcher is hidden, they are no longer shown.
 
-## Project rename has one local path
+## A copy follows its project
 
-`StorageContextService.renameProjectInContext()` (called through
-`ProjectRenameMigrationService` for the active profile). It merges each
-old-slug Yjs database — `<prefix>u:s:*` and `<prefix>worldbuilding:u:s:*` —
-into its new name with `cloneDatabase` and deletes the original, then rekeys
-media/snapshots/activations/what still has to be sent (`inkweld-sync`)/saved
-tabs (`documentCache`)/project cache, the project list and the project tree's
-saved state (`projectTreeStateKey`).
-`cloneDatabase` never overwrites an existing target: the `updates` records of a
-document are appended under fresh keys, other records only fill free keys.
-Don't add a second copy step in front of it. The server side of a rename is
-described in `backend/AGENTS.md`.
+A device finds everything it stores of a project by the address,
+`username/slug`. An address can change hands, on any device: the project is
+renamed, or it is deleted and another one is made under the same name. So a copy
+also knows the id of its project, and **only `ProjectCopiesService`
+(`services/local/`) moves copies**, after a rename in this window as well.
+`planMoves()` (`copy-plan.ts`) decides where each one belongs.
+
+- Give the server's id to `ProjectActivationService.activate(key, id)`. A copy
+  whose project isn't known stays where it is, whatever the server lists.
+- Whoever gets a list of projects from the server hands it to `follow()`. Whoever
+  is refused, or doesn't find a project, asks with `check()` or `locate()`.
+- **Before something is sent by the address alone** (a title, a cover, a file),
+  `check()` must have said that the copy's project is still there. A sync socket
+  names the project itself (`services/sync/AGENTS.md`).
+- **Whoever holds a project while something is open** (a question, a lifted
+  cover, a menu) looks it up again by its id before acting on it. A page that
+  shows a project listens to `moves$` and goes along.
+- `StorageContextService.moveProjectInContext()` moves what is stored under the
+  address: the Yjs databases, media, snapshots, saved tabs, caches, the entry in
+  the project list. `ProjectCopiesService` moves what services have noted about
+  it. **A new store with addresses in its keys belongs in one of the two**, and
+  in `LocalProjectDataService`, which clears a project.
+- The record at the new address comes first (`isArriving` until everything is
+  there) and the one at the old address goes last, so a move that was cut short
+  is finished at the next start. What is open is stored at the new address from
+  the first moment (`announceMove()`).
+- `cloneDatabase` never overwrites an existing target: the `updates` records of
+  a document are appended under fresh keys, other records only fill free keys.
+- A copy whose project was deleted goes too, if the server is known to have had
+  all of it. Otherwise it is set aside at `username/~<id>`, which no project can
+  have as its address. Nothing shows or sends such a copy, so leave it out of
+  whatever goes through all projects on a device (`isAside()`). The bookshelf
+  asks the writer what to do with it (`LeftCopiesService`).
+
+With Cloud Sync no server knows the ids: see "Another project at the same
+address" in `docs/site/docs/developer/cloud-sync.md`. The server side of a rename
+is described in `backend/AGENTS.md`.
 
 ## Upgrading a profile ("Connect to sync")
 

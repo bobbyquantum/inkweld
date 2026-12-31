@@ -1,5 +1,8 @@
 import { inject, Injectable } from '@angular/core';
-import { StorageContextService } from '@services/core/storage-context.service';
+import {
+  type ProjectAddress,
+  StorageContextService,
+} from '@services/core/storage-context.service';
 import { StorageService } from '@services/local/storage.service';
 import { whenComplete } from '@utils/indexed-db';
 
@@ -43,6 +46,13 @@ export interface DocumentSyncRecord {
    * project was asked and holds the edit.
    */
   editedAt?: string;
+}
+
+const NEVER_SYNCED = { serverRevision: null, stateDigest: '', syncedAt: '' };
+
+/** What the ids of a project's documents begin with. */
+function documentIdStarts({ username, slug }: ProjectAddress): string[] {
+  return [`${username}:${slug}:`, `worldbuilding:${username}:${slug}:`];
 }
 
 /** Whether the server was asked after this edit, and holds it. */
@@ -113,8 +123,7 @@ export class DocumentSyncStateService {
   async noteEdit(documentId: string, editedAt: string): Promise<void> {
     await this.update([documentId], (_, stored) => {
       if (stored && includesEdit(stored, editedAt)) return stored;
-      const never = { serverRevision: null, stateDigest: '', syncedAt: '' };
-      return { ...(stored ?? { documentId, ...never }), editedAt };
+      return { ...(stored ?? { documentId, ...NEVER_SYNCED }), editedAt };
     });
   }
 
@@ -134,6 +143,42 @@ export class DocumentSyncStateService {
       request.onsuccess = () => {
         const stored = request.result as DocumentSyncRecord | undefined;
         store.put(change(documentId, stored));
+      };
+    }
+    await whenComplete(transaction);
+  }
+
+  /**
+   * Take the records of a project along to its new address. Where there was one
+   * already, two copies of a document have been joined, and no server was asked
+   * about the result.
+   */
+  async moveProject(from: ProjectAddress, to: ProjectAddress): Promise<void> {
+    const db = await this.ensureDb();
+    const transaction = db.transaction(STORE_NAME, 'readwrite');
+    const store = transaction.objectStore(STORE_NAME);
+    const joinedAt = new Date().toISOString();
+    const move = (record: DocumentSyncRecord, documentId: string) => {
+      store.delete(record.documentId);
+      const there = store.get(documentId);
+      there.onsuccess = () => {
+        store.put(
+          there.result
+            ? { documentId, ...NEVER_SYNCED, editedAt: joinedAt }
+            : { ...record, documentId }
+        );
+      };
+    };
+    const newStarts = documentIdStarts(to);
+    for (const [index, start] of documentIdStarts(from).entries()) {
+      const records = store.getAll(IDBKeyRange.bound(start, `${start}\uffff`));
+      records.onsuccess = () => {
+        for (const record of records.result as DocumentSyncRecord[]) {
+          move(
+            record,
+            newStarts[index] + record.documentId.slice(start.length)
+          );
+        }
       };
     }
     await whenComplete(transaction);

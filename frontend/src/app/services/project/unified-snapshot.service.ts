@@ -14,6 +14,7 @@ import {
   readProseTabs,
   restoreProseTabs,
 } from '@utils/prose-tabs';
+import { RESTORED_TEXT } from '@utils/restored-text';
 import { stableStringify } from '@utils/schema-hash';
 import { countFragmentWords } from '@utils/word-count';
 import {
@@ -427,6 +428,17 @@ export class UnifiedSnapshotService {
     return true;
   }
 
+  /**
+   * Whether Undo in the open document brings back what a restore has replaced.
+   * It does for a chapter, but not while that is still loading, and not for the
+   * fields of a character or a place.
+   */
+  canUndoRestore(documentId: string): boolean {
+    if (this.isWorldbuildingElement(this.elementIdOf(documentId))) return false;
+    const fullId = this.fullDocumentId(documentId);
+    return !!fullId && this.documentService.isInEditor(fullId);
+  }
+
   /** The element of a document's id, which may carry the project's address. */
   private elementIdOf(documentId: string): string {
     const isElement = this.projectState
@@ -467,8 +479,11 @@ export class UnifiedSnapshotService {
       return;
     }
 
-    const prosemirror = ydoc.getXmlFragment('prosemirror');
-    applyXmlToFragment(ydoc, prosemirror, snapshot.xmlContent);
+    const { xmlContent } = snapshot;
+    ydoc.transact(() => {
+      const prosemirror = ydoc.getXmlFragment('prosemirror');
+      applyXmlToFragment(ydoc, prosemirror, xmlContent);
+    }, RESTORED_TEXT);
     this.logger.info(
       'UnifiedSnapshot',
       `Restored document ${elementId} from snapshot "${snapshot.name}" using XML content`
@@ -804,18 +819,20 @@ export class UnifiedSnapshotService {
    *   - Full document ID (e.g., 'username:slug:char-elara')
    */
   private getDocumentYDoc(documentId: string): Promise<Y.Doc | null> {
+    const fullId = this.fullDocumentId(documentId);
+    return fullId
+      ? this.documentService.getYDoc(fullId)
+      : Promise.resolve(null);
+  }
+
+  /** The id that holds the project's address, null while no project is open. */
+  private fullDocumentId(documentId: string): string | null {
     const project = this.projectState.project();
-    if (!project) {
-      return Promise.resolve(null);
-    }
-
-    // Check if documentId already has the full prefix
-    const expectedPrefix = `${project.username}:${project.slug}:`;
-    const fullDocId = documentId.startsWith(expectedPrefix)
+    if (!project) return null;
+    const prefix = `${project.username}:${project.slug}:`;
+    return documentId.startsWith(prefix)
       ? documentId
-      : `${expectedPrefix}${documentId}`;
-
-    return this.documentService.getYDoc(fullDocId);
+      : `${prefix}${documentId}`;
   }
 
   /**

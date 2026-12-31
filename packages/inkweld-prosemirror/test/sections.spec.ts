@@ -102,6 +102,15 @@ describe('outlineSections', () => {
     expect(sections[1]).toMatchObject({ level: 1, heading: 'Odd one & more' });
     expect(sections[2]).toMatchObject({ level: 1, path: ['Nine'] });
   });
+
+  it('names a heading by the element it mentions, and on one line', () => {
+    const elara = '<elementRef elementId="e1" displayText="Elara"/>';
+    const sections = outlineSections([h(1, `The return<hard_break/>of ${elara}`), p('She came.')]);
+    expect(sections[1].heading).toBe('The return of Elara');
+    expect(findSection(sections, { heading: 'the return of elara' })).toMatchObject({
+      section: { index: 1 },
+    });
+  });
 });
 
 describe('findSection', () => {

@@ -182,16 +182,90 @@ describe('DocumentStorageService', () => {
     expect(names).not.toContain(CHAPTER);
   });
 
-  it('holds the text for the new name of a renamed project', async () => {
-    await closeRefused('text');
+  describe('when a project gets a new address', () => {
+    const RENAMED = 'local:alice:renamed:';
+    const MOVED_CHAPTER = `${RENAMED}chapter-1`;
 
-    storageContext.databaseRemoval$.next({
-      prefix: NOVEL,
-      newPrefix: 'local:alice:renamed:',
+    it('holds the text of a closed document for its new name', async () => {
+      await closeRefused('text');
+
+      storageContext.databaseRemoval$.next({
+        prefix: NOVEL,
+        newPrefix: RENAMED,
+      });
+
+      expect(await storedText()).toBe('');
+      expect(await storedText(MOVED_CHAPTER)).toBe('text');
     });
 
-    expect(await storedText()).toBe('');
-    expect(await storedText('local:alice:renamed:chapter-1')).toBe('text');
+    it('goes on with an open document under its new name', async () => {
+      const document = await open();
+      write(document.doc, 'before ');
+      await idle();
+
+      service.carryOver(NOVEL, RENAMED);
+      write(document.doc, 'after');
+      await service.storeAll();
+
+      expect(await storedText()).toBe('before ');
+      expect(await storedText(MOVED_CHAPTER)).toBe('before after');
+      expect(service.isRefusing()).toBe(false);
+    });
+
+    it('keeps the text of a document that is just being closed', async () => {
+      const document = await open();
+      write(document.doc, 'last words');
+      void document.close();
+
+      service.carryOver(NOVEL, RENAMED);
+      vi.advanceTimersByTime(HELD_RETRY_MS);
+      await idle();
+
+      expect(await storedText(MOVED_CHAPTER)).toBe('last words');
+      expect(service.isRefusing()).toBe(false);
+    });
+
+    it('still knows under the new name that the server has a text', async () => {
+      const document = await open(CHAPTER, true);
+      service.carryOver(NOVEL, RENAMED);
+
+      full = refuseWrites();
+      write(document.doc, 'text');
+      await service.storeAll();
+
+      expect(service.isRefusing()).toBe(true);
+      expect(isAskedBeforeLeaving()).toBe(false);
+    });
+
+    it('leaves the documents of other projects where they are', async () => {
+      const document = await open();
+
+      service.carryOver('local:alice:nov:', RENAMED);
+      write(document.doc, 'text');
+      await service.storeAll();
+
+      expect(await storedText()).toBe('text');
+      expect(await storedText(MOVED_CHAPTER)).toBe('');
+    });
+  });
+
+  it('waits until everything is stored, or refused', async () => {
+    const [document, other] = [
+      await open(),
+      await open('local:alice:renamed:chapter-1'),
+    ];
+    write(document.doc, 'text');
+    write(other.doc, 'other text');
+    const closing = other.close();
+    await service.storeAll();
+    expect(service.isRefusing()).toBe(false);
+    expect(isAskedBeforeLeaving()).toBe(false);
+    await closing;
+
+    full = refuseWrites();
+    write(document.doc, ' that does not fit');
+    await service.storeAll();
+    expect(service.isRefusing()).toBe(true);
   });
 
   it('stores the text of a closed document before that is copied', async () => {

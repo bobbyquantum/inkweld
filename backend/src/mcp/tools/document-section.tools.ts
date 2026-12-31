@@ -13,6 +13,7 @@
 import * as Y from 'yjs';
 import {
   SECTION_OPERATIONS,
+  countXmlWords,
   describeSection,
   describeUnreadableXml,
   findSection,
@@ -34,7 +35,6 @@ import { rethrowDocumentReadError } from '../../services/yjs-worker.service';
 import { getElements as runtimeGetElements } from './yjs-runtime';
 import { parseProjectParam } from './search.tools';
 import {
-  countXmlWords,
   markdownInputToXml,
   openSectionedDocument,
   parseSectionAddress,

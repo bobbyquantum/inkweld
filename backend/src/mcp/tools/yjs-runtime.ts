@@ -20,8 +20,8 @@ import {
   writeElementRows,
   writeRows,
 } from '@inkweld/project-library';
-import { parseXmlToYjsNodes } from '@inkweld/prosemirror/xml';
-import { xmlContentToText, yjsFragmentToXml } from '../../utils/xml-utils';
+import { countXmlWords, parseXmlToYjsNodes } from '@inkweld/prosemirror/xml';
+import { yjsFragmentToXml } from '../../utils/xml-utils';
 import { YjsWorkerService, type YjsWorkerContext } from '../../services/yjs-worker.service';
 import {
   deleteYMapPath,
@@ -304,7 +304,7 @@ export async function getDocumentContent(
       return { xmlContent: '', wordCount: 0 };
     }
     const xmlContent = yjsFragmentToXml(xmlFragment);
-    const wordCount = countWordsFromXml(xmlContent);
+    const wordCount = countXmlWords(xmlContent);
     return { xmlContent, wordCount };
   }
 
@@ -313,19 +313,8 @@ export async function getDocumentContent(
   const sharedDoc = await yjsService.getDocument(docId);
   const xmlFragment = sharedDoc.doc.getXmlFragment('prosemirror');
   const xmlContent = yjsFragmentToXml(xmlFragment);
-  const wordCount = countWordsFromXml(xmlContent);
+  const wordCount = countXmlWords(xmlContent);
   return { xmlContent, wordCount };
-}
-
-/**
- * Count words in a ProseMirror XML string by reusing the canonical
- * `xmlContentToText` utility (so pre/post counts can never diverge) and
- * applying the same whitespace-split + non-empty filter the rest of the
- * codebase uses for `document_edit` events.
- */
-function countWordsFromXml(xmlContent: string): number {
-  const text = xmlContentToText(xmlContent);
-  return text.split(/\s+/).filter((w) => w.length > 0).length;
 }
 
 /**

@@ -462,6 +462,14 @@ Details: `backend/src/routes/README_YJS.md`.
   major, say); that locks out every older build, including those from before
   clients sent the parameter. `MIN_CLIENT_VERSION` can't tell betas of one
   version apart. Details: `src/routes/README_YJS.md`.
+- **The copy of another project is refused** (`isCopyOfOther`,
+  `utils/sync-client-gate.ts`, on both runtimes): clients find what they store
+  by the address, which can change hands after a rename or a deletion, so they
+  send the id of the project that their copy is of (`projectId`). If another one
+  has the address, they get `access-denied:other-project` / 4409. A route that
+  takes content for a project by its address alone has the same problem: let the
+  answer to the question before it name the project, as the media list does
+  (`MediaListResponse.projectId`).
 - **Sync and awareness messages are checked before they are applied**, on both
   runtimes (`isYjsMessageWithinLimits`, `utils/yjs-message-limits.ts`): an
   update must decode completely and its JSON values may nest at most

@@ -16,6 +16,7 @@ import * as Y from 'yjs';
 import * as awarenessProtocol from 'y-protocols/awareness';
 import { YjsService } from '../src/services/yjs.service';
 import { activityService } from '../src/services/activity.service';
+import { watchElements } from '../src/utils/element-activity';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -273,6 +274,19 @@ describe('YjsService element CRUD activity events', () => {
     expect(recordSpy).not.toHaveBeenCalled();
   });
 
+  it('doesn’t give the next person what an assistant has done', async () => {
+    const { ydoc, ws } = await setupDocAndWatch();
+    await setElements(ydoc, [elem('e1', 'Chapter 1'), elem('e2', 'Chapter 2')], ws);
+    recordSpy.mockClear();
+
+    await setElements(ydoc, [elem('e1', 'Prologue'), elem('e3', 'Chapter 3')], null);
+    await setElements(ydoc, [elem('e1', 'Prologue'), elem('e3', 'Epilogue')], ws);
+
+    expect(
+      recordSpy.mock.calls.map(([, { eventType, entityId }]) => [eventType, entityId])
+    ).toEqual([['element_renamed', 'e3']]);
+  });
+
   it('skips events after unregisterUserConnection removes the user mapping', async () => {
     const { ydoc, ws } = await setupDocAndWatch();
     service.unregisterUserConnection(ws, DOC_ID);
@@ -281,5 +295,20 @@ describe('YjsService element CRUD activity events', () => {
     await setElements(ydoc, [elem('e1', 'Scene One')], ws);
 
     expect(recordSpy).not.toHaveBeenCalled();
+  });
+});
+
+describe('watchElements', () => {
+  it('looks at the tree only when its elements or its Trash have changed', () => {
+    const doc = new Y.Doc();
+    const origins: unknown[] = [];
+    watchElements(doc, (origin) => origins.push(origin));
+
+    const change = (origin: string, write: () => unknown) => doc.transact(write, origin);
+    change('a plan', () => doc.getArray('publishPlans').push([{ id: 'plan-1' }]));
+    change('a chapter', () => doc.getArray('elements').push([elem('e1', 'Chapter 1')]));
+    change('the Trash', () => doc.getMap('trash').set('e2', {}));
+
+    expect(origins).toEqual(['a chapter', 'the Trash']);
   });
 });

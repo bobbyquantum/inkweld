@@ -112,6 +112,7 @@ import {
   ReconnectScheduler,
   retryAfterInitialConnectFailure,
 } from './reconnect-scheduler';
+import { SyncAddressService } from './sync-address.service';
 
 /**
  * Configuration for reconnection behavior. There is deliberately no attempt
@@ -143,10 +144,11 @@ const CANVAS_ORIGIN = 'canvas-local';
 type ChangedYType = Parameters<Y.Transaction['changed']['has']>[0];
 
 /**
- * How long drawing has to pause before the canvas is mirrored back onto its
- * element as JSON for archives and the media-usage scan.
+ * How long nobody must have drawn on this device before the canvas is mirrored
+ * back onto its element as JSON. That copy is all of the canvas, about 1 MB for
+ * 1,300 strokes, and is sent to the server and to every other device.
  */
-const CANVAS_SNAPSHOT_DELAY_MS = 3000;
+const CANVAS_SNAPSHOT_DELAY_MS = 30_000;
 
 /**
  * How long a project whose tree is on this device waits for the server before
@@ -179,6 +181,7 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
   private readonly storageContext = inject(StorageContextService);
   private readonly documentStorage = inject(DocumentStorageService);
   private readonly versionCompatibility = inject(VersionCompatibilityService);
+  private readonly syncAddress = inject(SyncAddressService);
 
   /**
    * WebSocket factory seam. Writable so tests can override it — the Angular
@@ -301,6 +304,8 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
   // Public observables
   readonly syncState$: Observable<DocumentSyncState> =
     this.syncStateSubject.asObservable();
+  private readonly localEditSubject = new Subject<void>();
+  readonly localEdit$: Observable<void> = this.localEditSubject.asObservable();
   readonly elements$: Observable<Element[]> =
     this.elementsSubject.asObservable();
   readonly publishPlans$: Observable<PublishPlan[]> =
@@ -390,6 +395,10 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
       // Create new Yjs document
       const doc = new Y.Doc();
       this.doc = doc;
+      // Neither what was stored nor what others change is local
+      doc.on('update', (_update, _origin, _doc, { local }: Y.Transaction) => {
+        if (local) this.localEditSubject.next();
+      });
 
       // Set up IndexedDB persistence FIRST for local-first experience
       // This ensures we have local data available immediately
@@ -484,7 +493,7 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
 
     // Now set up authenticated WebSocket connection for server sync
     // The server expects the auth token as the first text message after connection
-    this.wsUrl = `${webSocketUrl}/api/v1/ws/yjs?documentId=${this.docId}`;
+    this.wsUrl = this.syncAddress.socketUrl(webSocketUrl, this.docId ?? '');
     this.logger.info('YjsSync', `🌐 WebSocket URL: ${this.wsUrl}`);
 
     const opening = this.openFirstWebSocket(generation);
@@ -1196,20 +1205,20 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
   }
 
   /**
-   * Mirror a canvas back onto its element as JSON, on a delay.
+   * Mirror a canvas back onto its element as JSON once the drawing rests.
    *
-   * Nothing reads this while editing — it exists so archives, project
-   * templates and the media-usage scan keep working. Writing it costs an
-   * element rewrite, so it waits for the drawing to stop.
+   * This version reads the canvas itself wherever it can. The copy is there for
+   * archives made by versions up to 1.0.0-beta.11, which hold no other drawing.
    */
   private scheduleCanvasSnapshot(canvasId: string): void {
     this.pendingCanvasSnapshots.add(canvasId);
-    if (this.canvasSnapshotTimer !== null) return;
-
-    this.canvasSnapshotTimer = setTimeout(() => {
-      this.canvasSnapshotTimer = null;
-      this.flushCanvasSnapshots();
-    }, CANVAS_SNAPSHOT_DELAY_MS);
+    if (this.canvasSnapshotTimer !== null) {
+      clearTimeout(this.canvasSnapshotTimer);
+    }
+    this.canvasSnapshotTimer = setTimeout(
+      () => this.flushCanvasSnapshots(),
+      CANVAS_SNAPSHOT_DELAY_MS
+    );
   }
 
   /** Write every queued canvas snapshot into its element's metadata. */

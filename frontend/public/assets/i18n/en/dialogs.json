@@ -291,6 +291,7 @@
     "title": "Restore Snapshot?",
     "warning": "Warning:",
     "warningMessage": "Restoring this snapshot will overwrite the current document content. This action cannot be undone.",
+    "undoMessage": "Restoring this snapshot will replace the text of this document. As long as you keep the document open, Undo brings your current text back.",
     "details": "Snapshot Details",
     "name": "Name:",
     "description": "Description:",

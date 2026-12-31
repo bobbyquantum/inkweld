@@ -1,17 +1,9 @@
 import { type Page } from '@playwright/test';
 
-import {
-  exportProjectArchive,
-  waitForElementsDocPersisted,
-} from '../common/test-helpers';
-import {
-  type AuthenticatedPage,
-  controlServer,
-  createProject,
-  expect,
-  openProjectFromGrid,
-  test as base,
-} from './fixtures';
+import { exportProjectArchive } from '../common/test-helpers';
+import { ARRIVAL, writeAtEnd } from '../common/two-devices';
+import { expect } from './fixtures';
+import { test } from './two-devices';
 
 /**
  * A device knows the name of a chapter as soon as it is made on another one,
@@ -19,34 +11,8 @@ import {
  * the chapter for an empty one: whoever saw an empty page would write on it.
  */
 
-const ARRIVAL = 'The ferry comes in at dawn.';
 const STORM = 'The mast breaks.';
 const LETTER = 'Ada reads it twice.';
-
-/** Makes a chapter, which opens, and writes into it. */
-async function writeChapter(
-  page: Page,
-  name: string,
-  text: string
-): Promise<void> {
-  await page.getByTestId('create-new-element').click();
-  await page.getByTestId('element-type-item').click();
-  await page.getByTestId('element-name-input').fill(name);
-  await page.getByTestId('create-element-button').click();
-  await expect(
-    page.getByTestId('document-breadcrumbs').locator('nav')
-  ).toContainText(name);
-  await writeAtEnd(page, text);
-}
-
-/** Writes at the end of the open chapter. */
-async function writeAtEnd(page: Page, text: string): Promise<void> {
-  const prose = page.getByTestId('document-editor').locator('.ProseMirror');
-  await prose.click();
-  await page.keyboard.press('ControlOrMeta+End');
-  await page.keyboard.insertText(text);
-  await expect(prose).toContainText(text);
-}
 
 /** What an export of the open project holds, by the name of the chapter. */
 async function exportChapters(page: Page): Promise<Record<string, string>> {
@@ -70,66 +36,6 @@ async function exportChapters(page: Page): Promise<Record<string, string>> {
     ])
   );
 }
-
-interface TwoDevices {
-  first: AuthenticatedPage;
-  /** Has the project with its chapter "Arrival", and the project open. */
-  second: Page;
-  /** Makes a chapter on the first device; only its name reaches the second. */
-  writeElsewhere: (name: string, text: string) => Promise<void>;
-  /** Starts the second device again while the server is out of reach. */
-  restartWithoutServer: () => Promise<void>;
-  /** Starts the second device again once the server is back. */
-  restartWithServer: () => Promise<void>;
-}
-
-const test = base.extend<{ devices: TwoDevices }>({
-  devices: async ({ authenticatedPage: first, browser }, use) => {
-    const slug = `two-devices-${Date.now()}`;
-    await createProject(first, 'Two Devices', slug);
-    await writeChapter(first, 'Arrival', ARRIVAL);
-
-    // The same account in another browser, with storage of its own.
-    const context = await browser.newContext({
-      storageState: await first.context().storageState(),
-      viewport: { width: 1600, height: 900 },
-    });
-    const second = await context.newPage();
-    const server = await controlServer(second);
-    const restart = async () => {
-      await second.reload();
-      await expect(second.getByTestId('element-Arrival')).toBeVisible();
-    };
-
-    await second.goto('/');
-    // The first press downloads the project to this device.
-    await openProjectFromGrid(second);
-    const begin = second.getByTestId('cover-open-begin');
-    await expect(begin).toHaveText('Begin');
-    await begin.click();
-    await expect(second.getByTestId('element-Arrival')).toBeVisible();
-
-    await use({
-      first,
-      second,
-      writeElsewhere: async (name, text) => {
-        await writeChapter(first, name, text);
-        await expect(second.getByTestId(`element-${name}`)).toBeVisible();
-        const { username } = first.testCredentials;
-        await waitForElementsDocPersisted(second, username, slug, [name]);
-      },
-      restartWithoutServer: async () => {
-        await server.takeDown();
-        await restart();
-      },
-      restartWithServer: async () => {
-        await server.bringUp();
-        await restart();
-      },
-    });
-    await context.close();
-  },
-});
 
 test.describe('Chapters from another device', () => {
   test('are missing, not empty, until they were fetched', async ({

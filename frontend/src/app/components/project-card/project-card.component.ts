@@ -113,8 +113,8 @@ export class ProjectCardComponent implements AfterViewInit, OnDestroy {
   @Output()
   public deleteRequested = new EventEmitter<void>();
 
-  /** Project key for looking up sync status */
-  readonly projectKey = input<string>();
+  /** The project's id, for looking up its sync status */
+  readonly projectId = input<string>();
 
   /**
    * Stop click propagation so the surrounding cover-item button doesn't
@@ -248,9 +248,9 @@ export class ProjectCardComponent implements AfterViewInit, OnDestroy {
   readonly syncStatus = computed(() => {
     // Read statusVersion to trigger re-evaluation when statuses change
     this.syncQueueService.statusVersion();
-    const key = this.projectKey();
-    if (!key) return null;
-    const statusSignal = this.syncQueueService.getProjectStatus(key);
+    const id = this.projectId();
+    if (!id) return null;
+    const statusSignal = this.syncQueueService.getProjectStatus(id);
     return statusSignal?.() ?? null;
   });
 

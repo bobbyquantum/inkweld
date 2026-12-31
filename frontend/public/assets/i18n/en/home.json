@@ -71,7 +71,9 @@
     "acceptInvitationFailed": "Failed to accept invitation",
     "invitationDeclined": "Invitation declined",
     "declineInvitationFailed": "Failed to decline invitation",
-    "refreshFailed": "Couldn't refresh projects"
+    "refreshFailed": "Couldn't refresh projects",
+    "removedElsewhereOne": "\"{{title}}\" was deleted on another device, so it was removed from this one too",
+    "removedElsewhere": "{{count}} projects were deleted on another device, so they were removed from this one too"
   },
   "dialogs": {
     "activateTitle": "Activate Project",
@@ -192,6 +194,23 @@
     "newTitle": "{{count}} projects were moved to {{name}}",
     "newBody": "The Browser profile {{source}} is still on this device, with everything as it was before the move. What you write there isn't synced. Remove that profile once everything has arrived and synced.",
     "dismiss": "Got it"
+  },
+  "leftCopies": {
+    "deletedTitle": "\"{{title}}\" was deleted on another device",
+    "deletedBody": "The copy on this device was kept, because it may hold writing that was never synced.",
+    "replacedTitle": "This device has an older \"{{title}}\"",
+    "replacedBody": "Another project has its address now, so the two were kept apart.",
+    "missingTitle": "The server no longer has \"{{title}}\"",
+    "missingBody": "The copy on this device was kept.",
+    "keep": "Keep as a new project",
+    "keeping": "Creating the project…",
+    "kept": "\"{{title}}\" is a project of its own now. It is being synced.",
+    "keepFailed": "No project could be made of \"{{title}}\". The copy is still on this device, so you can try again later.",
+    "olderTitle": "{{title}} (older copy)",
+    "remove": "Delete from this device",
+    "removeTitle": "Delete this copy?",
+    "removeMessage": "This may be the only copy of \"{{title}}\". If you delete the one on this device, it can't be brought back.",
+    "removeRefused": "\"{{title}}\" wasn't deleted, because it is just being kept as a new project."
   },
   "installBanner": {
     "title": "Install Inkweld",

@@ -436,6 +436,7 @@ describe('what is copied from a chapter', () => {
     });
 
     it('keeps the notes until the images of a text are stored', () => {
+      vi.spyOn(Date, 'now').mockReturnValue(1_700_000_000_000);
       const from = chapter(
         paragraph.create(null, text('letter', [note])),
         paragraph.create(null, text('himself', [suggestion]))

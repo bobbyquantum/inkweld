@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   HARD_DENIAL_REASONS,
+  isAccessLoss,
   LONG_BACKOFF_DENIAL_REASONS,
   parseAccessDeniedReason,
   RATE_LIMIT_BACKOFF_MS,
@@ -51,6 +52,8 @@ describe('HARD_DENIAL_REASONS', () => {
     expect(HARD_DENIAL_REASONS.has('forbidden')).toBe(true);
     expect(HARD_DENIAL_REASONS.has('project-not-found')).toBe(true);
     expect(HARD_DENIAL_REASONS.has('invalid-document')).toBe(true);
+    // The same copy is refused at this address each time.
+    expect(HARD_DENIAL_REASONS.has('other-project')).toBe(true);
     // Only another build can fix a refused sync protocol or version.
     expect(HARD_DENIAL_REASONS.has('version-mismatch')).toBe(true);
   });
@@ -61,6 +64,22 @@ describe('HARD_DENIAL_REASONS', () => {
     // routinely self-heals — terminal handling would bench healthy clients.
     expect(HARD_DENIAL_REASONS.has('error')).toBe(false);
   });
+});
+
+describe('isAccessLoss', () => {
+  it.each([
+    ['forbidden', true],
+    ['project-not-found', true],
+    ['other-project', true],
+    ['invalid-token', false],
+    ['version-mismatch', false],
+    ['error', false],
+  ])(
+    'says whether the project is to be asked for again after %s',
+    (reason, is) => {
+      expect(isAccessLoss(reason)).toBe(is);
+    }
+  );
 });
 
 describe('LONG_BACKOFF_DENIAL_REASONS', () => {

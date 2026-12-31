@@ -42,15 +42,20 @@ import { TutorialService } from '@services/core/tutorial.service';
 import { LocalProjectDataService } from '@services/local/local-project-data.service';
 import { LocalStorageService } from '@services/local/local-storage.service';
 import { ProjectActivationService } from '@services/local/project-activation.service';
+import {
+  type AsideCopy,
+  ProjectCopiesService,
+} from '@services/local/project-copies.service';
 import { UnifiedProjectService } from '@services/local/unified-project.service';
 import { ProjectServiceError } from '@services/project/project-service-error';
 import { CoverSyncService } from '@services/sync/cover-sync.service';
+import { LeftCopiesService } from '@services/sync/left-copies.service';
 import { LocalCopyCheckService } from '@services/sync/local-copy-check.service';
 import { SyncQueueService } from '@services/sync/sync-queue.service';
 import { UnifiedUserService } from '@services/user/unified-user.service';
 import { UserService } from '@services/user/user.service';
 import { ThemeService } from '@themes/theme.service';
-import { of, throwError } from 'rxjs';
+import { firstValueFrom, of, Subject, throwError } from 'rxjs';
 import {
   afterEach,
   beforeEach,
@@ -91,6 +96,9 @@ describe('HomeComponent', () => {
     maybeAutoStart: ReturnType<typeof vi.fn>;
   };
   let snackBar: MockedObject<MatSnackBar>;
+  const asideCopies = signal<AsideCopy[]>([]);
+  const removedTitles = signal<readonly string[]>([]);
+  const followList = vi.fn<ProjectCopiesService['follow']>();
   let coverSyncService: { syncCovers: ReturnType<typeof vi.fn> };
   let projectsService: {
     getProjectStorageSize: ReturnType<typeof vi.fn>;
@@ -330,6 +338,10 @@ describe('HomeComponent', () => {
       activationVersion: signal(0),
     };
 
+    asideCopies.set([]);
+    removedTitles.set([]);
+    followList.mockReset().mockResolvedValue(true);
+
     await TestBed.configureTestingModule({
       imports: [HomeComponent, translocoTestProvider()],
       providers: [
@@ -394,6 +406,17 @@ describe('HomeComponent', () => {
           useValue: mockActivationService,
         },
         {
+          provide: ProjectCopiesService,
+          useValue: {
+            asideCopies,
+            removedTitles,
+            forgetRemoved: () => removedTitles.set([]),
+            asking: () => ({ owner: 'testuser', askedAt: 'before' }),
+            follow: followList,
+          },
+        },
+        { provide: LeftCopiesService, useValue: {} },
+        {
           provide: ActivatedRoute,
           useValue: {
             paramMap: of(convertToParamMap({ id: '123' })),
@@ -451,6 +474,55 @@ describe('HomeComponent', () => {
       fixture.detectChanges();
       expect(shown('app-storage-warning-banner')).toBe(false);
       expect(shown('app-install-app-banner')).toBe(true);
+    });
+  });
+
+  describe('when the server does not have a project any more', () => {
+    beforeEach(() => {
+      component.isInitializing.set(false);
+      fixture.detectChanges();
+    });
+
+    it('shows the copy that was kept, also on an empty shelf', async () => {
+      const card = () =>
+        (fixture.nativeElement as HTMLElement).querySelector(
+          '[data-testid="left-copy"]'
+        );
+      mockProjectsSignal.set([]);
+      fixture.detectChanges();
+      expect(card()).toBeNull();
+
+      asideCopies.set([
+        {
+          projectKey: 'testuser/~p1',
+          activatedAt: '2026-01-01T00:00:00.000Z',
+          aside: {
+            projectKey: 'testuser/diary',
+            title: 'My Diary',
+            reason: 'deleted',
+          },
+        },
+      ]);
+
+      await vi.waitFor(() => {
+        fixture.detectChanges();
+        expect(card()?.textContent).toContain('"My Diary" was deleted');
+      });
+    });
+
+    it.each([
+      [['My Diary'], '"My Diary" was deleted on another device'],
+      [['My Diary', 'Notes'], '2 projects were deleted on another device'],
+    ])('says once which copies are gone (%s)', (titles, message) => {
+      removedTitles.set(titles);
+      TestBed.tick();
+
+      expect(snackBar.open).toHaveBeenCalledExactlyOnceWith(
+        expect.stringContaining(message),
+        'Dismiss',
+        { duration: 8000 }
+      );
+      expect(removedTitles()).toEqual([]);
     });
   });
 
@@ -931,6 +1003,35 @@ describe('HomeComponent', () => {
         );
       });
 
+      it('should let the copies here follow before it shows the list', async () => {
+        vi.mocked(
+          collaborationApiService.getCollaboratedProjects!
+        ).mockReturnValue(of(mockCollaboratedProjects) as never);
+        component.collaboratedProjects.set([]);
+        let isMoved!: (done: boolean) => void;
+        followList.mockReturnValue(new Promise(resolve => (isMoved = resolve)));
+
+        const loading = component.loadCollaborationData();
+        await vi.waitFor(() => expect(followList).toHaveBeenCalled());
+
+        expect(followList).toHaveBeenLastCalledWith({
+          projects: [
+            {
+              id: 'proj-2',
+              username: 'owner2',
+              slug: 'collaborated-project',
+            },
+          ],
+          askedAt: 'before',
+        });
+        expect(component.collaboratedProjects()).toEqual([]);
+        isMoved(true);
+        await loading;
+        expect(component.collaboratedProjects()).toEqual(
+          mockCollaboratedProjects
+        );
+      });
+
       it('should not load if not authenticated', async () => {
         // Clear any previous calls
         vi.clearAllMocks();
@@ -1353,7 +1454,8 @@ describe('HomeComponent', () => {
           await lift().actions.activate();
 
           expect(mockActivationService.activate).toHaveBeenCalledWith(
-            'testuser/test-project'
+            'testuser/test-project',
+            mockProjects[0].id
           );
           expect(matDialog.open).not.toHaveBeenCalled();
           expect(mockSyncQueueService.syncAllProjects).toHaveBeenCalledWith([
@@ -1439,6 +1541,81 @@ describe('HomeComponent', () => {
             unknown
           >;
           expect(dialogData['title']).toBe('Deactivate Project');
+        });
+
+        it('goes to the address that its project gets meanwhile', async () => {
+          // The bookshelf shows the list of the last visit until the server
+          // answers, and a card can be clicked before that.
+          const cover = lift();
+          const goIn = coverOpen.select.mock.calls[0][2] as () => void;
+          const renamed = { ...mockProjects[0], slug: 'new-address' };
+          mockActivationService.isActivated.mockImplementation(
+            (key: string) => key === 'testuser/new-address'
+          );
+          mockProjectsSignal.set([renamed, mockProjects[1]]);
+
+          expect(cover.activated()).toBe(true);
+          goIn();
+          expect(router.navigate).toHaveBeenLastCalledWith(
+            ['testuser', 'new-address'],
+            expect.any(Object)
+          );
+          await cover.actions.activate();
+          expect(mockActivationService.activate).toHaveBeenCalledWith(
+            'testuser/new-address',
+            renamed.id
+          );
+          await cover.size();
+          expect(
+            projectsService.getProjectStorageSize
+          ).toHaveBeenLastCalledWith('testuser', 'new-address');
+        });
+
+        it('asks about its project as it is by then', async () => {
+          mockActivationService.isActivationRequired.mockReturnValue(true);
+          matDialog.open.mockReturnValue({
+            afterClosed: () => ({ subscribe: vi.fn() }),
+          } as unknown as MatDialogRef<unknown>);
+          const { actions } = lift();
+          const renamed = { ...mockProjects[0], slug: 'new-address' };
+          mockProjectsSignal.set([renamed, mockProjects[1]]);
+
+          void actions.deactivate();
+          const { check } = matDialog.open.mock.calls[0][1]
+            ?.data as ConfirmationDialogData;
+          const onProgress = vi.fn();
+          await check!(onProgress);
+          expect(localCopyCheck.checkProject).toHaveBeenCalledWith(
+            renamed,
+            onProgress
+          );
+
+          await actions.delete();
+          expect(dialogGateway.openConfirmationDialog).toHaveBeenCalledWith(
+            expect.objectContaining({ requireConfirmationText: 'new-address' })
+          );
+        });
+
+        it('is done when another device has deleted its project first', async () => {
+          vi.mocked(dialogGateway.openConfirmationDialog!).mockImplementation(
+            () => {
+              mockProjectsSignal.set([mockProjects[1]]);
+              return Promise.resolve(true);
+            }
+          );
+
+          await expect(lift().actions.delete()).resolves.toBe(true);
+
+          expect(projectService.deleteProject).not.toHaveBeenCalled();
+        });
+
+        it('says when its project has gone from the bookshelf', () => {
+          const cover = lift();
+          expect(cover.listed()).toBe(true);
+
+          mockProjectsSignal.set([mockProjects[1]]);
+
+          expect(cover.listed()).toBe(false);
         });
 
         it('asks before deleting the project, and reports the answer', async () => {
@@ -1532,7 +1709,8 @@ describe('HomeComponent', () => {
 
         await vi.waitFor(() => {
           expect(mockActivationService.activate).toHaveBeenCalledWith(
-            'testuser/test-project'
+            'testuser/test-project',
+            mockProjects[0].id
           );
         });
       });
@@ -1628,6 +1806,36 @@ describe('HomeComponent', () => {
         );
         expect(localProjectData.removeDeleted).not.toHaveBeenCalled();
       });
+
+      it('asks again when the project has another address by now', async () => {
+        mockActivationService.isActivated.mockReturnValue(true);
+        mockActivationService.isActivationRequired.mockReturnValue(true);
+        const answers: ((confirmed: boolean) => void)[] = [];
+        matDialog.open.mockReturnValue({
+          afterClosed: () => ({
+            subscribe: (answer: (confirmed: boolean) => void) => {
+              answers.push(answer);
+            },
+          }),
+        } as unknown as MatDialogRef<unknown>);
+        const moved = { ...mockProjects[0], slug: 'new-address' };
+
+        component.onProjectDeactivateRequested(mockProjects[0]);
+        vi.spyOn(
+          component as unknown as { listed: () => Project },
+          'listed'
+        ).mockReturnValue(moved);
+        answers[0](true);
+
+        expect(mockActivationService.deactivate).not.toHaveBeenCalled();
+        expect(matDialog.open).toHaveBeenCalledTimes(2);
+        answers[1](true);
+        await vi.waitFor(() =>
+          expect(
+            mockActivationService.deactivate
+          ).toHaveBeenCalledExactlyOnceWith('testuser/new-address')
+        );
+      });
     });
 
     describe('onProjectDeleteRequested', () => {
@@ -1709,6 +1917,71 @@ describe('HomeComponent', () => {
         expect(localProjectData.removeDeleted).not.toHaveBeenCalled();
         consoleSpy.mockRestore();
       });
+    });
+
+    describe('a project that another device changes during a question', () => {
+      const renamed = { ...mockProjects[0], slug: 'new-address' };
+      const ask = {
+        download: (project: Project) =>
+          component.onProjectActivateRequested(project),
+        drop: (project: Project) =>
+          component.onProjectDeactivateRequested(project),
+        delete: (project: Project) =>
+          component.onProjectDeleteRequested(project),
+      };
+
+      /** Answers a question with yes, once the list has changed. */
+      async function answer(
+        question: keyof typeof ask,
+        projects: Project[]
+      ): Promise<void> {
+        const answered = new Subject<boolean>();
+        matDialog.open.mockReturnValue({
+          afterClosed: () => answered,
+        } as unknown as MatDialogRef<unknown>);
+        vi.mocked(dialogGateway.openConfirmationDialog!).mockReturnValue(
+          firstValueFrom(answered)
+        );
+        mockActivationService.isActivated.mockReturnValue(question === 'drop');
+        mockActivationService.isActivationRequired.mockReturnValue(true);
+
+        ask[question](mockProjects[0]);
+        mockProjectsSignal.set(projects);
+        answered.next(true);
+        await new Promise(resolve => setTimeout(resolve));
+      }
+
+      it('is downloaded from its new address', async () => {
+        await answer('download', [renamed]);
+        expect(mockActivationService.activate).toHaveBeenCalledWith(
+          'testuser/new-address',
+          renamed.id
+        );
+      });
+
+      it('is deleted at its new address', async () => {
+        await answer('delete', [renamed]);
+        expect(projectService.deleteProject).toHaveBeenCalledWith(
+          'testuser',
+          'new-address'
+        );
+        expect(localProjectData.removeDeleted).toHaveBeenCalledWith(
+          'testuser',
+          'new-address'
+        );
+      });
+
+      it.each(['download', 'drop', 'delete'] as const)(
+        'is left alone when it is gone: %s',
+        async question => {
+          // Another project may have its address by now.
+          await answer(question, [{ ...mockProjects[0], id: 'another' }]);
+          expect(mockActivationService.activate).not.toHaveBeenCalled();
+          expect(localProjectData.removeContent).not.toHaveBeenCalled();
+          expect(projectService.deleteProject).not.toHaveBeenCalled();
+          expect(localProjectData.removeDeleted).not.toHaveBeenCalled();
+        }
+      );
     });
 
     describe('isProjectKeyActivated', () => {

@@ -18,4 +18,8 @@ export interface MediaListResponse {
    * Total number of items
    */
   total: number;
+  /**
+   * The project that has this address now
+   */
+  projectId: string;
 }

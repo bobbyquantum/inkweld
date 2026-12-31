@@ -18,6 +18,7 @@ import {
   QUOTA_UPLOAD_PAUSE_MS,
   type ServerMediaListResponse,
 } from './media-sync.service';
+import { ProjectActivationService } from './project-activation.service';
 import { ProjectSyncService } from './project-sync.service';
 
 describe('MediaSyncService', () => {
@@ -38,10 +39,17 @@ describe('MediaSyncService', () => {
     markSynced: ReturnType<typeof vi.fn>;
   };
 
+  const activation = {
+    initialize: vi.fn<ProjectActivationService['initialize']>(),
+    projectIdOf: vi.fn<ProjectActivationService['projectIdOf']>(),
+  };
+
   const TEST_PROJECT_KEY = 'alice/my-novel';
 
   beforeEach(() => {
     TestBed.resetTestingModule();
+    activation.initialize.mockReset().mockResolvedValue();
+    activation.projectIdOf.mockReset();
 
     httpMock = {
       get: vi.fn(),
@@ -69,6 +77,7 @@ describe('MediaSyncService', () => {
         provideZonelessChangeDetection(),
         { provide: HttpClient, useValue: httpMock },
         { provide: LocalStorageService, useValue: localStorageMock },
+        { provide: ProjectActivationService, useValue: activation },
         { provide: ProjectSyncService, useValue: projectSyncMock },
         { provide: StorageUsageService, useValue: storageUsageMock },
       ],
@@ -132,6 +141,62 @@ describe('MediaSyncService', () => {
 
       const state = service.getSyncState(TEST_PROJECT_KEY);
       expect(state().error).toContain('Failed to check sync status');
+    });
+
+    describe('when the copy here is of a certain project', () => {
+      const answer = (projectId?: string) =>
+        of({ items: [{ filename: 'map.png', size: 5 }], total: 1, projectId });
+
+      beforeEach(() => {
+        localStorageMock.listMedia.mockResolvedValue([
+          {
+            mediaId: 'cover',
+            mimeType: 'image/jpeg',
+            size: 1000,
+            createdAt: '2024-01-01',
+          },
+        ]);
+        activation.initialize.mockImplementation(() => {
+          activation.projectIdOf.mockReturnValue('novel');
+          return Promise.resolve();
+        });
+      });
+
+      it('exchanges no files with another project at its address', async () => {
+        httpMock.get.mockReturnValue(answer('essay'));
+
+        await expect(service.fullSync(TEST_PROJECT_KEY)).rejects.toThrow(
+          'Another project has this address'
+        );
+
+        expect(activation.projectIdOf).toHaveBeenCalledWith(TEST_PROJECT_KEY);
+        expect(httpMock.get).toHaveBeenCalledTimes(1);
+        expect(httpMock.post).not.toHaveBeenCalled();
+        expect(service.getSyncState(TEST_PROJECT_KEY)()).toMatchObject({
+          isSyncing: false,
+          items: [],
+        });
+      });
+
+      it.each([
+        ['with that project', 'novel', 'novel'],
+        [
+          'with a server that does not say which one it has',
+          undefined,
+          'novel',
+        ],
+        ['when nothing says of which one the copy is', 'novel', undefined],
+      ])('compares them %s', async (_case, projectId, copyOf) => {
+        httpMock.get.mockReturnValue(answer(projectId));
+        activation.initialize.mockImplementation(() => {
+          activation.projectIdOf.mockReturnValue(copyOf);
+          return Promise.resolve();
+        });
+
+        await expect(
+          service.checkSyncStatus(TEST_PROJECT_KEY)
+        ).resolves.toMatchObject({ needsDownload: 1, needsUpload: 1 });
+      });
     });
   });
 

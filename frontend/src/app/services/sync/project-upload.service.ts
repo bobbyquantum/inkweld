@@ -20,6 +20,7 @@ import {
   type MediaSyncItem,
   MediaSyncService,
 } from '@services/local/media-sync.service';
+import { ProjectActivationService } from '@services/local/project-activation.service';
 import { ProjectSyncService } from '@services/local/project-sync.service';
 import { AutoSnapshotService } from '@services/project/auto-snapshot.service';
 import { DocumentService } from '@services/project/document.service';
@@ -106,6 +107,7 @@ export class ProjectUploadService {
   private readonly documentStorage = inject(DocumentStorageService);
   private readonly projectsApi = inject(ProjectsService);
   private readonly projectSync = inject(ProjectSyncService);
+  private readonly activation = inject(ProjectActivationService);
   private readonly backgroundSync = inject(BackgroundSyncService);
   private readonly planner = inject(DocumentSyncPlannerService);
   private readonly manifest = inject(DocumentSyncManifestService);
@@ -153,6 +155,8 @@ export class ProjectUploadService {
       try {
         const project = await this.findOnServer(projectKey);
         if (!project || project.access?.canWrite === false) return;
+        const copyOf = await this.findCopyOf(projectKey);
+        if (copyOf && copyOf !== project.id) return;
         await this.sendDoubtful(projectKey, project.id);
         if (project.access?.isOwner !== false) {
           await this.snapshots.sendPendingSnapshots(projectKey);
@@ -252,15 +256,23 @@ export class ProjectUploadService {
     try {
       const state = (await this.projectSync.getLoadedSyncState(projectKey))();
       if (state.pendingCreation) return [this.text('wholeProject')];
-      const names = await this.storedDocuments(projectKey);
-      const unsent = await this.planner.findUnconfirmed([...names.keys()]);
-      const documents = unsent.map(id => names.get(id)!);
+      const documents = await this.findUnsentDocuments(projectKey);
       if (scope === 'documents') return documents;
       return [...documents, ...this.unsentDetails(projectKey)];
     } catch (error) {
       this.logger.warn('ProjectUpload', `Could not read ${projectKey}`, error);
       return [];
     }
+  }
+
+  /**
+   * The names of the documents here that the server isn't known to hold as
+   * they are, without asking it. Rejects when they can't be read.
+   */
+  async findUnsentDocuments(projectKey: string): Promise<string[]> {
+    const names = await this.storedDocuments(projectKey);
+    const unsent = await this.planner.findUnconfirmed([...names.keys()]);
+    return unsent.map(id => names.get(id)!);
   }
 
   /**
@@ -417,7 +429,15 @@ export class ProjectUploadService {
   ): Promise<boolean> {
     // What was created from here is the same one, whoever wrote in it since.
     if (createdAs === projectId) return false;
+    const copyOf = await this.findCopyOf(projectKey);
+    if (copyOf) return copyOf !== projectId;
     return this.isAnotherProject(projectKey, projectId);
+  }
+
+  /** The id of the project that the copy here is of, if it's known. */
+  private async findCopyOf(projectKey: string): Promise<string | undefined> {
+    await this.activation.initialize();
+    return this.activation.projectIdOf(projectKey);
   }
 
   /**

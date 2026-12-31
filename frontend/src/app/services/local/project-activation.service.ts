@@ -1,8 +1,9 @@
-import { inject, Injectable, signal } from '@angular/core';
+import { computed, inject, Injectable, signal } from '@angular/core';
 
 import { LoggerService } from '../core/logger.service';
 import { SetupService } from '../core/setup.service';
 import { StorageContextService } from '../core/storage-context.service';
+import { isAside, type ProjectCopy } from './copy-plan';
 import { type StorageConfig, StorageService } from './storage.service';
 
 const ACTIVATION_DB_BASE_NAME = 'inkweld-activations';
@@ -13,13 +14,17 @@ function activationDbConfig(dbName: string): StorageConfig {
 }
 
 /**
- * Stored activation record in IndexedDB
+ * Stored activation record in IndexedDB: this device has a copy of a project.
+ * Its id is missing until it's known: earlier versions didn't note it.
  */
-export interface StoredActivation {
-  /** Project identifier: "username/slug" */
-  projectKey: string;
-  /** When the project was activated on this device (ISO string) */
-  activatedAt: string;
+export type StoredActivation = ProjectCopy;
+
+/**
+ * Whether other devices know a project by this id. Until a server has a
+ * project, and in Cloud Sync, each device makes an id of its own.
+ */
+export function isSharedId(id: string | undefined): id is string {
+  return !!id && !/^(?:local|cloud)-/.test(id);
 }
 
 /**
@@ -32,6 +37,10 @@ export interface StoredActivation {
  * Local mode projects are always considered activated.
  *
  * New projects are automatically activated on the device where they are created.
+ *
+ * Each record also says which project the copy is of. Everything that a device
+ * stores of a project is found by the address alone, so this is the only way
+ * to tell that another project has the address by now.
  */
 @Injectable({
   providedIn: 'root',
@@ -44,8 +53,13 @@ export class ProjectActivationService {
   private currentDbName: string | null = null;
   private initializePromise: Promise<void> | null = null;
 
-  /** In-memory cache of activation states — projectKey → true */
-  private readonly activatedKeys = signal<Set<string>>(new Set());
+  /** In-memory cache of the stored records, by address */
+  private readonly records = signal<ReadonlyMap<string, StoredActivation>>(
+    new Map()
+  );
+
+  /** The projects on this device, with what is noted about each copy */
+  readonly copies = computed(() => [...this.records().values()]);
 
   /** Version counter for triggering reactivity when activations change */
   readonly activationVersion = signal(0);
@@ -71,7 +85,7 @@ export class ProjectActivationService {
     this.storageService.closeDatabase(this.currentDbName);
     this.currentDbName = null;
     this.initializePromise = null;
-    this.activatedKeys.set(new Set());
+    this.records.set(new Map());
   }
 
   /** The active profile's database. StorageService keeps the connection. */
@@ -115,11 +129,18 @@ export class ProjectActivationService {
       await this.ensureDb(),
       STORE_NAME
     );
-    this.activatedKeys.set(new Set(records.map(r => r.projectKey)));
+    this.records.set(new Map(records.map(r => [r.projectKey, r])));
     this.logger.info(
       'ProjectActivation',
       `Loaded ${records.length} activation(s)`
     );
+  }
+
+  /** Read the records again: another window may have changed them. */
+  async reload(): Promise<void> {
+    if (!this.isActivationRequired()) return;
+    await this.initialize();
+    await this.loadActivations();
   }
 
   /**
@@ -133,8 +154,8 @@ export class ProjectActivationService {
   }
 
   /**
-   * Check if a project is activated on this device.
-   * Always returns true in local mode.
+   * Check if a project is activated on this device. A copy that was set aside
+   * isn't: it can't be opened. Always returns true in local mode.
    */
   isActivated(projectKey: string): boolean {
     if (!this.isActivationRequired()) {
@@ -142,7 +163,29 @@ export class ProjectActivationService {
     }
     // Read activationVersion to ensure signals track changes
     this.activationVersion();
-    return this.activatedKeys().has(projectKey);
+    return this.records().has(projectKey) && !isAside(projectKey);
+  }
+
+  /** Whether some of a copy may still be at an address that it's leaving. */
+  isBeingLeft(projectKey: string): boolean {
+    return this.copies().some(
+      ({ isArriving, movedFrom }) => isArriving && movedFrom === projectKey
+    );
+  }
+
+  /** Whether some of the copy at an address may still be at its old one. */
+  isArriving(projectKey: string): boolean {
+    return !!this.records().get(projectKey)?.isArriving;
+  }
+
+  /**
+   * The id of the project that this profile's copy at an address is of, if
+   * it's known.
+   */
+  projectIdOf(projectKey: string): string | undefined {
+    const id = this.records().get(projectKey)?.projectId;
+    // A move to a server changes the profile before its records are read
+    return id && this.currentDbName === this.dbConfig.dbName ? id : undefined;
   }
 
   /**
@@ -174,6 +217,7 @@ export class ProjectActivationService {
     const record: StoredActivation = {
       projectKey,
       activatedAt: new Date().toISOString(),
+      notesEdits: true,
     };
     await this.withProfileDb(configId, db =>
       this.storageService.put(db, STORE_NAME, record)
@@ -208,30 +252,76 @@ export class ProjectActivationService {
   }
 
   /**
-   * Activate a project on this device.
+   * Activate a project on this device. `projectId`, when it's one that other
+   * devices know too, is noted as the project that the copy is of, also for
+   * one that is activated already.
    */
-  async activate(projectKey: string): Promise<void> {
+  async activate(projectKey: string, projectId?: string): Promise<void> {
     if (!this.isActivationRequired()) {
       return;
     }
-    if (this.activatedKeys().has(projectKey)) {
+    const known = this.records().get(projectKey);
+    const id = isSharedId(projectId) ? projectId : known?.projectId;
+    if (known && known.projectId === id) {
       return;
     }
+    await this.store(projectKey, stored => ({
+      ...(stored ?? this.newRecord(projectKey)),
+      ...(id && { projectId: id }),
+    }));
+  }
 
-    const record: StoredActivation = {
-      projectKey,
-      activatedAt: new Date().toISOString(),
-    };
+  /**
+   * Note that the copy at an address is at another one from now on, as one of
+   * the project `projectId`, or set aside there. It may be joined with a copy
+   * that is there already. The record of the old address stays until the copy
+   * has left it, and until {@link noteArrived} the new one says that something
+   * may be missing.
+   */
+  async activateMoved(
+    from: string,
+    to: string,
+    { projectId, aside }: Pick<StoredActivation, 'projectId' | 'aside'>
+  ): Promise<void> {
+    if (!this.isActivationRequired()) return;
+    const notesEdits = this.records().get(from)?.notesEdits;
+    await this.store(to, stored => ({
+      ...(stored ?? this.newRecord(to)),
+      projectId,
+      aside,
+      movedFrom: from,
+      isArriving: true,
+      notesEdits: stored && !stored.notesEdits ? undefined : notesEdits,
+    }));
+  }
 
+  /** Note that everything of a copy is at its new address. */
+  async noteArrived(projectKey: string): Promise<void> {
+    if (!this.records().get(projectKey)?.isArriving) return;
+    await this.store(projectKey, stored => ({
+      ...(stored ?? this.newRecord(projectKey)),
+      isArriving: undefined,
+    }));
+  }
+
+  private newRecord(projectKey: string): StoredActivation {
+    const activatedAt = new Date().toISOString();
+    return { projectKey, activatedAt, notesEdits: true };
+  }
+
+  private async store(
+    projectKey: string,
+    change: (stored: StoredActivation | undefined) => StoredActivation
+  ): Promise<void> {
     try {
-      const db = await this.ensureDb();
-      await this.storageService.put(db, STORE_NAME, record);
+      const record = await this.storageService.update<StoredActivation>(
+        await this.ensureDb(),
+        STORE_NAME,
+        projectKey,
+        change
+      );
 
-      this.activatedKeys.update(keys => {
-        const next = new Set(keys);
-        next.add(projectKey);
-        return next;
-      });
+      this.records.update(records => new Map(records).set(projectKey, record));
       this.activationVersion.update(v => v + 1);
 
       this.logger.info('ProjectActivation', `Activated project: ${projectKey}`);
@@ -242,6 +332,26 @@ export class ProjectActivationService {
         error
       );
       throw error;
+    }
+  }
+
+  /**
+   * Note which project a copy is of, unless that is noted already. For copies
+   * from before it was noted, and for a project that was just created from the
+   * one here. Never rejects: without a note the copy is as it was.
+   */
+  async noteProjectId(
+    projectKey: string,
+    projectId: string | undefined
+  ): Promise<void> {
+    if (!this.isActivationRequired() || !isSharedId(projectId)) return;
+    try {
+      await this.initialize();
+      const known = this.records().get(projectKey);
+      if (!known || known.projectId) return;
+      await this.activate(projectKey, projectId);
+    } catch {
+      // Logged there
     }
   }
 
@@ -257,8 +367,8 @@ export class ProjectActivationService {
       const db = await this.ensureDb();
       await this.storageService.delete(db, STORE_NAME, projectKey);
 
-      this.activatedKeys.update(keys => {
-        const next = new Set(keys);
+      this.records.update(records => {
+        const next = new Map(records);
         next.delete(projectKey);
         return next;
       });
@@ -276,12 +386,5 @@ export class ProjectActivationService {
       );
       throw error;
     }
-  }
-
-  /**
-   * Get all activated project keys.
-   */
-  getActivatedProjects(): string[] {
-    return [...this.activatedKeys()];
   }
 }

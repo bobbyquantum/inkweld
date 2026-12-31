@@ -12,6 +12,7 @@ import { filter, firstValueFrom, of, timeout } from 'rxjs';
 import { LoggerService } from '../core/logger.service';
 import { SetupService } from '../core/setup.service';
 import { MediaSyncService } from '../local/media-sync.service';
+import { ProjectSyncService } from '../local/project-sync.service';
 import { ProjectStateService } from '../project/project-state.service';
 
 /** How long the first sync waits to learn whether the person can write. */
@@ -34,7 +35,7 @@ const ACCESS_TIMEOUT_MS = 15_000;
  * mediaAutoSync.stopAutoSync();
  *
  * // Trigger sync after a local upload
- * mediaAutoSync.triggerSyncAfterUpload();
+ * mediaAutoSync.triggerSyncAfterUpload('alice/my-novel');
  * ```
  */
 @Injectable({
@@ -44,6 +45,7 @@ export class MediaAutoSyncService implements OnDestroy {
   private readonly logger = inject(LoggerService);
   private readonly setupService = inject(SetupService);
   private readonly mediaSyncService = inject(MediaSyncService);
+  private readonly projectSync = inject(ProjectSyncService);
   private readonly projectState = inject(ProjectStateService);
 
   /**
@@ -151,12 +153,16 @@ export class MediaAutoSyncService implements OnDestroy {
   }
 
   /**
-   * Trigger a sync after a local media upload completes.
-   * This ensures the server's state is reflected locally after uploading.
+   * Trigger a sync after a file was stored on this device, in the project
+   * `projectKey`. If another project is open by now, or none, the file is only
+   * noted, and sent with the rest of its own.
    */
-  async triggerSyncAfterUpload(): Promise<void> {
-    if (!this.activeProjectKey) return;
+  async triggerSyncAfterUpload(projectKey: string): Promise<void> {
     if (isLocalOrCloudMode(this.setupService.getMode())) return;
+    if (projectKey !== this.activeProjectKey) {
+      await this.noteUnsentFile(projectKey);
+      return;
+    }
 
     this.logger.debug(
       'MediaAutoSync',
@@ -179,6 +185,9 @@ export class MediaAutoSyncService implements OnDestroy {
         'MediaAutoSync',
         `Skipping ${trigger} sync — already syncing`
       );
+      if (trigger === 'after-upload') {
+        await this.noteUnsentFile(this.activeProjectKey);
+      }
       return;
     }
 
@@ -211,9 +220,17 @@ export class MediaAutoSyncService implements OnDestroy {
         `${trigger} sync failed for ${projectKey}: ${message}`
       );
       // Don't rethrow — sync failures shouldn't break the app
+      if (trigger === 'after-upload') {
+        await this.noteUnsentFile(projectKey);
+      }
     } finally {
       this.isSyncing = false;
     }
+  }
+
+  /** The file is sent with the rest, also if the project isn't opened again. */
+  private noteUnsentFile(projectKey: string): Promise<void> {
+    return this.projectSync.setContentPending(projectKey, true);
   }
 
   // ─────────────────────────────────────────────────────────────────────────────

@@ -155,6 +155,17 @@ In rare scenarios with simultaneous edits to the _exact same text_:
 
 A device that has been offline for more than three months can bring back things that were deleted from a timeline, a canvas or a list in the meantime. Delete them again after it has synced.
 
+### When a Project Was Renamed or Deleted Elsewhere
+
+The copy on a device belongs to one project, whatever happens to its URL on another device. The next time this one is online:
+
+- **The project was renamed:** the copy moves to the new URL, with everything you wrote offline. If you have the project open, you stay in it and are told the new URL.
+- **The project was deleted:** the copy is removed from this device too, and a message tells you.
+- **The project was deleted, but the copy may hold something that was never synced:** the copy is kept, and a card on the bookshelf asks what to do with it. **Keep as a new project** makes a project of its own from it, and **Delete from this device** removes it for good.
+- **The project was deleted, and another one has its URL now:** the copy and the new project stay apart, and the card asks about the copy.
+
+With Cloud Sync, two devices can also each start a project with the same URL name before they have synced. The one that syncs later then gets a number at the end of its URL (`my-novel-2`), so you keep both.
+
 ## Browser Storage
 
 ### Where Data Lives

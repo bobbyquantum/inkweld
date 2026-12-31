@@ -71,7 +71,8 @@ import {
   readTabKey,
   replaceProseTab,
 } from './element-tabs';
-import { proseTabFragmentNames, withProseTabs, type ProseTabSource } from '../../utils/prose-tabs';
+import { countDocumentWords } from '../../utils/document-words';
+import { withProseTabs } from '../../utils/prose-tabs';
 
 const mcpMutLog = logger.child('MCP-Mutation');
 
@@ -135,10 +136,10 @@ import {
   findParentByPosition,
   TreeError,
 } from './tree-helpers';
-import { describeUnreadableXml } from '@inkweld/prosemirror/xml';
-import { xmlContentToText, yjsFragmentToXml } from '../../utils/xml-utils';
+import { countXmlWords, describeUnreadableXml } from '@inkweld/prosemirror/xml';
+import { yjsFragmentToXml } from '../../utils/xml-utils';
 import { schemaContentHash } from '../../utils/schema-hash';
-import { countXmlWords, markdownInputToXml } from './document-sections';
+import { markdownInputToXml } from './document-sections';
 import { DESTRUCTIVE_TOOL, IDEMPOTENT_WRITE_TOOL, WRITE_TOOL } from '../tool-annotations';
 import { LibraryToolError, resolveRow } from './library-store';
 
@@ -1836,7 +1837,7 @@ The content replaces the entire document. To change one part of a long document,
       );
 
       // Calculate word count from the new content
-      const wordCount = countWords(xmlContentToText(xmlContent));
+      const wordCount = countXmlWords(xmlContent);
       const wordsDelta = wordCount - preWordCount;
 
       await activityService.recordOrCoalesceEdit(db, {
@@ -2488,48 +2489,4 @@ async function extractSnapshotContentOnBun(
 /** A change in words with its sign: `+12`, `-3`, `+0`. */
 function signed(delta: number): string {
   return delta >= 0 ? `+${delta}` : `${delta}`;
-}
-
-export function countWords(text: string): number {
-  return text.split(/\s+/).filter((w) => w.length > 0).length;
-}
-
-/** The words of a document: its own text and that of its prose tabs. */
-export function countDocumentWords(doc: ProseTabSource): number {
-  const names = ['prosemirror', ...proseTabFragmentNames(doc)];
-  return names.reduce(
-    (words, name) => words + countWords(extractTextContent(doc.getXmlFragment(name))),
-    0
-  );
-}
-
-/**
- * Extract plain text from a Yjs XmlFragment
- */
-interface XmlNodeLike {
-  toString?: () => string;
-  toArray?: () => unknown[];
-}
-
-export function extractTextContent(fragment: unknown): string {
-  const parts: string[] = [];
-
-  function traverse(value: unknown) {
-    if (!value) return;
-    const node = value as XmlNodeLike;
-    if (typeof node.toString === 'function') {
-      const text = node.toString();
-      if (text && !text.startsWith('<')) {
-        parts.push(text);
-      }
-    }
-    if (typeof node.toArray === 'function') {
-      for (const child of node.toArray()) {
-        traverse(child);
-      }
-    }
-  }
-
-  traverse(fragment);
-  return parts.join(' ').trim();
 }

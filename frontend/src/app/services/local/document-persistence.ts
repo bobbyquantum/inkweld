@@ -126,7 +126,7 @@ export class DocumentPersistence {
     readonly name: string,
     readonly doc: Y.Doc,
     private readonly keeper: DocumentKeeper,
-    private readonly options: PersistenceOptions
+    readonly options: PersistenceOptions
   ) {
     this.held = keeper.heldText(name);
     if (this.held) Y.applyUpdate(doc, this.held.text, this);
@@ -151,6 +151,11 @@ export class DocumentPersistence {
   /** Whether the document has all that this browser has stored of it. */
   isLoaded(): boolean {
     return this.isRead || !!this.held?.isWhole;
+  }
+
+  /** Whether what is written in the document from now on has to be stored. */
+  isInUse(): boolean {
+    return !this.options.isBrief && !this.closing;
   }
 
   /** Whether something is lost if the page is closed now. */
@@ -178,8 +183,8 @@ export class DocumentPersistence {
   }
 
   /**
-   * Store nothing more, because the database is being deleted. Whatever came
-   * after that would bring the deleted document back.
+   * Store nothing more, because the database is being deleted, or moved to
+   * another name. Whatever came after that would bring it back.
    */
   abandon(): void {
     this.isRemoved = true;

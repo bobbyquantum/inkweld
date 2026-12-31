@@ -121,6 +121,7 @@ let closeCodes: typeof import('../src/utils/ws-close-codes');
 function makeDO(env: Record<string, unknown> = {}): Record<string, unknown> {
   const state = {
     storage: {},
+    getWebSockets: () => [],
     setWebSocketAutoResponse: () => {},
   };
   return new YjsProject(state, { DATABASE_KEY: SECRET, ...env }) as unknown as Record<

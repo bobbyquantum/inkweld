@@ -151,6 +151,8 @@ describe('CreateProjectComponent', () => {
     ],
   };
 
+  const activate = vi.fn<ProjectActivationService['activate']>();
+
   const mockProject: Project = {
     id: '1',
     title: 'Test Project',
@@ -167,6 +169,7 @@ describe('CreateProjectComponent', () => {
       getMode: vi.fn().mockReturnValue('local'),
     };
 
+    activate.mockReset().mockResolvedValue();
     projectService = {
       createProject: vi.fn().mockResolvedValue(mockProject),
     } as unknown as MockedObject<UnifiedProjectService>;
@@ -217,7 +220,7 @@ describe('CreateProjectComponent', () => {
         },
         {
           provide: ProjectActivationService,
-          useValue: { activate: vi.fn().mockResolvedValue(undefined) },
+          useValue: { activate },
         },
       ],
       schemas: [CUSTOM_ELEMENTS_SCHEMA],
@@ -341,6 +344,24 @@ describe('CreateProjectComponent', () => {
         'ttrpg-demo'
       );
     });
+  });
+
+  it('keeps the new project on this device, with the id it was given', async () => {
+    projectService.createProject.mockResolvedValue({
+      id: 'project-1',
+      username: 'testuser',
+      slug: 'test-project',
+      title: 'Test Project',
+    } as Project);
+    component.model.set({
+      title: 'Test Project',
+      slug: 'test-project',
+      description: '',
+    });
+
+    await component.onSubmit();
+
+    expect(activate).toHaveBeenCalledWith('testuser/test-project', 'project-1');
   });
 
   it('should generate slug from title', () => {

@@ -1,6 +1,7 @@
 import { type TranslocoService } from '@jsverse/transloco';
 
 import { describeMissing } from '../sync/describe-missing';
+import { NoFreeAddressError } from './project-origin';
 import { RemoteConflictError, RemoteFileError } from './remote-store.interface';
 
 /** What a sync tries on its own, and goes on without if it fails */
@@ -85,6 +86,9 @@ export function explainSyncError(
   }
   if (error instanceof RemoteConflictError) {
     return transloco.translate(`${PROBLEM_TEXTS}.keepsChanging`);
+  }
+  if (error instanceof NoFreeAddressError) {
+    return transloco.translate(`${PROBLEM_TEXTS}.noFreeAddress`);
   }
   return error instanceof Error ? error.message : String(error);
 }

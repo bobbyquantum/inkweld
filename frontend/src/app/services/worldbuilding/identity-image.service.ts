@@ -102,7 +102,7 @@ export class IdentityImageService {
         blob,
         reference.substring('media://'.length)
       );
-      void this.mediaAutoSync.triggerSyncAfterUpload();
+      void this.mediaAutoSync.triggerSyncAfterUpload(projectKey);
     }
     return reference;
   }

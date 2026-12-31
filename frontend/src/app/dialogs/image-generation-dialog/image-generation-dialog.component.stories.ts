@@ -193,11 +193,10 @@ export const ChangedPrompt: Story = {
     await expect(
       await screen.findByTestId('image-gen-prompt-input')
     ).toHaveValue('Elara reads by candlelight');
-    await expect(
-      await screen.findByText(
-        'This was written before you chose these elements.'
-      )
-    ).toBeVisible();
+    const note = await screen.findByText(
+      'This was written before you chose these elements.'
+    );
+    await waitFor(() => expect(note).toBeVisible());
   },
 };
 
@@ -342,9 +341,8 @@ export const NotAvailable: Story = {
   }),
   play: async () => {
     await openPrompt();
-    await expect(
-      await screen.findByText('Image Generation Is Not Set Up')
-    ).toBeVisible();
+    const notice = await screen.findByText('Image Generation Is Not Set Up');
+    await waitFor(() => expect(notice).toBeVisible());
   },
 };
 
@@ -371,9 +369,8 @@ export const NoProfiles: Story = {
   ...generation({ 'GET /api/v1/ai/image-profiles': [] }),
   play: async () => {
     await openPrompt();
-    await expect(
-      await screen.findByTestId('image-gen-no-profile')
-    ).toBeVisible();
+    const notice = await screen.findByTestId('image-gen-no-profile');
+    await waitFor(() => expect(notice).toBeVisible());
     await expect(screen.getByTestId('image-gen-copy-button')).toBeEnabled();
   },
 };

@@ -267,7 +267,9 @@ export class ProjectImportService {
 
       // Before it is sent, which can take minutes: whoever closes the window
       // meanwhile finds it on this device's bookshelf.
-      await this.projectActivation.activate(projectKey).catch(() => {});
+      await this.projectActivation
+        .activate(projectKey, project.id)
+        .catch(() => undefined);
 
       // Phase 11: Send it. No longer part of what can fail the import: the
       // project is here, and what the server doesn't get now it gets later.
