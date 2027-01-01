@@ -21,6 +21,7 @@ import {
   type Observable,
   throwError,
   timeout,
+  TimeoutError,
 } from 'rxjs';
 
 import { type CommentMarkAttrs } from '../../components/comment-mark/comment-mark-schema';
@@ -106,6 +107,15 @@ const SEND_LIMIT_MS = 20_000;
 /** How long the message stays that something could not be changed. */
 const MESSAGE_DURATION_MS = 8000;
 
+/** Whether the server may have done what it was asked, in spite of the error. */
+function mayHaveArrived(error: unknown): boolean {
+  return (
+    error instanceof TimeoutError ||
+    (error instanceof HttpErrorResponse &&
+      (error.status === 0 || error.status >= 500))
+  );
+}
+
 /** Length of the message preview cached on a comment mark. */
 const PREVIEW_LENGTH = 100;
 
@@ -167,6 +177,9 @@ export class CommentService {
   private readonly logger = inject(LoggerService);
   private readonly snackBar = inject(MatSnackBar);
   private readonly transloco = inject(TranslocoService);
+
+  /** Addresses of threads without a mark that may still be on the server. */
+  private readonly strayThreads = new Set<string>();
 
   /** Currently active (clicked) comment thread ID */
   readonly activeCommentId: WritableSignal<string | null> = signal(null);
@@ -238,14 +251,19 @@ export class CommentService {
     slug: string,
     text: string
   ): Promise<CommentMarkAttrs | null> {
+    const threadId = crypto.randomUUID();
     try {
       const documentId = this.activeDocumentId;
       if (!documentId) throw new Error('No document is open');
       const { id, createdAt } = await this.createThread(username, slug, {
-        id: crypto.randomUUID(),
+        id: threadId,
         documentId,
         text,
       });
+      // The server answers again, so what an earlier try left there can go
+      const left = [...this.strayThreads];
+      this.strayThreads.clear();
+      for (const url of left) void this.deleteQuietly(url);
       // The mark holds no author or text (see updateCommentMarkCache)
       return {
         commentId: id,
@@ -263,6 +281,8 @@ export class CommentService {
         'Failed to create comment thread',
         error
       );
+      // Another try makes another thread, and this one may be there already
+      if (mayHaveArrived(error)) this.dropThread(username, slug, threadId);
       return null;
     }
   }
@@ -291,12 +311,22 @@ export class CommentService {
     };
   }
 
-  /** Deletes a thread that no mark leads to. */
+  /** Deletes a thread that no mark leads to, now or with the next comment. */
   private dropThread(username: string, slug: string, threadId: string): void {
     const url = this.threadUrl(username, slug, threadId);
-    this.send(this.http.delete(url, { withCredentials: true })).catch(
-      () => undefined
-    );
+    this.strayThreads.add(url);
+    void this.deleteQuietly(url).then(isDeleted => {
+      if (isDeleted) this.strayThreads.delete(url);
+    });
+  }
+
+  private async deleteQuietly(url: string): Promise<boolean> {
+    try {
+      await this.send(this.http.delete(url, { withCredentials: true }));
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   /**

@@ -6,7 +6,8 @@ import {
   inject,
   signal,
 } from '@angular/core';
-import { form, FormField, maxLength } from '@angular/forms/signals';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { form, FormField, maxLength, readonly } from '@angular/forms/signals';
 import { MatButtonModule } from '@angular/material/button';
 import {
   MAT_DIALOG_DATA,
@@ -58,9 +59,16 @@ export class AddCommentDialogComponent {
   readonly model = signal<AddCommentFormValue>({ commentText: '' });
   readonly form = form(this.model, schemaPath => {
     maxLength(schemaPath.commentText, 2000);
+    // What is added now would be gone with the window
+    readonly(schemaPath.commentText, () => this.isSending());
   });
 
   constructor() {
+    // It is destroyed only after its animation
+    this.dialogRef
+      .beforeClosed()
+      .pipe(takeUntilDestroyed())
+      .subscribe(() => this.closing.abort());
     inject(DestroyRef).onDestroy(() => this.closing.abort());
   }
 

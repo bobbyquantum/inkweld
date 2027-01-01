@@ -344,9 +344,44 @@ describe('CommentService', () => {
       expect(messages()).toEqual([]);
     });
 
+    /** The thread that may have been made in spite of the error is deleted. */
+    function expectRemoval({ request }: TestRequest): TestRequest {
+      const removal = httpMock.expectOne(
+        `${PROJECT_URL}/threads/${request.body.id}`
+      );
+      expect(removal.request.method).toBe('DELETE');
+      return removal;
+    }
+
+    it('leaves nothing to delete when the server refuses it', async () => {
+      const { view } = open();
+      const { outcome, request } = comment(view);
+      request.flush('No', { status: 403, statusText: 'Forbidden' });
+
+      await expect(outcome).resolves.toBe('failed');
+    });
+
+    it('deletes what a try left on the server with the next one', async () => {
+      const { view } = open();
+      const first = comment(view);
+      first.request.error(new ProgressEvent('error'));
+      await expect(first.outcome).resolves.toBe('failed');
+      // The line is still broken
+      expectRemoval(first.request).error(new ProgressEvent('error'));
+
+      const second = comment(view);
+      answer(second.request);
+      await expect(second.outcome).resolves.toBe('added');
+      expectRemoval(first.request).flush({});
+
+      const third = comment(view);
+      answer(third.request);
+      await expect(third.outcome).resolves.toBe('added');
+    });
+
     it.each([
       [
-        'the server refuses it',
+        'the server has a fault',
         (request: TestRequest) =>
           request.flush('No', { status: 500, statusText: 'Server Error' }),
       ],
@@ -361,6 +396,7 @@ describe('CommentService', () => {
       act(request);
 
       await expect(outcome).resolves.toBe('failed');
+      expectRemoval(request).flush({});
       expect(service.getCommentMarks(view)).toEqual([]);
       expect(messages()).toEqual([]);
     });
@@ -377,6 +413,7 @@ describe('CommentService', () => {
 
         await expect(outcome).resolves.toBe('failed');
         expect(request.cancelled).toBe(true);
+        expectRemoval(request).flush({});
       } finally {
         vi.useRealTimers();
       }

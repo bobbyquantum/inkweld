@@ -1,6 +1,7 @@
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
 import { type CommentOutcome } from '@services/project/comment.service';
+import { Subject } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
@@ -11,7 +12,9 @@ import {
 
 describe('AddCommentDialogComponent', () => {
   let fixture: ComponentFixture<AddCommentDialogComponent>;
+  const beforeClosed$ = new Subject<void>();
   const dialogRef = {
+    beforeClosed: () => beforeClosed$,
     close: vi.fn<MatDialogRef<AddCommentDialogComponent>['close']>(),
   };
   const add = vi.fn<AddCommentDialogData['add']>();
@@ -98,6 +101,8 @@ describe('AddCommentDialogComponent', () => {
       expect.any(AbortSignal)
     );
     expect(progress()).not.toBeNull();
+    // What is added now would not be sent
+    expect(field().readOnly).toBe(true);
     expect(dialogRef.close).not.toHaveBeenCalled();
 
     await settle('added');
@@ -123,6 +128,7 @@ describe('AddCommentDialogComponent', () => {
       'The comment could not be sent. What you wrote stays here, so you can try again when the server can be reached.'
     );
     expect(progress()).toBeNull();
+    expect(field().readOnly).toBe(false);
     expect(field().value).toBe('Hello');
     expect(dialogRef.close).not.toHaveBeenCalled();
 
@@ -155,8 +161,16 @@ describe('AddCommentDialogComponent', () => {
 
     query('cancel-comment-btn')!.click();
     expect(dialogRef.close).toHaveBeenCalledExactlyOnceWith();
+    // The window is still there while it fades
+    beforeClosed$.next();
+    expect(cancelled.aborted).toBe(true);
+  });
+
+  it('takes the comment back when the window is removed at once', async () => {
+    await write('Hello');
+    submit().click();
     fixture.destroy();
 
-    expect(cancelled.aborted).toBe(true);
+    expect(add.mock.calls[0][1].aborted).toBe(true);
   });
 });
