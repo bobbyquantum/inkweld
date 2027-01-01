@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll, afterEach, spyOn } from 'bun:test';
 import { OpenAPIHono } from '@hono/zod-openapi';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import * as bcrypt from 'bcryptjs';
 import sharp from 'sharp';
 import * as Y from 'yjs';
@@ -215,10 +215,19 @@ describe('Project rename moves stored files', () => {
         return update(...change);
       });
       const removeTombstone = spyOn(projectService, 'removeTombstone');
+      const insertProject = projectService.create.bind(projectService);
+      const created = Promise.withResolvers<void>();
+      const insert = spyOn(projectService, 'create').mockImplementation(async (...values) => {
+        const project = await insertProject(...values);
+        created.resolve();
+        return project;
+      });
 
       const renaming = rename('fs-first', wanted);
       await committing.promise;
       const creating = send('/api/v1/projects', 'POST', { slug: wanted, title: 'New' });
+      // Or its answer, if it could not be made
+      await Promise.race([created.promise, creating]);
       // Time enough for the new project to empty its directory
       await Bun.sleep(100);
       expect(removeTombstone).not.toHaveBeenCalled();
@@ -229,6 +238,7 @@ describe('Project rename moves stored files', () => {
       expect((await chapterOf('fs-first')).toJSON()).toBe('The chapter of fs-first');
       commit.mockRestore();
       removeTombstone.mockRestore();
+      insert.mockRestore();
     });
 
     it('leads older names to the project, also after a rename that failed', async () => {
@@ -256,6 +266,23 @@ describe('Project rename moves stored files', () => {
       expect((await rename('fs-first', wanted)).status).toBe(200);
       expect(await filesOf(wanted)).toEqual(['fs-first.png']);
       link.mockRestore();
+    });
+
+    it('empties no directory that may be the one of another project', async () => {
+      await create('fs-first');
+      await create('fs-second');
+      // As old versions allowed it. To some file systems it is the wanted name.
+      await getDatabase()
+        .update(projects)
+        .set({ slug: 'FS-Wanted' })
+        .where(and(eq(projects.userId, userId), eq(projects.slug, 'fs-second')));
+      await fileStorageService.saveProjectFile(username, wanted, 'old.png', coverPng);
+
+      expect((await rename('fs-first', wanted)).status).toBe(500);
+      expect([await filesOf(wanted), await filesOf('fs-first')]).toEqual([
+        ['old.png'],
+        ['fs-first.png'],
+      ]);
     });
 
     it('empties no directory that may be the one of the project itself', async () => {

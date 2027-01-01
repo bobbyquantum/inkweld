@@ -85,7 +85,10 @@ let removeProjectData: typeof import('../src/services/project-data.service').rem
 let projectService: { findByUsernameAndSlug: (...args: unknown[]) => Promise<unknown> };
 let collaborationService: { checkAccess: (...args: unknown[]) => Promise<unknown> };
 let userService: { findById: (...args: unknown[]) => Promise<unknown> };
-let commentService: { moveThreads: (...args: unknown[]) => Promise<void> };
+let commentService: {
+  moveThreads: (...args: unknown[]) => Promise<void>;
+  moveReadStatus: (...args: unknown[]) => Promise<void>;
+};
 let closeCodes: typeof import('../src/utils/ws-close-codes');
 
 /** A namespace that creates one real Durable Object per name, on demand. */
@@ -182,6 +185,7 @@ describe('Project data on Workers', () => {
         commentMoves.push(`${slug} to ${newSlug}`);
       }
     );
+    spyOn(commentService, 'moveReadStatus').mockResolvedValue(undefined);
     commentMoves = [];
 
     objects = durableObjects();
@@ -199,6 +203,7 @@ describe('Project data on Workers', () => {
     (projectService.findByUsernameAndSlug as ReturnType<typeof spyOn>).mockRestore?.();
     (userService.findById as ReturnType<typeof spyOn>).mockRestore?.();
     (commentService.moveThreads as ReturnType<typeof spyOn>).mockRestore?.();
+    (commentService.moveReadStatus as ReturnType<typeof spyOn>).mockRestore?.();
     try {
       (collaborationService.checkAccess as ReturnType<typeof spyOn>).mockRestore?.();
     } catch {

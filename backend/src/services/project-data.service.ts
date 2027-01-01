@@ -154,8 +154,13 @@ async function clearFreeSlug(
   if (await projectService.findByUsernameAndSlug(c.get('db'), username, toSlug)) {
     throw new SlugTakenError();
   }
-  // To some file systems this is the directory of the project itself
-  if (directoryNameKey(fromSlug) === directoryNameKey(toSlug)) return;
+  // To some file systems this is the directory of the project itself, or of
+  // another one with a slug in capitals, as old versions allowed it. Then the
+  // move decides: it refuses a directory that exists.
+  const key = directoryNameKey(toSlug);
+  const project = await projectService.findByUsernameAndSlug(c.get('db'), username, fromSlug);
+  const own = project ? await projectService.findByUserId(c.get('db'), project.userId) : [];
+  if ([fromSlug, ...own.map(({ slug }) => slug)].some((s) => directoryNameKey(s) === key)) return;
   await yjsService.destroyProject(username, toSlug);
   await getStorageService().deleteProjectDirectory(username, toSlug);
 }
@@ -237,11 +242,18 @@ async function moveNow(
       ];
   const project = await projectService.findByUsernameAndSlug(db, username, fromSlug);
   if (project) {
-    steps.push({
-      name: 'comments',
-      run: () => commentService.moveThreads(db, { id: project.id, username }, fromSlug, toSlug),
-      undo: () => commentService.moveThreads(db, { id: project.id, username }, toSlug, fromSlug),
-    });
+    steps.push(
+      {
+        name: 'comments',
+        run: () => commentService.moveThreads(db, { id: project.id, username }, fromSlug, toSlug),
+        undo: () => commentService.moveThreads(db, { id: project.id, username }, toSlug, fromSlug),
+      },
+      {
+        name: 'seen comments',
+        run: () => commentService.moveReadStatus(db, username, fromSlug, toSlug),
+        undo: () => commentService.moveReadStatus(db, username, toSlug, fromSlug),
+      }
+    );
   }
   steps.push({ name: 'database', run: commit, undo: nothingToUndo });
 

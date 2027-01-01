@@ -6,6 +6,7 @@ import { commentMessages } from '../src/db/schema/comment-messages';
 import { commentReadStatus } from '../src/db/schema/comment-read-status';
 import { eq } from 'drizzle-orm';
 import * as bcrypt from 'bcryptjs';
+import { commentService } from '../src/services/comment.service';
 import { projectService } from '../src/services/project.service';
 import {
   startTestServer,
@@ -480,12 +481,15 @@ describe('Comments', () => {
       expect(await getDatabase().select().from(commentReadStatus)).toEqual([seen]);
     });
 
-    it('brings them back when the rename fails', async () => {
+    it.each([
+      ['the database', () => spyOn(projectService, 'update')],
+      ['what people have seen', () => spyOn(commentService, 'moveReadStatus')],
+    ])('brings them back when the rename fails at %s', async (_, spy) => {
       await markSeen('harbour', 'chapter');
-      const update = spyOn(projectService, 'update').mockRejectedValue(new Error('No more room'));
+      const failing = spy().mockRejectedValueOnce(new Error('No more room'));
 
       expect((await rename()).status).toBe(500);
-      update.mockRestore();
+      failing.mockRestore();
 
       expect(documentsOf(await read('harbour')).toSorted()).toEqual([
         `${ownerUsername}:harbour:chapter`,
