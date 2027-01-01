@@ -415,14 +415,17 @@ describe('Profile Routes', () => {
       const year = new Date().getUTCFullYear();
       const today = Date.UTC(year, new Date().getUTCMonth(), new Date().getUTCDate(), 12);
       await seedSession(10, today);
-      await seedSession(10, today - 24 * 60 * 60 * 1000);
+      const yesterday = today - 24 * 60 * 60 * 1000;
+      await seedSession(10, yesterday);
       await seedSession(10, Date.UTC(year - 1, 6, 1));
 
       const past = (await (
         await ownerClient.request(`/api/v1/users/${OWNER}/activity?year=${year - 1}&tz=UTC`)
       ).json()) as ActivityDto;
       expect(past.year).toBe(year - 1);
-      expect(past.totalWords).toBe(10);
+      // On 1 January yesterday is part of the past year too.
+      const yesterdayIsPast = new Date(yesterday).getUTCFullYear() < year;
+      expect(past.totalWords).toBe(yesterdayIsPast ? 20 : 10);
       expect(past.currentStreak).toBe(2);
     });
 
