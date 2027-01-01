@@ -1031,7 +1031,7 @@ export class UsersService extends BaseService {
     observe?: 'body',
     reportProgress?: boolean,
     options?: {
-      httpHeaderAccept?: 'image/png' | 'application/json';
+      httpHeaderAccept?: 'image/*' | 'application/json';
       context?: HttpContext;
       transferCache?: boolean;
     }
@@ -1041,7 +1041,7 @@ export class UsersService extends BaseService {
     observe?: 'response',
     reportProgress?: boolean,
     options?: {
-      httpHeaderAccept?: 'image/png' | 'application/json';
+      httpHeaderAccept?: 'image/*' | 'application/json';
       context?: HttpContext;
       transferCache?: boolean;
     }
@@ -1051,7 +1051,7 @@ export class UsersService extends BaseService {
     observe?: 'events',
     reportProgress?: boolean,
     options?: {
-      httpHeaderAccept?: 'image/png' | 'application/json';
+      httpHeaderAccept?: 'image/*' | 'application/json';
       context?: HttpContext;
       transferCache?: boolean;
     }
@@ -1061,7 +1061,7 @@ export class UsersService extends BaseService {
     observe: any = 'body',
     reportProgress: boolean = false,
     options?: {
-      httpHeaderAccept?: 'image/png' | 'application/json';
+      httpHeaderAccept?: 'image/*' | 'application/json';
       context?: HttpContext;
       transferCache?: boolean;
     }
@@ -1084,7 +1084,7 @@ export class UsersService extends BaseService {
 
     const localVarHttpHeaderAcceptSelected: string | undefined =
       options?.httpHeaderAccept ??
-      this.configuration.selectHeaderAccept(['image/png', 'application/json']);
+      this.configuration.selectHeaderAccept(['image/*', 'application/json']);
     if (localVarHttpHeaderAcceptSelected !== undefined) {
       localVarHeaders = localVarHeaders.set(
         'Accept',

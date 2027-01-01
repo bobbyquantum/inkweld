@@ -84,6 +84,7 @@
   <button
     mat-flat-button
     color="primary"
+    data-testid="edit-avatar-save"
     (click)="submit()"
     [disabled]="isSubmitting() || isRemoving() || !croppedBlob()">
     {{

@@ -6174,7 +6174,7 @@
           "200": {
             "description": "User avatar",
             "content": {
-              "image/png": {
+              "image/*": {
                 "schema": {
                   "type": "string",
                   "format": "binary"

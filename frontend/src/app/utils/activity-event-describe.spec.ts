@@ -327,6 +327,11 @@ describe('elementIdOf', () => {
       { entityId: 'snapshot-1', metadata: { documentId: 'el-4' } },
       'el-4',
     ],
+    [
+      'a comment in an imported project, whose ids can hold colons',
+      { entityId: 'thread-1', metadata: { documentId: 'ann:novel:scene:5' } },
+      'scene:5',
+    ],
     ['somebody who joined', { entityId: null }, null],
   ])('finds the element of %s', (_what, overrides, expected) => {
     expect(elementIdOf(makeEvent(overrides))).toBe(expected);

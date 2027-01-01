@@ -834,7 +834,7 @@ const getAvatarRoute = createRoute({
   responses: {
     200: {
       content: {
-        'image/png': {
+        'image/*': {
           schema: {
             type: 'string',
             format: 'binary',
@@ -976,10 +976,7 @@ userRoutes.openapi(deleteAvatarRoute, async (c) => {
   }
 
   // The picture first: it is served to everybody, whatever the flag says
-  const storage = getStorageService(c.get('storage'));
-  if (await storage.hasUserAvatar(user.username)) {
-    await storage.deleteUserAvatar(user.username);
-  }
+  await getStorageService(c.get('storage')).deleteUserAvatar(user.username);
   await userService.setHasAvatar(db, userId, false);
 
   return c.json({ message: 'Avatar deleted successfully' }, 200);

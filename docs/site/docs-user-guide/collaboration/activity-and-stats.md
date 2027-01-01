@@ -26,7 +26,7 @@ All the figures on this page come from one record of who has written how many wo
 - **What a connected AI tool writes belongs to nobody.** The [feed](#project-activity-tab) still shows what the tool has done.
 - **Deleting never lowers your figures.** Only words that you take out again soon after writing them, within a quarter of an hour or so, are left out.
 - **New words appear once you close the chapter**, and about every quarter of an hour while you go on writing.
-- **A day begins at midnight where you are**, in your browser's time zone. A late-night session lands on the day you actually wrote it, and one that lasts past midnight counts for both days.
+- **A day begins at midnight where you are**, in your browser's time zone. A late-night session lands on the day you actually wrote it. One that lasts past midnight is split where your words were last counted, so those from the minutes around midnight can land on the new day.
 
 ## Writing Statistics Widget
 

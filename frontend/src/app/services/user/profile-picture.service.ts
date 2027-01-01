@@ -92,6 +92,8 @@ export class ProfilePictureService {
           ? this.userService.uploadAvatar(file)
           : this.userService.deleteAvatar()
       );
+      // From here on no earlier answer may be kept over this picture
+      picture.changes++;
       await this.keepCopy(username, file);
     }
     picture.changes++;
@@ -144,12 +146,15 @@ export class ProfilePictureService {
   private async ask(username: string, picture: ProfilePicture): Promise<void> {
     const { changes } = picture;
     const answer = await this.answerAbout(username);
+    if (answer === undefined) return;
+    const isKnown = await isSame(picture.file, answer);
+    // Nothing is awaited between this and showing it: it can change meanwhile
     const isOutdated =
       picture.changes !== changes || this.pictureOf(username) !== picture;
-    if (answer === undefined || isOutdated) return;
+    if (isOutdated) return;
 
     picture.knownUntil = Date.now() + ANSWER_COUNTS_MS;
-    if (await isSame(picture.file, answer)) return;
+    if (isKnown) return;
     this.show(picture, answer);
     await this.keepCopy(username, answer);
   }

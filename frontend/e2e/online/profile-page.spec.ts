@@ -26,7 +26,7 @@ const ownPicture = (page: Page): Locator =>
 
 /** Opens the window for one's picture on one's own profile page. */
 async function editPicture(page: Page): Promise<Locator> {
-  await page.locator('button.user-avatar-container').click();
+  await page.getByTestId('profile-edit-avatar').click();
   return page.getByRole('dialog', { name: 'Edit Avatar' });
 }
 
@@ -46,7 +46,7 @@ async function choosePicture(page: Page, colour: Colour): Promise<void> {
     mimeType: 'image/png',
     buffer: Buffer.from(base64, 'base64'),
   });
-  const save = dialog.getByRole('button', { name: 'Save' });
+  const save = page.getByTestId('edit-avatar-save');
   // Once the picture has been cut
   await expect(save).toBeEnabled();
   await save.click();

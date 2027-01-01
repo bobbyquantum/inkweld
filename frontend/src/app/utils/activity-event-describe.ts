@@ -1,5 +1,6 @@
 import { parseProseAddress } from '@inkweld/project-library';
 import type { ProjectActivityEvent } from '@models/activity-event';
+import { snapshotElementId } from '@services/local/local-snapshot.service';
 
 import { isAutoSnapshotName } from './auto-snapshot-name';
 
@@ -42,7 +43,7 @@ export function elementIdOf(
 ): string | null {
   const text = event.metadata?.['documentId'];
   if (typeof text !== 'string') return event.entityId;
-  return parseProseAddress(text).documentId.split(':').at(-1) ?? null;
+  return snapshotElementId(parseProseAddress(text).documentId);
 }
 
 /**

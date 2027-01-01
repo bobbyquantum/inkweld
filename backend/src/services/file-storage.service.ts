@@ -327,11 +327,16 @@ export class FileStorageService {
   }
 
   /**
-   * Delete user avatar
+   * Delete user avatar. One that isn't there is no failure, a disk that can't
+   * be read or written is.
    */
   async deleteUserAvatar(username: string): Promise<void> {
     const avatarPath = this.getUserAvatarPath(username);
-    await fs.unlink(avatarPath);
+    try {
+      await fs.unlink(avatarPath);
+    } catch (error) {
+      if (!isMissing(error)) throw error;
+    }
   }
 
   /**

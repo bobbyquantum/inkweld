@@ -367,6 +367,52 @@ describe('ProfilePictureService', () => {
       expect(kept.get('ada')).toBe(file);
     });
 
+    it('is not undone by an answer that is still being compared', async () => {
+      kept.set('ada', RED);
+      const old = new Blob(['old'], { type: 'image/png' });
+      let finish = (): void => {};
+      const read = vi.spyOn(old, 'arrayBuffer').mockReturnValue(
+        new Promise(resolve => {
+          finish = () => resolve(new ArrayBuffer(3));
+        })
+      );
+      ask.mockReturnValue(of(old));
+      const look = service.look('ada');
+      await vi.waitFor(() => expect(read).toHaveBeenCalled());
+      const file = new File([BLUE], 'me.png', { type: 'image/png' });
+      await service.change(file);
+      finish();
+      await look;
+
+      expect(shown()).toBe(file);
+      expect(kept.get('ada')).toBe(file);
+    });
+
+    it('is not undone by an answer that comes while it is being kept', async () => {
+      const answer = new Subject<Blob>();
+      ask.mockReturnValue(answer);
+      const look = service.look('ada');
+      await vi.waitFor(() => expect(ask).toHaveBeenCalled());
+      let finish = (): void => {};
+      localStorage.saveUserAvatar.mockImplementationOnce((name, copy) => {
+        kept.set(name, copy);
+        return new Promise(resolve => {
+          finish = resolve;
+        });
+      });
+      const file = new File([BLUE], 'me.png', { type: 'image/png' });
+      const change = service.change(file);
+      await vi.waitFor(() => expect(kept.size).toBe(1));
+      answer.next(RED);
+      answer.complete();
+      await look;
+      finish();
+      await change;
+
+      expect(shown()).toBe(file);
+      expect(kept.get('ada')).toBe(file);
+    });
+
     it('is not undone by a copy that was read before the change', async () => {
       let finish = (_copy: Blob | null): void => {};
       localStorage.getUserAvatar.mockReturnValueOnce(

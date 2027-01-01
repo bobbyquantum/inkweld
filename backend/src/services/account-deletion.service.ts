@@ -78,9 +78,8 @@ class AccountDeletionService {
 
   /**
    * Profile images are keyed by username, so drop them while it is known.
-   * An orphaned image is not a reason to block the deletion. Slot deletes
-   * tolerate a missing image; the avatar delete does not, so it is only
-   * attempted when one was uploaded.
+   * An orphaned image is not a reason to block the deletion. The avatar's
+   * is only attempted when one was uploaded.
    */
   private async deleteProfileImages(
     c: Context<AppContext>,

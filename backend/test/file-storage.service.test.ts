@@ -373,6 +373,21 @@ describe('FileStorageService', () => {
       expect(await service.hasUserAvatar(testUser)).toBe(false);
     });
 
+    it('deleteUserAvatar takes a missing avatar for deleted, but no disk error', async () => {
+      await service.deleteUserAvatar(testUser);
+
+      // `avatars` is a file now, so what lies below it can't be reached
+      const avatarDir = path.join(config.dataPath, 'avatars');
+      await fs.rm(avatarDir, { recursive: true, force: true });
+      await fs.writeFile(avatarDir, '');
+      try {
+        expect(await service.hasUserAvatar(testUser)).toBe(false);
+        await expect(service.deleteUserAvatar(testUser)).rejects.toThrow('ENOTDIR');
+      } finally {
+        await fs.rm(avatarDir);
+      }
+    });
+
     it('should reject path traversal in username for avatar', () => {
       expect(() => service.getUserAvatarPath('../etc')).toThrow('path traversal');
     });
