@@ -49,7 +49,10 @@ describe('LongPressMenuDirective', () => {
     name = find('span');
   });
 
-  afterEach(() => vi.useRealTimers());
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
 
   function press(target = name, touches = [FINGER]): void {
     target.dispatchEvent(touchEvent('touchstart', touches));
@@ -89,6 +92,15 @@ describe('LongPressMenuDirective', () => {
     vi.advanceTimersByTime(HOLD_MS - 1);
 
     expect(lift().defaultPrevented).toBe(false);
+    vi.advanceTimersByTime(HOLD_MS);
+
+    expect(menus).toHaveLength(0);
+  });
+
+  it('hears of a lifted finger also where the row keeps the event', () => {
+    name.addEventListener('touchend', event => event.stopPropagation());
+    press();
+    lift();
     vi.advanceTimersByTime(HOLD_MS);
 
     expect(menus).toHaveLength(0);
@@ -137,6 +149,20 @@ describe('LongPressMenuDirective', () => {
     vi.advanceTimersByTime(HOLD_MS);
 
     expect(menus).toEqual([own]);
+  });
+
+  it('leaves it to Android to tell a long press from a tap', () => {
+    vi.spyOn(globalThis.navigator, 'userAgent', 'get').mockReturnValue(
+      'Mozilla/5.0 (Linux; Android 16; Pixel 8 Pro; wv) Chrome/147.0.0.0 Mobile'
+    );
+    const phone = TestBed.createComponent(HostComponent);
+    phone.detectChanges();
+    const row = (phone.nativeElement as HTMLElement).querySelector('span')!;
+
+    press(row);
+    vi.advanceTimersByTime(HOLD_MS);
+
+    expect(phone.componentInstance.menus).toHaveLength(0);
   });
 
   it('opens nothing after its element is gone', () => {

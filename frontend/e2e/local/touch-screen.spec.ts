@@ -132,7 +132,10 @@ test.describe('On a phone', () => {
     });
 
     await test.step('and the list behind @', async () => {
-      await page.keyboard.press('ArrowRight');
+      // Not by an arrow key: the browser lets three clicks select up to the
+      // next paragraph, and the cursor could end up there
+      await line.click();
+      await page.keyboard.press('End');
       await toTheMiddle(line);
       await page.keyboard.type(' @');
       const list = page.getByTestId('element-ref-popup');

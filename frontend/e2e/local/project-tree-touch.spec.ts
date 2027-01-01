@@ -149,6 +149,14 @@ test.describe('Project tree touch gestures', () => {
       await characters.tap();
       await expect(characters).toHaveAttribute('aria-expanded', 'true');
     });
+
+    await test.step('and opens no menu, not even later', async () => {
+      const at = await centreOf(characters);
+      const lifted = await page.evaluate(() => Date.now());
+      await finger.tap(at);
+      await page.waitForFunction(since => Date.now() - since > 700, lifted);
+      await expect(page.getByTestId('context-menu')).toHaveCount(0);
+    });
   });
 
   test('a finger that rests on a row opens its menu', async ({
@@ -191,6 +199,22 @@ test.describe('Project tree touch gestures', () => {
       expect(await characters.getAttribute('aria-expanded')).toBe('true');
       await page.keyboard.press('Escape');
       await expect(menu).toBeHidden();
+    });
+
+    await test.step('a tap on another row only closes the menu', async () => {
+      const renamed = page.getByTestId('element-Elara Dawnwhisper');
+      await finger.hold(await centreOf(renamed), menuShows);
+      const locations = page.getByTestId('element-Locations');
+      await finger.tap(await centreOf(locations));
+      await expect(menu).toBeHidden();
+      await afterRender(page);
+      expect(await locations.getAttribute('aria-expanded')).toBe('false');
+
+      await finger.hold(await centreOf(characters), menuShows);
+      await finger.tap(await centreOf(renamed));
+      await expect(menu).toBeHidden();
+      await afterRender(page);
+      expect(page.url()).toBe(projectUrl);
     });
 
     await test.step('the menu gives way when the finger goes on to drag', async () => {

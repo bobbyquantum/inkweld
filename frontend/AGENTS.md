@@ -320,7 +320,8 @@ Read `e2e/BEST_PRACTICES.md` before writing one.
     its own and needs `touch-action: none` can't have one, other than a
     `cdkDragHandle`.
   - What opens with a right-click opens for a resting finger below an
-    `appLongPressMenu`: iPhones and iPads send no `contextmenu` for one.
+    `appLongPressMenu`: iPhones and iPads send no `contextmenu` for one. Android
+    does, and the directive leaves it alone there.
 
 ## Internationalization (Transloco)
 

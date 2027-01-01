@@ -222,6 +222,10 @@ export class ProjectTreeComponent implements OnDestroy {
    * ignored.
    */
   private suppressTouchOpenNodeId: string | null = null;
+
+  /** The trigger of the menu that is open, of a row or of the empty space. */
+  protected openMenu: CdkContextMenuTrigger | null = null;
+
   /** Touch start coordinates used to suppress open after scroll swipes */
   private touchStartX: number | null = null;
   private touchStartY: number | null = null;
@@ -399,6 +403,8 @@ export class ProjectTreeComponent implements OnDestroy {
     const moved = this.touchMovedPastThreshold(event);
     if (this.suppressTouchOpenNodeId === node.id) {
       this.suppressTouchOpenNodeId = null;
+      // Or the click that follows opens the row after all
+      if (event.cancelable) event.preventDefault();
       return false;
     }
     return !this.pressBecameDrag && !moved;
@@ -427,6 +433,13 @@ export class ProjectTreeComponent implements OnDestroy {
   public onNodeDown(node: ProjectElement, event?: Event) {
     this.selectedItem = node;
     this.pressBecameDrag = false;
+    if (isTouchEvent(event)) {
+      // With a menu open, a tap beside it only closes it. The CDK does that on
+      // a click, and a tap on a folder makes none.
+      const closesMenu = this.openMenu !== null;
+      this.openMenu?.close();
+      this.suppressTouchOpenNodeId = closesMenu ? node.id : null;
+    }
     if (isTouchEvent(event) && event.touches.length === 1) {
       this.touchStartX = event.touches[0].clientX;
       this.touchStartY = event.touches[0].clientY;
@@ -843,6 +856,7 @@ export class ProjectTreeComponent implements OnDestroy {
    * Closes the context menu.
    */
   public onContextMenuClose() {
+    this.openMenu = null;
     this.contextItem = null;
     this.suppressTouchOpenNodeId = null;
   }

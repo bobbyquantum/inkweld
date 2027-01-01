@@ -12,8 +12,8 @@ const TOUCH_SLOP = 10;
  * is offered in such a menu alone is out of reach there.
  *
  * It sends the missing event to whatever the finger is on, so everything that
- * listens for a right-click works as before. Where the browser sends one too,
- * the CDK's trigger only opens its menu once.
+ * listens for a right-click works as before. On Android it does nothing, so the
+ * menu only ever opens when the system takes a touch for a long press.
  */
 @Directive({ selector: '[appLongPressMenu]' })
 export class LongPressMenuDirective {
@@ -24,19 +24,22 @@ export class LongPressMenuDirective {
   private hasOpened = false;
 
   constructor() {
+    if (/\bAndroid\b/.test(globalThis.navigator.userAgent)) return;
     const el = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
-    el.addEventListener('touchstart', this.onTouchStart, { passive: true });
-    el.addEventListener('touchmove', this.onTouchMove, { passive: true });
-    el.addEventListener('touchend', this.onTouchEnd);
-    el.addEventListener('touchcancel', this.stopWaiting);
-    // Capture: a trigger inside keeps the event from coming up here
+    // Capture: a row inside may keep its events from coming up here, and a
+    // finger that seems to stay down opens the menu after every tap
+    const watching = { capture: true, passive: true };
+    el.addEventListener('touchstart', this.onTouchStart, watching);
+    el.addEventListener('touchmove', this.onTouchMove, watching);
+    el.addEventListener('touchend', this.onTouchEnd, true);
+    el.addEventListener('touchcancel', this.stopWaiting, true);
     el.addEventListener('contextmenu', this.stopWaiting, true);
     inject(DestroyRef).onDestroy(() => {
       this.stopWaiting();
-      el.removeEventListener('touchstart', this.onTouchStart);
-      el.removeEventListener('touchmove', this.onTouchMove);
-      el.removeEventListener('touchend', this.onTouchEnd);
-      el.removeEventListener('touchcancel', this.stopWaiting);
+      el.removeEventListener('touchstart', this.onTouchStart, true);
+      el.removeEventListener('touchmove', this.onTouchMove, true);
+      el.removeEventListener('touchend', this.onTouchEnd, true);
+      el.removeEventListener('touchcancel', this.stopWaiting, true);
       el.removeEventListener('contextmenu', this.stopWaiting, true);
     });
   }
