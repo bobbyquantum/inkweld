@@ -1,4 +1,4 @@
-.update-progress {
+.update-card {
   position: fixed;
   right: 16px;
   bottom: calc(16px + env(safe-area-inset-bottom, 0px));
@@ -17,18 +17,18 @@
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
 }
 
-.update-progress-text {
+.update-card-text {
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
   min-width: 0;
 }
 
-.update-progress-title {
+.update-card-title {
   font: var(--sys-label-large);
 }
 
-.update-progress-hint {
+.update-card-hint {
   color: var(--sys-on-surface-variant);
   font: var(--sys-body-small);
 }

@@ -1,5 +1,3 @@
-import { inject } from '@angular/core';
-import { ProjectStateService } from '@services/project/project-state.service';
 import {
   type Decorator,
   type Meta,
@@ -14,15 +12,11 @@ import {
 } from '../../../../../testing/stories/story-app';
 import { DocumentTabComponent } from './document-tab.component';
 
-/** Opens a document of a demo project as the current tab. */
+/** The page of a document of a demo project. */
 const documentTab = (elementId: string, options: StoryAppOptions): Decorator =>
   storyApp({
     ...options,
-    setup: () => {
-      const state = inject(ProjectStateService);
-      const element = state.elements().find(e => e.id === elementId);
-      if (element) state.openDocument(element);
-    },
+    route: { params: { tabId: elementId } },
   }) as Decorator;
 
 const meta: Meta<DocumentTabComponent> = {

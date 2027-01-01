@@ -21,6 +21,7 @@ import { MatTooltipModule } from '@angular/material/tooltip';
 import { type Element } from '@inkweld/index';
 import { TranslocoModule } from '@jsverse/transloco';
 import { shortcutGroupTitleKey } from '@models/keyboard-shortcuts';
+import { ElementNavigationService } from '@services/project/element-navigation.service';
 import { elementIcon } from '@utils/element-icon';
 import { highlightMatches } from '@utils/fuzzy-match';
 
@@ -34,7 +35,6 @@ import {
   type QuickOpenResult,
   QuickOpenService,
 } from '../../services/core/quick-open.service';
-import { ProjectStateService } from '../../services/project/project-state.service';
 import { WorldbuildingService } from '../../services/worldbuilding/worldbuilding.service';
 
 /** Data passed to the quick open dialog. */
@@ -86,7 +86,7 @@ export class QuickOpenDialogComponent implements AfterViewInit {
   });
   private readonly quickOpenService = inject(QuickOpenService);
   private readonly commandRegistry = inject(CommandRegistryService);
-  private readonly projectState = inject(ProjectStateService);
+  private readonly elementNavigation = inject(ElementNavigationService);
   private readonly worldbuildingService = inject(WorldbuildingService);
 
   @ViewChild('searchInput') searchInput!: ElementRef<HTMLInputElement>;
@@ -271,7 +271,7 @@ export class QuickOpenDialogComponent implements AfterViewInit {
   selectResult(result: QuickOpenResult | undefined): void {
     if (!result) return;
 
-    this.projectState.openDocument(result.element);
+    this.elementNavigation.openElement(result.element);
     this.dialogRef.close({ element: result.element });
   }
 

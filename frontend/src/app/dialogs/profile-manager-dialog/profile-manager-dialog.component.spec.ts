@@ -1456,10 +1456,11 @@ describe('ProfileManagerDialogComponent', () => {
       );
     });
 
+    // A phone's keyboard adds a space to a name picked from its suggestions
     it('should call loginToServer when in login mode', async () => {
       (
         component as unknown as { username: { set: (v: string) => void } }
-      ).username.set('testuser');
+      ).username.set('testuser ');
       (
         component as unknown as { password: { set: (v: string) => void } }
       ).password.set('password123');

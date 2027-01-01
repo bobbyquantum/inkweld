@@ -4,6 +4,7 @@ import { ConversationService } from '@services/project/conversation.service';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { translocoTestProvider } from '../../../../testing/transloco-test-provider';
+import { phonePage, placeOf } from '../../../../testing/visible-area';
 import { type Speaker } from '../conversation-commands';
 import {
   type SpeakerPickerAction,
@@ -19,8 +20,10 @@ describe('SpeakerPickerComponent', () => {
   let picked: Speaker[];
   let actions: SpeakerPickerAction[];
   let closed: number;
+  let page: ReturnType<typeof phonePage>;
 
   beforeEach(async () => {
+    page = phonePage();
     searchSpeakers.mockReset();
     searchSpeakers.mockReturnValue([
       {
@@ -47,6 +50,7 @@ describe('SpeakerPickerComponent', () => {
     await TestBed.configureTestingModule({
       imports: [SpeakerPickerComponent, translocoTestProvider()],
       providers: [
+        page.provider,
         {
           provide: ConversationService,
           useValue: {
@@ -165,14 +169,20 @@ describe('SpeakerPickerComponent', () => {
     ).not.toBeNull();
   });
 
-  it('opens above the anchor when there is no room below', () => {
-    fixture.componentRef.setInput(
-      'anchor',
-      new DOMRect(10, globalThis.innerHeight - 20, 20, 10)
-    );
-    const style = fixture.componentInstance.panelStyle();
-    expect(style['bottom']).toBeDefined();
-    expect(style['top']).toBeUndefined();
+  it('stays above the keyboard', () => {
+    const place = () =>
+      placeOf(
+        (fixture.nativeElement as HTMLElement).querySelector<HTMLElement>(
+          '[data-testid="speaker-picker"]'
+        )!
+      );
+    fixture.componentRef.setInput('anchor', new DOMRect(200, 300, 20, 20));
+    fixture.detectChanges();
+    expect(place()).toEqual({ above: false, left: 104, edge: 328, room: 380 });
+
+    page.openKeyboard();
+    fixture.detectChanges();
+    expect(place()).toEqual({ above: true, left: 104, edge: 292, room: 284 });
   });
 
   it('shows a prompt when nothing matches', () => {

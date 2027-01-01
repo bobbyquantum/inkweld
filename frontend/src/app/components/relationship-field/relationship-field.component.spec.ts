@@ -5,6 +5,7 @@ import { type Element, ElementType } from '@inkweld/index';
 import { type ElementRelationship } from '@models/element-ref.model';
 import { FieldType } from '@models/schema-types';
 import { DialogGatewayService } from '@services/core/dialog-gateway.service';
+import { ElementNavigationService } from '@services/project/element-navigation.service';
 import { ProjectStateService } from '@services/project/project-state.service';
 import { RelationshipService } from '@services/relationship/relationship.service';
 import { AppearanceService } from '@services/worldbuilding/appearance.service';
@@ -58,8 +59,8 @@ describe('RelationshipFieldComponent', () => {
   let projectState: {
     elements: ReturnType<typeof signal<Element[]>>;
     trashedElementIds: ReturnType<typeof signal<Set<string>>>;
-    openDocument: ReturnType<typeof vi.fn>;
   };
+  const elementNavigation = { openElement: vi.fn() };
   let relationshipService: {
     relationships: ReturnType<typeof signal<ElementRelationship[]>>;
     addRelationship: ReturnType<typeof vi.fn>;
@@ -97,8 +98,8 @@ describe('RelationshipFieldComponent', () => {
     projectState = {
       elements: signal<Element[]>(elements),
       trashedElementIds: signal<Set<string>>(new Set()),
-      openDocument: vi.fn(),
     };
+    elementNavigation.openElement.mockClear();
     relationshipService = {
       relationships: signal<ElementRelationship[]>(relationships),
       addRelationship: vi.fn(),
@@ -120,6 +121,7 @@ describe('RelationshipFieldComponent', () => {
       imports: [translocoTestProvider(), RelationshipFieldComponent],
       providers: [
         { provide: ProjectStateService, useValue: projectState },
+        { provide: ElementNavigationService, useValue: elementNavigation },
         { provide: RelationshipService, useValue: relationshipService },
         { provide: WorldbuildingService, useValue: worldbuildingService },
         { provide: DialogGatewayService, useValue: dialogGateway },
@@ -320,7 +322,7 @@ describe('RelationshipFieldComponent', () => {
     expect(card.tagName).toBe('BUTTON');
     card.click();
 
-    expect(projectState.openDocument).toHaveBeenCalledWith(mother);
+    expect(elementNavigation.openElement).toHaveBeenCalledWith(mother);
   });
 
   it('should hide the hover tooltip when navigating', () => {

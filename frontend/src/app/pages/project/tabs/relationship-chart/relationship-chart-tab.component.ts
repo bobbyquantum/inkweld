@@ -8,12 +8,13 @@ import {
   type ElementRef,
   inject,
   InjectionToken,
+  linkedSignal,
   type OnDestroy,
   type OnInit,
   signal,
   viewChild,
 } from '@angular/core';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { MatButtonModule } from '@angular/material/button';
 import { MatButtonToggleModule } from '@angular/material/button-toggle';
 import { MatChipsModule } from '@angular/material/chips';
@@ -30,6 +31,7 @@ import { ThemeService } from '@themes/theme.service';
 import cytoscape from 'cytoscape';
 import dagre from 'cytoscape-dagre';
 import fcose from 'cytoscape-fcose';
+import { map } from 'rxjs';
 
 // Register Cytoscape layout extensions
 cytoscape.use(fcose);
@@ -251,13 +253,21 @@ export class RelationshipChartTabComponent implements OnInit, OnDestroy {
     return data !== null && data.nodes.length > 0;
   });
 
+  private readonly isPhone = toSignal(
+    inject(BreakpointObserver)
+      .observe('(max-width: 759px)')
+      .pipe(map(({ matches }) => matches)),
+    { requireSync: true }
+  );
+
   /**
-   * Whether the sidebar panel is open (persisted in localStorage). Phones
-   * start with it tucked away, as it would cover most of the graph.
+   * Whether the sidebar panel is open (persisted in localStorage). It is
+   * tucked away on a phone, also on one that has just been turned, as it
+   * would cover most of the graph.
    */
-  protected readonly sidebarOpen = signal(
-    !inject(BreakpointObserver).isMatched('(max-width: 759px)') &&
-      this.readLocalStorage('chartSidebarOpen') !== 'false'
+  protected readonly sidebarOpen = linkedSignal(
+    () =>
+      !this.isPhone() && this.readLocalStorage('chartSidebarOpen') !== 'false'
   );
 
   /** Current chart mode */

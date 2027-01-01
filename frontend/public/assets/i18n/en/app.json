@@ -4,10 +4,13 @@
   "sessionExpiredMessage": "Your session has expired. Please re-authenticate or continue offline.",
   "reAuthenticate": "Re-authenticate",
   "continueOffline": "Continue Offline",
-  "updateProgress": {
+  "updateCard": {
     "downloading": "Downloading an update",
     "downloadingVersion": "Downloading Inkweld {{version}}",
     "hint": "Keep writing. You'll be asked before it's installed.",
+    "ready": "An update is ready",
+    "readyVersion": "Inkweld {{version}} is ready",
+    "update": "Update",
     "hide": "Hide"
   },
   "outdatedWindow": {

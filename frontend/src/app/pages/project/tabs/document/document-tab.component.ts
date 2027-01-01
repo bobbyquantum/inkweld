@@ -9,17 +9,19 @@ import {
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
+import { ActivatedRoute } from '@angular/router';
 import { DocumentBreadcrumbsComponent } from '@components/document-breadcrumbs/document-breadcrumbs.component';
 import { DocumentElementEditorComponent } from '@components/document-element-editor/document-element-editor.component';
 import {
   SCENE_STRIP_HEIGHT,
   SceneStripComponent,
 } from '@components/scene-strip/scene-strip.component';
-import { type Element, ElementType } from '@inkweld/index';
+import { ElementType } from '@inkweld/index';
 import { TranslocoModule } from '@jsverse/transloco';
 import { isScene } from '@models/scene-metadata';
 import { PopoutService } from '@services/core/popout.service';
 import { SettingsService } from '@services/core/settings.service';
+import { typeRouteForElement } from '@services/project/element-navigation.service';
 import { ProjectStateService } from '@services/project/project-state.service';
 import { DocumentSyncService } from '@services/sync/document-sync.service';
 
@@ -51,22 +53,29 @@ export class DocumentTabComponent {
   protected readonly syncing = this.documentSync.syncing;
   protected readonly syncError = this.documentSync.syncError;
 
+  /** The element the address names (`/:username/:slug/document/:tabId`). */
+  private readonly tabId =
+    inject(ActivatedRoute).snapshot.paramMap.get('tabId') ?? '';
+
   /**
-   * Bare element id of the active document tab. Selecting another kind of tab
-   * happens just before the router leaves this one; the document stays put
-   * meanwhile instead of opening a folder or a canvas as text.
+   * Bare element id of the document. Empty until the project has loaded, and
+   * for an address that names no document. Once shown it stays: when the
+   * document goes to the Trash a notice covers the page, and Undo leads back
+   * to the same place in the text.
    */
-  protected readonly bareElementId = linkedSignal<Element | undefined, string>({
+  protected readonly bareElementId = linkedSignal<boolean, string>({
     source: () =>
-      this.projectState.openTabs()[this.projectState.selectedTabIndex()]
-        ?.element,
-    computation: (element, previous) =>
-      element && element.type !== ElementType.Item && previous?.value
-        ? previous.value
-        : (element?.id ?? ''),
+      !this.projectState.isLoading() &&
+      this.projectState
+        .elements()
+        .some(
+          e => e.id === this.tabId && typeRouteForElement(e.type) === 'document'
+        ),
+    computation: (isThere, previous) =>
+      isThere ? this.tabId : (previous?.value ?? ''),
   });
 
-  /** The active document's id as `username:slug:elementId`. */
+  /** The document's id as `username:slug:elementId`. */
   protected readonly fullDocumentId = computed(() => {
     const id = this.bareElementId();
     const project = this.projectState.project();
@@ -91,7 +100,7 @@ export class DocumentTabComponent {
     return elements.some(e => e.id === elementId);
   });
 
-  /** Whether the active document is a scene, and so shows the scene strip. */
+  /** Whether the document is a scene, and so shows the scene strip. */
   protected readonly sceneStripVisible = computed(() => {
     const elementId = this.bareElementId();
     if (!elementId) return false;
@@ -111,7 +120,7 @@ export class DocumentTabComponent {
   );
 
   constructor() {
-    // Check document availability when the active tab changes
+    // Look whether the document is on this device once it is known
     effect(() => {
       void this.documentSync.checkAvailability(this.bareElementId());
     });

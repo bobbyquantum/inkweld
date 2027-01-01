@@ -9,6 +9,18 @@ import {
 } from '@angular/core';
 
 /**
+ * The part of the page that can be seen, in the coordinates that
+ * `position: fixed` goes by.
+ */
+export interface VisibleArea {
+  /** Above 0 on an iPhone that has moved the page up for the keyboard. */
+  top: number;
+  /** The height above the keyboard. */
+  height: number;
+  width: number;
+}
+
+/**
  * ViewportService manages viewport-related state, particularly for handling
  * mobile virtual keyboards. It uses the Visual Viewport API to detect when
  * the keyboard is open and adjusts CSS custom properties accordingly.
@@ -19,6 +31,8 @@ import {
  *
  * The solution: Use `visualViewport.height` to get the actual visible area,
  * then set CSS custom properties that components can use for their heights.
+ * Zooming in with two fingers makes that height smaller too, although nothing
+ * covers the page then, so it is counted back to the size without the zoom.
  */
 @Injectable({
   providedIn: 'root',
@@ -26,15 +40,26 @@ import {
 export class ViewportService implements OnDestroy {
   private readonly platformId = inject(PLATFORM_ID);
 
-  /** The height of the actual visible viewport (excluding keyboard) */
-  private readonly visualHeight = signal<number>(0);
-
   /** The full layout viewport height */
   private readonly layoutHeight = signal<number>(0);
 
+  private readonly area = signal<VisibleArea>(
+    { top: 0, height: 0, width: 0 },
+    {
+      equal: (a, b) =>
+        a.top === b.top && a.height === b.height && a.width === b.width,
+    }
+  );
+
+  /** What can be seen now. Follows the keyboard, the window and a turned phone. */
+  readonly visibleArea = this.area.asReadonly();
+
+  /** The actual visible viewport height (for CSS var injection) */
+  readonly availableHeight = computed(() => this.visibleArea().height);
+
   /** Whether the keyboard is currently open (visual height < layout height) */
   readonly isKeyboardOpen = computed(() => {
-    const visual = this.visualHeight();
+    const visual = this.availableHeight();
     const layout = this.layoutHeight();
     // Consider keyboard open if visual viewport is significantly smaller
     // Use a threshold to avoid false positives from browser chrome changes
@@ -44,14 +69,10 @@ export class ViewportService implements OnDestroy {
   /** The estimated keyboard height in pixels */
   readonly keyboardHeight = computed(() => {
     if (!this.isKeyboardOpen()) return 0;
-    return this.layoutHeight() - this.visualHeight();
+    return this.layoutHeight() - this.availableHeight();
   });
 
-  /** The actual visible viewport height (for CSS var injection) */
-  readonly availableHeight = computed(() => this.visualHeight());
-
-  private resizeHandler: (() => void) | null = null;
-  private scrollHandler: (() => void) | null = null;
+  private stopListening?: () => void;
 
   constructor() {
     if (isPlatformBrowser(this.platformId)) {
@@ -60,52 +81,37 @@ export class ViewportService implements OnDestroy {
   }
 
   ngOnDestroy(): void {
-    this.cleanup();
+    this.stopListening?.();
   }
 
   private initialize(): void {
-    const visualViewport = globalThis.visualViewport;
+    const { visualViewport } = globalThis;
+    const update = () => this.update(visualViewport);
 
-    if (visualViewport) {
-      // Use Visual Viewport API (modern browsers)
-      this.resizeHandler = () => this.updateFromVisualViewport();
-      this.scrollHandler = () => this.updateFromVisualViewport();
+    // The window's own event is all that older browsers have
+    globalThis.addEventListener('resize', update);
+    visualViewport?.addEventListener('resize', update);
+    visualViewport?.addEventListener('scroll', update);
+    this.stopListening = () => {
+      globalThis.removeEventListener('resize', update);
+      visualViewport?.removeEventListener('resize', update);
+      visualViewport?.removeEventListener('scroll', update);
+    };
 
-      visualViewport.addEventListener('resize', this.resizeHandler);
-      visualViewport.addEventListener('scroll', this.scrollHandler);
-
-      // Initial update
-      this.updateFromVisualViewport();
-    } else {
-      // Fallback for older browsers - just use window innerHeight
-      this.resizeHandler = () => this.updateFromWindow();
-      globalThis.addEventListener('resize', this.resizeHandler);
-      this.updateFromWindow();
-    }
-
-    // Also listen to regular window resize for layout height updates
-    globalThis.addEventListener('resize', () => {
-      this.layoutHeight.set(globalThis.innerHeight);
-      this.updateCssVariables();
-    });
-
-    // Set initial layout height
-    this.layoutHeight.set(globalThis.innerHeight);
+    update();
   }
 
-  private updateFromVisualViewport(): void {
-    const visualViewport = globalThis.visualViewport;
-    if (!visualViewport) return;
-
-    this.visualHeight.set(visualViewport.height);
+  private update(visualViewport: VisualViewport | null): void {
     this.layoutHeight.set(globalThis.innerHeight);
-    this.updateCssVariables();
-  }
-
-  private updateFromWindow(): void {
-    const height = globalThis.innerHeight;
-    this.visualHeight.set(height);
-    this.layoutHeight.set(height);
+    this.area.set(
+      visualViewport
+        ? areaWithoutZoom(visualViewport)
+        : {
+            top: 0,
+            height: globalThis.innerHeight,
+            width: globalThis.innerWidth,
+          }
+    );
     this.updateCssVariables();
   }
 
@@ -115,7 +121,7 @@ export class ViewportService implements OnDestroy {
    */
   private updateCssVariables(): void {
     const root = document.documentElement;
-    const height = this.visualHeight();
+    const height = this.availableHeight();
 
     // Set the actual visible height as a CSS variable
     root.style.setProperty('--visual-viewport-height', `${height}px`);
@@ -133,18 +139,19 @@ export class ViewportService implements OnDestroy {
     );
     root.style.setProperty('--keyboard-height', `${this.keyboardHeight()}px`);
   }
+}
 
-  private cleanup(): void {
-    const visualViewport = globalThis.visualViewport;
+/** What could be seen if nobody had zoomed in: only a keyboard makes it less. */
+function areaWithoutZoom(viewport: VisualViewport): VisibleArea {
+  const { height, offsetTop, scale, width } = viewport;
+  return {
+    top: scale > 1 ? 0 : offsetTop,
+    height: toHundredths(height * scale),
+    width: toHundredths(width * scale),
+  };
+}
 
-    if (visualViewport && this.resizeHandler) {
-      visualViewport.removeEventListener('resize', this.resizeHandler);
-    }
-    if (visualViewport && this.scrollHandler) {
-      visualViewport.removeEventListener('scroll', this.scrollHandler);
-    }
-    if (this.resizeHandler) {
-      globalThis.removeEventListener('resize', this.resizeHandler);
-    }
-  }
+/** Without the crumbs of a multiplication, which would come out as a change. */
+function toHundredths(pixels: number): number {
+  return Math.round(pixels * 100) / 100;
 }

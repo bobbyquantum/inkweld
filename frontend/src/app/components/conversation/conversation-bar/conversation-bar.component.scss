@@ -128,9 +128,32 @@
   color: var(--sys-on-surface-variant);
 }
 
-@media (max-width: 600px) {
+@media (max-width: 600px), (max-height: 500px) {
   .conversation-bar__hint {
     display: none;
+  }
+}
+
+// On a phone one row that scrolls sideways. As many rows as the speakers need
+// left hardly a line of the text above an open keyboard.
+@media (max-width: 759px), (max-height: 500px) {
+  .conversation-bar {
+    padding: 0;
+  }
+
+  .conversation-bar__row {
+    flex-wrap: nowrap;
+    padding: 6px 16px;
+    overflow-x: auto;
+    scrollbar-width: none;
+
+    &::-webkit-scrollbar {
+      display: none;
+    }
+
+    > * {
+      flex-shrink: 0;
+    }
   }
 }
 

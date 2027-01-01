@@ -20,6 +20,7 @@ import {
   type ProjectSearchResult,
   ProjectSearchService,
 } from '../../services/core/project-search.service';
+import { ElementNavigationService } from '../../services/project/element-navigation.service';
 import { ProjectStateService } from '../../services/project/project-state.service';
 import { RelationshipService } from '../../services/relationship/relationship.service';
 import { TagService } from '../../services/tag/tag.service';
@@ -56,6 +57,7 @@ describe('ProjectSearchDialogComponent', () => {
   let mockDialogRef: MockedObject<MatDialogRef<ProjectSearchDialogComponent>>;
   let mockProjectSearchService: MockedObject<ProjectSearchService>;
   let mockProjectState: MockedObject<ProjectStateService>;
+  const elementNavigation = { openElement: vi.fn() };
   let mockFindInDocument: MockedObject<FindInDocumentService>;
   let mockTagService: Partial<TagService>;
   let allTags: WritableSignal<TagDefinition[]>;
@@ -83,8 +85,8 @@ describe('ProjectSearchDialogComponent', () => {
     > as MockedObject<ProjectSearchService>;
 
     elements = signal<Element[]>([]);
+    elementNavigation.openElement.mockClear();
     mockProjectState = {
-      openDocument: vi.fn(),
       elements,
       project: signal(undefined),
     } as Partial<
@@ -129,6 +131,7 @@ describe('ProjectSearchDialogComponent', () => {
         { provide: MatDialogRef, useValue: mockDialogRef },
         { provide: ProjectSearchService, useValue: mockProjectSearchService },
         { provide: ProjectStateService, useValue: mockProjectState },
+        { provide: ElementNavigationService, useValue: elementNavigation },
         { provide: FindInDocumentService, useValue: mockFindInDocument },
         { provide: TagService, useValue: mockTagService },
         { provide: RelationshipService, useValue: mockRelationshipService },
@@ -249,14 +252,14 @@ describe('ProjectSearchDialogComponent', () => {
   describe('selectResult', () => {
     it('should do nothing when result is undefined', () => {
       component.selectResult(undefined);
-      expect(mockProjectState.openDocument).not.toHaveBeenCalled();
+      expect(elementNavigation.openElement).not.toHaveBeenCalled();
     });
 
     it('should open document and close dialog', () => {
       const result = makeResult('d', 'Delta');
       component.searchQuery.set('search term');
       component.selectResult(result);
-      expect(mockProjectState.openDocument).toHaveBeenCalledWith(
+      expect(elementNavigation.openElement).toHaveBeenCalledWith(
         result.element
       );
       expect(mockDialogRef.close).toHaveBeenCalled();
@@ -324,6 +327,7 @@ describe('ProjectSearchDialogComponent', () => {
             useValue: mockProjectSearchService,
           },
           { provide: ProjectStateService, useValue: mockProjectState },
+          { provide: ElementNavigationService, useValue: elementNavigation },
           { provide: FindInDocumentService, useValue: mockFindInDocument },
           { provide: TagService, useValue: mockTagService },
           { provide: RelationshipService, useValue: mockRelationshipService },

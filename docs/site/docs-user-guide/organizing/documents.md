@@ -43,7 +43,7 @@ Where the new element lands depends on what you have open:
 
 To create something inside a specific folder:
 
-1. **Right-click** the folder in the project tree
+1. **Right-click** the folder in the project tree (press and hold it on a touch screen)
 2. Select **New Element**
 3. Choose the element type and enter a name
 4. Click the **Create** button for that type
@@ -121,7 +121,7 @@ The small dot in the editor's status bar (bottom of the editor) shows whether th
 
 ### From the Project Tree
 
-1. **Right-click** the document in the project tree
+1. **Right-click** the document in the project tree (press and hold it on a touch screen)
 2. Select **Rename**
 3. Enter the new name in the dialog
 4. Press **Enter** or click **Rename**
@@ -157,7 +157,7 @@ Tick **Don't ask again — move items immediately** in the Move Item dialog, or 
 
 ### Delete a Document
 
-1. Right-click the document in the project tree
+1. **Right-click** the document in the project tree (press and hold it on a touch screen)
 2. Select **Move to Trash**
 
 It moves to the project's Trash straight away. A message at the bottom of the screen offers **Undo** for a few seconds. Deleting a folder moves everything inside it too.

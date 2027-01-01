@@ -6,9 +6,9 @@ import {
   MatDialogRef,
 } from '@angular/material/dialog';
 import { MatSnackBar } from '@angular/material/snack-bar';
-import { of } from 'rxjs';
 import { vi } from 'vitest';
 
+import { closedDialog } from '../../../testing/closed-dialog';
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
 import { TemplateSnapshotService } from '../../services/project/template-snapshot.service';
 import { TemplateSnapshotsDialogComponent } from './template-snapshots-dialog.component';
@@ -42,7 +42,7 @@ describe('TemplateSnapshotsDialogComponent', () => {
       deleteTemplateSnapshot: vi.fn(),
     };
     dialog = { open: vi.fn() };
-    dialog.open.mockReturnValue({ afterClosed: () => of(null) });
+    dialog.open.mockReturnValue(closedDialog());
     snackBar = { open: vi.fn() };
 
     await TestBed.configureTestingModule({
@@ -115,9 +115,9 @@ describe('TemplateSnapshotsDialogComponent', () => {
 
   it('should create a snapshot when the create dialog returns a name', async () => {
     templateSnapshots.createTemplateSnapshot.mockResolvedValue(undefined);
-    dialog.open.mockReturnValue({
-      afterClosed: () => of({ name: 'Baseline', description: '' }),
-    });
+    dialog.open.mockReturnValue(
+      closedDialog({ name: 'Baseline', description: '' })
+    );
     await component.createSnapshot();
     expect(templateSnapshots.createTemplateSnapshot).toHaveBeenCalledWith(
       'char',
@@ -134,14 +134,14 @@ describe('TemplateSnapshotsDialogComponent', () => {
 
   it('should restore a snapshot after confirmation', async () => {
     templateSnapshots.restoreTemplateSnapshot.mockResolvedValue(undefined);
-    dialog.open.mockReturnValue({ afterClosed: () => of(true) });
+    dialog.open.mockReturnValue(closedDialog(true));
     await component.restoreSnapshot(info('a'));
     expect(templateSnapshots.restoreTemplateSnapshot).toHaveBeenCalledWith('a');
   });
 
   it('should say so when a snapshot could not be restored', async () => {
     templateSnapshots.restoreTemplateSnapshot.mockRejectedValue(new Error('x'));
-    dialog.open.mockReturnValue({ afterClosed: () => of(true) });
+    dialog.open.mockReturnValue(closedDialog(true));
 
     await component.restoreSnapshot(info('a'));
 
@@ -154,7 +154,7 @@ describe('TemplateSnapshotsDialogComponent', () => {
 
   it('should delete a snapshot after confirmation', async () => {
     templateSnapshots.deleteTemplateSnapshot.mockResolvedValue(undefined);
-    dialog.open.mockReturnValue({ afterClosed: () => of(true) });
+    dialog.open.mockReturnValue(closedDialog(true));
     await component.deleteSnapshot(info('a'));
     expect(templateSnapshots.deleteTemplateSnapshot).toHaveBeenCalledWith('a');
   });
@@ -173,7 +173,7 @@ describe('TemplateSnapshotsDialogComponent', () => {
   });
 
   it('should not restore when the confirm is declined', async () => {
-    dialog.open.mockReturnValue({ afterClosed: () => of(false) });
+    dialog.open.mockReturnValue(closedDialog(false));
     await component.restoreSnapshot(info('a'));
     expect(templateSnapshots.restoreTemplateSnapshot).not.toHaveBeenCalled();
   });

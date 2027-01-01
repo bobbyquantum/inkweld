@@ -1038,7 +1038,7 @@ describe('Plugin Props Handlers', () => {
       expect(action.type).toBe('activate');
       expect(action.triggerPos).toBe(7);
       expect(callbacks.onOpen).toHaveBeenCalledWith(
-        { x: 50, y: 24, lineTop: 10 }, // bottom + 4
+        { x: 50, y: 20, lineTop: 10 }, // the line
         ''
       );
     });
@@ -1295,6 +1295,7 @@ describe('Plugin Props Handlers', () => {
         clientX: 50,
         clientY: 100,
         bubbles: true,
+        cancelable: true,
       });
       Object.defineProperty(event, 'target', { value: refSpan });
 
@@ -1306,16 +1307,19 @@ describe('Plugin Props Handlers', () => {
       const result = contextmenuHandler(view, event as unknown as PointerEvent);
 
       expect(result).toBe(true);
-      expect(callbacks.onRefClick).toHaveBeenCalledWith(
-        expect.objectContaining({
-          elementId: 'dom-id',
-          elementType: ElementType.Item,
-          displayText: 'Jane Doe',
-          originalName: 'Jane',
-          relationshipId: 'rel-3',
-          isContextMenu: true,
-        })
-      );
+      // The browser's own menu stays away, and a finger that is lifted
+      // afterwards doesn't tap what is below
+      expect(event.defaultPrevented).toBe(true);
+      expect(callbacks.onRefClick).toHaveBeenCalledWith({
+        elementId: 'dom-id',
+        elementType: ElementType.Item,
+        displayText: 'Jane Doe',
+        originalName: 'Jane',
+        relationshipId: 'rel-3',
+        nodePos: 7,
+        mouseEvent: event,
+        isContextMenu: true,
+      });
     });
 
     it('should handle right-click when posAtDOM throws', () => {
@@ -1350,243 +1354,30 @@ describe('Plugin Props Handlers', () => {
       );
     });
 
-    it('should fall back to coordinate-based resolution for elementRef', () => {
+    it('leaves a right-click on the letter before a reference to the browser', () => {
       const { state, plugin } = createStateWithElementRef();
       const contextmenuHandler =
         plugin.props.handleDOMEvents!['contextmenu']!.bind(plugin);
 
-      // Target is NOT a span[data-element-ref]
-      const target = document.createElement('div');
       const event = new MouseEvent('contextmenu', {
-        clientX: 50,
-        clientY: 100,
         bubbles: true,
+        cancelable: true,
       });
-      Object.defineProperty(event, 'target', { value: target });
+      Object.defineProperty(event, 'target', {
+        value: document.createElement('p'),
+      });
 
       const view = {
         state,
+        // The nearest position is the one of the reference
         posAtCoords: vi.fn(() => ({ pos: 7, inside: -1, affinity: 0 })),
       } as unknown as EditorView;
 
       const result = contextmenuHandler(view, event as unknown as PointerEvent);
 
-      expect(result).toBe(true);
-      expect(callbacks.onRefClick).toHaveBeenCalledWith(
-        expect.objectContaining({
-          elementId: 'test-id',
-          nodePos: 7,
-          isContextMenu: true,
-        })
-      );
-    });
-
-    it('should return false when coordinate fallback finds no elementRef', () => {
-      const { state, plugin } = createStateWithPlugin('Hello world');
-      const contextmenuHandler =
-        plugin.props.handleDOMEvents!['contextmenu']!.bind(plugin);
-
-      const target = document.createElement('div');
-      const event = new MouseEvent('contextmenu', { bubbles: true });
-      Object.defineProperty(event, 'target', { value: target });
-
-      const view = {
-        state,
-        posAtCoords: vi.fn(() => ({ pos: 3, inside: -1, affinity: 0 })),
-      } as unknown as EditorView;
-
-      const result = contextmenuHandler(view, event as unknown as PointerEvent);
-
       expect(result).toBe(false);
-    });
-
-    it('should return false when posAtCoords returns null', () => {
-      const { state, plugin } = createStateWithPlugin('Hello world');
-      const contextmenuHandler =
-        plugin.props.handleDOMEvents!['contextmenu']!.bind(plugin);
-
-      const target = document.createElement('div');
-      const event = new MouseEvent('contextmenu', { bubbles: true });
-      Object.defineProperty(event, 'target', { value: target });
-
-      const view = {
-        state,
-        posAtCoords: vi.fn(() => null),
-      } as unknown as EditorView;
-
-      const result = contextmenuHandler(view, event as unknown as PointerEvent);
-
-      expect(result).toBe(false);
-    });
-  });
-
-  describe('handleDOMEvents.touchstart', () => {
-    it('should set up long-press timer on elementRef node', () => {
-      vi.useFakeTimers();
-      const { state, plugin } = createStateWithElementRef();
-      const touchHandler =
-        plugin.props.handleDOMEvents!['touchstart']!.bind(plugin);
-
-      const dom = document.createElement('div');
-
-      const view = {
-        state,
-        posAtCoords: vi.fn(() => ({ pos: 7, inside: -1, affinity: 0 })),
-        dom,
-      } as unknown as EditorView;
-
-      const touch = { clientX: 50, clientY: 100 };
-      const event = {
-        touches: [touch],
-        preventDefault: vi.fn(),
-      } as unknown as TouchEvent;
-
-      touchHandler(view, event);
-
-      // Before 500ms, onRefClick should NOT have been called
+      expect(event.defaultPrevented).toBe(false);
       expect(callbacks.onRefClick).not.toHaveBeenCalled();
-
-      vi.advanceTimersByTime(500);
-
-      expect(callbacks.onRefClick).toHaveBeenCalledWith(
-        expect.objectContaining({
-          elementId: 'test-id',
-          nodePos: 7,
-          isContextMenu: true,
-        })
-      );
-
-      vi.useRealTimers();
-    });
-
-    it('should cancel long-press on touchend', () => {
-      vi.useFakeTimers();
-      const { state, plugin } = createStateWithElementRef();
-      const touchHandler =
-        plugin.props.handleDOMEvents!['touchstart']!.bind(plugin);
-
-      const dom = document.createElement('div');
-
-      const view = {
-        state,
-        posAtCoords: vi.fn(() => ({ pos: 7, inside: -1, affinity: 0 })),
-        dom,
-      } as unknown as EditorView;
-
-      const touch = { clientX: 50, clientY: 100 };
-      const event = {
-        touches: [touch],
-        preventDefault: vi.fn(),
-      } as unknown as TouchEvent;
-
-      touchHandler(view, event);
-
-      // Simulate touchend before 500ms
-      dom.dispatchEvent(new Event('touchend'));
-      vi.advanceTimersByTime(500);
-
-      expect(callbacks.onRefClick).not.toHaveBeenCalled();
-
-      vi.useRealTimers();
-    });
-
-    it('should cancel long-press on touchmove', () => {
-      vi.useFakeTimers();
-      const { state, plugin } = createStateWithElementRef();
-      const touchHandler =
-        plugin.props.handleDOMEvents!['touchstart']!.bind(plugin);
-
-      const dom = document.createElement('div');
-
-      const view = {
-        state,
-        posAtCoords: vi.fn(() => ({ pos: 7, inside: -1, affinity: 0 })),
-        dom,
-      } as unknown as EditorView;
-
-      const touch = { clientX: 50, clientY: 100 };
-      const event = {
-        touches: [touch],
-        preventDefault: vi.fn(),
-      } as unknown as TouchEvent;
-
-      touchHandler(view, event);
-
-      dom.dispatchEvent(new Event('touchmove'));
-      vi.advanceTimersByTime(500);
-
-      expect(callbacks.onRefClick).not.toHaveBeenCalled();
-
-      vi.useRealTimers();
-    });
-
-    it('should return false when touch is not on elementRef', () => {
-      const { state, plugin } = createStateWithPlugin('Hello world');
-      const touchHandler =
-        plugin.props.handleDOMEvents!['touchstart']!.bind(plugin);
-
-      const dom = document.createElement('div');
-
-      const view = {
-        state,
-        posAtCoords: vi.fn(() => ({ pos: 3, inside: -1, affinity: 0 })),
-        dom,
-      } as unknown as EditorView;
-
-      const touch = { clientX: 50, clientY: 100 };
-      const event = {
-        touches: [touch],
-        preventDefault: vi.fn(),
-      } as unknown as TouchEvent;
-
-      const result = touchHandler(view, event);
-
-      expect(result).toBe(false);
-    });
-
-    it('should return false for multi-touch events', () => {
-      const { state, plugin } = createStateWithPlugin('Hello world');
-      const touchHandler =
-        plugin.props.handleDOMEvents!['touchstart']!.bind(plugin);
-
-      const view = {
-        state,
-        dom: document.createElement('div'),
-      } as unknown as EditorView;
-
-      const event = {
-        touches: [
-          { clientX: 50, clientY: 100 },
-          { clientX: 60, clientY: 110 },
-        ],
-        preventDefault: vi.fn(),
-      } as unknown as TouchEvent;
-
-      const result = touchHandler(view, event);
-
-      expect(result).toBe(false);
-    });
-
-    it('should return false when posAtCoords returns null', () => {
-      const { state, plugin } = createStateWithPlugin('Hello');
-      const touchHandler =
-        plugin.props.handleDOMEvents!['touchstart']!.bind(plugin);
-
-      const view = {
-        state,
-        posAtCoords: vi.fn(() => null),
-        dom: document.createElement('div'),
-      } as unknown as EditorView;
-
-      const touch = { clientX: 50, clientY: 100 };
-      const event = {
-        touches: [touch],
-        preventDefault: vi.fn(),
-      } as unknown as TouchEvent;
-
-      const result = touchHandler(view, event);
-
-      expect(result).toBe(false);
     });
   });
 

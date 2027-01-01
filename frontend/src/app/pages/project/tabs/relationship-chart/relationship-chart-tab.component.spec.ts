@@ -280,11 +280,18 @@ describe('RelationshipChartTabComponent', () => {
   // Sidebar & Element Management
   // ─────────────────────────────────────────────────────────────────────────
 
-  it('starts with the sidebar tucked away on a phone', () => {
-    vi.spyOn(TestBed.inject(BreakpointObserver), 'isMatched').mockReturnValue(
-      true
+  it('tucks the sidebar away on a phone, also when it is turned', () => {
+    const width = new BehaviorSubject({ matches: true, breakpoints: {} });
+    vi.spyOn(TestBed.inject(BreakpointObserver), 'observe').mockReturnValue(
+      width
     );
     const phone = TestBed.createComponent(RelationshipChartTabComponent);
+    expect(phone.componentInstance['sidebarOpen']()).toBe(false);
+
+    width.next({ matches: false, breakpoints: {} });
+    expect(phone.componentInstance['sidebarOpen']()).toBe(true);
+
+    width.next({ matches: true, breakpoints: {} });
     expect(phone.componentInstance['sidebarOpen']()).toBe(false);
   });
 

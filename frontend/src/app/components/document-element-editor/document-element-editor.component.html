@@ -45,6 +45,7 @@
             [attr.inert]="editorReady() ? null : ''"
             data-testid="document-editor">
             <ngx-editor
+              appLongPressMenu
               [editor]="editor"
               [placeholder]="
                 (isConversationDoc()
@@ -87,18 +88,20 @@
       } @else {
         <div class="editor-status-bar">
           <span class="status-stats">
-            <span
-              >{{ wordCountFormatted() }}
-              {{
-                (wordCount() === 1
-                  ? 'editor.document.word'
-                  : 'editor.document.words'
-                ) | transloco
-              }}</span
-            >
-            @if (readingTime()) {
-              <span class="reading-time">· {{ readingTime() }}</span>
-            }
+            <span class="status-counts">
+              <span
+                >{{ wordCountFormatted() }}
+                {{
+                  (wordCount() === 1
+                    ? 'editor.document.word'
+                    : 'editor.document.words'
+                  ) | transloco
+                }}</span
+              >
+              @if (readingTime()) {
+                <span class="reading-time">· {{ readingTime() }}</span>
+              }
+            </span>
             @if (!embedded()) {
               <button
                 class="tag-icons touch-target"
@@ -113,15 +116,17 @@
                 [matTooltip]="'editor.document.manageTags' | transloco"
                 matTooltipShowDelay="800"
                 type="button">
-                @for (tag of elementTags(); track tag.assignment.id) {
-                  <mat-icon
-                    class="tag-icon"
-                    [style.color]="tag.definition.color"
-                    [matTooltip]="tag.definition.name"
-                    matTooltipShowDelay="600">
-                    label
-                  </mat-icon>
-                }
+                <span class="tag-list">
+                  @for (tag of elementTags(); track tag.assignment.id) {
+                    <mat-icon
+                      class="tag-icon"
+                      [style.color]="tag.definition.color"
+                      [matTooltip]="tag.definition.name"
+                      matTooltipShowDelay="600">
+                      label
+                    </mat-icon>
+                  }
+                </span>
                 <mat-icon class="tag-icon tag-icon-add"> label </mat-icon>
               </button>
             }
@@ -274,8 +279,7 @@
   @if (autoReviewPopoverAttrs(); as suggestion) {
     <div
       class="auto-review-popover"
-      [style.left.px]="autoReviewPopoverPosition().x"
-      [style.top.px]="autoReviewPopoverPosition().y + 12"
+      [style]="autoReviewPlacement()"
       appDismissable
       (dismissed)="closeAutoReviewPopover()"
       data-testid="auto-review-popover">

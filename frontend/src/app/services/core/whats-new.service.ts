@@ -32,8 +32,8 @@ const NOTICE_DURATION_MS = 10_000;
  *
  * The notice is deliberately quiet (no dialog) because it shows once on every
  * device and browser the user opens. A first run records the version without
- * a notice, and accepting the update dialog (which already listed the
- * highlights) marks the new version as seen (`markVersionSeen`) so the reload
+ * a notice, and updating from the release notes dialog (which already listed
+ * the highlights) marks the new version as seen (`markVersionSeen`) so the reload
  * stays quiet.
  */
 @Injectable({

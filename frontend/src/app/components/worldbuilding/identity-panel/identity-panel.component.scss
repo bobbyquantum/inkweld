@@ -49,7 +49,8 @@
   gap: 16px;
   width: 100%;
 
-  // Mobile: image and name share one row, description/tags below
+  // Mobile: a picture fills the width with the name below it. Without one,
+  // the small icon and the name share a row. Description/tags come last.
   @media (max-width: 759px) {
     flex-direction: row;
     flex-wrap: wrap;
@@ -57,16 +58,30 @@
     gap: 12px;
 
     .image-section {
-      flex: 0 0 auto;
-      // The name comes first in the DOM so that it leads the reading order on
-      // desktop, where the image is a full-width banner above it. On one row
-      // the small square reads as the name's icon, so it belongs in front.
+      // Edge to edge, past the padding around the panel's content
+      // (--picture-bleed on each side). On a screen turned sideways the
+      // square stays small enough to see whole, in the middle.
+      --picture-width: min(100% + 2 * var(--picture-bleed, 16px), 70vh);
+
+      flex: 0 0 var(--picture-width);
+      margin: 0 calc((100% - var(--picture-width)) / 2);
+      // The name comes first in the DOM so that it leads the reading order.
+      // The picture goes above it, or the small icon in front of it.
       order: -1;
+
+      &.no-image-container {
+        flex: 0 0 auto;
+        margin: 0;
+      }
     }
 
     .name-section {
-      flex: 1;
+      flex: 1 1 100%;
       min-width: 0; // Allow text to truncate instead of overflow
+    }
+
+    &:has(> .no-image-container) .name-section {
+      flex: 1;
     }
 
     .description-tags-section {
@@ -193,27 +208,19 @@
     font-size: 14px;
   }
 
-  // Mobile: smaller image
   @media (max-width: 759px) {
-    width: 64px;
-    height: 64px;
-    aspect-ratio: 1 / 1;
-    border-radius: 8px;
-
+    // Mobile without a picture: a small icon in front of the name
     &.no-image {
       width: 64px;
       height: 64px;
       aspect-ratio: auto;
-    }
+      border-radius: 8px;
 
-    .placeholder-icon {
-      font-size: 24px;
-      width: 24px;
-      height: 24px;
-    }
-
-    .placeholder-text {
-      display: none;
+      .placeholder-icon--element {
+        font-size: 24px;
+        width: 24px;
+        height: 24px;
+      }
     }
   }
 }
@@ -237,20 +244,6 @@
     width: 20px;
     height: 20px;
   }
-
-  // Mobile: smaller button
-  @media (max-width: 759px) {
-    width: 28px;
-    height: 28px;
-    bottom: 4px;
-    left: 4px;
-
-    mat-icon {
-      font-size: 16px;
-      width: 16px;
-      height: 16px;
-    }
-  }
 }
 
 // Change image button - positioned over the image (only shown for writers)
@@ -271,20 +264,6 @@
     font-size: 20px;
     width: 20px;
     height: 20px;
-  }
-
-  // Mobile: smaller button
-  @media (max-width: 759px) {
-    width: 28px;
-    height: 28px;
-    bottom: 4px;
-    right: 4px;
-
-    mat-icon {
-      font-size: 16px;
-      width: 16px;
-      height: 16px;
-    }
   }
 }
 
@@ -331,9 +310,9 @@
   }
 }
 
-// Phone: the name card shares a row with the 64px image, so give the name as
-// much of that row as possible — left-aligned, tighter padding, and no
-// element icon (the image beside it already shows the icon or picture).
+// Phone: without a picture the name card shares a row with the 64px icon, so
+// give the name as much of that row as possible: left-aligned, tighter padding,
+// and no element icon of its own (the one beside it is the same).
 @media (max-width: 759px) {
   .name-glass {
     padding: 10px 12px;
@@ -343,7 +322,7 @@
     }
   }
 
-  .name-section.has-image .element-icon {
+  .identity-content:has(> .no-image-container) .element-icon {
     display: none;
   }
 

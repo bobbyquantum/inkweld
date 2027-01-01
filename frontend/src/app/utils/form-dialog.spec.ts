@@ -1,6 +1,12 @@
 import { OverlayContainer } from '@angular/cdk/overlay';
-import { Component, provideZonelessChangeDetection } from '@angular/core';
+import {
+  ApplicationRef,
+  Component,
+  provideZonelessChangeDetection,
+  signal,
+} from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { form, FormField } from '@angular/forms/signals';
 import { MatDialog, type MatDialogRef } from '@angular/material/dialog';
 import {
   afterEach,
@@ -16,6 +22,15 @@ import { openFormDialog } from './form-dialog';
 
 @Component({ template: '<textarea></textarea>' })
 class NoteComponent {}
+
+@Component({
+  imports: [FormField],
+  template: '<input [formField]="form.name" />',
+})
+class NameComponent {
+  readonly model = signal({ name: '' });
+  readonly form = form(this.model);
+}
 
 describe('openFormDialog', () => {
   let dialog: MatDialog;
@@ -64,6 +79,20 @@ describe('openFormDialog', () => {
     backdrop?.click();
 
     expect(closedWith).not.toHaveBeenCalled();
+  });
+
+  it('keeps a word that is typed as soon as it is on the page', async () => {
+    const { componentInstance } = openFormDialog(dialog, NameComponent);
+    const field = TestBed.inject(OverlayContainer)
+      .getContainerElement()
+      .querySelector('input')!;
+
+    field.value = 'Mira';
+    field.dispatchEvent(new Event('input'));
+    await TestBed.inject(ApplicationRef).whenStable();
+
+    expect(componentInstance.model().name).toBe('Mira');
+    expect(field.value).toBe('Mira');
   });
 
   it('is cancelled with Escape', () => {

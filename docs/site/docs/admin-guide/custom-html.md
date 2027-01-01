@@ -134,7 +134,7 @@ call an API need no trusted source.
 
 The app works offline by caching its page, so a policy change reaches people
 who already have it open the way an app update does: they see the usual
-"Update Available" prompt.
+"An update is ready" card.
 
 :::note[Cloudflare deployments]
 On Cloudflare the policy comes from the frontend's `_headers` file instead

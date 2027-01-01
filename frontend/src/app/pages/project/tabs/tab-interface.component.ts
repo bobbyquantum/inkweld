@@ -31,6 +31,7 @@ import {
   Router,
   RouterModule,
 } from '@angular/router';
+import { LongPressMenuDirective } from '@directives/long-press-menu.directive';
 import { type Element, ElementType, type Project } from '@inkweld/index';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { getDocumentRole } from '@models/scene-metadata';
@@ -116,6 +117,7 @@ const SCROLL_ARROW_WIDTH = 32;
     RouterModule,
     MatMenuModule,
     CdkContextMenuTrigger,
+    LongPressMenuDirective,
     CdkMenu,
     CdkMenuItem,
     CdkDropList,

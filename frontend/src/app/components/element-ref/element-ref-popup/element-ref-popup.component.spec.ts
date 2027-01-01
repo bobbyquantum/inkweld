@@ -13,6 +13,7 @@ import { type ElementSearchResult } from '@models/element-ref.model';
 
 import { ElementType } from '../../../../api-client';
 import { translocoTestProvider } from '../../../../testing/transloco-test-provider';
+import { phonePage, placeOf } from '../../../../testing/visible-area';
 import { ElementRefService } from '../element-ref.service';
 import { ElementRefPopupComponent } from './element-ref-popup.component';
 
@@ -58,7 +59,10 @@ describe('ElementRefPopupComponent', () => {
     },
   ];
 
+  let page: ReturnType<typeof phonePage>;
+
   beforeEach(async () => {
+    page = phonePage();
     mockElementRefService = {
       searchElements: vi.fn().mockReturnValue([]),
       setSearchQuery: vi.fn(),
@@ -74,6 +78,7 @@ describe('ElementRefPopupComponent', () => {
         MatListModule,
       ],
       providers: [
+        page.provider,
         { provide: ElementRefService, useValue: mockElementRefService },
       ],
     }).compileComponents();
@@ -87,15 +92,6 @@ describe('ElementRefPopupComponent', () => {
   });
 
   describe('Component Initialization', () => {
-    it('should position popup at provided coordinates', () => {
-      fixture.componentRef.setInput('position', { x: 150, y: 300 });
-      fixture.detectChanges();
-
-      const popup = fixture.nativeElement.querySelector('.element-ref-popup');
-      expect(popup.style.left).toBe('150px');
-      expect(popup.style.top).toBe('300px');
-    });
-
     it('should focus search input after view init', async () => {
       fixture.detectChanges();
       await new Promise(resolve => setTimeout(resolve, 10));
@@ -477,20 +473,19 @@ describe('ElementRefPopupComponent', () => {
     expect(removed).toHaveBeenCalledOnce();
   });
 
-  it('opens above the line when there is no room below', () => {
-    const popup = () =>
-      (fixture.nativeElement as HTMLElement).querySelector<HTMLElement>(
-        '.element-ref-popup'
-      )!;
-    const bottom = globalThis.innerHeight;
-    fixture.componentRef.setInput('position', {
-      x: 100,
-      y: bottom - 10,
-      lineTop: bottom - 30,
-    });
+  it('stays above the keyboard, on the side of the line with more room', () => {
+    const place = () =>
+      placeOf(
+        (fixture.nativeElement as HTMLElement).querySelector<HTMLElement>(
+          '.element-ref-popup'
+        )!
+      );
+    fixture.componentRef.setInput('position', { x: 100, y: 320, lineTop: 300 });
     fixture.detectChanges();
-    expect(popup().getBoundingClientRect).toBeDefined();
-    const { top, bottom: fromBottom } = popup().style;
-    expect(fromBottom !== '' || parseFloat(top) < bottom - 30).toBe(true);
+    expect(place()).toEqual({ above: false, left: 8, edge: 324, room: 350 });
+
+    page.openKeyboard();
+    fixture.detectChanges();
+    expect(place()).toEqual({ above: true, left: 8, edge: 296, room: 288 });
   });
 });

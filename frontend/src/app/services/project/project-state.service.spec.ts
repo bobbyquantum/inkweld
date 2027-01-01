@@ -326,6 +326,7 @@ describe('ProjectStateService', () => {
       openDialog: vi.fn(),
       openEditProjectDialog: vi.fn().mockResolvedValue(null),
       openNewElementDialog: vi.fn().mockResolvedValue(null),
+      openNewFolderDialog: vi.fn().mockResolvedValue(null),
       openCanvasSetupDialog: vi.fn().mockResolvedValue(undefined),
     } as unknown as MockedObject<DialogGatewayService>;
 
@@ -2423,8 +2424,6 @@ describe('ProjectStateService', () => {
   });
 
   describe('new canvas setup', () => {
-    const flush = () => new Promise<void>(resolve => setTimeout(resolve, 0));
-
     beforeEach(async () => {
       await service.loadProject('testuser', 'test-project');
     });
@@ -2440,8 +2439,7 @@ describe('ProjectStateService', () => {
         frame: { width: 640, height: 480 },
       });
 
-      service.showNewElementDialog();
-      await flush();
+      await service.showNewElementDialog();
 
       expect(
         mockDialogGatewayService.openCanvasSetupDialog
@@ -2479,8 +2477,7 @@ describe('ProjectStateService', () => {
         frame: { width: 10, height: 10 },
       });
 
-      service.showNewElementDialog();
-      await flush();
+      await service.showNewElementDialog();
 
       expect(
         mockDialogGatewayService.openCanvasSetupDialog
@@ -2505,8 +2502,7 @@ describe('ProjectStateService', () => {
         preset: 'conversation',
       });
 
-      service.showNewElementDialog();
-      await flush();
+      await service.showNewElementDialog();
 
       const created = service
         .elements()
@@ -2527,8 +2523,7 @@ describe('ProjectStateService', () => {
       ).mockResolvedValue(undefined);
       const before = service.elements().length;
 
-      service.showNewElementDialog();
-      await flush();
+      await expect(service.showNewElementDialog()).resolves.toBeUndefined();
 
       expect(service.elements()).toHaveLength(before);
       expect(mockSyncProvider.seedCanvasContents).not.toHaveBeenCalled();
@@ -2539,13 +2534,32 @@ describe('ProjectStateService', () => {
         mockDialogGatewayService.openNewElementDialog
       ).mockResolvedValue({ name: 'Notes', type: ElementType.Item });
 
-      service.showNewElementDialog();
-      await flush();
+      await service.showNewElementDialog();
 
       expect(
         mockDialogGatewayService.openCanvasSetupDialog
       ).not.toHaveBeenCalled();
       expect(service.elements().some(e => e.name === 'Notes')).toBe(true);
+    });
+
+    it('hands over what was created, for the caller to open', async () => {
+      const tabs = service.openTabs();
+      vi.mocked(
+        mockDialogGatewayService.openNewElementDialog
+      ).mockResolvedValue({ name: 'Notes', type: ElementType.Item });
+      vi.mocked(mockDialogGatewayService.openNewFolderDialog).mockResolvedValue(
+        { name: 'Drafts' }
+      );
+
+      await expect(service.showNewElementDialog()).resolves.toMatchObject({
+        name: 'Notes',
+        type: ElementType.Item,
+      });
+      await expect(service.showNewFolderDialog()).resolves.toMatchObject({
+        name: 'Drafts',
+        type: ElementType.Folder,
+      });
+      expect(service.openTabs()).toEqual(tabs);
     });
   });
 

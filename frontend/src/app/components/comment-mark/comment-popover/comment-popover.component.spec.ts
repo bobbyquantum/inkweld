@@ -12,6 +12,7 @@ import { UnifiedUserService } from '@services/user/unified-user.service';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { translocoTestProvider } from '../../../../testing/transloco-test-provider';
+import { phonePage, placeOf } from '../../../../testing/visible-area';
 import { CommentPopoverComponent } from './comment-popover.component';
 
 /** Server thread ids: the server only issues UUIDs. */
@@ -88,14 +89,17 @@ describe('CommentPopoverComponent', () => {
   let component: CommentPopoverComponent;
   let fixture: ComponentFixture<CommentPopoverComponent>;
   let mockCommentService: ReturnType<typeof createMockCommentService>;
+  let page: ReturnType<typeof phonePage>;
 
   beforeEach(async () => {
+    page = phonePage();
     mockCommentService = createMockCommentService();
 
     await TestBed.configureTestingModule({
       imports: [translocoTestProvider(), CommentPopoverComponent],
       providers: [
         provideHttpClient(withXhr()),
+        page.provider,
         { provide: CommentService, useValue: mockCommentService },
         { provide: SetupService, useValue: { getServerUrl: () => '' } },
         {
@@ -176,22 +180,20 @@ describe('CommentPopoverComponent', () => {
     });
   });
 
-  describe('adjustedPosition', () => {
-    it('should offset the position below the click point', () => {
-      fixture.detectChanges();
-      const pos = component.adjustedPosition();
-      expect(pos.top).toBeGreaterThan(200);
-      expect(pos.left).toBeGreaterThanOrEqual(8);
-    });
+  it('keeps the field for an answer above the keyboard', () => {
+    const place = () =>
+      placeOf(
+        (fixture.nativeElement as HTMLElement).querySelector<HTMLElement>(
+          '[data-testid="comment-popover"]'
+        )!
+      );
+    fixture.componentRef.setInput('position', { x: 300, y: 330 });
+    fixture.detectChanges();
+    expect(place()).toEqual({ above: false, left: 84, edge: 354, room: 400 });
 
-    it('should clamp to viewport bounds', () => {
-      fixture.componentRef.setInput('position', { x: 99999, y: 99999 });
-      fixture.detectChanges();
-      const pos = component.adjustedPosition();
-      // Should be clamped inside window
-      expect(pos.left).toBeLessThanOrEqual(window.innerWidth);
-      expect(pos.top).toBeGreaterThanOrEqual(8);
-    });
+    page.openKeyboard();
+    fixture.detectChanges();
+    expect(place()).toEqual({ above: true, left: 84, edge: 306, room: 298 });
   });
 
   describe('formatDate', () => {

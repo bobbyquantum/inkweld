@@ -18,7 +18,7 @@ The project tree shows all your documents, folders, and worldbuilding elements i
 - **Click** a document or other item to open it in a tab
 - **Click** a folder to expand or collapse it
 - **Double-click** a folder to open its folder view (corkboard, outline, grid or list). With [Clicking a Folder Opens It](../settings/user-settings#clicking-a-folder-opens-it) turned on, a single click does both
-- **Right-click** for context menu options. Right-clicking the empty space below the tree offers **New Element** and **Search in Project**
+- **Right-click** for context menu options, or press and hold on a touch screen. Right-clicking the empty space below the tree offers **New Element** and **Search in Project**
 - **Drag and drop** to reorganize elements
 - Press **Enter** on a focused item to open it (or to expand or collapse a folder)
 
@@ -44,7 +44,7 @@ See [Element References](../worldbuilding/element-references) for details.
 
 ## Tabs
 
-Open documents appear as tabs at the top of the editor. Click tabs to switch between open documents, or drag them to reorder. Right-click a tab for options like Close, Close Others, Rename or Open in New Window.
+Open documents appear as tabs at the top of the editor. Click tabs to switch between open documents, or drag them to reorder. Right-click a tab (press and hold it on a touch screen) for options like Close, Close Others, Rename or Open in New Window.
 
 ## Quick Open
 

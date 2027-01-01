@@ -14,6 +14,7 @@ import { MatMenuModule } from '@angular/material/menu';
 
 import { ElementType } from '../../../../api-client';
 import { translocoTestProvider } from '../../../../testing/transloco-test-provider';
+import { phonePage, placeOf } from '../../../../testing/visible-area';
 import {
   type ElementRefContextData,
   ElementRefContextMenuComponent,
@@ -32,7 +33,10 @@ describe('ElementRefContextMenuComponent', () => {
     position: { x: 150, y: 200 },
   };
 
+  let page: ReturnType<typeof phonePage>;
+
   beforeEach(async () => {
+    page = phonePage();
     await TestBed.configureTestingModule({
       imports: [
         translocoTestProvider(),
@@ -43,6 +47,7 @@ describe('ElementRefContextMenuComponent', () => {
         MatInputModule,
         MatMenuModule,
       ],
+      providers: [page.provider],
     }).compileComponents();
   });
 
@@ -91,78 +96,25 @@ describe('ElementRefContextMenuComponent', () => {
 
       expect(component.isEditing()).toBe(false);
     });
-
-    it('should position menu at provided coordinates', () => {
-      component.contextData = mockContextData;
-      fixture.detectChanges();
-
-      const menu = fixture.nativeElement.querySelector(
-        '[data-testid="element-ref-context-menu"]'
-      );
-      expect(menu.style.left).toBe('150px');
-      expect(menu.style.top).toBe('200px');
-    });
   });
 
-  describe('Menu Position Boundaries', () => {
-    it('should keep menu within viewport on the right edge', () => {
-      // Simulate position near right edge
-      const nearRightEdge: ElementRefContextData = {
-        ...mockContextData,
-        position: { x: window.innerWidth - 50, y: 200 },
-      };
+  it('stays above the keyboard', () => {
+    const place = () =>
+      placeOf(
+        (fixture.nativeElement as HTMLElement).querySelector<HTMLElement>(
+          '[data-testid="element-ref-context-menu"]'
+        )!
+      );
+    component.contextData = {
+      ...mockContextData,
+      position: { x: 300, y: 400 },
+    };
+    fixture.detectChanges();
+    expect(place()).toEqual({ above: false, left: 124, edge: 400, room: 200 });
 
-      component.contextData = nearRightEdge;
-      fixture.detectChanges();
-
-      const pos = component.menuPosition();
-      expect(pos.x).toBeLessThanOrEqual(window.innerWidth - 280 - 8);
-    });
-
-    it('should keep menu within viewport on the bottom edge', () => {
-      const nearBottomEdge: ElementRefContextData = {
-        ...mockContextData,
-        position: { x: 150, y: window.innerHeight - 50 },
-      };
-
-      component.contextData = nearBottomEdge;
-      fixture.detectChanges();
-
-      const pos = component.menuPosition();
-      expect(pos.y).toBeLessThanOrEqual(window.innerHeight - 200 - 8);
-    });
-
-    it('should keep menu within viewport on left edge', () => {
-      const nearLeftEdge: ElementRefContextData = {
-        ...mockContextData,
-        position: { x: 2, y: 200 },
-      };
-
-      component.contextData = nearLeftEdge;
-      fixture.detectChanges();
-
-      const pos = component.menuPosition();
-      expect(pos.x).toBeGreaterThanOrEqual(8);
-    });
-
-    it('should keep menu within viewport on top edge', () => {
-      const nearTopEdge: ElementRefContextData = {
-        ...mockContextData,
-        position: { x: 150, y: 2 },
-      };
-
-      component.contextData = nearTopEdge;
-      fixture.detectChanges();
-
-      const pos = component.menuPosition();
-      expect(pos.y).toBeGreaterThanOrEqual(8);
-    });
-
-    it('should return zero position when no data', () => {
-      fixture.detectChanges();
-      const pos = component.menuPosition();
-      expect(pos).toEqual({ x: 0, y: 0 });
-    });
+    page.openKeyboard();
+    fixture.detectChanges();
+    expect(place()).toEqual({ above: true, left: 124, edge: 400, room: 200 });
   });
 
   describe('Normal Menu Mode', () => {

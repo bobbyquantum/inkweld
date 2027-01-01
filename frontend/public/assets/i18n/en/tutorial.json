@@ -25,7 +25,7 @@
     "welcomeTitle": "Your project workspace",
     "welcomeBody": "This is where you write and build your world. Want a quick orientation?",
     "treeTitle": "Project tree",
-    "treeBody": "Documents, folders, and worldbuilding elements live here. Drag items to reorganize them, or right-click for more actions.",
+    "treeBody": "Documents, folders, and worldbuilding elements live here. Drag items to reorganize them, or right-click (long-press on touch) for more actions.",
     "searchTitle": "Search your project",
     "searchBody": "Search across every document and element in the project (Ctrl/Cmd + Shift + F).",
     "tabsTitle": "Tabs",

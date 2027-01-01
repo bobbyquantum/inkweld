@@ -4,6 +4,7 @@ import { MatSnackBar } from '@angular/material/snack-bar';
 import { type Project } from '@inkweld/index';
 import { type ElementTypeSchema } from '@models/schema-types';
 import { DialogGatewayService } from '@services/core/dialog-gateway.service';
+import { ElementNavigationService } from '@services/project/element-navigation.service';
 import { ProjectStateService } from '@services/project/project-state.service';
 import { RelationshipFieldService } from '@services/relationship/relationship-field.service';
 import { WorldbuildingService } from '@services/worldbuilding/worldbuilding.service';
@@ -23,8 +24,8 @@ describe('TemplatesTabComponent', () => {
     elements: ReturnType<typeof signal<any[]>>;
     trash: ReturnType<typeof signal<any[]>>;
     canWrite: ReturnType<typeof signal<boolean>>;
-    openSchemaEditor: ReturnType<typeof vi.fn>;
   };
+  const elementNavigation = { openTemplate: vi.fn() };
   let mockWorldbuildingService: any;
   let mockSnackBar: any;
   let mockDialogGateway: any;
@@ -67,8 +68,8 @@ describe('TemplatesTabComponent', () => {
       elements: signal([]),
       trash: signal([]),
       canWrite: signal(true),
-      openSchemaEditor: vi.fn(),
     };
+    elementNavigation.openTemplate.mockClear();
 
     const initialSchemasSignal = signal<ElementTypeSchema[]>([]);
     mockWorldbuildingService = {
@@ -113,6 +114,7 @@ describe('TemplatesTabComponent', () => {
       providers: [
         provideZonelessChangeDetection(),
         { provide: ProjectStateService, useValue: mockProjectState },
+        { provide: ElementNavigationService, useValue: elementNavigation },
         { provide: WorldbuildingService, useValue: mockWorldbuildingService },
         { provide: MatSnackBar, useValue: mockSnackBar },
         { provide: DialogGatewayService, useValue: mockDialogGateway },
@@ -463,7 +465,7 @@ describe('TemplatesTabComponent', () => {
 
       component.editTemplate(mockCustomTemplate);
 
-      expect(mockProjectState.openSchemaEditor).toHaveBeenCalledWith(
+      expect(elementNavigation.openTemplate).toHaveBeenCalledWith(
         mockCustomSchema
       );
     });
@@ -484,7 +486,7 @@ describe('TemplatesTabComponent', () => {
       component.editTemplate(template);
 
       // Should not open an editor tab when template not found
-      expect(mockProjectState.openSchemaEditor).not.toHaveBeenCalled();
+      expect(elementNavigation.openTemplate).not.toHaveBeenCalled();
     });
   });
 
@@ -494,7 +496,7 @@ describe('TemplatesTabComponent', () => {
 
       component.createTemplate();
 
-      const schema = mockProjectState.openSchemaEditor.mock.calls[0][0];
+      const schema = elementNavigation.openTemplate.mock.calls[0][0];
       expect(schema).not.toBeNull();
       expect(schema.name).toBe('New Template');
       expect(schema.id).toMatch(/^custom-\d+$/);
@@ -505,7 +507,7 @@ describe('TemplatesTabComponent', () => {
 
       component.createTemplate();
 
-      const schema = mockProjectState.openSchemaEditor.mock.calls[0][0];
+      const schema = elementNavigation.openTemplate.mock.calls[0][0];
       expect(schema.tabs).toEqual([
         { key: 'general', label: 'General', fields: [] },
       ]);
@@ -516,7 +518,7 @@ describe('TemplatesTabComponent', () => {
 
       component.createTemplate();
 
-      expect(mockProjectState.openSchemaEditor).not.toHaveBeenCalled();
+      expect(elementNavigation.openTemplate).not.toHaveBeenCalled();
     });
   });
 

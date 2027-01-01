@@ -70,145 +70,146 @@ describe('UpdateService', () => {
     service.initialize();
   });
 
-  it('should open dialog when VERSION_READY event is emitted', () => {
-    const event: VersionReadyEvent = {
+  function readyWith(
+    appData: object | undefined,
+    hash = 'v2'
+  ): VersionReadyEvent {
+    return {
       type: 'VERSION_READY',
       currentVersion: { hash: 'v1' },
-      latestVersion: { hash: 'v2' },
+      latestVersion: { hash, appData },
     };
+  }
 
-    versionUpdatesSubject.next(event);
+  const beta3 = {
+    version: '1.0.0-beta.3',
+    releases: [
+      { version: '1.0.0-beta.3', highlights: ['Word sprints'], more: 2 },
+      { version: '1.0.0-beta.2', highlights: ['Faster sync'], more: 0 },
+      { version: '1.0.0-beta.1', highlights: ['Old news'], more: 0 },
+    ],
+  };
 
-    expect(dialogMock.open).toHaveBeenCalledWith(
-      ConfirmationDialogComponent,
-      expect.objectContaining({
-        data: expect.objectContaining({
-          title: 'Update Available',
-        }),
-        // Not on a button, or a space typed into the text presses it.
-        autoFocus: 'dialog',
-      })
-    );
-  });
-
-  it('should not reload page when dialog is cancelled', () => {
-    dialogMock.open.mockReturnValue({
-      afterClosed: vi.fn().mockReturnValue(of(false)),
-    });
-
-    const event: VersionReadyEvent = {
-      type: 'VERSION_READY',
-      currentVersion: { hash: 'v1' },
-      latestVersion: { hash: 'v2' },
-    };
-
-    versionUpdatesSubject.next(event);
-
-    expect(window.location.reload).not.toHaveBeenCalled();
-  });
+  function answerDialog(answer: boolean | undefined): void {
+    dialogMock.open.mockReturnValue({ afterClosed: () => of(answer) });
+  }
 
   it('should apply update by reloading the page', () => {
     service.applyUpdate();
     expect(window.location.reload).toHaveBeenCalled();
   });
 
-  it('should not open a second dialog while one is already open', () => {
-    dialogMock.open.mockReturnValue({
-      afterClosed: vi.fn().mockReturnValue(new Subject<any>().asObservable()),
+  describe('once an update is ready', () => {
+    it('offers it without opening a dialog', () => {
+      versionUpdatesSubject.next(readyWith(beta3));
+
+      expect(service.ready()).toMatchObject({
+        hash: 'v2',
+        version: '1.0.0-beta.3',
+      });
+      expect(service.updateAvailable()).toBe(true);
+      expect(dialogMock.open).not.toHaveBeenCalled();
+      expect(window.location.reload).not.toHaveBeenCalled();
     });
 
-    const event: VersionReadyEvent = {
-      type: 'VERSION_READY',
-      currentVersion: { hash: 'v1' },
-      latestVersion: { hash: 'v2' },
-    };
+    it('shows what is new since the running version when asked to update', () => {
+      versionUpdatesSubject.next(readyWith(beta3));
+      service.showUpdate();
 
-    versionUpdatesSubject.next(event);
-    versionUpdatesSubject.next(event);
+      expect(dialogMock.open).toHaveBeenCalledExactlyOnceWith(
+        ConfirmationDialogComponent,
+        {
+          data: {
+            title: 'Beta Update Available',
+            message:
+              "Inkweld 1.0.0-beta.3 is ready to install (you have 1.0.0-beta.1). What's new:",
+            details: [
+              'Word sprints',
+              'Faster sync',
+              '…and 2 more changes in About → Changelog',
+            ],
+            confirmText: 'Update now',
+            cancelText: 'Later',
+          },
+        }
+      );
+    });
 
-    expect(dialogMock.open).toHaveBeenCalledTimes(1);
-  });
+    it('labels a move from beta to a stable release', () => {
+      versionUpdatesSubject.next(
+        readyWith({
+          version: '1.0.0',
+          releases: [{ version: '1.0.0', highlights: ['Done'], more: 0 }],
+        })
+      );
+      service.showUpdate();
 
-  function readyWith(appData: object | undefined): VersionReadyEvent {
-    return {
-      type: 'VERSION_READY',
-      currentVersion: { hash: 'v1' },
-      latestVersion: { hash: 'v2', appData },
-    };
-  }
+      const { data } = dialogMock.open.mock.lastCall[1];
+      expect(data.title).toBe('Stable Release Available');
+      expect(data.details).toEqual(['Done']);
+    });
 
-  function openedData(): any {
-    return dialogMock.open.mock.calls[0][1].data;
-  }
+    it('updates from the notes, and does not announce them again', () => {
+      versionUpdatesSubject.next(readyWith(beta3));
+      service.showUpdate();
 
-  it('names the version, bump and highlights from the build appData', () => {
-    versionUpdatesSubject.next(
-      readyWith({
-        version: '1.0.0-beta.3',
-        releases: [
-          { version: '1.0.0-beta.3', highlights: ['Word sprints'], more: 2 },
-          { version: '1.0.0-beta.2', highlights: ['Faster sync'], more: 0 },
-          { version: '1.0.0-beta.1', highlights: ['Old news'], more: 0 },
-        ],
-      })
+      expect(localStorage.getItem(LAST_SEEN_VERSION_KEY)).toBe('1.0.0-beta.3');
+      expect(window.location.reload).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([false, undefined])(
+      'puts the update off when the notes are closed with %s',
+      answer => {
+        answerDialog(answer);
+        versionUpdatesSubject.next(readyWith(beta3));
+        service.showUpdate();
+
+        expect(service.ready()).toBeNull();
+        expect(localStorage.getItem(LAST_SEEN_VERSION_KEY)).toBeNull();
+        expect(window.location.reload).not.toHaveBeenCalled();
+      }
     );
 
-    expect(openedData()).toEqual(
-      expect.objectContaining({
-        title: 'Beta Update Available',
-        message:
-          "Inkweld 1.0.0-beta.3 is ready to install (you have 1.0.0-beta.1). What's new:",
-        details: [
-          'Word sprints',
-          'Faster sync',
-          '…and 2 more changes in About → Changelog',
-        ],
-      })
-    );
-  });
+    it.each([
+      ['no appData', undefined, null],
+      // A preview build between releases keeps the released version.
+      ['the running version', { ...beta3, version: '1.0.0-beta.1' }, null],
+      [
+        'no highlights',
+        { version: '1.0.0-beta.2', releases: [] },
+        '1.0.0-beta.2',
+      ],
+    ])('updates at once to a build with %s', (_, appData, version) => {
+      versionUpdatesSubject.next(readyWith(appData));
+      expect(service.ready()).toEqual({ hash: 'v2', version, notes: null });
 
-  it('labels a move from beta to a stable release', () => {
-    versionUpdatesSubject.next(readyWith({ version: '1.0.0', releases: [] }));
+      service.showUpdate();
+      expect(dialogMock.open).not.toHaveBeenCalled();
+      expect(window.location.reload).toHaveBeenCalledTimes(1);
+      // Nobody saw any notes, so the "updated" notice may still show.
+      expect(localStorage.getItem(LAST_SEEN_VERSION_KEY)).toBeNull();
+    });
 
-    expect(openedData()).toEqual(
-      expect.objectContaining({
-        title: 'Stable Release Available',
-        message:
-          'Inkweld 1.0.0 is ready to install (you have 1.0.0-beta.1). Update now?',
-        details: [],
-      })
-    );
-  });
+    it('does not offer a build again that was put off', () => {
+      versionUpdatesSubject.next(readyWith(undefined));
+      service.dismissUpdate('v2');
+      versionUpdatesSubject.next(readyWith(undefined));
+      expect(service.ready()).toBeNull();
 
-  it('marks the new version as seen when the update is accepted', () => {
-    versionUpdatesSubject.next(
-      readyWith({ version: '1.0.0-beta.2', releases: [] })
-    );
+      service.showUpdate();
+      expect(window.location.reload).not.toHaveBeenCalled();
+    });
 
-    expect(localStorage.getItem(LAST_SEEN_VERSION_KEY)).toBe('1.0.0-beta.2');
-    expect(window.location.reload).toHaveBeenCalled();
-  });
+    it('keeps offering a newer build that became ready meanwhile', () => {
+      const closed = new Subject<boolean>();
+      dialogMock.open.mockReturnValue({ afterClosed: () => closed });
+      versionUpdatesSubject.next(readyWith(beta3));
+      service.showUpdate();
+      versionUpdatesSubject.next(readyWith(undefined, 'v3'));
+      closed.next(false);
 
-  it('uses the generic prompt when the build has the same version', () => {
-    // A preview build between releases keeps the released version.
-    versionUpdatesSubject.next(
-      readyWith({ version: '1.0.0-beta.1', releases: [] })
-    );
-
-    expect(openedData()).toEqual(
-      expect.objectContaining({
-        title: 'Update Available',
-        message: 'A new version of Inkweld is available. Update now?',
-      })
-    );
-    expect(localStorage.getItem(LAST_SEEN_VERSION_KEY)).toBeNull();
-  });
-
-  it('uses the generic prompt when the build has no appData', () => {
-    versionUpdatesSubject.next(readyWith(undefined));
-
-    expect(openedData().title).toBe('Update Available');
-    expect(openedData().details).toBeUndefined();
+      expect(service.ready()?.hash).toBe('v3');
+    });
   });
 
   describe('while an update downloads', () => {
@@ -276,7 +277,6 @@ describe('UpdateService', () => {
     });
 
     it('takes a second check that finds the same build as one download', () => {
-      dialogMock.open.mockReturnValue({ afterClosed: () => of(false) });
       versionUpdatesSubject.next(detected());
       versionUpdatesSubject.next(detected());
       expect(prefetchUpdate).toHaveBeenCalledTimes(1);
@@ -285,7 +285,6 @@ describe('UpdateService', () => {
       versionUpdatesSubject.next(detected());
       versionUpdatesSubject.next(readyWith(undefined));
       expect(service.download()).toBeNull();
-      expect(dialogMock.open).toHaveBeenCalledTimes(1);
     });
 
     it('moves on to a newer build', () => {

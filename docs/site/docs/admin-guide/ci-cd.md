@@ -336,18 +336,21 @@ PR titles also reach users inside the app. After `ng build`,
 `CHANGELOG.md` releases (Features first, release-please's scope and links
 removed) into the `appData` of `ngsw.json`. Every frontend build that runs
 `copy-licenses.mjs` runs it too. When the service worker finds the new build,
-the update dialog in the open app reads that `appData`:
+the open app downloads it and shows a small card in the corner, "Inkweld X is
+ready". Clicking **Update** there opens a dialog made from that `appData`:
 
 - The title says what kind of update it is: a beta, a release candidate, a
   stable release, or a major, minor or patch update.
 - It lists the highlights of every release since the version the user is
   running, then "…and N more changes".
 - A preview build between releases keeps the released version, and a build
-  without `appData` gets the plain "Update Available" prompt.
+  without `appData` has no notes: the card says "An update is ready", and
+  **Update** installs it at once. The same goes for a release without
+  highlights.
 
 After an update, the app shows a one-time "Updated to Inkweld X · What's new"
 notice with a link to About → Changelog, once per browser. It skips that
-notice when the user already saw the highlights in the update dialog, and on a
+notice when the user already saw the highlights when updating, and on a
 browser's first run. `assets/CHANGELOG.md` is served `no-cache` (in
 `_headers` and the Bun server), and the app fetches it as
 `assets/CHANGELOG.md?v=<version>`, so the changelog page is never out of

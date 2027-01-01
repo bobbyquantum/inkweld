@@ -28,11 +28,12 @@ import { ElementType } from '../../../api-client';
 import { ELEMENT_REF_NODE_NAME } from './element-ref-schema';
 import type { ElementRefTooltipData } from './element-ref-tooltip/element-ref-tooltip.component';
 
-/** Where the popup opens: just below the cursor's line. */
+/** The place of the cursor, for the popup that opens at its line. */
 export interface ElementRefPopupPosition {
   x: number;
+  /** The lower edge of the line. */
   y: number;
-  /** Top of the cursor's line, for a popup that has to open above it. */
+  /** Its upper edge, for a popup that has to open above the line. */
   lineTop?: number;
 }
 
@@ -250,7 +251,7 @@ export function createElementRefPlugin(
           const coords = view.coordsAtPos(from);
           const popupPosition = {
             x: coords.left,
-            y: coords.bottom + 4, // Slight offset below cursor
+            y: coords.bottom,
             lineTop: coords.top,
           };
 
@@ -304,139 +305,40 @@ export function createElementRefPlugin(
         return false;
       },
 
-      // Handle DOM events for right-click and long-press
       handleDOMEvents: {
-        // Right-click context menu
+        // Right-click context menu, for a finger that rests on the reference
+        // too (`appLongPressMenu` on the editor)
         contextmenu(view: EditorView, event: MouseEvent): boolean {
-          // First, try to detect if the click target is an element reference
-          // This is more reliable than coordinate-based resolution, especially on CI
+          // The element below, not the nearest position in the text: that one
+          // stands before a reference for a press on the letter beside it too
           const target = event.target as HTMLElement;
-          const refSpan = target.closest('span[data-element-ref]');
+          const el = target.closest<HTMLElement>('span[data-element-ref]');
+          if (!el) return false;
 
-          if (refSpan) {
-            event.preventDefault();
+          event.preventDefault();
 
-            // Extract attributes directly from DOM for reliability
-            const el = refSpan as HTMLElement;
-            const elementId = el.dataset['elementId'] || '';
-            const elementTypeStr = el.dataset['elementType'];
-            const elementType =
-              (elementTypeStr as ElementType) || ElementType.Item;
-            const displayText = refSpan.textContent || '';
-            const originalName = el.dataset['originalName'] || '';
-            const relationshipId = el.dataset['relationshipId'] || undefined;
-
-            // Try to get node position from ProseMirror, fall back to -1 if not found
-            let nodePos = -1;
-            try {
-              nodePos = view.posAtDOM(refSpan, 0);
-            } catch {
-              // Position resolution failed, but we can still show the menu
-              // The nodePos is only needed for edit/delete operations
-            }
-
-            callbacks.onRefClick({
-              elementId,
-              elementType,
-              displayText,
-              originalName,
-              relationshipId,
-              nodePos,
-              mouseEvent: event,
-              isContextMenu: true,
-            });
-
-            return true;
+          // Get the node position, or -1: the menu needs it only to change or
+          // to delete the reference
+          let nodePos = -1;
+          try {
+            nodePos = view.posAtDOM(el, 0);
+          } catch {
+            // The menu can still be shown
           }
 
-          // Fallback to coordinate-based resolution
-          const pos = view.posAtCoords({
-            left: event.clientX,
-            top: event.clientY,
+          callbacks.onRefClick({
+            elementId: el.dataset['elementId'] || '',
+            elementType:
+              (el.dataset['elementType'] as ElementType) || ElementType.Item,
+            displayText: el.textContent || '',
+            originalName: el.dataset['originalName'] || '',
+            relationshipId: el.dataset['relationshipId'] || undefined,
+            nodePos,
+            mouseEvent: event,
+            isContextMenu: true,
           });
-          if (!pos) return false;
 
-          const { doc } = view.state;
-          const $pos = doc.resolve(pos.pos);
-          const node = $pos.nodeAfter;
-
-          if (node?.type.name === ELEMENT_REF_NODE_NAME) {
-            event.preventDefault();
-            const attrs = node.attrs as ElementRefNodeAttrs;
-            const elementType2 = attrs.elementType;
-
-            callbacks.onRefClick({
-              elementId: attrs.elementId,
-              elementType: elementType2,
-              displayText: attrs.displayText,
-              originalName: attrs.originalName,
-              relationshipId: attrs.relationshipId,
-              nodePos: pos.pos,
-              mouseEvent: event,
-              isContextMenu: true,
-            });
-
-            return true;
-          }
-
-          return false;
-        },
-
-        // Touch start for long-press detection
-        touchstart(view: EditorView, event: TouchEvent): boolean {
-          if (event.touches.length !== 1) return false;
-
-          const touch = event.touches[0];
-          const pos = view.posAtCoords({
-            left: touch.clientX,
-            top: touch.clientY,
-          });
-          if (!pos) return false;
-
-          const { doc } = view.state;
-          const $pos = doc.resolve(pos.pos);
-          const node = $pos.nodeAfter;
-
-          if (node?.type.name === ELEMENT_REF_NODE_NAME) {
-            // Set up long-press timer
-            const attrs = node.attrs as ElementRefNodeAttrs;
-            const nodePos = pos.pos;
-
-            const longPressTimer = setTimeout(() => {
-              event.preventDefault();
-              // Create a synthetic mouse event for positioning
-              const syntheticEvent = new MouseEvent('contextmenu', {
-                clientX: touch.clientX,
-                clientY: touch.clientY,
-                bubbles: true,
-              });
-
-              callbacks.onRefClick({
-                elementId: attrs.elementId,
-                elementType: attrs.elementType,
-                displayText: attrs.displayText,
-                originalName: attrs.originalName,
-                relationshipId: attrs.relationshipId,
-                nodePos,
-                mouseEvent: syntheticEvent,
-                isContextMenu: true,
-              });
-            }, 500); // 500ms for long press
-
-            // Clear timer on touch end or move
-            const cleanup = () => {
-              clearTimeout(longPressTimer);
-              view.dom.removeEventListener('touchend', cleanup);
-              view.dom.removeEventListener('touchmove', cleanup);
-              view.dom.removeEventListener('touchcancel', cleanup);
-            };
-
-            view.dom.addEventListener('touchend', cleanup, { once: true });
-            view.dom.addEventListener('touchmove', cleanup, { once: true });
-            view.dom.addEventListener('touchcancel', cleanup, { once: true });
-          }
-
-          return false;
+          return true;
         },
 
         // Mouse over for tooltip

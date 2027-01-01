@@ -5,6 +5,7 @@ import { type ElementRelationship } from '@models/element-ref.model';
 import { GREGORIAN_SYSTEM } from '@models/time-system';
 import { DialogGatewayService } from '@services/core/dialog-gateway.service';
 import { DocumentService } from '@services/project/document.service';
+import { ElementNavigationService } from '@services/project/element-navigation.service';
 import { ProjectStateService } from '@services/project/project-state.service';
 import { RelationshipService } from '@services/relationship/relationship.service';
 import {
@@ -66,8 +67,8 @@ describe('SceneStripComponent', () => {
     elements: typeof elements;
     canWrite: typeof canWrite;
     updateElementMetadata: ReturnType<typeof vi.fn>;
-    openDocument: ReturnType<typeof vi.fn>;
   };
+  const elementNavigation = { openElement: vi.fn() };
   let relationshipService: {
     relationships: typeof relationships;
     addRelationship: ReturnType<typeof vi.fn>;
@@ -105,8 +106,8 @@ describe('SceneStripComponent', () => {
       elements,
       canWrite,
       updateElementMetadata: vi.fn(),
-      openDocument: vi.fn(),
     };
+    elementNavigation.openElement.mockClear();
     relationshipService = {
       relationships,
       addRelationship: vi.fn(),
@@ -124,6 +125,7 @@ describe('SceneStripComponent', () => {
       providers: [
         provideZonelessChangeDetection(),
         { provide: ProjectStateService, useValue: projectState },
+        { provide: ElementNavigationService, useValue: elementNavigation },
         { provide: RelationshipService, useValue: relationshipService },
         { provide: DialogGatewayService, useValue: dialogGateway },
         {
@@ -319,6 +321,6 @@ describe('SceneStripComponent', () => {
 
   it('opens linked elements', () => {
     component.open(mira);
-    expect(projectState.openDocument).toHaveBeenCalledWith(mira);
+    expect(elementNavigation.openElement).toHaveBeenCalledWith(mira);
   });
 });

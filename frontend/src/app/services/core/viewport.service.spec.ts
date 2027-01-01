@@ -1,174 +1,152 @@
 import { PLATFORM_ID } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 
-import { translocoTestProvider } from '../../../testing/transloco-test-provider';
 import { ViewportService } from './viewport.service';
+
+/** The browser's own object, as far as the service reads it. */
+class FakeVisualViewport extends EventTarget {
+  height = 800;
+  width = 390;
+  offsetTop = 0;
+  scale = 1;
+
+  change(values: Partial<FakeVisualViewport>, event = 'resize'): void {
+    Object.assign(this, values);
+    this.dispatchEvent(new Event(event));
+  }
+}
+
+const variable = (name: string) =>
+  document.documentElement.style.getPropertyValue(name);
 
 describe('ViewportService', () => {
   let service: ViewportService;
+  let viewport: FakeVisualViewport;
 
-  // Mock visualViewport API
-  let mockVisualViewport: {
-    height: number;
-    addEventListener: ReturnType<typeof vi.fn>;
-    removeEventListener: ReturnType<typeof vi.fn>;
-  };
-
-  // Helper to get resize callback from mock
-  const getResizeCallback = (): (() => void) | undefined => {
-    const calls = mockVisualViewport.addEventListener.mock.calls as Array<
-      [string, () => void]
-    >;
-    return calls.find(call => call[0] === 'resize')?.[1];
-  };
+  function start(platform = 'browser'): ViewportService {
+    TestBed.configureTestingModule({
+      providers: [{ provide: PLATFORM_ID, useValue: platform }],
+    });
+    return TestBed.inject(ViewportService);
+  }
 
   beforeEach(() => {
-    // Setup mock visualViewport
-    mockVisualViewport = {
-      height: 800,
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-    };
-
-    // Mock window properties
-    Object.defineProperty(window, 'visualViewport', {
-      value: mockVisualViewport,
-      writable: true,
-      configurable: true,
-    });
-
-    Object.defineProperty(window, 'innerHeight', {
-      value: 900,
-      writable: true,
-      configurable: true,
-    });
-
-    TestBed.configureTestingModule({
-      imports: [translocoTestProvider()],
-      providers: [
-        ViewportService,
-        { provide: PLATFORM_ID, useValue: 'browser' },
-      ],
-    });
-
-    service = TestBed.inject(ViewportService);
+    viewport = new FakeVisualViewport();
+    vi.stubGlobal('visualViewport', viewport);
+    vi.stubGlobal('innerHeight', 900);
+    vi.stubGlobal('innerWidth', 400);
+    service = start();
   });
 
   afterEach(() => {
-    service.ngOnDestroy();
+    vi.unstubAllGlobals();
   });
 
-  describe('initialization', () => {
-    it('should register event listeners on visualViewport', () => {
-      expect(mockVisualViewport.addEventListener).toHaveBeenCalledWith(
-        'resize',
-        expect.any(Function)
-      );
-      expect(mockVisualViewport.addEventListener).toHaveBeenCalledWith(
-        'scroll',
-        expect.any(Function)
-      );
-    });
-
-    it('should set initial viewport height', () => {
-      expect(service.availableHeight()).toBe(800);
-    });
+  it('shows the whole page as visible while no keyboard is open', () => {
+    expect(service.visibleArea()).toEqual({ top: 0, height: 800, width: 390 });
+    expect(service.isKeyboardOpen()).toBe(false);
+    expect(service.keyboardHeight()).toBe(0);
+    expect(variable('--visual-viewport-height')).toBe('800px');
+    expect(variable('--visual-viewport-height-48')).toBe('752px');
+    expect(variable('--visual-viewport-height-50')).toBe('750px');
+    expect(variable('--keyboard-open')).toBe('0');
+    expect(variable('--keyboard-height')).toBe('0px');
   });
 
-  describe('keyboard detection', () => {
-    it('should detect keyboard as open when visual height is significantly smaller than layout height', () => {
-      // Initial state - keyboard closed (800 visual, 900 layout = 100px difference, threshold)
-      expect(service.isKeyboardOpen()).toBe(false);
+  it('follows the keyboard', () => {
+    viewport.change({ height: 500 });
 
-      // Simulate keyboard opening by updating visualViewport height
-      mockVisualViewport.height = 500;
+    expect(service.availableHeight()).toBe(500);
+    expect(service.isKeyboardOpen()).toBe(true);
+    expect(service.keyboardHeight()).toBe(400);
+    expect(variable('--visual-viewport-height')).toBe('500px');
+    expect(variable('--visual-viewport-height-48')).toBe('452px');
+    expect(variable('--keyboard-open')).toBe('1');
+    expect(variable('--keyboard-height')).toBe('400px');
+  });
 
-      // Trigger resize event
-      const resizeCallback = getResizeCallback();
-      resizeCallback?.();
+  it('knows how far an iPhone has moved the page up for the keyboard', () => {
+    viewport.change({ height: 500, offsetTop: 120 }, 'scroll');
 
-      expect(service.isKeyboardOpen()).toBe(true);
-    });
-
-    it('should calculate keyboard height correctly', () => {
-      // Simulate keyboard opening
-      mockVisualViewport.height = 500;
-      Object.defineProperty(window, 'innerHeight', { value: 900 });
-
-      const resizeCallback = getResizeCallback();
-      resizeCallback?.();
-
-      expect(service.keyboardHeight()).toBe(400);
-    });
-
-    it('should return 0 keyboard height when keyboard is closed', () => {
-      expect(service.keyboardHeight()).toBe(0);
+    expect(service.visibleArea()).toEqual({
+      top: 120,
+      height: 500,
+      width: 390,
     });
   });
 
-  describe('CSS variable updates', () => {
-    it('should set --visual-viewport-height CSS variable', () => {
-      const root = document.documentElement;
-      expect(root.style.getPropertyValue('--visual-viewport-height')).toBe(
-        '800px'
-      );
-    });
+  it.each([{ offsetTop: 50 }, { height: 700 }, { width: 380 }])(
+    'notices %o when nothing else changes',
+    change => {
+      const before = service.visibleArea();
+      viewport.change(change);
+      expect(service.visibleArea()).not.toEqual(before);
+    }
+  );
 
-    it('should set --keyboard-open CSS variable to 0 when keyboard is closed', () => {
-      const root = document.documentElement;
-      expect(root.style.getPropertyValue('--keyboard-open')).toBe('0');
-    });
-
-    it('should set --keyboard-open CSS variable to 1 when keyboard is open', () => {
-      mockVisualViewport.height = 400;
-
-      const resizeCallback = getResizeCallback();
-      resizeCallback?.();
-
-      const root = document.documentElement;
-      expect(root.style.getPropertyValue('--keyboard-open')).toBe('1');
-    });
-
-    it('should update offset variants when viewport changes', () => {
-      mockVisualViewport.height = 600;
-
-      const resizeCallback = getResizeCallback();
-      resizeCallback?.();
-
-      const root = document.documentElement;
-      expect(root.style.getPropertyValue('--visual-viewport-height-48')).toBe(
-        '552px'
-      );
-      expect(root.style.getPropertyValue('--visual-viewport-height-50')).toBe(
-        '550px'
-      );
-    });
+  it('keeps quiet about an event that changes nothing', () => {
+    const before = service.visibleArea();
+    viewport.change({}, 'scroll');
+    expect(service.visibleArea()).toBe(before);
   });
 
-  describe('cleanup', () => {
-    it('should remove event listeners on destroy', () => {
-      service.ngOnDestroy();
+  it.each([
+    [1.5, 533.3333740234375, 260],
+    [2, 400, 195],
+    [3.37, 237.38872, 115.727],
+  ])(
+    'does not take a page that is enlarged %s times for one with a keyboard',
+    (scale, height, width) => {
+      viewport.change({ scale, height, width, offsetTop: 260 });
 
-      expect(mockVisualViewport.removeEventListener).toHaveBeenCalledWith(
-        'resize',
-        expect.any(Function)
-      );
-    });
-  });
-
-  describe('server-side rendering', () => {
-    it('should not initialize on server platform', () => {
-      // Create a new service with server platform
-      TestBed.resetTestingModule();
-      TestBed.configureTestingModule({
-        providers: [
-          ViewportService,
-          { provide: PLATFORM_ID, useValue: 'server' },
-        ],
+      expect(service.visibleArea()).toEqual({
+        top: 0,
+        height: 800,
+        width: 390,
       });
+      expect(service.isKeyboardOpen()).toBe(false);
+      expect(variable('--visual-viewport-height')).toBe('800px');
+    }
+  );
 
-      const serverService = TestBed.inject(ViewportService);
-      expect(serverService.availableHeight()).toBe(0);
-    });
+  it('sees the keyboard of an enlarged page', () => {
+    viewport.change({ scale: 2, height: 250, width: 195 });
+
+    expect(service.availableHeight()).toBe(500);
+    expect(service.isKeyboardOpen()).toBe(true);
+  });
+
+  it('follows the window', () => {
+    vi.stubGlobal('innerHeight', 600);
+    viewport.height = 600;
+    globalThis.dispatchEvent(new Event('resize'));
+
+    expect(service.availableHeight()).toBe(600);
+    expect(service.isKeyboardOpen()).toBe(false);
+  });
+
+  it('stops listening when it is destroyed', () => {
+    service.ngOnDestroy();
+    viewport.change({ height: 500 });
+    viewport.change({ height: 400 }, 'scroll');
+    globalThis.dispatchEvent(new Event('resize'));
+
+    expect(service.availableHeight()).toBe(800);
+  });
+
+  it('goes by the window in a browser without the visual viewport', () => {
+    TestBed.resetTestingModule();
+    vi.stubGlobal('visualViewport', undefined);
+    service = start();
+    expect(service.visibleArea()).toEqual({ top: 0, height: 900, width: 400 });
+
+    vi.stubGlobal('innerHeight', 700);
+    globalThis.dispatchEvent(new Event('resize'));
+    expect(service.availableHeight()).toBe(700);
+  });
+
+  it('does nothing on a server', () => {
+    TestBed.resetTestingModule();
+    expect(start('server').availableHeight()).toBe(0);
   });
 });

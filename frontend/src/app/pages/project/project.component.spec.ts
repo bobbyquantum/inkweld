@@ -699,6 +699,39 @@ describe('ProjectComponent', () => {
       component.onDocumentOpened(mockElement);
       expect(mockSidenav.close).not.toHaveBeenCalled();
     });
+
+    it.each([
+      { where: 'a phone', isMobile: true, closed: 1 },
+      { where: 'a desktop', isMobile: false, closed: 0 },
+    ])(
+      'closes the menu $closed times on $where when another page opens',
+      ({ isMobile, closed }) => {
+        const mockSidenav = { close: vi.fn().mockResolvedValue(undefined) };
+        component.sidenav = mockSidenav as any;
+        component.isMobile.set(isMobile);
+
+        // What was created from the menu, for one, opens by its address
+        const url = '/testuser/test-project/document/elem-1';
+        routerEvents.next(new NavigationEnd(1, url, url));
+
+        expect(mockSidenav.close).toHaveBeenCalledTimes(closed);
+      }
+    );
+
+    it('closes the menu of a phone with its Home entry too', () => {
+      component.isMobile.set(true);
+      fixture.detectChanges();
+      const toggle = vi
+        .spyOn(component, 'toggleSidebar')
+        .mockImplementation(() => {});
+
+      (fixture.nativeElement as HTMLElement)
+        .querySelector<HTMLButtonElement>('.mobile-tab-item')!
+        .click();
+
+      expect(toggle).toHaveBeenCalledOnce();
+      expect(projectStateService.selectTab).toHaveBeenCalledWith(0);
+    });
   });
 
   describe('tab management', () => {
@@ -1191,6 +1224,14 @@ describe('ProjectComponent', () => {
       expect(projectStateService.openDocument).toHaveBeenCalledWith(
         mockElement
       );
+      // Without a tab bar only the address shows it
+      expect(router.navigate).toHaveBeenCalledWith([
+        '/',
+        'testuser',
+        'test-project',
+        'document',
+        mockElement.id,
+      ]);
     });
 
     it('should not open document when not found', () => {
@@ -1510,10 +1551,25 @@ describe('ProjectComponent', () => {
   });
 
   describe('miscellaneous actions', () => {
-    it('should open the new document dialog at the root level', () => {
+    it('should go to a new document at the root level', async () => {
+      projectStateService.showNewElementDialog = vi
+        .fn()
+        .mockResolvedValue(mockElement);
+
       component.onCreateNewDocument();
 
+      await vi.waitFor(() =>
+        expect(router.navigate).toHaveBeenCalledWith([
+          '/',
+          'testuser',
+          'test-project',
+          'document',
+          mockElement.id,
+        ])
+      );
       expect(projectStateService.showNewElementDialog).toHaveBeenCalledWith(
+        undefined,
+        undefined,
         undefined
       );
     });
@@ -2004,6 +2060,27 @@ describe('ProjectComponent', () => {
     });
   });
 
+  describe('a phone or tablet that is turned', () => {
+    it('keeps the page, with the text that is being written', () => {
+      const root = fixture.nativeElement as HTMLElement;
+      const outlet = () => root.querySelector('main router-outlet');
+      component.isMobile.set(false);
+      fixture.detectChanges();
+      const before = outlet();
+      expect(before).not.toBeNull();
+
+      component.isMobile.set(true);
+      fixture.detectChanges();
+      expect(outlet()).toBe(before);
+      expect(root.querySelector('.desktop-layout')).toBeNull();
+
+      component.isMobile.set(false);
+      fixture.detectChanges();
+      expect(outlet()).toBe(before);
+      expect(root.querySelector('.desktop-layout')).not.toBeNull();
+    });
+  });
+
   describe('dense sidebar layout', () => {
     beforeEach(() => {
       component['isMobile'].set(false);
@@ -2249,7 +2326,7 @@ describe('ProjectComponent', () => {
     });
   });
 
-  describe('deep link to a document without a tab bar', () => {
+  describe('address of an element without a tab bar', () => {
     /** Point the router at a URL and let the shell react to it. */
     function navigateTo(url: string): void {
       routerUrl = url;
@@ -2329,6 +2406,29 @@ describe('ProjectComponent', () => {
       navigateTo('/testuser/test-project/document/elem-1');
 
       expect(projectStateService.openDocument).toHaveBeenCalledTimes(2);
+    });
+
+    it('opens the document again when it comes back from the Trash', () => {
+      component.isMobile.set(true);
+      elementsSignal.set([mockElement]);
+      navigateTo('/testuser/test-project/document/elem-1');
+
+      elementsSignal.set([mockFolderElement]);
+      TestBed.tick();
+      elementsSignal.set([mockElement, mockFolderElement]);
+      TestBed.tick();
+
+      expect(projectStateService.openDocument).toHaveBeenCalledTimes(2);
+    });
+
+    it('opens the other kinds of elements too', () => {
+      component.isMobile.set(true);
+      elementsSignal.set([mockElement, mockFolderElement]);
+      navigateTo(`/testuser/test-project/folder/${mockFolderElement.id}`);
+
+      expect(projectStateService.openDocument).toHaveBeenCalledWith(
+        mockFolderElement
+      );
     });
   });
 });
