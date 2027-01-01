@@ -9,6 +9,22 @@
       <mat-icon>add_photo_alternate</mat-icon>
       {{ 'settings.avatarDialog.chooseImage' | transloco }}
     </button>
+    @if (hasPicture()) {
+      <button
+        mat-stroked-button
+        class="file-select-button"
+        (click)="remove()"
+        [disabled]="isSubmitting() || isRemoving()"
+        data-testid="edit-avatar-remove">
+        <mat-icon>delete</mat-icon>
+        {{
+          (isRemoving()
+            ? 'settings.avatarDialog.removing'
+            : 'settings.avatarDialog.remove'
+          ) | transloco
+        }}
+      </button>
+    }
     @if (fileName()) {
       <span class="file-name">{{ fileName() }}</span>
     }
@@ -62,14 +78,14 @@
   <button
     mat-button
     (click)="dialogRef.close(false)"
-    [disabled]="isSubmitting()">
+    [disabled]="isSubmitting() || isRemoving()">
     {{ 'cancel' | transloco }}
   </button>
   <button
     mat-flat-button
     color="primary"
     (click)="submit()"
-    [disabled]="isSubmitting() || !croppedBlob()">
+    [disabled]="isSubmitting() || isRemoving() || !croppedBlob()">
     {{
       isSubmitting()
         ? ('settings.avatarDialog.uploading' | transloco)

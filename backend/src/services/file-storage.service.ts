@@ -10,7 +10,7 @@ import type { SlotNamespace } from './storage.service';
 import { firstResultSequential } from '@inkweld/async';
 
 /** Whether an operation failed because the file or directory isn't there. */
-function isMissing(error: unknown): boolean {
+export function isMissing(error: unknown): boolean {
   return (error as NodeJS.ErrnoException).code === 'ENOENT';
 }
 

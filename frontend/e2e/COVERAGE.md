@@ -168,4 +168,4 @@ These features have screenshot tests but no functional e2e tests:
 
 - **Account Settings** - Navigation, passkeys and the empty Connected Apps list are tested, but managing connected apps (revoke, modify permissions) is not
 - **Folder Operations** - Views, move and delete (`project-tree-drag.spec.ts`, `trash.spec.ts`) are tested, but renaming an element is not
-- **User Profile** - The list of projects and the writing-stats widget are tested, but the picture, the banner, the bio and who sees which section are not
+- **User Profile** - The picture, the list of projects and the writing-stats widget are tested, but the banner, the bio and who sees which section are not

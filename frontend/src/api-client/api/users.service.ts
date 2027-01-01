@@ -498,7 +498,8 @@ export class UsersService extends BaseService {
   }
 
   /**
-   * @endpoint post /api/v1/users/avatar/delete
+   * Delete the caller\&#39;s avatar
+   * @endpoint delete /api/v1/users/avatar
    * @param observe set whether or not to return the data Observable as the body, response or events. defaults to returning the body.
    * @param reportProgress flag to report request and response progress.
    */
@@ -576,10 +577,10 @@ export class UsersService extends BaseService {
       }
     }
 
-    let localVarPath = `/api/v1/users/avatar/delete`;
+    let localVarPath = `/api/v1/users/avatar`;
     const { basePath, withCredentials } = this.configuration;
     return this.httpClient.request<Message>(
-      'post',
+      'delete',
       `${basePath}${localVarPath}`,
       {
         context: localVarHttpContext,

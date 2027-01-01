@@ -6259,17 +6259,16 @@
             }
           }
         }
-      }
-    },
-    "/api/v1/users/avatar/delete": {
-      "post": {
+      },
+      "delete": {
         "tags": [
           "Users"
         ],
         "operationId": "deleteUserAvatar",
+        "summary": "Delete the caller's avatar",
         "responses": {
           "200": {
-            "description": "Avatar deleted",
+            "description": "Avatar deleted, or there was none",
             "content": {
               "application/json": {
                 "schema": {
@@ -6289,7 +6288,7 @@
             }
           },
           "404": {
-            "description": "User or avatar not found",
+            "description": "User not found",
             "content": {
               "application/json": {
                 "schema": {

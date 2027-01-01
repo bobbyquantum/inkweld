@@ -17,6 +17,8 @@ The **Account** tab holds your display name, email address and sign-in methods, 
 
 Every user has a profile page at `/<username>` showing their avatar, display name, a short **bio** (up to 500 characters), a [writing activity grid](../collaboration/activity-and-stats.md#profile-activity-grid) and a list of their projects. You decide who gets to see it.
 
+To change your avatar, click it on your own profile page and choose a picture, or click **Remove Image** to go back to the pattern that Inkweld draws from your username. With a server, your other devices and the people you work with see the change after a few minutes, the next time Inkweld shows your avatar to them.
+
 **Who can see your profile** has three levels:
 
 | Level                 | Who can open your profile page                                                                    |

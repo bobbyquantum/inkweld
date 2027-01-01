@@ -1,5 +1,5 @@
 import type { R2Bucket } from '@cloudflare/workers-types';
-import { FileStorageService } from './file-storage.service';
+import { FileStorageService, isMissing } from './file-storage.service';
 import { R2StorageService } from './r2-storage.service';
 
 /**
@@ -191,8 +191,11 @@ class FileStorageAdapter implements StorageService {
   async getUserAvatar(username: string): Promise<Buffer | null> {
     try {
       return await this.fileStorage.getUserAvatar(username);
-    } catch {
-      return null;
+    } catch (error) {
+      // "Has none" makes every device drop its copy, so a failing disk must not
+      // look like it
+      if (isMissing(error)) return null;
+      throw error;
     }
   }
 

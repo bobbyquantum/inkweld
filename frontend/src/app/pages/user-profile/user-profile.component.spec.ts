@@ -2,7 +2,9 @@ import { BreakpointObserver } from '@angular/cdk/layout';
 import { HttpErrorResponse } from '@angular/common/http';
 import { provideZonelessChangeDetection, signal } from '@angular/core';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { ActivatedRoute, provideRouter, Router } from '@angular/router';
+import { UserAvatarComponent } from '@components/user-avatar/user-avatar.component';
 import type { ProfileActivityYear } from '@inkweld/model/profile-activity-year';
 import { ProfileBackgroundPlainKind } from '@inkweld/model/profile-background-plain';
 import {
@@ -16,12 +18,14 @@ import { DialogGatewayService } from '@services/core/dialog-gateway.service';
 import { LoggerService } from '@services/core/logger.service';
 import { SetupService } from '@services/core/setup.service';
 import { UnifiedProjectService } from '@services/local/unified-project.service';
+import { ProfilePictureService } from '@services/user/profile-picture.service';
 import { UnifiedUserService } from '@services/user/unified-user.service';
 import { UserProfileService } from '@services/user/user-profile.service';
 import { of, Subject, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { mockDeep } from 'vitest-mock-extended';
 
+import { NoProfilePictures } from '../../../testing/no-profile-pictures';
 import { skipTimerWaits } from '../../../testing/skip-timer-waits';
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
 import { UserProfileComponent } from './user-profile.component';
@@ -91,6 +95,7 @@ describe('UserProfileComponent', () => {
         { provide: UserProfileService, useValue: profileService },
         { provide: DialogGatewayService, useValue: dialogGateway },
         { provide: LoggerService, useValue: mockDeep<LoggerService>() },
+        { provide: ProfilePictureService, useClass: NoProfilePictures },
         {
           provide: SetupService,
           useValue: {
@@ -459,11 +464,48 @@ describe('UserProfileComponent', () => {
     ).toBeNull();
   });
 
-  it('opens the avatar dialog', async () => {
-    dialogGateway.openEditAvatarDialog.mockResolvedValue(false);
-    await setup();
-    component.openEditAvatarDialog();
-    expect(dialogGateway.openEditAvatarDialog).toHaveBeenCalled();
+  describe('the picture', () => {
+    const avatar = () =>
+      fixture.debugElement.query(By.directive(UserAvatarComponent))
+        .componentInstance as UserAvatarComponent;
+
+    /** Changes the picture in the dialog, or closes it without a change. */
+    const edit = async (change: { hasAvatar: boolean } | null) => {
+      dialogGateway.openEditAvatarDialog.mockImplementation(() => {
+        if (change) currentUser.update(user => ({ ...user, ...change }));
+        return Promise.resolve(!!change);
+      });
+      fixture.nativeElement.querySelector('.user-avatar-container').click();
+      await fixture.whenStable();
+      fixture.detectChanges();
+    };
+
+    it('shows the first one as soon as it is saved, and none once it is removed', async () => {
+      profileService.getProfile.mockReturnValue(
+        of(makeProfile({ isOwner: true, hasAvatar: false }))
+      );
+      await setup();
+      // What this device has noted can be older than the server's answer
+      currentUser.update(user => ({ ...user, hasAvatar: true }));
+      await edit(null);
+      expect(avatar().hasAvatar()).toBe(false);
+
+      await edit({ hasAvatar: true });
+      expect(avatar().hasAvatar()).toBe(true);
+
+      await edit({ hasAvatar: false });
+      expect(avatar().hasAvatar()).toBe(false);
+    });
+
+    it.each([
+      ['looks for one where nothing is noted', undefined, true],
+      ['knows that there is none', false, false],
+    ])('without a server %s', async (_what, hasAvatar, expected) => {
+      mode = 'local';
+      currentUser.set({ username: 'alice', name: 'Alice', hasAvatar });
+      await setup();
+      expect(avatar().hasAvatar()).toBe(expected);
+    });
   });
 
   describe('the projects', () => {

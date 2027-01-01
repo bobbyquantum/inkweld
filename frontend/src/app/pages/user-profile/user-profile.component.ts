@@ -9,7 +9,6 @@ import {
   type OnDestroy,
   type OnInit,
   signal,
-  ViewChild,
 } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { MatDividerModule } from '@angular/material/divider';
@@ -92,9 +91,6 @@ export class UserProfileComponent implements OnInit, OnDestroy {
   private readonly profileService = inject(UserProfileService);
   private readonly setupService = inject(SetupService);
   private readonly logger = inject(LoggerService);
-
-  @ViewChild(UserAvatarComponent)
-  private readonly avatarComponent?: UserAvatarComponent;
 
   readonly username = signal<string | null>(null);
   readonly profile = signal<UserProfile | null>(null);
@@ -234,7 +230,8 @@ export class UserProfileComponent implements OnInit, OnDestroy {
           username: current.username,
           name: current.name ?? null,
           bio: current.bio ?? null,
-          hasAvatar: current.hasAvatar ?? false,
+          // Not noted for somebody from before; the avatar looks itself
+          hasAvatar: current.hasAvatar ?? true,
           isOwner: true,
           // Personalisation needs a server; offline profiles stay plain.
           appearance: {
@@ -287,9 +284,10 @@ export class UserProfileComponent implements OnInit, OnDestroy {
 
   openEditAvatarDialog(): void {
     void this.dialogGateway.openEditAvatarDialog().then(result => {
-      if (result) {
-        void this.avatarComponent?.loadAvatar();
-      }
+      if (!result) return;
+      // A first picture, or none any more
+      const hasAvatar = !!this.userService.currentUser().hasAvatar;
+      this.profile.update(profile => profile && { ...profile, hasAvatar });
     });
   }
 

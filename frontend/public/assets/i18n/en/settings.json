@@ -539,6 +539,9 @@
     "chooseImageAria": "Choose avatar image",
     "uploading": "Uploading...",
     "uploadFailed": "Failed to upload the avatar. Please try again.",
+    "remove": "Remove Image",
+    "removing": "Removing...",
+    "removeFailed": "Failed to remove the avatar. Please try again.",
     "previewAlt": "Avatar preview"
   },
   "serverBubble": {

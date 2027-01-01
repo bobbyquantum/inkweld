@@ -640,10 +640,10 @@ export class LocalStorageService {
   }
 
   /**
-   * Get URL for a user avatar
+   * Delete a user avatar
    */
-  getUserAvatarUrl(username: string): Promise<string | null> {
-    return this.getMediaUrl(`${username}/_user`, 'avatar');
+  deleteUserAvatar(username: string): Promise<void> {
+    return this.deleteMedia(`${username}/_user`, 'avatar');
   }
 }
 
