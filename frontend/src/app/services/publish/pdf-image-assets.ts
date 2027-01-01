@@ -11,7 +11,7 @@ export interface PdfImageAsset {
    * shadow file.
    */
   path: string;
-  /** Pixel size, when known, so the layout can size portraits sensibly. */
+  /** Size in pixels, when known. */
   width?: number;
   height?: number;
 }
@@ -33,20 +33,6 @@ const TYPST_IMAGE_TYPES: Record<string, PreparedImage['ext']> = {
   'image/svg+xml': 'svg',
 };
 
-/**
- * Width for an image in document flow, as a Typst relative length. A tall
- * image at full column width would run past the bottom of the page, so
- * squares and portraits are set narrower than landscapes.
- */
-export function typstImageWidth(asset: PdfImageAsset): string {
-  const { width, height } = asset;
-  if (!width || !height) return '80%';
-  const ratio = width / height;
-  if (ratio >= 1.2) return '100%';
-  if (ratio >= 0.9) return '70%';
-  return '55%';
-}
-
 /** Every image `src` in a ProseMirror document, in document order. */
 export function collectImageSources(
   node: unknown,
@@ -58,16 +44,12 @@ export function collectImageSources(
     return out;
   }
   const record = node as Record<string, unknown>;
-  const rawName = record['nodeName'] ?? record['type'];
-  const name = typeof rawName === 'string' ? rawName : '';
-  if (name.toLowerCase() === 'image') {
+  if (record['type'] === 'image') {
     const attrs = record['attrs'] as Record<string, unknown> | undefined;
     const src = attrs?.['src'];
     if (typeof src === 'string' && src) out.push(src);
   }
-  const children = record['content'] ?? record['children'];
-  if (children) collectImageSources(children, out);
-  return out;
+  return collectImageSources(record['content'], out);
 }
 
 /** Turn an image blob into bytes Typst can decode, or null when it can't. */
@@ -86,7 +68,26 @@ export async function prepareImageForTypst(
   const ext = TYPST_IMAGE_TYPES[blob.type.toLowerCase()];
   if (!ext) return null;
   const image = await imageForReaders(blob);
-  return { bytes: new Uint8Array(await image.arrayBuffer()), ext };
+  const size = ext === 'svg' ? svgSize(await image.text()) : null;
+  return { bytes: new Uint8Array(await image.arrayBuffer()), ext, ...size };
+}
+
+/**
+ * The size, in pixels, that a drawing asks for. Many have a shape only, and
+ * fill the room they get.
+ */
+function svgSize(svg: string): { width: number; height: number } | null {
+  const root = /<svg\s[^>]*>/i.exec(svg)?.[0] ?? '';
+  const width = svgPixels(root, 'width');
+  const height = svgPixels(root, 'height');
+  return width && height ? { width, height } : null;
+}
+
+function svgPixels(root: string, name: 'width' | 'height'): number | undefined {
+  const value = new RegExp(
+    String.raw`\s${name}\s*=\s*["']\s*([\d.]+)(?:px)?["'\s]`
+  );
+  return Number(value.exec(root)?.[1]) || undefined;
 }
 
 /**

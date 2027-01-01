@@ -189,7 +189,10 @@ convert them for a format and never write back to the stored content.
   turns `--` / `---` into dashes, using the quote style and dash convention of
   the plan's language (`metadata.language`; unknown languages use English).
   A paragraph is converted as one run, so a quote after an emphasised word
-  still opens correctly, and code blocks and code-marked text are left alone.
+  still opens correctly, and the name of a linked element counts as words
+  (`@Ada` followed by `'s`). Code blocks, code-marked text and web addresses are
+  left alone. Titles, element names and worldbuilding entries go through the
+  same rules (`typesetPlan`, `typesetElements`, `typesetEntries`).
 - **EPUB cover** — the stored project cover (or the cover chosen on the plan)
   is packaged as the `cover-image`. A project with no stored cover shows a CSS
   placeholder on its home page, which is not a file, so the EPUB generator

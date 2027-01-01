@@ -43,7 +43,7 @@ At the top of the Style section are a few options for the book as a whole, follo
 | **Number format**                     | Shown when the chapter heading uses a number. Choose numerals (1, 2, 3), Roman numerals (I, II, III) or words (One, Two, Three)                                                                                                                                                                                                                             |
 | **Include cover image**               | Adds the cover image only. For a title page with the title and author, add **Frontmatter > Title Page** in Contents. Once ticked, a **Cover Image** field lets you point at a different image; leave it blank to use the project cover. Only EPUB uses this field, and a [live cover](../settings/project-settings#design-on-canvas) takes priority over it |
 | **Cover fills the page edge to edge** | Shown once **Include cover image** is ticked. Puts the cover on the first page with no margins, cropped to fill it, ahead of any title page. PDF and single-file HTML only                                                                                                                                                                                  |
-| **Typographic quotes and dashes**     | Curls straight quotes and apostrophes and turns `--` into a dash suited to the book's language. Your documents are not changed. On by default except for Markdown                                                                                                                                                                                           |
+| **Typographic quotes and dashes**     | Curls straight quotes and apostrophes and turns `--` into a dash suited to the book's language, in the text, in titles, and in characters and places. A height such as `5'10"` gets the marks for feet and inches, and web addresses stay as they are. Your documents are not changed. On by default except for Markdown                                    |
 
 ### Presets
 
@@ -74,10 +74,10 @@ When the plan's format is EPUB, the three print presets (Manuscript, Paperback, 
 For print-style output (PDF), the **Page setup** section controls the physical page:
 
 - **Page size**: US Letter (8.5 x 11 in), US Trade (6 x 9 in), A4, A5, B5 or Pocket (4.25 x 6.87 in)
-- **Page numbers**: None, Numeric (1, 2, 3) or Roman (i, ii, iii)
+- **Page numbers**: None, Numeric (1, 2, 3) or Roman (i, ii, iii). The title page, copyright page and dedication are counted but show no number
 - **Margin top**, **Margin bottom**, **Margin inside** and **Margin outside**, in inches. Inside and outside are the binding and outer edges of a page
 - **Columns**: One column or Two columns, for reference-book and game-module layouts. With two columns you can also set the **Column gap** in inches. In a PDF the title page, copyright page, dedication and table of contents stay full width, and chapter titles that start a new page span both columns. In single-file HTML output the same layout is used on wide screens (headings and the title page span both columns, worldbuilding entries are not split) and falls back to one column on narrow screens. EPUB, Markdown and the multi-page website ignore this setting
-- **Running header with chapter title**: Repeats the chapter title at the top of each page
+- **Running header with chapter title**: Repeats the title of the current chapter at the top of each page of a PDF. The page that a chapter begins and the pages before the first chapter have no header
 
 An EPUB is reflowable: it re-wraps to each reader's screen, so the Page setup section is hidden for EPUB and page size, margins and page numbers are left to the reading device.
 
@@ -109,6 +109,8 @@ Every text section gives you the same controls. Leave a control on **Inherit**, 
 | **Alignment**              | left / center / right / justify                                 |
 | **Color**                  | Any hex color (e.g. `#111111`)                                  |
 | **First-line indent (em)** | Indent at the start of each paragraph; great for novels         |
+
+One em is as wide as the type is large, so an indent of 3 em is half an inch at 12 points. In a PDF only a paragraph that follows another one is indented. The first one after a title, a scene break or a picture starts at the margin.
 
 #### Chapter title & scene break
 

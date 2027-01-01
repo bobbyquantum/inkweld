@@ -18,31 +18,23 @@ import {
 } from '@inkweld/prosemirror/schema';
 import { speechExtensionLabel } from '@inkweld/prosemirror/xml';
 
-/** ProseMirror JSON as returned by `DocumentService.getDocumentContent`. */
-interface JsonNode {
-  type?: string;
-  attrs?: Record<string, unknown>;
-  content?: JsonNode[];
-  text?: string;
-  marks?: { type: string; attrs?: Record<string, unknown> }[];
-  [key: string]: unknown;
-}
+import {
+  type DocumentNode,
+  isDocumentNode,
+  mergeTextRuns,
+} from './document-node';
 
 /** Look up a linked speaker's current name (e.g. after a rename). */
 export type SpeakerNameResolver = (elementId: string) => string | undefined;
 
-function isNode(value: unknown): value is JsonNode {
-  return !!value && typeof value === 'object' && !Array.isArray(value);
-}
-
-function text(value: string, mark?: string): JsonNode {
-  const node: JsonNode = { type: 'text', text: value };
+function text(value: string, mark?: string): DocumentNode {
+  const node: DocumentNode = { type: 'text', text: value };
   if (mark) node.marks = [{ type: mark }];
   return node;
 }
 
 /** Add `mark` to every text node in `nodes` that does not already carry it. */
-function withMark(nodes: JsonNode[], mark: string): JsonNode[] {
+function withMark(nodes: DocumentNode[], mark: string): DocumentNode[] {
   return nodes.map(node => {
     if (node.type !== 'text') return node;
     const marks = node.marks ?? [];
@@ -51,43 +43,10 @@ function withMark(nodes: JsonNode[], mark: string): JsonNode[] {
   });
 }
 
-/** Marks as a comparable key (order-independent). */
-function marksKey(node: JsonNode): string {
-  return JSON.stringify(
-    [...(node.marks ?? [])].sort((a, b) => a.type.localeCompare(b.type))
-  );
-}
-
-/**
- * Merge neighbouring text nodes that carry the same marks. Exporters wrap
- * each text node in its own emphasis, so `(`, `not turning` and `)` would
- * otherwise come out as three italic runs (`*(**not turning**)*` in
- * Markdown) instead of one.
- */
-function mergeTextRuns(nodes: JsonNode[]): JsonNode[] {
-  const out: JsonNode[] = [];
-  for (const node of nodes) {
-    const last = out.at(-1);
-    if (
-      last?.type === 'text' &&
-      node.type === 'text' &&
-      marksKey(last) === marksKey(node)
-    ) {
-      out[out.length - 1] = {
-        ...last,
-        text: `${last.text ?? ''}${node.text ?? ''}`,
-      };
-    } else {
-      out.push(node);
-    }
-  }
-  return out;
-}
-
 function speechToParagraph(
-  speech: JsonNode,
+  speech: DocumentNode,
   resolveName?: SpeakerNameResolver
-): JsonNode {
+): DocumentNode {
   const attrs = speech.attrs ?? {};
   const id = typeof attrs['speakerId'] === 'string' ? attrs['speakerId'] : '';
   const stored =
@@ -95,9 +54,9 @@ function speechToParagraph(
   const name = (id && resolveName?.(id)) || stored.trim() || 'Unknown';
   const extension = speechExtensionLabel(attrs['extension']);
 
-  const content: JsonNode[] = [text(`${name}${extension}:`, 'strong')];
+  const content: DocumentNode[] = [text(`${name}${extension}:`, 'strong')];
   for (const child of speech.content ?? []) {
-    const inline = (child.content ?? []).filter(isNode);
+    const inline = (child.content ?? []).filter(isDocumentNode);
     if (inline.length === 0) continue;
     content.push(text(' '));
     if (child.type === PARENTHETICAL_NODE_NAME) {
@@ -121,7 +80,7 @@ export function flattenConversation(
   if (Array.isArray(content)) {
     return content.map(node => flattenConversation(node, resolveName));
   }
-  if (!isNode(content)) return content;
+  if (!isDocumentNode(content)) return content;
   if (content.type === SPEECH_NODE_NAME) {
     return speechToParagraph(content, resolveName);
   }
@@ -129,7 +88,7 @@ export function flattenConversation(
   return {
     ...content,
     content: content.content.map(
-      node => flattenConversation(node, resolveName) as JsonNode
+      node => flattenConversation(node, resolveName) as DocumentNode
     ),
   };
 }

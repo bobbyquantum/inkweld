@@ -27,6 +27,8 @@ The industry-standard e-book format. Compatible with most e-readers (Kindle via 
 
 Print-ready document typeset with Typst, running in your browser. Suitable for printing or digital reading.
 
+The table of contents lists each chapter by its title: the heading that the chapter begins with, or else the one that the plan prints above it, or else its name. Titles and headings are marked as such in the file, so its bookmarks lead to every chapter and a screen reader can go from one heading to the next.
+
 ### HTML
 
 Single-file web output (shown in the format picker as **HTML (Single Page)**). Viewable in any browser. Includes embedded styling.
@@ -61,17 +63,28 @@ Each export includes:
 - **Document content** — The documents you added to the plan. JPEG, PNG and WebP photos in them don't say where they were taken. For other formats, see [Notes in photos](../media/library#notes-in-photos)
 - **Metadata** — Title, author, language, description
 
+### Chapters without any text
+
+A chapter in which nothing is written yet shows its title or, if the plan prints no titles, its name. A scene or another document without any text is left out, except from an EPUB or a website, whose navigation names every document.
+
+After publishing, Inkweld names the documents in which it found no text, and any that couldn't be read. Nothing about them is printed in the book itself.
+
 ### Tables
 
 Tables export to every format. Merged cells are the one thing that does not
 survive everywhere:
 
-- **EPUB** keeps merges across columns and rows
-- **PDF** keeps merges across columns
+- **EPUB** and **PDF** keep merges across columns and rows
 - **Markdown** cannot merge cells, so the text stays in the first cell and the columns it spanned are left empty
 - **HTML and Website** do not write the merge out, so a merged cell takes up a single column
 
-Column alignment is kept in EPUB, HTML, Website and Markdown; PDF ignores cell alignment. Merges across rows are only kept in EPUB.
+Column alignment is kept in every format.
+
+### Images in a PDF
+
+An image that you have resized in the document is printed at that size, with 96 pixels to the inch. Any other image is printed at its own size, but never wider than the text. Square and upright images get less than the whole width, so that they fit on a page.
+
+A small image, such as an ornament, stays in its line of text. A larger one stands on its own, between the text before it and the text after it.
 
 ## Client-Side Generation
 

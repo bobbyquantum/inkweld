@@ -10,7 +10,11 @@ import {
   FrontmatterType,
   PublishPlanItemType,
 } from '../../models/publish-plan';
-import { emptyMatterWarning, matterContent } from './matter-content';
+import {
+  copyrightLines,
+  emptyMatterWarning,
+  matterContent,
+} from './matter-content';
 
 const metadata = { title: 'Book', author: 'Ann Author', language: 'en' };
 
@@ -89,6 +93,33 @@ describe('matterContent', () => {
     const item = back(BackmatterType.AboutAuthor);
     expect(matterContent(item, metadata)?.text).toBe('Ann Author');
     expect(matterContent(item, { ...metadata, author: '' })).toBeNull();
+  });
+});
+
+describe('copyrightLines', () => {
+  it('says who holds the rights, also in a plan that does not', () => {
+    const year = new Date().getFullYear();
+
+    expect(copyrightLines(metadata)).toEqual([
+      `Copyright © ${year} Ann Author`,
+      'All rights reserved.',
+    ]);
+  });
+
+  it('adds what the plan says about the publisher', () => {
+    expect(
+      copyrightLines({
+        ...metadata,
+        copyright: '© 2020 The Inn Ltd.',
+        publisher: 'The Sea Press',
+        isbn: '978-3',
+      })
+    ).toEqual([
+      '© 2020 The Inn Ltd.',
+      'All rights reserved.',
+      'Published by The Sea Press',
+      'ISBN: 978-3',
+    ]);
   });
 });
 

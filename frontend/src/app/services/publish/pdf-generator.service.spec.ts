@@ -22,12 +22,14 @@ import {
   BackmatterType,
   ChapterHeadingStyle,
   ChapterNumbering,
+  type ElementItem,
   type FrontmatterItem,
   FrontmatterType,
   PublishFormat,
   type PublishPlan,
   PublishPlanItemType,
   SeparatorStyle,
+  type TableOfContentsItem,
 } from '../../models/publish-plan';
 import { LoggerService } from '../core/logger.service';
 import { SetupService } from '../core/setup.service';
@@ -132,8 +134,8 @@ describe('PdfGeneratorService', () => {
     documentServiceMock = {
       getDocumentContent: vi.fn().mockResolvedValue([
         {
-          nodeName: 'paragraph',
-          children: ['Sample document text content.'],
+          type: 'paragraph',
+          content: [{ type: 'text', text: 'Sample document text content.' }],
         },
       ]),
     };
@@ -202,6 +204,21 @@ describe('PdfGeneratorService', () => {
   });
 
   /** Generate a PDF for the plan and return the Typst markup it compiled. */
+  /** What a plan prints, without the rules that come before it. */
+  async function printed(plan: PublishPlan): Promise<string> {
+    const rules = await compiledMarkup({ ...plan, items: [] });
+    return (await compiledMarkup(plan)).slice(rules.length).trim();
+  }
+
+  const chapter = (changes: Partial<ElementItem> = {}): ElementItem => ({
+    id: 'item-1',
+    type: PublishPlanItemType.Element,
+    elementId: 'doc-1',
+    includeChildren: false,
+    isChapter: true,
+    ...changes,
+  });
+
   async function compiledMarkup(plan: PublishPlan): Promise<string> {
     const result = await service.generatePdf(plan);
     expect(result.success).toBe(true);
@@ -216,47 +233,6 @@ describe('PdfGeneratorService', () => {
     expect(logged).toBeDefined();
     return logged!.slice(prefix.length);
   }
-
-  describe('escapeTypst', () => {
-    const escape = (text: string): string =>
-      (service as unknown as { escapeTypst(t: string): string }).escapeTypst(
-        text
-      );
-
-    it('escapes comment openers so text cannot comment out markup', () => {
-      expect(escape('and/or//later /* x */')).toBe(
-        String.raw`and\/or\/\/later \/\* x \*\/`
-      );
-    });
-
-    it('escapes labels, no-break spaces and line-start markup', () => {
-      expect(escape('<label> a~b')).toBe(String.raw`\<label\> a\~b`);
-      expect(escape('= Heading\n- item\n  + more')).toBe(
-        '\\= Heading\n\\- item\n  \\+ more'
-      );
-    });
-  });
-
-  describe('inline code', () => {
-    const marked = (node: unknown): string =>
-      (
-        service as unknown as {
-          extractMarkedTypstText(n: unknown): string;
-        }
-      ).extractMarkedTypstText(node);
-
-    it('emits code as a raw string so markup escapes do not show', () => {
-      expect(marked({ text: 'a/b <x> `y` "z"', marks: ['code'] })).toBe(
-        '#raw("a/b <x> `y` \\"z\\"");'
-      );
-    });
-
-    it('keeps other marks around inline code', () => {
-      expect(marked({ text: 'x*y', marks: ['code', 'bold'] })).toBe(
-        '*#raw("x*y");*'
-      );
-    });
-  });
 
   describe('cancel', () => {
     it('should update progress to idle with cancelled message', () => {
@@ -390,40 +366,21 @@ describe('PdfGeneratorService', () => {
   });
 
   describe('chapterHeadingStyle option', () => {
-    async function markupWith(
+    const markupWith = (
       style: ChapterHeadingStyle | undefined,
       content: unknown[]
-    ): Promise<string> {
+    ): Promise<string> => {
       documentServiceMock.getDocumentContent.mockResolvedValue(content);
-      const result = await service.generatePdf({
+      return compiledMarkup({
         ...mockPlan,
         options: {
           ...mockPlan.options,
           chapterNumbering: ChapterNumbering.Roman,
           chapterHeadingStyle: style,
         },
-        items: [
-          {
-            id: 'item-1',
-            type: PublishPlanItemType.Element,
-            elementId: 'doc-1',
-            includeChildren: false,
-            isChapter: true,
-          },
-        ],
+        items: [chapter()],
       });
-      expect(result.success).toBe(true);
-      const prefix = 'Compiling Typst markup:\n';
-      const logged = (loggerMock.debug.mock.calls as unknown[][])
-        .map(args => args[1])
-        .filter(
-          (msg): msg is string =>
-            typeof msg === 'string' && msg.startsWith(prefix)
-        )
-        .at(-1);
-      expect(logged).toBeDefined();
-      return logged!;
-    }
+    };
     const para = [
       { type: 'paragraph', content: [{ type: 'text', text: 'Body' }] },
     ];
@@ -450,153 +407,6 @@ describe('PdfGeneratorService', () => {
         ...para,
       ]);
       expect(markup).not.toContain('#chapter-title[');
-    });
-  });
-
-  describe('table rendering', () => {
-    /** Run a plan through the generator and return the Typst markup it produced. */
-    async function markupFor(content: unknown[]): Promise<string> {
-      documentServiceMock.getDocumentContent.mockResolvedValue(content);
-
-      const planWithElement: PublishPlan = {
-        ...mockPlan,
-        items: [
-          {
-            id: 'item-1',
-            type: PublishPlanItemType.Element,
-            elementId: 'doc-1',
-            includeChildren: false,
-            isChapter: true,
-          },
-        ],
-      };
-
-      const result = await service.generatePdf(planWithElement);
-      expect(result.success).toBe(true);
-
-      // Read the markup from the per-test logger rather than the $typst.pdf
-      // mock: with isolate:false the service module can hold a $typst object
-      // from an earlier spec file, so the mock patched here may never be called.
-      const prefix = 'Compiling Typst markup:\n';
-      const logged = (loggerMock.debug.mock.calls as unknown[][])
-        .map(args => args[1])
-        .filter(
-          (msg): msg is string =>
-            typeof msg === 'string' && msg.startsWith(prefix)
-        )
-        .at(-1);
-      expect(logged).toBeDefined();
-      return logged!.slice(prefix.length);
-    }
-
-    it('typesets quotes and dashes in the markup', async () => {
-      const markup = await markupFor([
-        {
-          type: 'paragraph',
-          content: [{ type: 'text', text: '"It\'s" -- ok' }],
-        },
-      ]);
-      expect(markup).toContain('\u201CIt\u2019s\u201D \u2014 ok');
-    });
-
-    const cell = (text: string, type = 'table_cell', attrs = {}) => ({
-      type,
-      attrs: { colspan: 1, ...attrs },
-      content: [{ type: 'paragraph', content: [{ type: 'text', text }] }],
-    });
-
-    it('should emit a Typst table with the right column count', async () => {
-      const markup = await markupFor([
-        {
-          type: 'table',
-          content: [
-            {
-              type: 'table_row',
-              content: [
-                cell('Name', 'table_header'),
-                cell('Age', 'table_header'),
-              ],
-            },
-            {
-              type: 'table_row',
-              content: [cell('Alice'), cell('30')],
-            },
-          ],
-        },
-      ]);
-
-      expect(markup).toContain('#table(');
-      expect(markup).toContain('columns: 2');
-      expect(markup).toContain('Alice');
-    });
-
-    it('should wrap header cells in strong', async () => {
-      const markup = await markupFor([
-        {
-          type: 'table',
-          content: [
-            { type: 'table_row', content: [cell('Name', 'table_header')] },
-          ],
-        },
-      ]);
-
-      expect(markup).toContain('[#strong[Name]]');
-    });
-
-    it('should express a merged cell as table.cell(colspan:)', async () => {
-      const markup = await markupFor([
-        {
-          type: 'table',
-          content: [
-            {
-              type: 'table_row',
-              content: [cell('Wide', 'table_cell', { colspan: 2 })],
-            },
-            { type: 'table_row', content: [cell('a'), cell('b')] },
-          ],
-        },
-      ]);
-
-      expect(markup).toContain('table.cell(colspan: 2)[Wide]');
-      expect(markup).toContain('columns: 2');
-    });
-
-    it('should pad a short row so the next row starts in column one', async () => {
-      const markup = await markupFor([
-        {
-          type: 'table',
-          content: [
-            { type: 'table_row', content: [cell('a'), cell('b')] },
-            { type: 'table_row', content: [cell('c')] },
-          ],
-        },
-      ]);
-
-      // The short row gains one empty cell to fill the second column.
-      expect(markup).toContain('columns: 2');
-      expect(markup).toContain('[c],\n  []');
-    });
-
-    it('should clamp an absurd colspan rather than emitting it verbatim', async () => {
-      const markup = await markupFor([
-        {
-          type: 'table',
-          content: [
-            {
-              type: 'table_row',
-              content: [cell('x', 'table_cell', { colspan: 10_000 })],
-            },
-          ],
-        },
-      ]);
-
-      expect(markup).toContain('table.cell(colspan: 64)');
-      expect(markup).not.toContain('colspan: 10000');
-    });
-
-    it('should emit nothing for a table with no rows', async () => {
-      const markup = await markupFor([{ type: 'table', content: [] }]);
-      expect(markup).not.toContain('#table(');
     });
   });
 
@@ -662,72 +472,99 @@ describe('PdfGeneratorService', () => {
     });
   });
 
-  describe('page columns', () => {
-    async function markupFor(columns: 1 | 2 | undefined): Promise<string> {
-      const styles = createDefaultPublishStyles();
-      if (columns === undefined) delete styles.page.columns;
-      else styles.page.columns = columns;
-      const result = await service.generatePdf({
-        ...mockPlan,
-        styles,
-        items: [
-          {
-            id: 'fm-1',
-            type: PublishPlanItemType.Frontmatter,
-            contentType: FrontmatterType.TitlePage,
-          },
-          {
-            id: 'fm-2',
-            type: PublishPlanItemType.Frontmatter,
-            contentType: FrontmatterType.Copyright,
-          },
-          {
-            id: 'toc-1',
-            type: PublishPlanItemType.TableOfContents,
-            title: 'Contents',
-            depth: 2,
-            includePageNumbers: true,
-          },
-          ...mockPlan.items,
-        ],
-      });
-      expect(result.success).toBe(true);
-      const prefix = 'Compiling Typst markup:\n';
-      const logged = (loggerMock.debug.mock.calls as unknown[][])
-        .map(args => args[1])
-        .filter(
-          (msg): msg is string =>
-            typeof msg === 'string' && msg.startsWith(prefix)
-        )
-        .at(-1);
-      expect(logged).toBeDefined();
-      return logged!;
-    }
+  describe('the pages of a book', () => {
+    const frontmatter = (contentType: FrontmatterType): FrontmatterItem => ({
+      id: contentType,
+      type: PublishPlanItemType.Frontmatter,
+      contentType,
+    });
+    const contents = (depth: number): TableOfContentsItem => ({
+      id: 'toc',
+      type: PublishPlanItemType.TableOfContents,
+      title: 'Contents',
+      depth,
+      includePageNumbers: true,
+    });
 
-    it('sets two page columns but keeps title, copyright and contents full width', async () => {
-      const markup = await markupFor(2);
-      expect(markup).toMatch(/numbering: [^\n]*,\n {2}columns: 2,\n\)/);
-      expect(markup).toContain('#set columns(gutter: 0.25in)');
-      // Title page, copyright page and contents each open a one-column page.
-      expect(markup.match(/#page\(columns: 1\)\[/g)).toHaveLength(3);
-      expect(markup).toMatch(
-        /#page\(columns: 1\)\[\n#align\(center \+ horizon\)/
+    it('tells the file what the book is and in which language', async () => {
+      const markup = await compiledMarkup({
+        ...mockPlan,
+        metadata: {
+          ...mockPlan.metadata,
+          title: 'The "Inn"',
+          language: 'pt-br',
+          keywords: ['sea'],
+        },
+      });
+
+      expect(markup).toContain(
+        String.raw`#set document(title: "The “Inn”", author: "Test Author", keywords: ("sea",))`
       );
-      expect(markup).toMatch(
-        /#page\(columns: 1\)\[\n#heading\(outlined: false\)\[Table of Contents\]\n\n#outline\(title: none, indent: auto, depth: 2\)\n\n\]/
+      expect(markup).toContain(
+        '#set text(lang: "pt")\n#set text(region: "BR")'
       );
     });
 
-    it.each([1, undefined] as const)(
-      'emits no column markup when columns is %s',
+    it.each([1, 2] as const)(
+      'sets the pages of its text in %s columns, and those before it in one',
       async columns => {
-        const markup = await markupFor(columns);
-        expect(markup).not.toContain('columns: 2');
-        expect(markup).not.toContain('#page(columns: 1)');
-        expect(markup).not.toContain('#set columns(');
-        expect(markup).toContain('#pagebreak(weak: true)');
+        const styles = createDefaultPublishStyles();
+        styles.page.columns = columns;
+        const plan = {
+          ...mockPlan,
+          styles,
+          items: [
+            frontmatter(FrontmatterType.TitlePage),
+            frontmatter(FrontmatterType.Copyright),
+          ],
+        };
+
+        expect((await compiledMarkup(plan)).includes('columns: 2')).toBe(
+          columns === 2
+        );
+        expect((await printed(plan)).match(/#front-page\[/g)).toHaveLength(2);
       }
     );
+
+    it.each([
+      [3, '#contents([Table of Contents], depth: 3)'],
+      [2.7, '#contents([Table of Contents], depth: 2)'],
+      [0, '#contents([Table of Contents])'],
+      [Number.NaN, '#contents([Table of Contents])'],
+    ])(
+      'lists the levels that a contents page of depth %s asks for',
+      (depth, expected) =>
+        expect(
+          printed({ ...mockPlan, items: [contents(depth)] })
+        ).resolves.toBe(expected)
+    );
+
+    it('prints each line of the copyright page on a line of its own', async () => {
+      const metadata = {
+        ...mockPlan.metadata,
+        subtitle: 'A Great Adventure',
+        copyright: '© Ann Author',
+        publisher: 'The Sea Press',
+        isbn: '978-3',
+      };
+
+      const page = await printed({
+        ...mockPlan,
+        metadata,
+        items: [frontmatter(FrontmatterType.Copyright)],
+      });
+
+      expect(page).toContain(
+        String.raw`#strong[Test Book] \
+#emph[A Great Adventure]`
+      );
+      expect(page).toContain(
+        String.raw`© Ann Author \
+All rights reserved. \
+Published by The Sea Press \
+ISBN: 978\-3`
+      );
+    });
   });
 
   describe('separator items', () => {
@@ -767,143 +604,162 @@ describe('PdfGeneratorService', () => {
     });
   });
 
-  describe('ProseMirror conversion', () => {
-    const marked = (types: string[]) => ({
-      type: 'paragraph',
-      content: [{ text: 'Styled', marks: types.map(type => ({ type })) }],
-    });
-
-    it.each<[string, unknown, string]>([
-      [
-        'heading',
-        [
-          {
-            type: 'heading',
-            attrs: { level: 2 },
-            content: [{ text: 'My Heading' }],
-          },
-        ],
-        '#doc-heading-2[My Heading]',
-      ],
-      [
-        'blockquote',
-        [
-          {
-            type: 'blockquote',
-            content: [{ type: 'paragraph', content: [{ text: 'A quote' }] }],
-          },
-        ],
-        '#doc-blockquote[A quote]',
-      ],
-      [
-        'bullet_list',
-        [
-          {
-            type: 'bullet_list',
-            content: [{ type: 'list_item', content: [{ text: 'Item' }] }],
-          },
-        ],
-        '- Item\n',
-      ],
-      [
-        'ordered_list',
-        [
-          {
-            type: 'ordered_list',
-            content: [{ type: 'list_item', content: [{ text: 'First' }] }],
-          },
-        ],
-        '+ First\n',
-      ],
-      [
-        'code_block',
-        [{ type: 'code_block', content: [{ text: 'const x = 1;' }] }],
-        '#doc-code-block("const x = 1;")',
-      ],
-      ['hard_break', [{ type: 'hard_break' }], ' #h(0pt) \\ \n'],
-      [
-        'horizontal_rule',
-        [{ type: 'horizontal_rule' }],
-        '#line(length: 100%, stroke: 0.5pt + gray)',
-      ],
-      [
-        'nodeName instead of type',
-        [{ nodeName: 'paragraph', children: [{ text: 'By nodeName' }] }],
-        '\nBy nodeName\n',
-      ],
-      [
-        'a top-level object',
+  describe('document content handling', () => {
+    it('prints a chapter as it stands in the editor', async () => {
+      documentServiceMock.getDocumentContent.mockResolvedValue([
         {
-          type: 'doc',
+          type: 'paragraph',
           content: [
-            { type: 'paragraph', content: [{ text: 'Single object' }] },
+            { type: 'text', text: '"' },
+            {
+              type: 'elementRef',
+              attrs: { elementId: 'doc-2', displayText: 'Ada' },
+            },
+            { type: 'text', text: ' was--"' },
+            { type: 'hard_break' },
+            { type: 'text', text: '12. March' },
           ],
         },
-        '\nSingle object\n',
-      ],
-      ['a string node', ['Plain text node'], '\nPlain text node\n'],
-      [
-        'nested arrays',
-        [[{ type: 'paragraph', content: [{ text: 'Nested' }] }]],
-        '\nNested\n',
-      ],
-      ['bold', [marked(['bold'])], '\n*Styled*\n'],
-      ['italic', [marked(['italic'])], '\n_Styled_\n'],
-      ['code', [marked(['code'])], '\n#raw("Styled");\n'],
-      ['strike', [marked(['strike'])], '\n#strike[Styled]\n'],
-      ['underline', [marked(['underline'])], '\n#underline[Styled]\n'],
-      [
-        'several marks',
-        [marked(['bold', 'italic', 'code'])],
-        '\n_*#raw("Styled");*_\n',
-      ],
-      ['an unknown mark', [marked(['unknown-mark'])], '\nStyled\n'],
-      [
-        'an elementRef with display text',
-        [
-          {
-            type: 'paragraph',
-            content: [
-              { type: 'elementRef', attrs: { displayText: 'A Character' } },
-            ],
-          },
-        ],
-        '\nA Character\n',
-      ],
-      [
-        'an elementRef without display text',
-        [
-          {
-            type: 'paragraph',
-            content: [{ type: 'elementRef', attrs: { elementId: 'ref-2' } }],
-          },
-        ],
-        '\n#v(0.5em)\n',
-      ],
-    ])('should convert %s', async (_label, content, expected) => {
-      documentServiceMock.getDocumentContent.mockResolvedValue(content);
+        { type: 'paragraph' },
+        {
+          type: 'table',
+          content: [
+            {
+              type: 'table_row',
+              content: [
+                {
+                  type: 'table_cell',
+                  attrs: { align: 'center' },
+                  content: [
+                    {
+                      type: 'paragraph',
+                      content: [{ type: 'text', text: "It's" }],
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      ]);
 
-      expect(await compiledMarkup(mockPlan)).toContain(expected);
+      const markup = await compiledMarkup(mockPlan);
+
+      expect(markup).toContain(String.raw`“Ada was—” \ 12\. March`);
+      expect(markup).toContain('#empty-lines(1)');
+      expect(markup).toContain('table.cell(align: center)[It’s]');
     });
-  });
 
-  describe('document content handling', () => {
-    it('should handle null document content', async () => {
-      documentServiceMock.getDocumentContent.mockResolvedValue(null);
+    it('leaves quotes and dashes as typed when the plan says so', async () => {
+      documentServiceMock.getDocumentContent.mockResolvedValue([
+        {
+          type: 'paragraph',
+          content: [{ type: 'text', text: `"It's" -- ok` }],
+        },
+      ]);
 
-      expect(await compiledMarkup(mockPlan)).toContain(
-        '#emph[Document is empty]'
+      const options = { ...mockPlan.options, typographicQuotes: false };
+      expect(await compiledMarkup({ ...mockPlan, options })).toContain(
+        String.raw`"It's" \-- ok`
       );
     });
 
-    it('should handle document content retrieval failure', async () => {
-      documentServiceMock.getDocumentContent.mockRejectedValue(
-        new Error('Content error')
-      );
+    describe('the title of a document', () => {
+      const text = (content: string) => ({ type: 'text', text: content });
+      const body = { type: 'paragraph', content: [text('Body.')] };
+      const heading = (level: number, ...content: unknown[]) => ({
+        type: 'heading',
+        attrs: { level },
+        content,
+      });
+      const print = (
+        content: unknown,
+        isChapter = true,
+        style?: ChapterHeadingStyle
+      ): Promise<string> => {
+        documentServiceMock.getDocumentContent.mockResolvedValue(content);
+        return printed({
+          ...mockPlan,
+          options: { ...mockPlan.options, chapterHeadingStyle: style },
+          items: [{ ...chapter(), isChapter }],
+        });
+      };
 
-      expect(await compiledMarkup(mockPlan)).toContain(
-        '#emph[Content unavailable]'
+      it('is the heading that it begins with', async () => {
+        const content = [
+          { type: 'paragraph' },
+          heading(
+            2,
+            text('The '),
+            text('inn'),
+            { type: 'hard_break' },
+            text('#1')
+          ),
+          body,
+          heading(3, text('Below')),
+        ];
+
+        const markup = await print(
+          content,
+          true,
+          ChapterHeadingStyle.DocumentName
+        );
+
+        // In the contents in one line, and one level below its place there.
+        expect(markup).toContain(String.raw`#chapter-start[The inn \#1]`);
+        expect(markup).toContain(
+          String.raw`#doc-heading-2(level: 1)[The inn \ \#1]`
+        );
+        expect(markup).toContain('#doc-heading-3(level: 2)[Below]');
+        expect(markup).not.toContain('#chapter-title[');
+      });
+
+      it.each([
+        [
+          'a chapter without a title',
+          [body],
+          true,
+          '#chapter-start[Chapter 1]\n\nBody.',
+        ],
+        [
+          'a scene without a title',
+          [body],
+          false,
+          '#entry[Chapter 1]\n\nBody.',
+        ],
+        [
+          'a chapter without a text',
+          [{ type: 'paragraph' }],
+          true,
+          '#chapter-title[Chapter 1]',
+        ],
+        ['a scene without a text', null, false, ''],
+      ])(
+        'is the name of %s, in the contents at least',
+        async (_what, content, isChapter, expected) => {
+          expect(await print(content, isChapter)).toBe(expected);
+        }
       );
+    });
+
+    it('tells the writer which chapter has no text, and which could not be read', async () => {
+      documentServiceMock.getDocumentContent
+        .mockResolvedValueOnce(null)
+        .mockRejectedValueOnce(new Error('Content error'));
+
+      const result = await service.generatePdf({
+        ...mockPlan,
+        items: [
+          chapter({ titleOverride: 'Part One' }),
+          chapter({ titleOverride: 'Part Two' }),
+        ],
+      });
+
+      expect(result.success).toBe(true);
+      expect(result.warnings).toEqual([
+        'No text was found for “Part One”',
+        "“Part Two” couldn't be read, so its text is missing",
+      ]);
     });
 
     it('should handle element that is not found', async () => {
@@ -1138,13 +994,22 @@ describe('PdfGeneratorService', () => {
         ['#align(center)[#emph[To my readers]]'],
       ],
       [
+        'dedication with a title, which the contents do not name',
+        {
+          contentType: FrontmatterType.Dedication,
+          customTitle: 'For #1',
+          customContent: 'To my readers',
+        },
+        [String.raw`#frontmatter-title([For \#1], listed: false)`],
+      ],
+      [
         'custom page',
         {
           contentType: FrontmatterType.Custom,
           customTitle: 'Acknowledgements',
           customContent: 'Thank you all',
         },
-        ['= Acknowledgements\n\nThank you all'],
+        ['#frontmatter-title[Acknowledgements]\n\nThank you all'],
       ],
     ])('should render the %s', async (_label, item, expected) => {
       const markup = await compiledMarkup({
@@ -1317,8 +1182,9 @@ describe('PdfGeneratorService', () => {
           typeof msg === 'string' && msg.startsWith('Compiling Typst markup:')
       );
     expect(markup).toContain('All happy families');
-    expect(markup).toContain('Acknowledgments');
-    expect(markup).toContain('Thanks, Ann.');
+    expect(markup).toContain(
+      '#backmatter-title[Acknowledgments]\n\nThanks, Ann.'
+    );
     expect(markup).not.toContain('Glossary');
     expect(result.warnings).toContain(
       '“Glossary” has no text, so it was left out'
@@ -1439,9 +1305,8 @@ describe('PdfGeneratorService', () => {
         'map-1'
       );
       expect(markup).toContain(
-        'image("/images/img-1.png", width: 80%, fit: "contain", alt: "Map of Saltmere")'
+        '#doc-picture("/images/img-1.png", most: 80%, alt: "Map of Saltmere")'
       );
-      expect(markup).toContain('#block(breakable: false');
     });
 
     it('leaves out an image that cannot be loaded', async () => {
@@ -1459,7 +1324,7 @@ describe('PdfGeneratorService', () => {
       const markup = await compiledMarkup(mockPlan);
 
       expect(markup).toContain('Before');
-      expect(markup).not.toContain('image("images/');
+      expect(markup).not.toContain('/images/');
     });
 
     it('lays worldbuilding fields out on the schema grid', async () => {

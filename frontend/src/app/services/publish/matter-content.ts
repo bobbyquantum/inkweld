@@ -83,6 +83,17 @@ export function matterContent(
   return { title, heading: plain ? customTitle || null : title, text };
 }
 
+/** The lines of the copyright page, each of them a line in every format. */
+export function copyrightLines(metadata: PublishMetadata): string[] {
+  const year = new Date().getFullYear();
+  return [
+    metadata.copyright || `Copyright © ${year} ${metadata.author}`,
+    'All rights reserved.',
+    ...(metadata.publisher ? [`Published by ${metadata.publisher}`] : []),
+    ...(metadata.isbn ? [`ISBN: ${metadata.isbn}`] : []),
+  ];
+}
+
 /** Warning shown after publishing when an empty item was left out. */
 export function emptyMatterWarning(
   item: MatterItem,

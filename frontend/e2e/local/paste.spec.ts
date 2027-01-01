@@ -11,6 +11,7 @@ import { type Locator, type Page } from '@playwright/test';
 import {
   createProjectWithTwoSteps,
   openProjectFromGrid,
+  pasteHtml,
   pressShortcut,
 } from '../common/test-helpers';
 import { expect, test } from './fixtures';
@@ -29,24 +30,6 @@ async function addChapter(page: Page): Promise<Locator> {
   const chapter = page.locator('ngx-editor .ProseMirror');
   await chapter.click();
   return chapter;
-}
-
-/**
- * Paste what another program put on the clipboard. The browser cleans the HTML
- * that a page puts there itself, so Word's can't get in that way.
- */
-async function pasteHtml(chapter: Locator, html: string): Promise<void> {
-  await chapter.evaluate((element, copied) => {
-    const clipboardData = new DataTransfer();
-    clipboardData.setData('text/html', copied);
-    element.dispatchEvent(
-      new ClipboardEvent('paste', {
-        clipboardData,
-        bubbles: true,
-        cancelable: true,
-      })
-    );
-  }, html);
 }
 
 /** Paste a red square, as a web page's "Copy image" puts it on the clipboard. */

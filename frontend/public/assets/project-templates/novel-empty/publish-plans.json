@@ -52,13 +52,13 @@
         "style": "normal",
         "lineHeight": 2,
         "align": "left",
-        "firstLineIndent": 0.5,
+        "firstLineIndent": 3,
         "color": "#000000"
       },
       "nodes": {
         "paragraph": {
           "text": {
-            "firstLineIndent": 0.5
+            "firstLineIndent": 3
           },
           "box": {
             "marginTop": 0,

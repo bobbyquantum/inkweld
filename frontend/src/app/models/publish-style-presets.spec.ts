@@ -50,6 +50,18 @@ describe('publish-style-presets', () => {
     }
   });
 
+  it.each(PUBLISH_STYLE_PRESETS.map(({ id, build }) => [id, build()] as const))(
+    'the preset %s shows where a paragraph begins, by an indent or some space',
+    (_id, { baseText, nodes }) => {
+      const indent = baseText.firstLineIndent ?? 0;
+      const space = nodes.paragraph?.box?.marginBottom ?? 0;
+
+      expect(indent > 0).toBe(space === 0);
+      // One of its own would count more than the field for the body text.
+      expect(nodes.paragraph?.text).toBeUndefined();
+    }
+  );
+
   it('every preset and the defaults build single-column pages', () => {
     expect(createDefaultPublishStyles().page.columns).toBe(1);
     expect(createDefaultPublishStyles().page.columnGap).toBe(
@@ -69,7 +81,8 @@ describe('publish-style-presets', () => {
       expect(styles.baseText.font).toBe('serifManuscript');
       expect(styles.baseText.fontSize).toBe(12);
       expect(styles.baseText.lineHeight).toBe(2);
-      expect(styles.baseText.firstLineIndent).toBe(0.5);
+      // Half an inch: three times the 12 points of its letters.
+      expect(styles.baseText.firstLineIndent).toBe(3);
     });
 
     it('uses 1" margins on US Letter with running header', () => {

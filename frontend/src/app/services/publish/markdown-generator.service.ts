@@ -28,21 +28,25 @@ import {
 } from '../../models/publish-plan';
 import { LoggerService } from '../core/logger.service';
 import { LocalStorageService } from '../local/local-storage.service';
-import { DocumentService } from '../project/document.service';
 import { ProjectStateService } from '../project/project-state.service';
 import {
   chapterHeadingFor,
+  headingOver,
   LEADING_MARKDOWN_HEADING_RE,
 } from './chapter-heading';
-import { flattenConversation } from './conversation-publish';
+import { DocumentTextService } from './document-text.service';
 import { mediaIdFromSrc } from './html-generator.service';
-import { emptyMatterWarning, matterContent } from './matter-content';
-import { nestHeadings, TAB_HEADING_LEVEL } from './nested-headings';
+import {
+  copyrightLines,
+  emptyMatterWarning,
+  matterContent,
+} from './matter-content';
+import { TAB_HEADING_LEVEL } from './nested-headings';
 import { dataUrlForEmbedding, imageForEmbedding } from './publish-image';
 import { countTextWords } from './publish-word-count';
 import {
-  smartenDocument,
   typesetElements,
+  typesetEntries,
   typesetPlan,
   typographyLanguageFor,
 } from './typography';
@@ -94,7 +98,7 @@ function escapeTypedText(text: string): string {
 }
 
 type ProseMirrorNode =
-  string | { [key: string]: unknown } | ProseMirrorNode[] | null | undefined;
+  { [key: string]: unknown } | ProseMirrorNode[] | null | undefined;
 
 interface ProseMirrorMark {
   type: string;
@@ -117,7 +121,7 @@ interface ProseMirrorMark {
 export class MarkdownGeneratorService {
   private readonly logger = inject(LoggerService);
   private readonly transloco = inject(TranslocoService);
-  private readonly documentService = inject(DocumentService);
+  private readonly documentText = inject(DocumentTextService);
   private readonly projectStateService = inject(ProjectStateService);
   private readonly localStorage = inject(LocalStorageService);
   private readonly worldbuildingRenderer = inject(
@@ -337,14 +341,18 @@ export class MarkdownGeneratorService {
       // `chapterHeadingStyle`; otherwise the user's document is responsible
       // for its own title (or none). Chapter numbering is reflected in the
       // TOC either way.
+      const name = item.titleOverride || element.name;
+      const isChapter = item.isChapter ?? false;
+      const text = await this.documentMarkdown(element.id, name);
+      const heading = this.chapterHeading(
+        name,
+        chapterNumber,
+        isChapter,
+        options
+      );
       return this.withHeading(
-        await this.getDocumentContent(element.id),
-        this.chapterHeading(
-          item.titleOverride || element.name,
-          chapterNumber,
-          item.isChapter ?? false,
-          options
-        )
+        text,
+        isChapter ? headingOver(text, heading, name) : heading
       );
     }
     if (element.type === ElementType.Folder && item.includeChildren) {
@@ -400,7 +408,7 @@ export class MarkdownGeneratorService {
         // Folder children aren't numbered, so number styles reduce to the name.
         parts.push(
           this.withHeading(
-            await this.getDocumentContent(child.id),
+            await this.documentMarkdown(child.id, child.name),
             this.chapterHeading(child.name, 0, false, options)
           )
         );
@@ -436,7 +444,7 @@ export class MarkdownGeneratorService {
       case FrontmatterType.TitlePage:
         return ''; // Already in YAML frontmatter
       case FrontmatterType.Copyright:
-        return '## Copyright\n\nAll rights reserved.';
+        return `## Copyright\n\n${copyrightLines(metadata).map(escapeTypedText).join('\n\n')}`;
       default:
         return this.renderMatter(item, metadata);
     }
@@ -492,7 +500,10 @@ export class MarkdownGeneratorService {
     item: WorldbuildingItem,
     elements: Element[]
   ): Promise<string> {
-    const entries = await this.worldbuildingRenderer.renderItem(item, elements);
+    const entries = typesetEntries(
+      await this.worldbuildingRenderer.renderItem(item, elements),
+      this.typography
+    );
     if (!entries.length) return '';
 
     const lines: string[] = [];
@@ -607,8 +618,9 @@ export class MarkdownGeneratorService {
     // Sequential: tabs render in order.
     await forEachSequential(entry.tabs, async tab => {
       if (tab.proseDocumentId) {
-        const text = await this.getDocumentContent(
+        const text = await this.documentMarkdown(
           tab.proseDocumentId,
+          `${entry.title}: ${tab.label}`,
           TAB_HEADING_LEVEL + 1
         );
         lines.push(`#### ${tab.label}`, '', text.trim(), '');
@@ -645,35 +657,31 @@ export class MarkdownGeneratorService {
     return children;
   }
 
-  private getFullDocumentId(elementId: string): string {
-    if (elementId.includes(':')) return elementId;
-    const project = this.projectStateService.project();
-    if (!project) return elementId;
-    return `${project.username}:${project.slug}:${elementId}`;
-  }
-
-  private async getDocumentContent(
+  /**
+   * A document as Markdown, or nothing when no text is found for it.
+   *
+   * @param name What a warning calls the document.
+   * @param headingLevel Level the shallowest heading should have, when the
+   *   document is published under a heading of its own.
+   */
+  private documentMarkdown(
     elementId: string,
+    name: string,
     headingLevel?: number
   ): Promise<string> {
-    const fullDocId = this.getFullDocumentId(elementId);
-
-    try {
-      const content = flattenConversation(
-        await this.documentService.getDocumentContent(fullDocId),
-        id => this.projectStateService.elements().find(e => e.id === id)?.name
-      );
-      if (!content) return '*Document is empty*';
-      const typeset = this.typography
-        ? smartenDocument(content, this.typography)
-        : content;
-      await this.resolveDocumentImages(typeset);
-      return this.prosemirrorToMarkdown(
-        headingLevel ? nestHeadings(typeset, headingLevel) : typeset
-      );
-    } catch {
-      return '*Content unavailable*';
-    }
+    return this.documentText.print(
+      elementId,
+      {
+        name,
+        typography: this.typography,
+        headingLevel,
+        warnings: this.pendingWarnings,
+      },
+      async content => {
+        await this.resolveDocumentImages(content);
+        return this.prosemirrorToMarkdown(content);
+      }
+    );
   }
 
   /**
@@ -711,7 +719,6 @@ export class MarkdownGeneratorService {
 
   private nodeToXml(node: ProseMirrorNode): string {
     if (!node) return '';
-    if (typeof node === 'string') return this.escapeXmlText(node);
     if (Array.isArray(node)) return node.map(n => this.nodeToXml(n)).join('');
 
     // Text node — wrap in marks (innermost first).
@@ -949,7 +956,6 @@ export class MarkdownGeneratorService {
 
   private getNodeName(node: ProseMirrorNode): string {
     if (typeof node !== 'object' || !node) return '';
-    if ('nodeName' in node) return String(node['nodeName']).toLowerCase();
     if ('type' in node) return String(node['type']).toLowerCase();
     return '';
   }
@@ -958,8 +964,6 @@ export class MarkdownGeneratorService {
     if (typeof node !== 'object' || !node) return [];
     if ('content' in node && Array.isArray(node['content']))
       return node['content'] as ProseMirrorNode[];
-    if ('children' in node && Array.isArray(node['children']))
-      return node['children'] as ProseMirrorNode[];
     return [];
   }
 

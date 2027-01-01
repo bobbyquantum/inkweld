@@ -423,8 +423,8 @@ export class ProjectSyncService {
   }
 
   /**
-   * In local mode a missing copy is a document nobody has written in yet, so
-   * it is only a warning.
+   * In local mode a missing copy is a document nobody has written in yet. The
+   * generators name it in a warning, as they do every document without a text.
    */
   private async checkLocalCopies(
     project: ProjectRef,
@@ -441,8 +441,6 @@ export class ProjectSyncService {
 
       if (await this.hasLocalCopy(this.fullDocumentId(project, doc.id))) {
         this.markSynced(doc, result);
-      } else {
-        result.warnings.push(`"${doc.name}" has no content`);
       }
       this.reportDocumentProgress(index + 1, documents.length);
     });

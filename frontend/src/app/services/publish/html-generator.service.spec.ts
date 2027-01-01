@@ -111,8 +111,8 @@ describe('HtmlGeneratorService', () => {
     documentServiceMock = {
       getDocumentContent: vi.fn().mockResolvedValue([
         {
-          nodeName: 'paragraph',
-          children: ['Sample document text content.'],
+          type: 'paragraph',
+          content: [{ type: 'text', text: 'Sample document text content.' }],
         },
       ]),
     };
@@ -573,12 +573,9 @@ describe('HtmlGeneratorService', () => {
       });
     });
 
-    it('should handle document content retrieval failure', async () => {
-      documentServiceMock.getDocumentContent.mockRejectedValue(
-        new Error('Content error')
-      );
-
-      const planWithElement: PublishPlan = {
+    describe('chapters without a text', () => {
+      const blank = [{ type: 'paragraph' }];
+      const plan = (isChapter: boolean): PublishPlan => ({
         ...mockPlan,
         items: [
           {
@@ -586,39 +583,42 @@ describe('HtmlGeneratorService', () => {
             type: PublishPlanItemType.Element,
             elementId: 'doc-1',
             includeChildren: false,
-            isChapter: true,
+            isChapter,
           },
         ],
-      };
+      });
 
-      const result = await service.generateHtml(planWithElement);
+      it('shows the name of a chapter and tells the writer', async () => {
+        documentServiceMock.getDocumentContent.mockResolvedValue(blank);
 
-      expect(result.success).toBe(true);
-      const text = await result.file!.text();
-      expect(text).toContain('Content unavailable');
-    });
+        const result = await service.generateHtml(plan(true));
 
-    it('should handle null document content', async () => {
-      documentServiceMock.getDocumentContent.mockResolvedValue(null);
+        const text = await result.file!.text();
+        expect(text).toContain('<h1 class="ink-chapter-title">Chapter 1</h1>');
+        expect(result.warnings).toEqual(['No text was found for “Chapter 1”']);
+      });
 
-      const planWithElement: PublishPlan = {
-        ...mockPlan,
-        items: [
-          {
-            id: 'item-1',
-            type: PublishPlanItemType.Element,
-            elementId: 'doc-1',
-            includeChildren: false,
-            isChapter: true,
-          },
-        ],
-      };
+      it('leaves out a scene, whose name nobody would expect there', async () => {
+        documentServiceMock.getDocumentContent.mockResolvedValue(blank);
 
-      const result = await service.generateHtml(planWithElement);
+        const result = await service.generateHtml(plan(false));
 
-      expect(result.success).toBe(true);
-      const text = await result.file!.text();
-      expect(text).toContain('Document is empty');
+        expect(await result.file!.text()).not.toContain('ink-chapter-title">');
+        expect(result.warnings).toHaveLength(1);
+      });
+
+      it('tells which chapter could not be read', async () => {
+        documentServiceMock.getDocumentContent.mockRejectedValue(
+          new Error('Content error')
+        );
+
+        const result = await service.generateHtml(plan(true));
+
+        expect(result.success).toBe(true);
+        expect(result.warnings).toEqual([
+          "“Chapter 1” couldn't be read, so its text is missing",
+        ]);
+      });
     });
 
     it('should include cover when enabled and available', async () => {
@@ -694,7 +694,7 @@ describe('HtmlGeneratorService', () => {
         ...mockPlan,
         metadata: {
           ...mockPlan.metadata,
-          publisher: 'Test Publisher',
+          publisher: 'Sea & Sons',
           isbn: '978-1234567890',
         },
         items: [
@@ -710,8 +710,8 @@ describe('HtmlGeneratorService', () => {
 
       expect(result.success).toBe(true);
       const text = await result.file!.text();
-      expect(text).toContain('Test Publisher');
-      expect(text).toContain('978-1234567890');
+      expect(text).toContain('<p>Published by Sea &amp; Sons</p>');
+      expect(text).toContain('<p>ISBN: 978-1234567890</p>');
     });
 
     it('should include description meta tag', async () => {
@@ -964,7 +964,14 @@ describe('HtmlGeneratorService', () => {
 
     it('should convert hard_break nodes', async () => {
       documentServiceMock.getDocumentContent.mockResolvedValue([
-        { type: 'hard_break' },
+        {
+          type: 'paragraph',
+          content: [
+            { type: 'text', text: 'One' },
+            { type: 'hard_break' },
+            { type: 'text', text: 'Two' },
+          ],
+        },
       ]);
 
       const planWithElement: PublishPlan = {
@@ -984,7 +991,7 @@ describe('HtmlGeneratorService', () => {
 
       expect(result.success).toBe(true);
       const text = await result.file!.text();
-      expect(text).toContain('<br />');
+      expect(text).toContain('One<br />Two');
     });
 
     it('should convert horizontal_rule nodes', async () => {
@@ -1012,33 +1019,6 @@ describe('HtmlGeneratorService', () => {
       expect(text).toContain('<hr />');
     });
 
-    it('should handle nodeName property (alternative to type)', async () => {
-      documentServiceMock.getDocumentContent.mockResolvedValue([
-        { nodeName: 'paragraph', children: [{ text: 'Text using nodeName' }] },
-      ]);
-
-      const planWithElement: PublishPlan = {
-        ...mockPlan,
-        items: [
-          {
-            id: 'item-1',
-            type: PublishPlanItemType.Element,
-            elementId: 'doc-1',
-            includeChildren: false,
-            isChapter: true,
-          },
-        ],
-      };
-
-      const result = await service.generateHtml(planWithElement);
-
-      expect(result.success).toBe(true);
-      const text = await result.file!.text();
-      expect(text).toContain(
-        '<p class="ink-doc-paragraph">Text using nodeName</p>'
-      );
-    });
-
     it('should handle object as top-level data', async () => {
       documentServiceMock.getDocumentContent.mockResolvedValue({
         type: 'doc',
@@ -1063,57 +1043,6 @@ describe('HtmlGeneratorService', () => {
       expect(result.success).toBe(true);
       expect(await result.file!.text()).toContain(
         '<p class="ink-doc-paragraph">Single object</p>'
-      );
-    });
-
-    it('should handle array of string nodes', async () => {
-      documentServiceMock.getDocumentContent.mockResolvedValue([
-        'Plain text node',
-      ]);
-
-      const planWithElement: PublishPlan = {
-        ...mockPlan,
-        items: [
-          {
-            id: 'item-1',
-            type: PublishPlanItemType.Element,
-            elementId: 'doc-1',
-            includeChildren: false,
-            isChapter: true,
-          },
-        ],
-      };
-
-      const result = await service.generateHtml(planWithElement);
-
-      expect(result.success).toBe(true);
-      const text = await result.file!.text();
-      expect(text).toContain('Plain text node');
-    });
-
-    it('should handle nested array nodes', async () => {
-      documentServiceMock.getDocumentContent.mockResolvedValue([
-        [{ type: 'paragraph', content: [{ text: 'Nested' }] }],
-      ]);
-
-      const planWithElement: PublishPlan = {
-        ...mockPlan,
-        items: [
-          {
-            id: 'item-1',
-            type: PublishPlanItemType.Element,
-            elementId: 'doc-1',
-            includeChildren: false,
-            isChapter: true,
-          },
-        ],
-      };
-
-      const result = await service.generateHtml(planWithElement);
-
-      expect(result.success).toBe(true);
-      expect(await result.file!.text()).toContain(
-        '<p class="ink-doc-paragraph">Nested</p>'
       );
     });
 
@@ -1342,13 +1271,13 @@ describe('HtmlGeneratorService', () => {
       {
         label: 'bold',
         text: 'Bold text',
-        mark: 'bold',
+        mark: 'strong',
         expected: '<strong class="ink-mark-bold">Bold text</strong>',
       },
       {
         label: 'italic',
         text: 'Italic text',
-        mark: 'italic',
+        mark: 'em',
         expected: '<em class="ink-mark-italic">Italic text</em>',
       },
       {
@@ -1360,8 +1289,14 @@ describe('HtmlGeneratorService', () => {
       {
         label: 'strikethrough',
         text: 'Deleted',
-        mark: 'strike',
+        mark: 's',
         expected: '<s class="ink-mark-strike">Deleted</s>',
+      },
+      {
+        label: 'underlined',
+        text: 'Note',
+        mark: 'u',
+        expected: '<u class="ink-mark-underline">Note</u>',
       },
     ])('should render $label text', async ({ text, mark, expected }) => {
       documentServiceMock.getDocumentContent.mockResolvedValue([
@@ -1500,28 +1435,6 @@ describe('HtmlGeneratorService', () => {
       );
     });
 
-    it('should handle prosemirror data returning empty string', async () => {
-      documentServiceMock.getDocumentContent.mockResolvedValue('');
-
-      const planWithElement: PublishPlan = {
-        ...mockPlan,
-        items: [
-          {
-            id: 'item-1',
-            type: PublishPlanItemType.Element,
-            elementId: 'doc-1',
-            includeChildren: false,
-            isChapter: true,
-          },
-        ],
-      };
-
-      const result = await service.generateHtml(planWithElement);
-
-      expect(result.success).toBe(true);
-      expect(await result.file!.text()).toContain('Document is empty');
-    });
-
     it.each([
       [{ displayText: 'Chapter One', elementId: 'el-1' }, 'Chapter One'],
       [{ elementId: 'el-1' }, ''],
@@ -1573,6 +1486,20 @@ describe('HtmlGeneratorService', () => {
       expect(result.success).toBe(true);
       return result.file!.text();
     };
+
+    it('keeps the empty line between two scenes', async () => {
+      const text = await render([
+        { type: 'paragraph', content: [{ type: 'text', text: 'She slept.' }] },
+        { type: 'paragraph' },
+        { type: 'paragraph', content: [{ type: 'text', text: 'Morning.' }] },
+      ]);
+
+      expect(text).toContain(
+        '<p class="ink-doc-paragraph">She slept.</p>' +
+          '<p class="ink-doc-paragraph"><br /></p>' +
+          '<p class="ink-doc-paragraph">Morning.</p>'
+      );
+    });
 
     it('links only what leads somewhere', async () => {
       const linked = (text: string, href: string) => ({
