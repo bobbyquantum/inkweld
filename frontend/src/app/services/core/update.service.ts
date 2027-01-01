@@ -10,6 +10,7 @@ import {
   classifyUpdate,
   highlightsSince,
   readUpdateAppData,
+  type UpdateKind,
 } from '@utils/release-notes';
 import { prefetchUpdate } from '@utils/update-download';
 
@@ -40,6 +41,16 @@ export interface UpdateDownload {
   progress: number | null;
 }
 
+/** A new build that is downloaded: the next load of the page runs it. */
+export interface ReadyUpdate {
+  /** The build's hash in the service worker. */
+  hash: string;
+  /** Its version, when that is newer than the running one. */
+  version: string | null;
+  /** What changed since the running version, when the build says so. */
+  notes: { kind: UpdateKind; highlights: string[]; more: number } | null;
+}
+
 @Injectable({
   providedIn: 'root',
 })
@@ -56,6 +67,9 @@ export class UpdateService {
 
   /** The update being downloaded now, before {@link updateAvailable}. */
   readonly download = signal<UpdateDownload | null>(null);
+
+  /** The update offered to the user, until they put it off. */
+  readonly ready = signal<ReadyUpdate | null>(null);
 
   /** Whether we're currently checking for updates */
   readonly checking = signal(false);
@@ -83,9 +97,6 @@ export class UpdateService {
         'Service Worker Update Service initialized'
       );
 
-      // Track whether a dialog is already open so repeated VERSION_READY
-      // events (multiple updates while the app stays open) don't stack dialogs.
-      let dialogOpen = false;
       this.swUpdate.versionUpdates.subscribe(evt => {
         if (evt.type === 'VERSION_DETECTED') {
           this.startDownload(evt);
@@ -104,24 +115,7 @@ export class UpdateService {
         this.readyHash = evt.latestVersion.hash;
         this.logger.info('UpdateService', 'New version available!', evt);
         this.updateAvailable.set(true);
-        if (dialogOpen) return;
-        dialogOpen = true;
-        const update = this.describeUpdate(evt.latestVersion.appData);
-        const ref = this.dialog.open(ConfirmationDialogComponent, {
-          data: update.data,
-          // It opens while people type: with "Later" focused, the next
-          // space would dismiss it unread.
-          autoFocus: 'dialog',
-        });
-        ref.afterClosed().subscribe(result => {
-          dialogOpen = false;
-          if (result) {
-            // The dialog listed what's new, so don't announce it again
-            // after the reload.
-            if (update.version) markVersionSeen(update.version);
-            globalThis.location.reload();
-          }
-        });
+        this.ready.set(this.describeUpdate(evt.latestVersion));
       });
 
       // Subscribe to unrecoverable state — the SW's cache has been
@@ -193,6 +187,56 @@ export class UpdateService {
     globalThis.location.reload();
   }
 
+  /**
+   * Update for someone who asked to: show what's new first, or reload at once
+   * when the build says nothing about that.
+   */
+  showUpdate(): void {
+    const update = this.ready();
+    if (!update) return;
+    if (!update.notes) {
+      this.applyUpdate();
+      return;
+    }
+    const { kind, highlights, more } = update.notes;
+    const params = {
+      version: update.version,
+      current: this.currentVersion,
+      count: more,
+    };
+    const data: ConfirmationDialogData = {
+      title: this.t(`dialogs.update.titles.${kind}`, 'Update Available'),
+      message: this.t('dialogs.update.message', "What's new:", params),
+      details:
+        more > 0
+          ? [...highlights, this.t('dialogs.update.more', '', params)]
+          : highlights,
+      confirmText: this.t('dialogs.update.confirm', 'Update now'),
+      cancelText: this.t('dialogs.update.cancel', 'Later'),
+    };
+    this.dialog
+      .open(ConfirmationDialogComponent, { data })
+      .afterClosed()
+      .subscribe(confirmed => {
+        if (!confirmed) {
+          this.dismissUpdate(update.hash);
+          return;
+        }
+        // The dialog listed what's new, so don't announce it again after the
+        // reload.
+        if (update.version) markVersionSeen(update.version);
+        this.applyUpdate();
+      });
+  }
+
+  /**
+   * Stop offering the build that is ready. It takes over by itself the next
+   * time the app is opened. Leaves a newer one that became ready meanwhile.
+   */
+  dismissUpdate(hash: string): void {
+    this.ready.update(ready => (ready?.hash === hash ? null : ready));
+  }
+
   /** Show that the worker is fetching a build, and help it along. */
   private startDownload(evt: VersionDetectedEvent): void {
     const { hash, appData: value } = evt.version;
@@ -237,57 +281,27 @@ export class UpdateService {
   }
 
   /**
-   * Build the update dialog from the new build's `appData`: the waiting
-   * version, what kind of bump it is (beta, stable, major/minor/patch) and the
-   * highlights of every release since the running one. Falls back to the
-   * generic prompt when the build carries no version, or the same version
-   * (preview builds between releases).
+   * Read the new build's `appData`: the waiting version and, if it lists any,
+   * the highlights of every release since the running one. A build without a
+   * version, or with the running one (preview builds between releases), has
+   * neither.
    */
-  private describeUpdate(appDataValue: unknown): {
-    data: ConfirmationDialogData;
-    version: string | null;
-  } {
-    const buttons = {
-      confirmText: this.t('dialogs.update.confirm', 'Update'),
-      cancelText: this.t('dialogs.update.cancel', 'Later'),
-    };
-    const current = this.currentVersion;
-    const appData = readUpdateAppData(appDataValue);
-    const kind = appData ? classifyUpdate(current, appData.version) : null;
+  private describeUpdate(build: {
+    hash: string;
+    appData?: object;
+  }): ReadyUpdate {
+    const appData = readUpdateAppData(build.appData);
+    const kind = appData
+      ? classifyUpdate(this.currentVersion, appData.version)
+      : null;
     if (!appData || !kind) {
-      return {
-        data: {
-          ...buttons,
-          title: this.t('dialogs.update.title', 'Update Available'),
-          message: this.t(
-            'dialogs.update.message',
-            'A new version of Inkweld is available. Update now?'
-          ),
-        },
-        version: null,
-      };
+      return { hash: build.hash, version: null, notes: null };
     }
-
-    const { highlights, more } = highlightsSince(appData, current);
-    const params = { version: appData.version, current, count: more };
-    const details =
-      more > 0
-        ? [...highlights, this.t('dialogs.update.more', '', params)]
-        : highlights;
+    const { highlights, more } = highlightsSince(appData, this.currentVersion);
     return {
-      data: {
-        ...buttons,
-        title: this.t(`dialogs.update.titles.${kind}`, 'Update Available'),
-        message: this.t(
-          highlights.length > 0
-            ? 'dialogs.update.messageHighlights'
-            : 'dialogs.update.messageVersion',
-          'A new version of Inkweld is available. Update now?',
-          params
-        ),
-        details,
-      },
+      hash: build.hash,
       version: appData.version,
+      notes: highlights.length > 0 ? { kind, highlights, more } : null,
     };
   }
 

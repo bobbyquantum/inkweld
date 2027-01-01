@@ -123,7 +123,11 @@ describe('AppComponent', () => {
         },
         {
           provide: UpdateService,
-          useValue: { initialize: vi.fn(), download: () => null },
+          useValue: {
+            initialize: vi.fn(),
+            download: () => null,
+            ready: () => null,
+          },
         },
         {
           provide: WhatsNewService,
