@@ -1,5 +1,5 @@
 import { forEachSequential } from '@inkweld/async';
-import { eq, desc, sql, and, between, lt, notInArray } from 'drizzle-orm';
+import { eq, desc, sql, and, between, inArray, lt } from 'drizzle-orm';
 import type { DatabaseInstance } from '../types/context';
 import {
   activityEvents,
@@ -211,14 +211,12 @@ class ActivityService {
     projectId: string,
     limit = 50,
     beforeTs?: number,
-    excludeTypes: readonly ActivityEventType[] = []
+    eventTypes?: readonly ActivityEventType[]
   ): Promise<ActivityEvent[]> {
     const conditions = [eq(activityEvents.projectId, projectId)];
     if (beforeTs !== undefined) conditions.push(lt(activityEvents.createdAt, beforeTs));
-    // Left out in the query, so a page is still `limit` events long
-    if (excludeTypes.length > 0) {
-      conditions.push(notInArray(activityEvents.eventType, [...excludeTypes]));
-    }
+    // Chosen in the query, so a page is still `limit` events long
+    if (eventTypes) conditions.push(inArray(activityEvents.eventType, [...eventTypes]));
     return db
       .select()
       .from(activityEvents)

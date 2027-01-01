@@ -36,14 +36,22 @@ const COMMENT_EVENT_TYPES: readonly ActivityEventType[] = [
 ];
 
 /**
- * Events left out of a public project's feed: which files were published (a
- * private one is only the owner's to see) and who was invited or removed.
+ * The events that readers of a public link see, apart from those about
+ * comments. The others are for the people of the project: which files were
+ * published, who was invited, joined or was removed, and the names that the
+ * writer gave to snapshots. A new kind of event stays with them, too, until it
+ * is added here.
  */
-const PRIVATE_EVENT_TYPES: readonly ActivityEventType[] = [
-  'file_published',
-  'collaborator_invited',
-  'collaborator_role_changed',
-  'collaborator_removed',
+const PUBLIC_EVENT_TYPES: readonly ActivityEventType[] = [
+  'document_edit',
+  'element_created',
+  'element_renamed',
+  'element_deleted',
+  'elements_reorganized',
+  'element_tagged',
+  'worldbuilding_updated',
+  'relationship_created',
+  'relationship_deleted',
 ];
 
 activityRoutes.use('*', requireProjectReadAuth);
@@ -97,10 +105,10 @@ activityRoutes.get('/projects/:username/:slug', async (c) => {
   const before = parseBefore(c.req.query('before'));
   // A comment event carries a preview of the comment, so a public link's
   // readers see them only when the project shares its comments too
-  const hiddenTypes = publicRead
-    ? [...PRIVATE_EVENT_TYPES, ...(project.publicComments ? [] : COMMENT_EVENT_TYPES)]
-    : [];
-  const events = await activityService.listForProject(db, project.id, limit, before, hiddenTypes);
+  const eventTypes = publicRead
+    ? [...PUBLIC_EVENT_TYPES, ...(project.publicComments ? COMMENT_EVENT_TYPES : [])]
+    : undefined;
+  const events = await activityService.listForProject(db, project.id, limit, before, eventTypes);
 
   const userMap = await resolveUsernames(db, events);
 
