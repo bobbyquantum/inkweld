@@ -58,4 +58,25 @@ test.describe('Project cover open', () => {
     await page.waitForURL(/\/testuser\/test-project/);
     await expect(page.getByTestId('project-tree')).toBeVisible();
   });
+
+  test('should not stay over the project after a double click', async ({
+    localPageWithProject: page,
+  }) => {
+    // The second click comes before the cover has left its card.
+    await page.evaluate(() => {
+      new MutationObserver((_, observer) => {
+        const cover = document.querySelector<HTMLElement>(
+          '[data-testid="project-cover-open"]'
+        );
+        if (!cover) return;
+        observer.disconnect();
+        cover.click();
+      }).observe(document.body, { childList: true, subtree: true });
+    });
+    await page.getByTestId('project-card').first().click();
+
+    await page.waitForURL(/\/testuser\/test-project/);
+    await expect(page.getByTestId('project-tree')).toBeVisible();
+    await expect(page.getByTestId('project-cover-open')).toBeHidden();
+  });
 });
