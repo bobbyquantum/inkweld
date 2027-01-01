@@ -363,6 +363,9 @@
   // left the identity panel ~250px wide at 360px and crushed the name card.
   @media (max-width: 599px) {
     padding: 0;
+    // The panel's own padding and that of the expansion panel body, so that
+    // the picture reaches both edges.
+    --picture-bleed: 24px;
   }
 
   ::ng-deep {
@@ -382,10 +385,9 @@
       }
     }
 
-    // Only stack the identity panel where its image is a full-width square.
-    // Below 760px the panel puts the (64px) image and the name on one row,
-    // and this accordion is the layout used at exactly those widths — forcing
-    // a column here left the small icon stranded on its own row.
+    // Below 760px the panel lays itself out: a picture on its own row, or a
+    // small icon beside the name. Forcing a column there left that icon
+    // stranded on its own row.
     @media (min-width: 760px) {
       .identity-content {
         flex-direction: column;
