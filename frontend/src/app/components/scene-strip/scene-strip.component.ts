@@ -22,6 +22,7 @@ import {
 import { formatTimePoint } from '@models/time-system';
 import { DialogGatewayService } from '@services/core/dialog-gateway.service';
 import { DocumentService } from '@services/project/document.service';
+import { ElementNavigationService } from '@services/project/element-navigation.service';
 import { ProjectStateService } from '@services/project/project-state.service';
 import { RelationshipService } from '@services/relationship/relationship.service';
 import {
@@ -68,6 +69,7 @@ const LINK_TYPE_IDS: Record<SceneLinkKind, string> = {
 })
 export class SceneStripComponent {
   private readonly projectState = inject(ProjectStateService);
+  private readonly elementNavigation = inject(ElementNavigationService);
   private readonly relationshipService = inject(RelationshipService);
   private readonly documentService = inject(DocumentService);
   private readonly dialogGateway = inject(DialogGatewayService);
@@ -144,7 +146,7 @@ export class SceneStripComponent {
   }
 
   open(element: Element): void {
-    this.projectState.openDocument(element);
+    this.elementNavigation.openElement(element);
   }
 
   setStatus(status: SceneStatus | null): void {

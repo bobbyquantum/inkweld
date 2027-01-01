@@ -11,6 +11,8 @@
 .speaker-picker {
   position: fixed;
   inset: auto;
+  width: 300px;
+  max-width: calc(100vw - 16px);
   margin: 0;
   padding: 0;
   z-index: 1000;
@@ -32,7 +34,7 @@
   background: var(--sys-surface);
   color: inherit;
   font: inherit;
-  font-size: 14px;
+  font-size: max(14px, var(--least-field-letters));
 
   &:focus {
     outline: 2px solid var(--sys-primary);

@@ -1,3 +1,5 @@
+@use '../../../../../themes/touch';
+
 // ==========================================
 // Publish Plan Editor — Sidenav / Accordion Layout
 // ==========================================
@@ -597,9 +599,9 @@ mat-expansion-panel {
     }
   }
 
-  // Nothing to hover with: the actions follow the name, on a line of their own
-  // where the row is too narrow for both.
-  @media (hover: none) {
+  // Always shown, the actions follow the name, on a line of their own where the
+  // row is too narrow for both.
+  @include touch.screen {
     .item-footer,
     .item-editor {
       order: 1;

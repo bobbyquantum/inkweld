@@ -69,6 +69,42 @@ describe('ColorSwatchesComponent', () => {
     ).not.toBeNull();
   });
 
+  it('scrolls the full picker into sight, as often as it grows', () => {
+    const watched = new Map<Element, () => void>();
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(private readonly resized: () => void) {}
+        observe(element: Element) {
+          watched.set(element, this.resized);
+        }
+        disconnect() {
+          watched.clear();
+        }
+      }
+    );
+    const nativeEl = fixture.nativeElement as HTMLElement;
+    const toggle = nativeEl.querySelector<HTMLButtonElement>(
+      '[data-testid="custom-color-toggle"]'
+    )!;
+
+    toggle.click();
+    fixture.detectChanges();
+    const picker = nativeEl.querySelector<HTMLElement>(
+      '[data-testid="custom-color-picker"]'
+    )!;
+    picker.scrollIntoView = vi.fn<Element['scrollIntoView']>();
+    expect([...watched.keys()]).toEqual([picker]);
+    watched.get(picker)!();
+    expect(picker.scrollIntoView).toHaveBeenCalledExactlyOnceWith({
+      block: 'nearest',
+    });
+
+    toggle.click();
+    fixture.detectChanges();
+    expect(watched.size).toBe(0);
+  });
+
   it('shows no gradient mode toggle by default', () => {
     const nativeEl = fixture.nativeElement as HTMLElement;
     expect(

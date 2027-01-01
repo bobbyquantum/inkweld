@@ -1,10 +1,7 @@
 <div
   class="element-ref-popup"
   data-testid="element-ref-popup"
-  [style.left.px]="placement().left"
-  [style.top.px]="placement().top"
-  [style.bottom.px]="placement().bottom"
-  [style.max-height.px]="placement().maxHeight"
+  [style]="placement()"
   tabindex="-1"
   role="dialog"
   [attr.aria-label]="'editor.elementRef.popup.ariaLabel' | transloco"

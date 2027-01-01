@@ -20,6 +20,7 @@ import { compareNames } from '@inkweld/project-library';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { type ElementTypeSchema, type TabSchema } from '@models/schema-types';
 import { DialogGatewayService } from '@services/core/dialog-gateway.service';
+import { ElementNavigationService } from '@services/project/element-navigation.service';
 import { ProjectStateService } from '@services/project/project-state.service';
 import { RelationshipFieldService } from '@services/relationship/relationship-field.service';
 import { WorldbuildingService } from '@services/worldbuilding/worldbuilding.service';
@@ -69,6 +70,7 @@ interface TemplateSchema {
 })
 export class TemplatesTabComponent {
   protected readonly projectState = inject(ProjectStateService);
+  private readonly elementNavigation = inject(ElementNavigationService);
   private readonly worldbuildingService = inject(WorldbuildingService);
   private readonly relationshipFieldService = inject(RelationshipFieldService);
   private readonly snackBar = inject(MatSnackBar);
@@ -200,7 +202,7 @@ export class TemplatesTabComponent {
       updatedAt: new Date().toISOString(),
     };
 
-    this.projectState.openSchemaEditor(newSchema);
+    this.elementNavigation.openTemplate(newSchema);
   }
 
   /**
@@ -366,6 +368,6 @@ export class TemplatesTabComponent {
       return;
     }
 
-    this.projectState.openSchemaEditor(fullSchema);
+    this.elementNavigation.openTemplate(fullSchema);
   }
 }

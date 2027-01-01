@@ -329,21 +329,25 @@ mixins in `frontend/src/themes/_app-background.scss`:
   stored value cannot break out of the token. The localStorage first-paint cache
   is re-validated on read for the same reason.
 
-## Update dialog and "What's new" notice
+## Update card, release notes and "What's new" notice
 
-`UpdateService` builds its `VERSION_READY` dialog from the new build's
+Updates never interrupt: `UpdateCardComponent`, a small card in the corner,
+shows `UpdateService.download` and then `UpdateService.ready`. Its Update
+button (`showUpdate()`) opens a dialog with the release notes, which reloads on
+"Update now", or reloads at once when the build has no notes. Hiding the card
+or choosing "Later" puts that build off for this window; the service worker
+runs it from the next load on anyway.
+
+The version and notes come from the new build's
 `ngsw.json` `appData` (`{ version, releases: [{ version, highlights, more }] }`),
 written after `ng build` by `scripts/write-sw-app-data.ts`. The pure helpers
 both sides use (SemVer compare, bump classification, changelog parsing) live
 in `utils/release-notes.ts`, which must stay free of Angular imports because
 Bun loads it in that script. `appData` is untrusted input from another build:
-read it through `readUpdateAppData()`, and fall back to the generic prompt
-when it's missing or isn't newer than `environment.version`. The dialog opens
-with the focus on itself, not on a button: people are typing when it appears,
-and a space would press "Later".
+read it through `readUpdateAppData()`. When it's missing or isn't newer than
+`environment.version`, the card names no version and there are no notes.
 
-While a build downloads, `UpdateService.download` is set and
-`UpdateProgressComponent` shows it. Angular's worker fetches a new build one
+Angular's worker fetches a new build one
 file after another, and nearly all of the ~200 code files get a new name in
 every release (they import each other by hashed name), so round trips made it
 take minutes. `prefetchUpdate()` (`utils/update-download.ts`) fetches them five
@@ -360,7 +364,7 @@ Anything `position: fixed` at the top of the window needs
 `WhatsNewService` keeps the last announced version in `localStorage`
 (`inkweld-last-seen-version`, per browser, not per profile). It shows a
 snackbar at most once per version, never on a browser's first run, and never
-after the user accepted the update dialog (`markVersionSeen()`), so people
+after the user updated from the release notes (`markVersionSeen()`), so people
 using several devices get one quiet notice per device and no dialogs.
 `UpdateService` calls `markVersionSeen()` as a plain function rather than
 injecting `WhatsNewService`: everything that injects `UpdateService` (sync

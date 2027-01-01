@@ -1,5 +1,5 @@
 import {
-  type CdkDrag,
+  CdkDrag,
   type CdkDragDrop,
   type CdkDragMove,
   type CdkDragSortEvent,
@@ -12,10 +12,12 @@ import {
   type WritableSignal,
 } from '@angular/core';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { provideRouter } from '@angular/router';
 import { ElementType } from '@inkweld/index';
 import { ProjectsService } from '@inkweld/index';
 import { SettingsService } from '@services/core/settings.service';
+import { ElementNavigationService } from '@services/project/element-navigation.service';
 import { ProjectStateService } from '@services/project/project-state.service';
 import {
   afterEach,
@@ -24,10 +26,12 @@ import {
   expect,
   it,
   type MockedObject,
+  type MockInstance,
   vi,
 } from 'vitest';
 
 import { projectServiceMock } from '../../../testing/project-api.mock';
+import { touchEvent } from '../../../testing/touch-event';
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
 import { type ProjectElement } from '../../models/project-element';
 import { DialogGatewayService } from '../../services/core/dialog-gateway.service';
@@ -39,6 +43,7 @@ describe('ProjectTreeComponent', () => {
   let component: ProjectTreeComponent;
   let fixture: ComponentFixture<ProjectTreeComponent>;
   let projectStateService: MockedObject<ProjectStateService>;
+  let createAndOpen: MockInstance<ElementNavigationService['createAndOpen']>;
   let settingsService: MockedObject<SettingsService>;
   let folderClickOpens: ReturnType<typeof signal<boolean>>;
   let quickOpenService: MockedObject<QuickOpenService>;
@@ -120,7 +125,6 @@ describe('ProjectTreeComponent', () => {
       renameNode: vi.fn(),
       setDocumentRole: vi.fn(),
       setDocumentFormat: vi.fn(),
-      showNewElementDialog: vi.fn(),
       toggleExpanded: vi.fn(),
       moveElement: vi.fn().mockResolvedValue(undefined),
       renameElement: vi.fn().mockResolvedValue(undefined),
@@ -162,6 +166,10 @@ describe('ProjectTreeComponent', () => {
         { provide: QuickOpenService, useValue: quickOpenService },
       ],
     }).compileComponents();
+
+    createAndOpen = vi
+      .spyOn(TestBed.inject(ElementNavigationService), 'createAndOpen')
+      .mockResolvedValue();
 
     fixture = TestBed.createComponent(ProjectTreeComponent);
     component = fixture.componentInstance;
@@ -949,10 +957,7 @@ describe('ProjectTreeComponent', () => {
 
       component.onCreateNewElement();
 
-      expect(projectStateService.showNewElementDialog).toHaveBeenCalledWith(
-        folder,
-        scene
-      );
+      expect(createAndOpen).toHaveBeenCalledWith(folder, scene);
     });
 
     it('creates after a selected root element with no parent', () => {
@@ -961,10 +966,7 @@ describe('ProjectTreeComponent', () => {
 
       component.onCreateNewElement();
 
-      expect(projectStateService.showNewElementDialog).toHaveBeenCalledWith(
-        undefined,
-        folder
-      );
+      expect(createAndOpen).toHaveBeenCalledWith(undefined, folder);
     });
 
     it('falls back to the root when nothing is selected', () => {
@@ -972,7 +974,7 @@ describe('ProjectTreeComponent', () => {
 
       component.onCreateNewElement();
 
-      expect(projectStateService.showNewElementDialog).toHaveBeenCalledWith();
+      expect(createAndOpen).toHaveBeenCalledWith();
     });
   });
 
@@ -982,7 +984,7 @@ describe('ProjectTreeComponent', () => {
       '[data-testid="create-new-element"]'
     );
     createButton?.click();
-    expect(projectStateService.showNewElementDialog).toHaveBeenCalled();
+    expect(createAndOpen).toHaveBeenCalled();
   });
 
   it('should not render the create footer when user cannot write', () => {
@@ -1028,12 +1030,33 @@ describe('ProjectTreeComponent', () => {
       expect(openMenu('root-context-menu')).toBeNull();
     });
 
+    it('opens for a finger that rests on a node, until it drags the node', () => {
+      vi.useFakeTimers();
+      try {
+        const node = fixture.debugElement.query(By.directive(CdkDrag));
+        (node.nativeElement as HTMLElement).dispatchEvent(
+          touchEvent('touchstart', [{ clientX: 20, clientY: 30 }])
+        );
+        vi.advanceTimersByTime(500);
+        fixture.detectChanges();
+        expect(openMenu('context-menu')).toBeTruthy();
+        expect(openMenu('root-context-menu')).toBeNull();
+
+        const drag = node.injector.get(CdkDrag);
+        drag.started.emit({ source: drag, event: new MouseEvent('mousemove') });
+
+        expect(openMenu('context-menu')).toBeNull();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it('creates a new element at the root', () => {
       component.selectedItem = component.treeElements()[0];
 
       component.onCreateNewElementAtRoot();
 
-      expect(projectStateService.showNewElementDialog).toHaveBeenCalledWith();
+      expect(createAndOpen).toHaveBeenCalledWith();
     });
 
     it('offers only search when the user cannot write', () => {

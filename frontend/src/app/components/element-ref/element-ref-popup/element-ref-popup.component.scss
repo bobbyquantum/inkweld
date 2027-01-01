@@ -32,7 +32,7 @@
   flex: 1;
   border: none;
   outline: none;
-  font-size: 14px;
+  font-size: max(14px, var(--least-field-letters));
   background: transparent;
   color: var(--sys-on-surface, #000);
 }

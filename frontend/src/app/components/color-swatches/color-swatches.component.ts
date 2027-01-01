@@ -1,12 +1,15 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  effect,
+  type ElementRef,
   EventEmitter,
   HostBinding,
   Input,
   type OnChanges,
   Output,
   signal,
+  viewChild,
 } from '@angular/core';
 import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
@@ -60,11 +63,28 @@ export class ColorSwatchesComponent implements OnChanges {
   /** Whether the full picker is expanded below the swatches. */
   protected readonly pickerOpen = signal(false);
 
+  /** The full picker while it is expanded. Its content comes a moment later. */
+  private readonly picker = viewChild<ElementRef<HTMLElement>>('picker');
+
   /** Last solid colour, kept so mode switches don't lose it. */
   protected readonly solidColor = signal('#333333');
 
   /** Last gradient, kept so mode switches don't lose it. */
   protected readonly gradientValue = signal('');
+
+  constructor() {
+    // The picker makes the chooser twice as high. Where a menu or a window has
+    // to scroll then, nothing would seem to have happened.
+    effect(onCleanup => {
+      const picker = this.picker()?.nativeElement;
+      if (!picker || typeof ResizeObserver === 'undefined') return;
+      const observer = new ResizeObserver(() =>
+        picker.scrollIntoView({ block: 'nearest' })
+      );
+      observer.observe(picker);
+      onCleanup(() => observer.disconnect());
+    });
+  }
 
   ngOnChanges(): void {
     if (isGradientValue(this.selectedColor)) {

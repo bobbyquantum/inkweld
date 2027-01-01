@@ -1,6 +1,8 @@
 import { inject, Injectable } from '@angular/core';
 import { Router } from '@angular/router';
+import type { NewElementDialogData } from '@dialogs/new-element-dialog/new-element-dialog.component';
 import type { Element, ElementType } from '@inkweld/index';
+import type { ElementTypeSchema } from '@models/schema-types';
 import { projectRouteCommands } from '@utils/tab-route';
 import { isWorldbuildingType } from '@utils/worldbuilding.utils';
 
@@ -33,6 +35,9 @@ export function typeRouteForElement(type: ElementType | string): string {
  *   1. registers the element as an open tab via `ProjectStateService.openDocument`
  *   2. navigates the router to `/:username/:slug/<typeRoute>/:elementId`
  *
+ * Both are needed: only the tab bar follows a tab that was merely selected,
+ * and a phone, a pop-out window and a desktop without tabs have none.
+ *
  * If no project is loaded the navigation step is skipped (the tab is still
  * opened) so callers don't need to defensively guard for project presence
  * themselves.
@@ -52,15 +57,43 @@ export class ElementNavigationService {
     if (!element?.id) return;
 
     this.projectState.openDocument(element);
+    this.goTo(typeRouteForElement(element.type), element.id);
+  }
 
+  /** Ask for a new element, and open it once it is created. */
+  async createAndOpen(
+    parent?: Element,
+    after?: Element,
+    data?: NewElementDialogData
+  ): Promise<void> {
+    const created = await this.projectState.showNewElementDialog(
+      parent,
+      after,
+      data
+    );
+    if (created) this.openElement(created);
+  }
+
+  /** Ask for a new folder, and open it once it is created. */
+  async createFolderAndOpen(parent?: Element): Promise<void> {
+    const created = await this.projectState.showNewFolderDialog(parent);
+    if (created) this.openElement(created);
+  }
+
+  /** Open the editor of an element template, also of one still to be saved. */
+  openTemplate(template: ElementTypeSchema): void {
+    this.projectState.openSchemaEditor(template);
+    this.goTo('schema', template.id);
+  }
+
+  private goTo(typeRoute: string, id: string): void {
     const project = this.projectState.project();
     if (!project?.username || !project?.slug) return;
 
-    const typeRoute = typeRouteForElement(element.type);
     void this.router.navigate([
       ...projectRouteCommands(project, this.publicContext.active()),
       typeRoute,
-      element.id,
+      id,
     ]);
   }
 }

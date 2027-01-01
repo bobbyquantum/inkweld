@@ -8,6 +8,7 @@
   @for (card of cards(); track card.element.id) {
     <article
       cdkDrag
+      [cdkDragStartDelay]="{ touch: 500, mouse: 0 }"
       [class]="
         'card kind-' + card.kind + ' status-' + (card.scene.status ?? 'none')
       "

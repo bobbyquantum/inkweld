@@ -6,18 +6,18 @@ import {
   type OnInit,
   provideZonelessChangeDetection,
   signal,
+  type WritableSignal,
 } from '@angular/core';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { MatIconModule } from '@angular/material/icon';
 import { ActivatedRoute, convertToParamMap } from '@angular/router';
-import { type Project } from '@inkweld/index';
+import { type Element, ElementType, type Project } from '@inkweld/index';
 import { TranslocoModule } from '@jsverse/transloco';
 import { PopoutService } from '@services/core/popout.service';
 import { SettingsService } from '@services/core/settings.service';
 import { DocumentService } from '@services/project/document.service';
 import { ProjectStateService } from '@services/project/project-state.service';
 import { SyncQueueService } from '@services/sync/sync-queue.service';
-import { BehaviorSubject } from 'rxjs';
 
 import { overrideComponentOnce } from '../../../../../testing/override-component-once';
 import { translocoTestProvider } from '../../../../../testing/transloco-test-provider';
@@ -68,21 +68,21 @@ describe('DocumentTabComponent', () => {
   let fixture: ComponentFixture<DocumentTabComponent>;
   let documentService: Partial<DocumentService>;
   let projectStateService: Partial<ProjectStateService>;
+  let elements: WritableSignal<Element[]>;
+  let isLoading: WritableSignal<boolean>;
   let settingsService: Partial<SettingsService>;
   let syncQueueService: Partial<SyncQueueService>;
-  let route: Partial<ActivatedRoute>;
-
   const mockProject = { id: 'p1', username: 'user', slug: 'proj' } as Project;
-  // Mock route params
-  let paramsSubject: BehaviorSubject<any>;
+
+  /** Puts a document into the project. The page's address names `doc1`. */
+  function addDocument(id: string, rest: Partial<Element> = {}): void {
+    const element = { id, type: ElementType.Item, parentId: null, ...rest };
+    elements.update(list => [...list, element as Element]);
+  }
 
   beforeEach(async () => {
-    // Set up mocked route params using convertToParamMap
-    paramsSubject = new BehaviorSubject(
-      convertToParamMap({
-        tabId: 'doc1',
-      })
-    );
+    elements = signal([]);
+    isLoading = signal(false);
 
     // Set up mocked services
     documentService = {
@@ -93,9 +93,8 @@ describe('DocumentTabComponent', () => {
 
     projectStateService = {
       project: signal(mockProject),
-      openTabs: signal([]),
-      selectedTabIndex: signal(0),
-      elements: signal([]),
+      elements,
+      isLoading,
       isDocumentUnavailable: vi.fn().mockResolvedValue(false),
     };
 
@@ -106,10 +105,6 @@ describe('DocumentTabComponent', () => {
 
     syncQueueService = {
       syncAllProjects: vi.fn().mockResolvedValue(undefined),
-    };
-
-    route = {
-      paramMap: paramsSubject.asObservable(),
     };
 
     await TestBed.configureTestingModule({
@@ -126,7 +121,12 @@ describe('DocumentTabComponent', () => {
         { provide: ProjectStateService, useValue: projectStateService },
         { provide: SettingsService, useValue: settingsService },
         { provide: SyncQueueService, useValue: syncQueueService },
-        { provide: ActivatedRoute, useValue: route },
+        {
+          provide: ActivatedRoute,
+          useValue: {
+            snapshot: { paramMap: convertToParamMap({ tabId: 'doc1' }) },
+          },
+        },
       ],
     }).compileComponents();
 
@@ -135,71 +135,51 @@ describe('DocumentTabComponent', () => {
     fixture.detectChanges();
   });
 
-  // afterEach(() => {
+  describe('the document on the page', () => {
+    const bareId = () => (component as any).bareElementId() as string;
+    const fullId = () => (component as any).fullDocumentId() as string;
 
-  describe('fullDocumentId computed signal', () => {
-    const mockProjectWithInfo = {
-      username: 'testuser',
-      slug: 'test-project',
-      title: 'Test Project',
-      createdDate: new Date().toISOString(),
-      updatedDate: new Date().toISOString(),
-      id: '123',
-    } as Project;
+    it('is the one the address names, once the project has it', () => {
+      expect(bareId()).toBe('');
+      expect(fullId()).toBe('');
 
-    it('should return empty string when no tabs are open', () => {
-      (projectStateService.openTabs as any).set([]);
-      (projectStateService.selectedTabIndex as any).set(0);
-
-      const fullId = (component as any).fullDocumentId();
-      expect(fullId).toBe('');
+      addDocument('doc1');
+      expect(bareId()).toBe('doc1');
+      expect(fullId()).toBe('user:proj:doc1');
     });
 
-    it('should return empty string when tab has no element', () => {
-      (projectStateService.openTabs as any).set([{}]);
-      (projectStateService.selectedTabIndex as any).set(0);
+    it('waits until the project has loaded', () => {
+      isLoading.set(true);
+      addDocument('doc1');
+      expect(bareId()).toBe('');
 
-      const fullId = (component as any).fullDocumentId();
-      expect(fullId).toBe('');
+      isLoading.set(false);
+      expect(bareId()).toBe('doc1');
     });
 
-    it('should return empty string when element id is empty', () => {
-      (projectStateService.openTabs as any).set([{ element: { id: '' } }]);
-      (projectStateService.selectedTabIndex as any).set(0);
-      (projectStateService.project as any).set(mockProjectWithInfo);
-
-      const fullId = (component as any).fullDocumentId();
-      expect(fullId).toBe('');
-    });
-
-    it('should return empty string when project is undefined', () => {
-      (projectStateService.openTabs as any).set([{ element: { id: 'doc1' } }]);
-      (projectStateService.selectedTabIndex as any).set(0);
+    it('has no full id without a project', () => {
+      addDocument('doc1');
       (projectStateService.project as any).set(undefined);
-
-      const fullId = (component as any).fullDocumentId();
-      expect(fullId).toBe('');
+      expect(fullId()).toBe('');
     });
 
-    it('should return properly formatted document ID when all data is available', () => {
-      (projectStateService.openTabs as any).set([{ element: { id: 'doc1' } }]);
-      (projectStateService.selectedTabIndex as any).set(0);
-      (projectStateService.project as any).set(mockProjectWithInfo);
+    it('stays while the document is in the Trash or the project loads again', () => {
+      addDocument('doc1');
+      expect(bareId()).toBe('doc1');
 
-      const fullId = (component as any).fullDocumentId();
-      expect(fullId).toBe('testuser:test-project:doc1');
+      elements.set([]);
+      expect(bareId()).toBe('doc1');
+
+      isLoading.set(true);
+      expect(bareId()).toBe('doc1');
     });
 
-    it('should return correct document ID for second tab', () => {
-      (projectStateService.openTabs as any).set([
-        { element: { id: 'doc1' } },
-        { element: { id: 'doc2' } },
+    it('is never an entry of another kind, whose fields would open as text', () => {
+      elements.set([
+        { id: 'doc1', type: ElementType.Worldbuilding } as Element,
+        { id: 'doc2', type: ElementType.Item } as Element,
       ]);
-      (projectStateService.selectedTabIndex as any).set(1);
-      (projectStateService.project as any).set(mockProjectWithInfo);
-
-      const fullId = (component as any).fullDocumentId();
-      expect(fullId).toBe('testuser:test-project:doc2');
+      expect(bareId()).toBe('');
     });
   });
 
@@ -214,42 +194,10 @@ describe('DocumentTabComponent', () => {
     });
   });
 
-  describe('bareElementId computed signal', () => {
-    it('returns empty string when no tabs are open', () => {
-      (projectStateService.openTabs as any).set([]);
-      (projectStateService.selectedTabIndex as any).set(0);
-      expect((component as any).bareElementId()).toBe('');
-    });
-
-    it('returns the element id of the selected tab', () => {
-      (projectStateService.openTabs as any).set([
-        { element: { id: 'first' } },
-        { element: { id: 'second' } },
-      ]);
-      (projectStateService.selectedTabIndex as any).set(1);
-      expect((component as any).bareElementId()).toBe('second');
-    });
-
-    it('returns empty string when the selected tab has no element', () => {
-      (projectStateService.openTabs as any).set([{}]);
-      (projectStateService.selectedTabIndex as any).set(0);
-      expect((component as any).bareElementId()).toBe('');
-    });
-
-    it('returns empty string when selectedTabIndex is out of range', () => {
-      (projectStateService.openTabs as any).set([{ element: { id: 'a' } }]);
-      (projectStateService.selectedTabIndex as any).set(5);
-      expect((component as any).bareElementId()).toBe('');
-    });
-  });
-
   describe('scene strip', () => {
     const openScene = (metadata: Record<string, string>) => {
-      (projectStateService.elements as any).set([
-        { id: 'doc', type: 'ITEM', parentId: null, metadata },
-      ]);
-      (projectStateService.openTabs as any).set([{ element: { id: 'doc' } }]);
-      (projectStateService.selectedTabIndex as any).set(0);
+      elements.set([]);
+      addDocument('doc1', { metadata });
     };
 
     it('is visible only for scenes', () => {
@@ -271,41 +219,27 @@ describe('DocumentTabComponent', () => {
   });
 
   describe('breadcrumbVisible computed signal', () => {
-    const openElement = (id: string) => {
-      (projectStateService.openTabs as any).set([{ element: { id } }]);
-      (projectStateService.selectedTabIndex as any).set(0);
-    };
+    const isVisible = () => (component as any).breadcrumbVisible() as boolean;
 
     it('is true for a root-level document (breadcrumb shows project root)', () => {
-      (projectStateService.elements as any).set([
-        { id: 'root-doc', parentId: null },
-      ]);
-      openElement('root-doc');
-      expect((component as any).breadcrumbVisible()).toBe(true);
+      addDocument('doc1');
+      expect(isVisible()).toBe(true);
     });
 
     it('is true for a nested document', () => {
-      (projectStateService.elements as any).set([
-        { id: 'folder', parentId: null },
-        { id: 'nested-doc', parentId: 'folder' },
-      ]);
-      openElement('nested-doc');
-      expect((component as any).breadcrumbVisible()).toBe(true);
+      addDocument('folder', { type: ElementType.Folder });
+      addDocument('doc1', { parentId: 'folder' });
+      expect(isVisible()).toBe(true);
     });
 
     it('is false when the element cannot be resolved', () => {
-      (projectStateService.elements as any).set([]);
-      openElement('missing');
-      expect((component as any).breadcrumbVisible()).toBe(false);
+      expect(isVisible()).toBe(false);
     });
 
     it('is false when breadcrumbs are disabled in settings', () => {
       (settingsService.showBreadcrumbs as any).set(false);
-      (projectStateService.elements as any).set([
-        { id: 'root-doc', parentId: null },
-      ]);
-      openElement('root-doc');
-      expect((component as any).breadcrumbVisible()).toBe(false);
+      addDocument('doc1');
+      expect(isVisible()).toBe(false);
     });
   });
 
@@ -314,10 +248,7 @@ describe('DocumentTabComponent', () => {
       (
         projectStateService.isDocumentUnavailable as ReturnType<typeof vi.fn>
       ).mockResolvedValue(true);
-      (projectStateService.openTabs as any).set([
-        { element: { id: 'remote-doc' } },
-      ]);
-      (projectStateService.selectedTabIndex as any).set(0);
+      addDocument('doc1');
 
       // Wait for the async check to complete
       await vi.waitFor(() => {
@@ -329,42 +260,16 @@ describe('DocumentTabComponent', () => {
       (
         projectStateService.isDocumentUnavailable as ReturnType<typeof vi.fn>
       ).mockResolvedValue(false);
-      (projectStateService.openTabs as any).set([
-        { element: { id: 'local-doc' } },
-      ]);
-      (projectStateService.selectedTabIndex as any).set(0);
+      addDocument('doc1');
 
       // Wait for the async check to complete
       await vi.waitFor(() => {
         expect(projectStateService.isDocumentUnavailable).toHaveBeenCalledWith(
-          'local-doc',
+          'doc1',
           'document'
         );
       });
       expect((component as any).documentUnavailable()).toBe(false);
-    });
-
-    it('should reset documentUnavailable when switching to a tab without element', async () => {
-      // First set to unavailable
-      (
-        projectStateService.isDocumentUnavailable as ReturnType<typeof vi.fn>
-      ).mockResolvedValue(true);
-      (projectStateService.openTabs as any).set([
-        { element: { id: 'remote-doc' } },
-      ]);
-      (projectStateService.selectedTabIndex as any).set(0);
-
-      await vi.waitFor(() => {
-        expect((component as any).documentUnavailable()).toBe(true);
-      });
-
-      // Switch to tab without element
-      (projectStateService.openTabs as any).set([{}]);
-      (projectStateService.selectedTabIndex as any).set(0);
-
-      await vi.waitFor(() => {
-        expect((component as any).documentUnavailable()).toBe(false);
-      });
     });
   });
 
@@ -374,16 +279,13 @@ describe('DocumentTabComponent', () => {
       (
         projectStateService.isDocumentUnavailable as ReturnType<typeof vi.fn>
       ).mockResolvedValue(true);
-      (projectStateService.openTabs as any).set([
-        { element: { id: 'remote-doc' } },
-      ]);
-      (projectStateService.selectedTabIndex as any).set(0);
+      addDocument('doc1');
     });
 
     it('fetches the document first, then the rest of the project', async () => {
       await (component as any).triggerSync();
       expect(documentService.syncDocumentToServer).toHaveBeenCalledWith(
-        'user:proj:remote-doc'
+        'user:proj:doc1'
       );
       expect(syncQueueService.syncAllProjects).toHaveBeenCalledWith([
         mockProject,

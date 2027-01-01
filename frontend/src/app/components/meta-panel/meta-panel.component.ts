@@ -23,6 +23,7 @@ import { type AddRelationshipDialogData } from '@dialogs/add-relationship-dialog
 import { TooltipAriaLabelDirective } from '@directives/tooltip-aria-label.directive';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { DialogGatewayService } from '@services/core/dialog-gateway.service';
+import { ElementNavigationService } from '@services/project/element-navigation.service';
 import { ProjectStateService } from '@services/project/project-state.service';
 import {
   type ElementRelationship,
@@ -91,6 +92,7 @@ export class MetaPanelComponent {
 
   private readonly relationshipService = inject(RelationshipService);
   private readonly projectState = inject(ProjectStateService);
+  private readonly elementNavigation = inject(ElementNavigationService);
   private readonly elementRefService = inject(ElementRefService);
   private readonly worldbuildingService = inject(WorldbuildingService);
   private readonly dialogGateway = inject(DialogGatewayService);
@@ -350,7 +352,7 @@ export class MetaPanelComponent {
 
     const element = this.getElement(targetId);
     if (element) {
-      this.projectState.openDocument(element);
+      this.elementNavigation.openElement(element);
     }
   }
 

@@ -42,7 +42,7 @@ mat-form-field {
     border: none;
     outline: none;
     background: transparent;
-    font-size: 14px;
+    font-size: max(14px, var(--least-field-letters));
     color: var(--sys-on-surface);
     min-width: 0;
 

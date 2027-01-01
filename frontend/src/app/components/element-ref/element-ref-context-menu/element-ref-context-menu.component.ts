@@ -17,6 +17,7 @@ import {
   type ElementRef,
   EventEmitter,
   HostListener,
+  inject,
   Input,
   Output,
   signal,
@@ -28,8 +29,13 @@ import { MatIconModule } from '@angular/material/icon';
 import { MatInputModule } from '@angular/material/input';
 import { MatMenuModule } from '@angular/material/menu';
 import { TranslocoModule } from '@jsverse/transloco';
+import { ViewportService } from '@services/core/viewport.service';
+import { besideLine } from '@utils/beside-line';
 
 import { type ElementType } from '../../../../api-client';
+
+/** Largest size of the menu; the stylesheet knows the width too. */
+const MENU_SIZE = { width: 280, height: 200 };
 
 /**
  * Data about the element reference being acted upon
@@ -75,6 +81,8 @@ export type ElementRefAction =
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class ElementRefContextMenuComponent {
+  private readonly viewport = inject(ViewportService);
+
   /** The element reference data */
   @Input() set contextData(value: ElementRefContextData | null) {
     this._data.set(value);
@@ -106,29 +114,17 @@ export class ElementRefContextMenuComponent {
   /** Whether in editing mode */
   isEditing = this._isEditing.asReadonly();
 
-  /** Menu position with viewport boundary checks */
-  menuPosition = computed(() => {
+  /** At the place that was pressed, always inside what can be seen. */
+  protected readonly placement = computed(() => {
     const data = this._data();
-    if (!data) return { x: 0, y: 0 };
-
-    const menuWidth = 280;
-    const menuHeight = 200;
-    const padding = 8;
-
-    let x = data.position.x;
-    let y = data.position.y;
-
-    // Keep within viewport
-    if (x + menuWidth > globalThis.innerWidth - padding) {
-      x = globalThis.innerWidth - menuWidth - padding;
-    }
-    if (y + menuHeight > globalThis.innerHeight - padding) {
-      y = globalThis.innerHeight - menuHeight - padding;
-    }
-    if (x < padding) x = padding;
-    if (y < padding) y = padding;
-
-    return { x, y };
+    if (!data) return null;
+    const { x, y } = data.position;
+    return besideLine(
+      { left: x, top: y, bottom: y },
+      MENU_SIZE,
+      this.viewport.visibleArea(),
+      0
+    );
   });
 
   private readonly menu = viewChild<ElementRef<HTMLElement>>('menu');

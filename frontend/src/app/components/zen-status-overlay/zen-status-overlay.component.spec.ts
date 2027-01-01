@@ -128,6 +128,13 @@ describe('ZenStatusOverlayComponent', () => {
       expect(await faded()).toBe(true);
     });
 
+    it('comes back after a tap on the page, which sends no movement', async () => {
+      keydown('a');
+      mousemove(0, 0);
+      document.body.click();
+      expect(await faded()).toBe(false);
+    });
+
     it('stays for modifier keys, Tab and Escape', async () => {
       for (const key of ['Shift', 'Control', 'Alt', 'Meta', 'Tab', 'Escape']) {
         keydown(key);

@@ -5,6 +5,7 @@
 @use '@angular/material' as mat;
 @use 'bundled-fonts';
 @use 'timeline-colors';
+@use 'low-page';
 @use '@angular/cdk' as cdk;
 
 *,
@@ -209,6 +210,15 @@ main[tabindex='-1']:focus {
     }
   }
 }
+
+// `--least-field-letters` below, for the colour picker: a library with sizes of
+// its own.
+:is(ngx-input-color, ngx-input-gradient) :is(input, select) {
+  @media (pointer: coarse) {
+    font-size: 16px !important;
+  }
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Mobile Keyboard Viewport Handling
 // ─────────────────────────────────────────────────────────────────────────────
@@ -275,6 +285,15 @@ main[tabindex='-1']:focus {
     --app-height-offset-50: calc(100dvh - 50px);
     --app-height-offset-82: calc(100dvh - 82px);
     --app-height-offset-130: calc(100dvh - 130px);
+  }
+
+  // Safari on an iPhone enlarges the page when a field with letters smaller than
+  // 16px takes the cursor, and leaves it like that. So a field with small letters
+  // gives their size as `max(14px, var(--least-field-letters))`.
+  --least-field-letters: 0px;
+
+  @media (pointer: coarse) {
+    --least-field-letters: 16px;
   }
 
   // The app's own warning bars (app.component.html) take rows above the page.
@@ -702,6 +721,12 @@ body.dark-theme .mat-mdc-snack-bar-container .mat-mdc-button {
   }
 }
 
+/* An icon cuts off what has no room in it, so a row with a long text beside it
+   would make it narrower than its sign. */
+mat-icon {
+  flex-shrink: 0;
+}
+
 /* Login/Register dialog - allow logo overflow */
 .login-dialog-panel,
 .register-dialog-panel {
@@ -759,9 +784,36 @@ body.dark-theme .mat-mdc-snack-bar-container .mat-mdc-button {
   margin-bottom: var(--keyboard-height, 0px);
 }
 
+// The list below a field. Material makes it 256 px high however little room
+// there is: over an open keyboard its first rows were above the screen.
+.cdk-overlay-container div.mat-mdc-autocomplete-panel {
+  max-height: min(256px, calc(var(--visual-viewport-height) * 0.4));
+}
+
+// The choosers of a canvas. A menu without room beside its button is pushed onto
+// the screen and keeps its upper edge from then on, so the picker for a colour
+// of one's own unfolded below a phone's screen. From the lower edge it grows
+// upwards. A menu that has room beside its button stays there.
+.cdk-overlay-pane:has(> .canvas-picker-menu) {
+  top: auto !important;
+  bottom: calc(8px + var(--keyboard-height, 0px)) !important;
+  transform: none !important;
+}
+
+.cdk-overlay-container .canvas-picker-menu {
+  max-height: calc(var(--visual-viewport-height) - 16px);
+}
+
 // Multiline tooltip support for relationship panel
 .multiline-tooltip {
   white-space: pre-line !important;
+}
+
+// Material keeps the browser from scrolling wherever a tooltip can open for a
+// finger that rests. Here a finger that moves scrolls: TooltipGesturesService
+// takes the tooltip back then.
+.mat-mdc-tooltip-trigger:not(.cdk-drag-handle) {
+  touch-action: manipulation !important;
 }
 
 /* Tutorial step-card dialog - the frosted-glass card inside provides its own

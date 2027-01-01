@@ -95,13 +95,13 @@ describe('SceneOutlineComponent', () => {
 
   it('opens a row and its links', () => {
     el('outline-open-storm')!.click();
-    expect(h.projectState.openDocument).toHaveBeenCalledWith(
+    expect(h.elementNavigation.openElement).toHaveBeenCalledWith(
       expect.objectContaining({ id: 'storm' })
     );
     el('outline-row-opening')!
       .querySelector<HTMLButtonElement>('.link-button')!
       .click();
-    expect(h.projectState.openDocument).toHaveBeenLastCalledWith(
+    expect(h.elementNavigation.openElement).toHaveBeenLastCalledWith(
       expect.objectContaining({ id: 'mira' })
     );
   });

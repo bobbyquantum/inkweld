@@ -19,8 +19,8 @@ import { SettingsService } from '@services/core/settings.service';
  * and focus mode.
  *
  * It stays out of the way: typing fades it out, and moving the mouse, hovering
- * it or tabbing into it brings it back. Faded, it can still be reached from
- * the keyboard and is still read by screen readers.
+ * it, tapping the page or tabbing into it brings it back. Faded, it can still
+ * be reached from the keyboard and is still read by screen readers.
  */
 @Component({
   selector: 'app-zen-status-overlay',
@@ -33,6 +33,7 @@ import { SettingsService } from '@services/core/settings.service';
     '[class.zen-status-overlay--faded]': 'faded()',
     '(document:keydown)': 'onKeydown($event)',
     '(document:mousemove)': 'onMouseMove($event)',
+    '(document:click)': 'reveal()',
     '(focusin)': 'reveal()',
   },
 })

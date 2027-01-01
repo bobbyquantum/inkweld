@@ -404,7 +404,7 @@ transaction, and two people trashing different elements write different keys.
   it does the same for a real delete. Bumping `PROTOCOL_VERSION` /
   `CLIENT_PROTOCOL_VERSION` would cut every older build off from syncing
   until it updates, which we judged worse than losing such links during the
-  short window before the update dialog brings everyone onto the new build.
+  short window before the update card brings everyone onto the new build.
 - A restore whose parent is gone (deleted for good, or itself in the Trash)
   goes to the end of the project root.
 - Archives (`.inkweld.zip`) leave the Trash out, with the relationships and

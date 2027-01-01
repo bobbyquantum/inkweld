@@ -69,7 +69,7 @@
   flex: 1;
   border: none;
   background: transparent;
-  font-size: 14px;
+  font-size: max(14px, var(--least-field-letters));
   outline: none;
   min-width: 100px;
   color: var(--sys-on-surface, #000);

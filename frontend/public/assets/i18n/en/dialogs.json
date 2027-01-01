@@ -601,12 +601,9 @@
     "loadFailed": "Failed to load image. Please try another file."
   },
   "update": {
-    "title": "Update Available",
-    "message": "A new version of Inkweld is available. Update now?",
-    "confirm": "Update",
+    "confirm": "Update now",
     "cancel": "Later",
-    "messageVersion": "Inkweld {{version}} is ready to install (you have {{current}}). Update now?",
-    "messageHighlights": "Inkweld {{version}} is ready to install (you have {{current}}). What's new:",
+    "message": "Inkweld {{version}} is ready to install (you have {{current}}). What's new:",
     "more": "…and {{count}} more changes in About → Changelog",
     "titles": {
       "major": "Major Update Available",

@@ -140,7 +140,7 @@ Read `e2e/BEST_PRACTICES.md` before writing one.
   failed attempt and upload `test-results/`; open a trace with `npx playwright show-trace <trace.zip>`.
 - **Touch gestures**: Playwright's touchscreen only taps. Send swipes and
   long-press drags as raw touch points over CDP (`Finger` in
-  `e2e/local/project-tree-touch.spec.ts`); Chromium holds back `touchmove`
+  `e2e/common/finger.ts`); Chromium holds back `touchmove`
   until the finger leaves a slop region of about 15 px.
 - **Reduced motion**: the suites run with `reducedMotion: 'reduce'`. An
   element without a transition of its own has none then, and one that names a
@@ -298,6 +298,30 @@ Read `e2e/BEST_PRACTICES.md` before writing one.
 - **CDK drag and drop**: on release the CDK emits `cdkDragEnded` before
   `cdkDropListDropped`, so a drop handler can't read state that the drag-end
   handler clears (see `drop()` in `components/project-tree/`).
+- **Fingers.** For everything that a phone, a tablet or a laptop with a touch
+  screen shows (`e2e/local/touch-screen.spec.ts`):
+  - A small window that belongs to a line of the text gets its place from
+    `besideLine()` (`utils/beside-line.ts`) with
+    `ViewportService.visibleArea()`, never from `innerHeight`: an iPhone's
+    keyboard covers the page without making it lower. Specs open and close one
+    with `phonePage()` (`src/testing/visible-area.ts`).
+  - A field with letters under 16 px writes
+    `font-size: max(14px, var(--least-field-letters))`. Safari on an iPhone
+    enlarges the page for smaller ones and leaves it like that.
+  - What shows only while the mouse is over its row also gets
+    `@include touch.screen { opacity: 1; }` (`themes/_touch.scss`): a tap
+    presses a transparent button too.
+  - Whatever can be dragged anywhere on it has
+    `[cdkDragStartDelay]="{ touch: 500, mouse: 0 }"`, or a swipe moves it
+    instead of scrolling. `liftWithFinger()` (`src/testing/lift-item.ts`)
+    tries it in a spec.
+  - A tooltip opens for a finger that rests, and a finger that moves scrolls
+    (`TooltipGesturesService`). So whatever is dragged by pointer events of
+    its own and needs `touch-action: none` can't have one, other than a
+    `cdkDragHandle`.
+  - What opens with a right-click opens for a resting finger below an
+    `appLongPressMenu`: iPhones and iPads send no `contextmenu` for one. Android
+    does, and the directive leaves it alone there.
 
 ## Internationalization (Transloco)
 

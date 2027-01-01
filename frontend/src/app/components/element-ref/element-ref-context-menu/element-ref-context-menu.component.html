@@ -11,8 +11,7 @@
     tabindex="-1"
     class="context-menu"
     (keydown)="onMenuKeydown($event)"
-    [style.left.px]="menuPosition().x"
-    [style.top.px]="menuPosition().y"
+    [style]="placement()"
     [attr.role]="isEditing() ? 'dialog' : 'menu'"
     [attr.aria-label]="'editor.elementRef.contextMenu.ariaLabel' | transloco"
     data-testid="element-ref-context-menu">

@@ -1,8 +1,9 @@
 import { type CdkDragDrop } from '@angular/cdk/drag-drop';
 import { provideZonelessChangeDetection } from '@angular/core';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { liftWithFinger, liftWithMouse } from '../../../testing/lift-item';
 import {
   type SceneOverviewHarness,
   sceneOverviewHarness,
@@ -94,7 +95,7 @@ describe('SceneCorkboardComponent', () => {
 
   it('opens the element from the card title', () => {
     el('corkboard-open-opening')!.click();
-    expect(h.projectState.openDocument).toHaveBeenCalledWith(
+    expect(h.elementNavigation.openElement).toHaveBeenCalledWith(
       expect.objectContaining({ id: 'opening' })
     );
   });
@@ -120,6 +121,30 @@ describe('SceneCorkboardComponent', () => {
       'opening',
       'map',
     ]);
+  });
+
+  describe('dragging a card by its title', () => {
+    let title: HTMLElement;
+
+    beforeEach(() => {
+      vi.useFakeTimers();
+      title = el('corkboard-card-opening')!.querySelector('header')!;
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('lets a finger scroll until it has rested', () => {
+      expect(getComputedStyle(title).touchAction).toBe('auto');
+      expect(liftWithFinger(title, 0)).toBe(false);
+      expect(liftWithFinger(title, 499)).toBe(false);
+      expect(liftWithFinger(title, 500)).toBe(true);
+    });
+
+    it('begins at once with a mouse', () => {
+      expect(liftWithMouse(title)).toBe(true);
+    });
   });
 
   it('shows placeholders while counting and for unsynced documents', () => {

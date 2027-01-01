@@ -20,6 +20,7 @@ import { MatTooltipModule } from '@angular/material/tooltip';
 import { TooltipAriaLabelDirective } from '@directives/tooltip-aria-label.directive';
 import { ElementType } from '@inkweld/index';
 import { TranslocoModule } from '@jsverse/transloco';
+import { ElementNavigationService } from '@services/project/element-navigation.service';
 import { SceneOverviewService } from '@services/project/scene-overview.service';
 import { WorldbuildingService } from '@services/worldbuilding/worldbuilding.service';
 import { childElementsOf } from '@utils/element-children';
@@ -75,6 +76,7 @@ function isViewMode(value: unknown): value is FolderViewMode {
 })
 export class FolderElementEditorComponent {
   private readonly projectStateService = inject(ProjectStateService);
+  private readonly elementNavigation = inject(ElementNavigationService);
   private readonly overview = inject(SceneOverviewService);
   private readonly worldbuilding = inject(WorldbuildingService);
 
@@ -137,7 +139,7 @@ export class FolderElementEditorComponent {
   }
 
   openElement(element: ProjectElement): void {
-    this.projectStateService.openDocument(element);
+    this.elementNavigation.openElement(element);
   }
 
   onDrop(event: CdkDragDrop<ProjectElement[]>): void {
@@ -149,7 +151,7 @@ export class FolderElementEditorComponent {
   }
 
   createNewElement(): void {
-    this.projectStateService.showNewElementDialog(this.folderElement());
+    void this.elementNavigation.createAndOpen(this.folderElement());
   }
 
   refreshWordCounts(): void {

@@ -262,9 +262,10 @@ describe('AddRelationshipDialogComponent', () => {
       expect(targets.find(e => e.id === 'loc-1')).toBeTruthy();
     });
 
-    it('should filter elements by search text', () => {
+    // A phone's keyboard adds a space to a word picked from its suggestions
+    it.each(['Alpha', 'alpha '])('should find an element by "%s"', text => {
       component.onTypeSelected('references');
-      component.form.elementSearch().value.set('Alpha');
+      component.form.elementSearch().value.set(text);
       fixture.detectChanges();
 
       const filtered = component.filteredElements();

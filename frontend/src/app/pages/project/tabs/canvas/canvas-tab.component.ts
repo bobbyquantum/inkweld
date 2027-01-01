@@ -419,9 +419,13 @@ export class CanvasTabComponent implements AfterViewInit, OnInit, OnDestroy {
   /** The same, for the lists to look their rows up in. */
   protected readonly selection = computed(() => new Set(this.selectedIds()));
 
-  /** Whether the sidebar panel is open. Phones start with it tucked away. */
-  protected readonly sidebarOpen = signal(
-    !this.isMobile() && this.readLocalStorage('canvasSidebarOpen') !== 'false'
+  /**
+   * Whether the sidebar panel is open. It is tucked away on a phone, also on
+   * one that has just been turned, where it would cover the canvas.
+   */
+  protected readonly sidebarOpen = linkedSignal(
+    () =>
+      !this.isMobile() && this.readLocalStorage('canvasSidebarOpen') !== 'false'
   );
 
   /** Whether frame borders are drawn at all (local preference). */

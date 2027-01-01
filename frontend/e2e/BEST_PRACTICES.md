@@ -651,7 +651,7 @@ await page.getByTestId('button').click();
 ```
 
 Playwright can only tap. For swipes and long-press drags, send raw touch points as
-`Finger` in `local/project-tree-touch.spec.ts` does.
+`Finger` in `common/finger.ts` does.
 
 ### Test Orientation Changes
 

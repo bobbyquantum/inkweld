@@ -18,6 +18,7 @@
       cdkDropListOrientation="horizontal"
       (cdkDropListDropped)="onTabDrop($event)"
       class="tab-nav-bar"
+      appLongPressMenu
       [selectedTab]="'tab-' + currentTabIndex"
       selectionMode="explicit"
       (scroll)="onTabsScroll()">
@@ -26,11 +27,13 @@
         <button
           cdkDrag
           [cdkDragStartDelay]="{ touch: 500, mouse: 0 }"
+          (cdkDragStarted)="tabMenu.close()"
           ngTab
           [value]="'tab-' + i"
           type="button"
           (click)="onTabChange(i)"
           (keydown.enter)="onTabChange(i)"
+          #tabMenu="cdkContextMenuTriggerFor"
           [cdkContextMenuTriggerFor]="tabContextMenu"
           (contextmenu)="onTabContextMenu(i, tab)"
           [attr.data-testid]="

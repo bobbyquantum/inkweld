@@ -1,3 +1,4 @@
+@use '../../../../../themes/touch';
 @use './object-row';
 
 :host {
@@ -55,12 +56,6 @@
     inset: 0;
     z-index: 5;
     background: rgb(0 0 0 / 32%);
-  }
-
-  // No hover on touch: row actions that normally appear on hover stay visible.
-  .layer-action,
-  .object-action {
-    opacity: 1;
   }
 }
 
@@ -339,6 +334,10 @@
   }
 
   .layer-item-row:hover & {
+    opacity: 1;
+  }
+
+  @include touch.screen {
     opacity: 1;
   }
 

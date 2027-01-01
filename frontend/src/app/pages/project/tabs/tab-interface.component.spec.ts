@@ -1,3 +1,4 @@
+import { CdkDrag } from '@angular/cdk/drag-drop';
 import { CdkContextMenuTrigger, CdkMenu, CdkMenuItem } from '@angular/cdk/menu';
 import { CommonModule } from '@angular/common';
 import {
@@ -11,6 +12,7 @@ import { MatDialog } from '@angular/material/dialog';
 import { MatIconModule } from '@angular/material/icon';
 import { MatMenuModule } from '@angular/material/menu';
 import { MatTabsModule } from '@angular/material/tabs';
+import { By } from '@angular/platform-browser';
 import {
   ActivatedRoute,
   convertToParamMap,
@@ -26,6 +28,7 @@ import { type Element, type Project } from '@inkweld/index';
 import { of, Subject } from 'rxjs';
 import { beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 
+import { touchEvent } from '../../../../testing/touch-event';
 import { translocoTestProvider } from '../../../../testing/transloco-test-provider';
 import { DocumentSyncState } from '../../../models/document-sync-state';
 import { DialogGatewayService } from '../../../services/core/dialog-gateway.service';
@@ -119,6 +122,8 @@ describe('TabInterfaceComponent', () => {
       selectedTabIndex: selectedTabIndexSignal,
       isLoading: isLoadingSignal,
       elements: elementsSignal,
+      canWrite: signal(true),
+      isOwner: signal(false),
       openDocument: vi.fn(),
       closeDocument: vi.fn(),
       closeTab: vi.fn(),
@@ -869,6 +874,29 @@ describe('TabInterfaceComponent', () => {
       component.onContextMenuClose();
       expect(component.contextTabIndex).toBeNull();
       expect(component.contextTab).toBeNull();
+    });
+
+    it('opens for a finger that rests on a tab, until it drags the tab', () => {
+      const openMenu = () =>
+        document.querySelector('[data-testid="tab-context-menu"]');
+      vi.useFakeTimers();
+      try {
+        const tab = fixture.debugElement.query(By.directive(CdkDrag));
+        (tab.nativeElement as HTMLElement).dispatchEvent(
+          touchEvent('touchstart', [{ clientX: 20, clientY: 30 }])
+        );
+        vi.advanceTimersByTime(500);
+        fixture.detectChanges();
+        expect(openMenu()).toBeTruthy();
+        expect(component.contextTab).toBe(mockTabs[0]);
+
+        const drag = tab.injector.get(CdkDrag);
+        drag.started.emit({ source: drag, event: new MouseEvent('mousemove') });
+
+        expect(openMenu()).toBeNull();
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it('hasTabsToRight returns false when contextTabIndex is null', () => {
