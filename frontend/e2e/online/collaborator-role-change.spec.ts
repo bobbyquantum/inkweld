@@ -304,7 +304,7 @@ test('what somebody wrote before they were made a viewer is named', async ({
     await coAuthor.getByTestId('not-saved-details').click();
     const dialog = coAuthor.getByTestId('confirmation-dialog');
     await expect(dialog).toContainText('Arrival');
-    await dialog.getByRole('button', { name: 'Discard my changes' }).click();
+    await dialog.getByTestId('confirm-delete-button').click();
     await expect(chapter(coAuthor)).toContainText(ON_THE_TRAIN);
     await expect(chapter(coAuthor)).not.toContainText('something else');
     await expect(status).toContainText('Document synced');

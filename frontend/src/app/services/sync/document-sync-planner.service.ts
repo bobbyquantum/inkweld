@@ -286,9 +286,12 @@ export class DocumentSyncPlannerService {
     };
   }
 
-  /** Those that were edited here since a server last confirmed them. */
+  /**
+   * Those that were edited here since a server last confirmed them. Rejects
+   * when that can't be read: none would look like nothing was written.
+   */
   async findEdited(documentIds: string[]): Promise<string[]> {
-    const records = await this.readRecords(documentIds);
+    const records = await this.syncState.getMany(documentIds);
     return documentIds.filter(id => records.get(id)?.editedAt !== undefined);
   }
 

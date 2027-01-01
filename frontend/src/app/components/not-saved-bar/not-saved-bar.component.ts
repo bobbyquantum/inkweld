@@ -98,19 +98,20 @@ export class NotSavedBarComponent {
 
   /** Name what the server refuses, and offer to take its copies instead. */
   protected async showRefused(): Promise<void> {
-    const projectKey = this.projectState.openProjectKey();
-    if (!projectKey) return;
+    // More can be found while the window is open, which nobody has agreed to
+    const shown = this.unsentEdits.refused();
     const text = (key: string) =>
       this.transloco.translate(`app.notSaved.viewerDetails.${key}`);
     const isDiscarded = await this.dialogGateway.openConfirmationDialog({
       title: text('title'),
       message: text('message'),
-      details: this.unsentEdits.refused().map(({ name }) => name),
+      details: shown.map(({ name }) => name),
       cancelText: text('keep'),
       confirmText: text('discard'),
     });
     if (!isDiscarded) return;
-    await this.unsentEdits.discardRefused(projectKey);
-    globalThis.location.reload();
+    if (await this.unsentEdits.discardRefused(shown)) {
+      globalThis.location.reload();
+    }
   }
 }

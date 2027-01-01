@@ -1717,6 +1717,18 @@ describe('StorageContextService', () => {
       await drop(`local:${two}`);
     });
 
+    it('tells when the browser keeps the database of a chapter', async () => {
+      const request = {} as IDBOpenDBRequest;
+      vi.spyOn(indexedDB, 'deleteDatabase').mockImplementationOnce(() => {
+        queueMicrotask(() => request.onerror?.(new Event('error')));
+        return request;
+      });
+
+      await expect(
+        service.deleteDocumentDatabases(['a:novel:one'])
+      ).rejects.toThrow('Could not delete local:a:novel:one');
+    });
+
     it('moves databases, composite records and the list entry to the new address', async () => {
       service.addLocalConfig({ name: 'A', username: 'a' });
       mockStorage['local:inkweld-local-projects'] = JSON.stringify([

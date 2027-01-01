@@ -42,6 +42,7 @@ const storage = (state: {
           refused: signal(
             (state.refused ?? []).map(name => ({ documentId: name, name }))
           ),
+          discardRefused: () => Promise.resolve(false),
         },
       },
     ],

@@ -13,7 +13,7 @@ import { StorageContextService } from '../core/storage-context.service';
 import { ProjectService } from '../project/project.service';
 import {
   type ProjectUploadService,
-  type RefusedDocument,
+  type SendOutcome,
 } from '../sync/project-upload.service';
 import { UserService } from '../user/user.service';
 import { LocalProjectService } from './local-project.service';
@@ -151,7 +151,7 @@ export class BackgroundSyncService implements OnDestroy {
   }
 
   /** See {@link ProjectUploadService.sendChanges}. Never rejects. */
-  async sendChanges(projectKey: string): Promise<RefusedDocument[] | null> {
+  async sendChanges(projectKey: string): Promise<SendOutcome | null> {
     if (!this.canSend()) return null;
     try {
       const upload = await this.loadProjectUpload();

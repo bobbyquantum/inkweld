@@ -98,6 +98,14 @@ export interface RefusedDocument {
   name: string;
 }
 
+/** What came out when a project was compared with the server's. */
+export interface SendOutcome {
+  /** What the server refuses, as the user may only read the project by now */
+  refused: RefusedDocument[];
+  /** Ids of edited documents that the server could not be asked about */
+  unknown: string[];
+}
+
 /**
  * Sends a project of the active server profile completely, whether or not it
  * is open: the project itself if it still waits to be created, its details
@@ -157,10 +165,9 @@ export class ProjectUploadService {
    * they were made go too. The tree and what is on screen have connections of
    * their own. Never rejects.
    *
-   * Resolves to what the server refuses because the user may only read the
-   * project by now, or to null when that couldn't be found out.
+   * Resolves to null when nothing could be found out.
    */
-  sendChanges(projectKey: string): Promise<RefusedDocument[] | null> {
+  sendChanges(projectKey: string): Promise<SendOutcome | null> {
     return this.whenFree(projectKey, async () => {
       try {
         const project = await this.findOnServer(projectKey);
@@ -174,7 +181,7 @@ export class ProjectUploadService {
         if (project.access?.isOwner !== false) {
           await this.snapshots.sendPendingSnapshots(projectKey);
         }
-        return [];
+        return { refused: [], unknown: [] };
       } catch (error) {
         this.logger.warn(
           'ProjectUpload',
@@ -194,18 +201,19 @@ export class ProjectUploadService {
   private async findRefused(
     projectKey: string,
     projectId: string
-  ): Promise<RefusedDocument[]> {
+  ): Promise<SendOutcome> {
     const names = await this.storedDocuments(projectKey);
     const edited = new Set(await this.planner.findEdited([...names.keys()]));
     const state = await this.projectSync.getLoadedSyncState(projectKey);
     // Edits of the tree are only noted for the project as a whole
     const [tree] = names.keys();
     if (tree && state().contentPending) edited.add(tree);
-    if (edited.size === 0) return [];
+    if (edited.size === 0) return { refused: [], unknown: [] };
 
     const askedAt = new Date().toISOString();
     const held = new Map<string, string>();
     const refused = new Set<string>();
+    const unknown: string[] = [];
     // Sequential batches: a few documents at a time
     await forEachSequential(
       chunk([...edited], UPLOAD_CONCURRENCY),
@@ -216,10 +224,13 @@ export class ProjectUploadService {
         answers.forEach((answer, index) => {
           const id = batch[index];
           if (answer.status === 'fulfilled') {
+            // Without a connection or sign-in there is no answer
             if (answer.value) held.set(id, answer.value);
+            else unknown.push(id);
           } else if (answer.reason instanceof NotKeptError) {
             refused.add(id);
           } else {
+            unknown.push(id);
             this.logger.warn(
               'ProjectUpload',
               `Could not compare ${id}`,
@@ -231,9 +242,12 @@ export class ProjectUploadService {
     );
     const manifest = await this.readManifest(projectKey);
     await this.planner.confirm({ projectId, manifest }, held, askedAt);
-    return [...names]
-      .filter(([id]) => refused.has(id))
-      .map(([documentId, name]) => ({ documentId, name }));
+    return {
+      refused: [...names]
+        .filter(([id]) => refused.has(id))
+        .map(([documentId, name]) => ({ documentId, name })),
+      unknown,
+    };
   }
 
   /** Rejects with a {@link NotKeptError} when the server lacks something. */

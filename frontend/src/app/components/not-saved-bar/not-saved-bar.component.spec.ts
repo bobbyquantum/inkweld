@@ -48,7 +48,7 @@ describe('NotSavedBarComponent', () => {
     syncState.set(DocumentSyncState.Local);
     getMode.mockReturnValue('local');
     refused.set([]);
-    discardRefused.mockReset().mockResolvedValue();
+    discardRefused.mockReset().mockResolvedValue(true);
     openConfirmationDialog.mockReset();
     TestBed.configureTestingModule({
       imports: [NotSavedBarComponent, translocoTestProvider()],
@@ -175,18 +175,45 @@ describe('NotSavedBarComponent', () => {
     });
 
     it("takes the server's copies when they are to be discarded", async () => {
-      let finish!: () => void;
+      let finish!: (isReloadNeeded: boolean) => void;
       discardRefused.mockReturnValue(
         new Promise(resolve => (finish = resolve))
       );
       textAfter(SETTLING_MS);
       await answer(true);
 
-      expect(discardRefused).toHaveBeenCalledExactlyOnceWith('alice/novel');
+      expect(discardRefused).toHaveBeenCalledOnce();
       expect(reload).not.toHaveBeenCalled();
-      finish();
+      finish(true);
       await vi.advanceTimersByTimeAsync(0);
       expect(reload).toHaveBeenCalledOnce();
+    });
+
+    it('discards only what the window has named', async () => {
+      const shown = refused();
+      openConfirmationDialog.mockImplementation(() => {
+        refused.update(before => [
+          ...before,
+          { documentId: 'alice:novel:two', name: 'Chapter Two' },
+        ]);
+        return Promise.resolve(true);
+      });
+      textAfter(SETTLING_MS);
+      (fixture.nativeElement as HTMLElement)
+        .querySelector<HTMLElement>('[data-testid="not-saved-details"]')!
+        .click();
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(discardRefused).toHaveBeenCalledExactlyOnceWith(shown);
+    });
+
+    it('goes on with the page when nothing is refused any more', async () => {
+      discardRefused.mockResolvedValue(false);
+      textAfter(SETTLING_MS);
+      await answer(true);
+
+      expect(discardRefused).toHaveBeenCalledOnce();
+      expect(reload).not.toHaveBeenCalled();
     });
   });
 

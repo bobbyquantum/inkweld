@@ -792,10 +792,13 @@ describe('BackgroundSyncService', () => {
     });
 
     it('sends what the server lacks, and says what it refuses', async () => {
-      const refused = [{ documentId: 'alice:novel:one', name: 'Chapter One' }];
-      mockProjectUpload.sendChanges.mockResolvedValueOnce(refused);
+      const outcome = {
+        refused: [{ documentId: 'alice:novel:one', name: 'Chapter One' }],
+        unknown: [],
+      };
+      mockProjectUpload.sendChanges.mockResolvedValueOnce(outcome);
 
-      await expect(service.sendChanges('alice/novel')).resolves.toBe(refused);
+      await expect(service.sendChanges('alice/novel')).resolves.toBe(outcome);
 
       expect(mockProjectUpload.sendChanges).toHaveBeenCalledExactlyOnceWith(
         'alice/novel'

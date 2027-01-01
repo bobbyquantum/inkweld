@@ -491,6 +491,9 @@ describe('DocumentSyncPlannerService', () => {
       await expect(
         service.findEdited(['u:p:a', 'u:p:b', 'u:p:c'])
       ).resolves.toEqual(['u:p:a']);
+
+      syncState.getMany.mockRejectedValueOnce(new Error('unreadable'));
+      await expect(service.findEdited(['u:p:a'])).rejects.toThrow('unreadable');
     });
 
     it("doesn't trust a record made without asking the server", async () => {

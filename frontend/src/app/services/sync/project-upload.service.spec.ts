@@ -637,6 +637,8 @@ describe('ProjectUploadService', () => {
   });
 
   describe('sendChanges', () => {
+    const NOTHING = { refused: [], unknown: [] };
+
     beforeEach(async () => {
       await storeProject(
         element('one', 'Chapter One'),
@@ -649,7 +651,7 @@ describe('ProjectUploadService', () => {
     it('sends what the server lacks, by name', async () => {
       doubtful = new Set([document('two'), entry('hero')]);
 
-      await expect(service.sendChanges(KEY)).resolves.toEqual([]);
+      await expect(service.sendChanges(KEY)).resolves.toEqual(NOTHING);
 
       expect(sent()).toEqual([entry('hero'), document('two')]);
       expect(sendDocuments.mock.calls[0][4].get(entry('hero'))).toBe('Mira');
@@ -685,7 +687,7 @@ describe('ProjectUploadService', () => {
       it('asks for nothing when they wrote nothing', async () => {
         doubtful = new Set([document('one')]);
 
-        await expect(service.sendChanges(KEY)).resolves.toEqual([]);
+        await expect(service.sendChanges(KEY)).resolves.toEqual(NOTHING);
 
         expect(manifest.getManifest).not.toHaveBeenCalled();
         expect(compareChapter).not.toHaveBeenCalled();
@@ -697,10 +699,13 @@ describe('ProjectUploadService', () => {
         edited = new Set([entry('hero'), document('one'), document('two')]);
         refused = new Set([entry('hero'), document('two')]);
 
-        await expect(service.sendChanges(KEY)).resolves.toEqual([
-          { documentId: document('two'), name: 'Chapter Two' },
-          { documentId: entry('hero'), name: 'Mira' },
-        ]);
+        await expect(service.sendChanges(KEY)).resolves.toEqual({
+          refused: [
+            { documentId: document('two'), name: 'Chapter Two' },
+            { documentId: entry('hero'), name: 'Mira' },
+          ],
+          unknown: [],
+        });
 
         // The server has all of it, so it isn't asked again
         expect(held).toEqual(new Set([document('one')]));
@@ -710,24 +715,47 @@ describe('ProjectUploadService', () => {
 
       it('looks at the tree as well when an edit may not have been sent', async () => {
         refused = new Set([TREE]);
-        await expect(service.sendChanges(KEY)).resolves.toEqual([]);
+        await expect(service.sendChanges(KEY)).resolves.toEqual(NOTHING);
 
         state.update(s => ({ ...s, contentPending: true }));
-        await expect(service.sendChanges(KEY)).resolves.toEqual([
-          { documentId: TREE, name: TREE_NAME },
-        ]);
+        await expect(service.sendChanges(KEY)).resolves.toEqual({
+          refused: [{ documentId: TREE, name: TREE_NAME }],
+          unknown: [],
+        });
       });
 
-      it('passes over what can not be compared', async () => {
+      it('tells what could not be compared from what was not refused', async () => {
         edited = new Set([document('one'), document('two')]);
         refused = new Set([document('two')]);
         compareChapter.mockRejectedValueOnce(new Error('Sync timeout'));
 
-        await expect(service.sendChanges(KEY)).resolves.toEqual([
-          { documentId: document('two'), name: 'Chapter Two' },
-        ]);
+        await expect(service.sendChanges(KEY)).resolves.toEqual({
+          refused: [{ documentId: document('two'), name: 'Chapter Two' }],
+          unknown: [document('one')],
+        });
         expect(held).toEqual(new Set());
       });
+
+      it('knows nothing of a chapter when it could not be asked about', async () => {
+        edited = new Set([document('one')]);
+        compareChapter.mockResolvedValueOnce(null);
+
+        await expect(service.sendChanges(KEY)).resolves.toEqual({
+          refused: [],
+          unknown: [document('one')],
+        });
+      });
+    });
+
+    it('gives no answer when the notes on what was edited are unreadable', async () => {
+      const access = { canRead: true, canWrite: false };
+      projectsApi.getProject.mockReturnValue(of({ id: 'p1', access }));
+      vi.spyOn(
+        TestBed.inject(DocumentSyncPlannerService),
+        'findEdited'
+      ).mockRejectedValueOnce(new Error('unreadable'));
+
+      await expect(service.sendChanges(KEY)).resolves.toBeNull();
     });
 
     it('sends nothing to another project than the one this is a copy of', async () => {

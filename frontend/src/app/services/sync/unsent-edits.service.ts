@@ -124,10 +124,16 @@ export class UnsentEditsService {
           filter(connection => connection === DocumentSyncState.Synced)
         )
         .subscribe(() => {
-          void this.backgroundSync.sendChanges(projectKey).then(refused => {
-            if (refused && !following.closed) {
-              this.refusedDocuments.set(refused);
-            }
+          void this.backgroundSync.sendChanges(projectKey).then(outcome => {
+            if (!outcome || following.closed) return;
+            const { refused, unknown } = outcome;
+            // What could not be compared this time stays as it was
+            this.refusedDocuments.update(before => [
+              ...refused,
+              ...before.filter(({ documentId }) =>
+                unknown.includes(documentId)
+              ),
+            ]);
           });
         })
     );
@@ -141,14 +147,27 @@ export class UnsentEditsService {
   }
 
   /**
-   * Delete this device's copies of what the server refuses. The page has to be
-   * loaded again after that, which gets the server's.
+   * Delete this device's copies of these documents, as far as the server still
+   * refuses them. Resolves to whether the page has to be loaded again, which
+   * gets the server's. A copy that the browser doesn't delete is found again
+   * after that. The project stays marked as unfinished until all of it has
+   * been compared: something else may not have been sent either.
    */
-  async discardRefused(projectKey: string): Promise<void> {
-    const documentIds = this.refused().map(({ documentId }) => documentId);
-    await this.storageContext.deleteDocumentDatabases(documentIds);
-    await Promise.all(documentIds.map(id => this.syncState.delete(id)));
-    await this.projectSync.setContentPending(projectKey, false);
+  async discardRefused(shown: readonly RefusedDocument[]): Promise<boolean> {
+    const documentIds = shown
+      .map(({ documentId }) => documentId)
+      .filter(id => this.isRefused(id));
+    await Promise.all(documentIds.map(id => this.discard(id)));
+    return documentIds.length > 0;
+  }
+
+  private async discard(documentId: string): Promise<void> {
+    try {
+      await this.storageContext.deleteDocumentDatabases([documentId]);
+      await this.syncState.delete(documentId);
+    } catch (error) {
+      this.logger.warn('UnsentEdits', `Could not discard ${documentId}`, error);
+    }
   }
 
   private async note(documentId: string, editedAt: string): Promise<void> {

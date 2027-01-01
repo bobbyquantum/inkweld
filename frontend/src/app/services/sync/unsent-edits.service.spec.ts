@@ -11,6 +11,10 @@ import { BehaviorSubject, Subject, type Subscription } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { DocumentSyncStateService } from './document-sync-state.service';
+import {
+  type RefusedDocument,
+  type SendOutcome,
+} from './project-upload.service';
 import { UnsentEditsService } from './unsent-edits.service';
 
 const START = '2026-12-26T10:00:00.000Z';
@@ -34,12 +38,15 @@ describe('UnsentEditsService', () => {
   let connection$: BehaviorSubject<DocumentSyncState>;
   let following: Subscription;
 
+  const answerWith = (refused: RefusedDocument[], unknown: string[] = []) =>
+    backgroundSync.sendChanges.mockResolvedValue({ refused, unknown });
+
   beforeEach(() => {
     vi.clearAllMocks();
     vi.useFakeTimers({ now: new Date(START) });
     syncState.noteEdit.mockResolvedValue(undefined);
     projectSync.setContentPending.mockResolvedValue(undefined);
-    backgroundSync.sendChanges.mockResolvedValue([]);
+    answerWith([]);
     syncState.delete.mockResolvedValue();
     deleteDocumentDatabases.mockResolvedValue();
     chapterEdit$ = new Subject();
@@ -232,7 +239,7 @@ describe('UnsentEditsService', () => {
       await vi.advanceTimersByTimeAsync(5_000);
     };
 
-    beforeEach(() => backgroundSync.sendChanges.mockResolvedValue([one, hero]));
+    beforeEach(() => answerWith([one, hero]));
 
     it('is known once the project has been compared', async () => {
       expect(service.refused()).toEqual([]);
@@ -250,9 +257,20 @@ describe('UnsentEditsService', () => {
       expect(service.refused()).toEqual([one, hero]);
 
       // Their role was changed back, and everything has arrived
-      backgroundSync.sendChanges.mockResolvedValue([]);
+      answerWith([]);
       await connect();
       expect(service.refused()).toEqual([]);
+    });
+
+    it('stays for what could not be compared this time', async () => {
+      await connect();
+      answerWith([], [hero.documentId]);
+      await connect();
+      expect(service.refused()).toEqual([hero]);
+
+      answerWith([one], [hero.documentId]);
+      await connect();
+      expect(service.refused()).toEqual([one, hero]);
     });
 
     it('is forgotten with the project', async () => {
@@ -262,13 +280,13 @@ describe('UnsentEditsService', () => {
     });
 
     it('does not turn up after the project was left', async () => {
-      let answer!: (refused: [typeof one]) => void;
+      let answer!: (outcome: SendOutcome) => void;
       backgroundSync.sendChanges.mockReturnValue(
         new Promise(resolve => (answer = resolve))
       );
       await connect();
       following.unsubscribe();
-      answer([one]);
+      answer({ refused: [one], unknown: [] });
       await vi.advanceTimersByTimeAsync(0);
 
       expect(service.refused()).toEqual([]);
@@ -277,17 +295,30 @@ describe('UnsentEditsService', () => {
     it('can be replaced by what the server has', async () => {
       await connect();
 
-      await service.discardRefused('ada/road');
+      await expect(service.discardRefused([one, hero])).resolves.toBe(true);
 
       const documentIds = [one.documentId, hero.documentId];
-      expect(deleteDocumentDatabases).toHaveBeenCalledExactlyOnceWith(
-        documentIds
-      );
+      expect(deleteDocumentDatabases.mock.calls.flat(2)).toEqual(documentIds);
       expect(syncState.delete.mock.calls.flat()).toEqual(documentIds);
-      expect(projectSync.setContentPending).toHaveBeenLastCalledWith(
-        'ada/road',
-        false
-      );
+      // Something else may not have been sent either
+      expect(projectSync.setContentPending).not.toHaveBeenCalled();
+    });
+
+    it('is discarded only as far as it was named and is still refused', async () => {
+      answerWith([hero]);
+      await connect();
+      await expect(service.discardRefused([one])).resolves.toBe(false);
+      expect(deleteDocumentDatabases).not.toHaveBeenCalled();
+    });
+
+    it('is found again when the browser keeps a copy', async () => {
+      await connect();
+      deleteDocumentDatabases.mockRejectedValueOnce(new Error('No'));
+
+      await expect(service.discardRefused([one, hero])).resolves.toBe(true);
+
+      expect(syncState.delete.mock.calls).toEqual([[hero.documentId]]);
+      expect(logger.warn).toHaveBeenCalledOnce();
     });
   });
 
