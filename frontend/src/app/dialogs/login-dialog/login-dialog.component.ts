@@ -157,15 +157,13 @@ export class LoginDialogComponent {
     // Set loading state
     this.isLoggingIn.set(true);
 
+    // A phone's keyboard adds a space to a name picked from its suggestions
+    const username = this.model().username.trim();
+
     try {
-      await this.userService.login(
-        this.model().username,
-        this.model().password
-      );
+      await this.userService.login(username, this.model().password);
       this.snackBar.open(
-        this.transloco.translate('login.welcomeBack', {
-          username: this.model().username,
-        }),
+        this.transloco.translate('login.welcomeBack', { username }),
         this.transloco.translate('close'),
         {
           duration: 3000,

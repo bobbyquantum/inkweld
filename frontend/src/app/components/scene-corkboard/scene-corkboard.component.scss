@@ -57,6 +57,11 @@
   padding: 6px 4px 6px 10px;
   border-bottom: 1px solid var(--sys-outline-variant);
   cursor: grab;
+  // A finger scrolls here too, and drags once it has rested. The CDK writes
+  // `touch-action: none` into every handle.
+  touch-action: auto !important;
+  user-select: none;
+  -webkit-touch-callout: none;
 
   app-tree-node-icon {
     display: inline-flex;
@@ -142,7 +147,7 @@
   background: transparent;
   color: inherit;
   font: inherit;
-  font-size: 14px;
+  font-size: max(14px, var(--least-field-letters));
   line-height: 1.45;
   resize: none;
 

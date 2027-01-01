@@ -41,7 +41,7 @@ When you create an element, it takes its **own copy** of the template's structur
 
 ### Creating an Element
 
-1. **Right-click** a folder in your project tree, or the empty space below it
+1. **Right-click** a folder in your project tree, or the empty space below it (press and hold on a touch screen)
 2. Select **New Element**
 3. In the **Create New** dialog, pick the type you want under **Worldbuilding Elements** (use the search box to filter, e.g. "character")
 4. Enter the element's name

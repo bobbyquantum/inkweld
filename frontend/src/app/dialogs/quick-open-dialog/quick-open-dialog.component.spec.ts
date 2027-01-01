@@ -1,6 +1,7 @@
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
-import { type Element, ElementType, type Project } from '@inkweld/index';
+import { type Element, ElementType } from '@inkweld/index';
+import { ElementNavigationService } from '@services/project/element-navigation.service';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
@@ -9,7 +10,6 @@ import {
   type QuickOpenResult,
   QuickOpenService,
 } from '../../services/core/quick-open.service';
-import { ProjectStateService } from '../../services/project/project-state.service';
 import { WorldbuildingService } from '../../services/worldbuilding/worldbuilding.service';
 import {
   QuickOpenDialogComponent,
@@ -25,20 +25,10 @@ describe('QuickOpenDialogComponent', () => {
     hasProject: ReturnType<typeof vi.fn>;
   };
   let unregisterCommands: (() => void) | undefined;
-  let mockProjectState: {
-    openDocument: ReturnType<typeof vi.fn>;
-    project: ReturnType<typeof vi.fn>;
-  };
+  const elementNavigation = { openElement: vi.fn() };
   let mockWorldbuildingService: {
     getSchemaById: ReturnType<typeof vi.fn>;
   };
-
-  const mockProject: Project = {
-    id: 'project-1',
-    title: 'Test Project',
-    slug: 'test-project',
-    username: 'testuser',
-  } as Project;
 
   const mockElements: Element[] = [
     {
@@ -108,10 +98,7 @@ describe('QuickOpenDialogComponent', () => {
       hasProject: vi.fn().mockReturnValue(true),
     };
 
-    mockProjectState = {
-      openDocument: vi.fn(),
-      project: vi.fn().mockReturnValue(mockProject),
-    };
+    elementNavigation.openElement.mockClear();
 
     mockWorldbuildingService = {
       getSchemaById: vi.fn().mockReturnValue({ icon: 'person' }),
@@ -123,7 +110,7 @@ describe('QuickOpenDialogComponent', () => {
         { provide: MatDialogRef, useValue: mockDialogRef },
         { provide: MAT_DIALOG_DATA, useValue: data ?? null },
         { provide: QuickOpenService, useValue: mockQuickOpenService },
-        { provide: ProjectStateService, useValue: mockProjectState },
+        { provide: ElementNavigationService, useValue: elementNavigation },
         { provide: WorldbuildingService, useValue: mockWorldbuildingService },
       ],
     }).compileComponents();
@@ -162,7 +149,7 @@ describe('QuickOpenDialogComponent', () => {
       const result = mockSearchResults[0];
       component.onResultClick(result, 0);
 
-      expect(mockProjectState.openDocument).toHaveBeenCalledWith(
+      expect(elementNavigation.openElement).toHaveBeenCalledWith(
         result.element
       );
       expect(mockDialogRef.close).toHaveBeenCalledWith({
@@ -186,7 +173,7 @@ describe('QuickOpenDialogComponent', () => {
 
     it('should not select undefined result', () => {
       component.selectResult(undefined);
-      expect(mockProjectState.openDocument).not.toHaveBeenCalled();
+      expect(elementNavigation.openElement).not.toHaveBeenCalled();
       expect(mockDialogRef.close).not.toHaveBeenCalled();
     });
   });
@@ -344,7 +331,7 @@ describe('QuickOpenDialogComponent', () => {
 
     it('opens the selected file with Enter', () => {
       component.onDocumentKeydown(key('Enter'));
-      expect(mockProjectState.openDocument).toHaveBeenCalledWith(
+      expect(elementNavigation.openElement).toHaveBeenCalledWith(
         mockElements[0]
       );
     });
@@ -397,7 +384,7 @@ describe('QuickOpenDialogComponent', () => {
           '#quick-open-option-1'
         ) as HTMLElement
       ).click();
-      expect(mockProjectState.openDocument).toHaveBeenCalledWith(
+      expect(elementNavigation.openElement).toHaveBeenCalledWith(
         mockElements[1]
       );
       expect(mockDialogRef.close).toHaveBeenCalledWith({

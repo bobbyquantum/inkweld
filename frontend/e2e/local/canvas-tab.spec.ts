@@ -1482,6 +1482,20 @@ test.describe('Canvas Tab', () => {
         .click({ position: { x: 370, y: 400 } });
       await expect(page.getByTestId('canvas-sidebar')).toHaveCount(0);
     });
+
+    await test.step('a small phone shows the picker for an own colour', async () => {
+      await page.setViewportSize({ width: 360, height: 560 });
+      await page.getByTestId('toolbar-overflow-button').click();
+      await page.getByTestId('overflow-stroke-color').click();
+      const panel = page.getByTestId('stroke-color-panel');
+      const picker = panel.getByTestId('custom-color-picker');
+      await panel.getByTestId('custom-color-toggle').click();
+      await expect(picker).toContainText('#333333');
+      await expect(picker).toBeInViewport({ ratio: 1 });
+      // A press among the shades
+      await picker.click({ position: { x: 200, y: 180 } });
+      await expect(picker).not.toContainText('#333333');
+    });
   });
 
   test.describe('on a touch screen', () => {
@@ -1524,6 +1538,13 @@ test.describe('Canvas Tab', () => {
         await zoom.click();
         await finger.tap(at(300, 200));
         await expect(objects).toHaveCount(1);
+      });
+
+      await test.step('the row says that its end deletes the shape', async () => {
+        await expect(objects.getByTestId('object-delete-button')).toHaveCSS(
+          'opacity',
+          '1'
+        );
       });
 
       await test.step('a region keeps the corners it has', async () => {

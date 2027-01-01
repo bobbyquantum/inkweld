@@ -290,10 +290,26 @@
   font-size: 0.875rem;
   color: var(--sys-on-surface);
 
+  // One line, however narrow the phone. What there is no room for stays away:
+  // first the reading time, then the last of the tags.
   .status-stats {
     display: flex;
     align-items: center;
     gap: 6px;
+    min-width: 0;
+    white-space: nowrap;
+
+    // The reading time goes as a whole: it wraps to a line that isn't shown
+    .status-counts {
+      display: flex;
+      flex-wrap: wrap;
+      flex-shrink: 1000;
+      gap: 0 6px;
+      min-width: min-content;
+      height: 16px;
+      line-height: 16px;
+      overflow: hidden;
+    }
 
     .reading-time {
       opacity: 0.7;
@@ -303,6 +319,7 @@
       display: flex;
       align-items: center;
       gap: 2px;
+      min-width: 0;
       margin-left: 2px;
       cursor: pointer;
       border-radius: 3px;
@@ -314,6 +331,17 @@
 
       &:hover {
         background-color: var(--sys-surface-container-high);
+      }
+    }
+
+    .tag-list {
+      display: flex;
+      gap: 2px;
+      min-width: 0;
+      overflow: hidden;
+
+      &:empty {
+        display: none;
       }
     }
 
@@ -703,7 +731,8 @@
   border-radius: 8px;
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.2);
   padding: 12px;
-  max-width: 320px;
+  max-width: min(320px, calc(100vw - 16px));
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
   gap: 8px;

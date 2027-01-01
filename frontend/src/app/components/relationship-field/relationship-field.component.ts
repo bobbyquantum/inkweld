@@ -18,6 +18,7 @@ import { planRelationshipFieldLinks } from '@inkweld/project-library';
 import { TranslocoModule } from '@jsverse/transloco';
 import { type FieldSchema } from '@models/schema-types';
 import { DialogGatewayService } from '@services/core/dialog-gateway.service';
+import { ElementNavigationService } from '@services/project/element-navigation.service';
 import { ProjectStateService } from '@services/project/project-state.service';
 import { RelationshipService } from '@services/relationship/relationship.service';
 import { AppearanceService } from '@services/worldbuilding/appearance.service';
@@ -41,6 +42,7 @@ import { WorldbuildingService } from '@services/worldbuilding/worldbuilding.serv
 })
 export class RelationshipFieldComponent {
   private readonly projectState = inject(ProjectStateService);
+  private readonly elementNavigation = inject(ElementNavigationService);
   private readonly relationshipService = inject(RelationshipService);
   private readonly worldbuildingService = inject(WorldbuildingService);
   private readonly dialogGateway = inject(DialogGatewayService);
@@ -150,7 +152,7 @@ export class RelationshipFieldComponent {
     // no mouseleave fires before the page switches, and every editor host
     // mirrors the shared tooltip signal, so it would follow the navigation.
     this.hideTooltip();
-    this.projectState.openDocument(element);
+    this.elementNavigation.openElement(element);
   }
 
   showTooltip(element: Element, event: MouseEvent): void {

@@ -8,6 +8,7 @@ import {
 } from '@models/canvas.model';
 import { ProjectStateService } from '@services/project/project-state.service';
 import { type Meta, type StoryObj } from '@storybook/angular-vite';
+import { expect, screen, waitFor } from 'storybook/test';
 
 import {
   projectTab,
@@ -162,6 +163,19 @@ export const WorldMap: Story = {
 export const Phone: Story = {
   ...WorldMap,
   globals: { viewport: { value: 'mobile2', isRotated: false } },
+};
+
+/** The picker for a colour of one's own, on the smallest phone. */
+export const PhoneOwnColor: Story = {
+  ...WorldMap,
+  globals: { viewport: { value: 'mobile1', isRotated: false } },
+  play: async ({ canvas }) => {
+    (await canvas.findByTestId('toolbar-overflow-button')).click();
+    (await screen.findByTestId('overflow-stroke-color')).click();
+    (await screen.findByTestId('custom-color-toggle')).click();
+    const picker = await screen.findByTestId('custom-color-picker');
+    await waitFor(() => expect(picker).toHaveTextContent('#333333'));
+  },
 };
 
 /** A new canvas. */

@@ -1,4 +1,6 @@
 .comment-popover {
+  position: fixed;
+  z-index: 1100;
   background: var(--sys-surface-container-high);
   border: 1px solid var(--sys-outline-variant);
   border-radius: 8px;
@@ -6,7 +8,7 @@
     0 8px 24px rgba(0, 0, 0, 0.2),
     0 2px 8px rgba(0, 0, 0, 0.1);
   width: 320px;
-  max-height: 400px;
+  max-width: calc(100vw - 16px);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -143,7 +145,7 @@
   border: 1px solid var(--sys-outline-variant);
   border-radius: 4px;
   padding: 6px 8px;
-  font-size: 13px;
+  font-size: max(13px, var(--least-field-letters));
   background: var(--sys-surface);
   color: var(--sys-on-surface);
   outline: none;

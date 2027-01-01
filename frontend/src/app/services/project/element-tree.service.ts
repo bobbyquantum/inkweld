@@ -1,5 +1,6 @@
 import { Injectable } from '@angular/core';
 import { type Element, ElementType } from '@inkweld/index';
+import { type ProjectElement } from '@models/project-element';
 
 /**
  * Represents the valid drop levels for a drag-and-drop operation
@@ -145,22 +146,20 @@ export class ElementTreeService {
   /**
    * Calculates the insertion index for a drop operation.
    *
-   * The element always lands after the entire subtree of the node above. When
-   * dropping at a deeper level (into a folder), that makes the dropped element
-   * the folder's last child; when dropping at the same or a shallower level it
-   * becomes the next sibling after the subtree.
+   * Dropped into an open folder, right below its row, the element becomes the
+   * folder's first child. Otherwise it lands after the entire subtree of the
+   * node above: as the last child of a closed folder, whose children are out of
+   * sight, or as the next sibling at the same or a shallower level.
    *
    * @param elements - The current array of elements
    * @param nodeAbove - The element above the drop position, or null if dropping at top
-   * @param _targetLevel - The level at which the item is being dropped. It does
-   *   not change the index (it decides the new level and parent in
-   *   {@link moveElement}).
+   * @param targetLevel - The level at which the item is being dropped
    * @returns The index where the new element should be inserted
    */
   getDropInsertIndex(
     elements: Element[],
-    nodeAbove: Element | null,
-    _targetLevel: number
+    nodeAbove: ProjectElement | null,
+    targetLevel: number
   ): number {
     if (!nodeAbove) {
       return 0;
@@ -169,6 +168,10 @@ export class ElementTreeService {
     const nodeAboveIndex = elements.findIndex(n => n.id === nodeAbove.id);
     if (nodeAboveIndex === -1) {
       return elements.length;
+    }
+
+    if (nodeAbove.expanded && targetLevel > elements[nodeAboveIndex].level) {
+      return nodeAboveIndex + 1;
     }
 
     const subtree = this.getSubtree(elements, nodeAboveIndex);

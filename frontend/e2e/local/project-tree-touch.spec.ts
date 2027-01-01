@@ -10,6 +10,9 @@
  * The gestures are sent as raw touch points over CDP (Chromium only), so the
  * browser scrolls and the CDK starts its long-press drag just as it would
  * under a finger. Playwright's own touchscreen can only tap.
+ *
+ * Raw touch points make no `contextmenu`, just as on an iPhone or an iPad, so
+ * the menus only open for a resting finger if the app sees to it.
  */
 import { type Locator, type Page } from '@playwright/test';
 
@@ -139,12 +142,131 @@ test.describe('Project tree touch gestures', () => {
       await expect(tree).toBeVisible();
     });
 
+    await test.step('a document can be dragged to the first place in its folder', async () => {
+      await scrollTreeToTop(tree);
+      const names = () =>
+        tree
+          .locator('[data-level="1"] > .node-title')
+          .allTextContents()
+          .then(all => all.slice(0, 3).map(name => name.trim()));
+      const [first, second, third] = await names();
+      const start = await centreOf(page.getByTestId(`element-${third}`));
+      await finger.drag(
+        start,
+        await centreOf(page.getByTestId(`element-${first}`))
+      );
+      const confirm = page.getByTestId('move-dialog-confirm');
+      await confirm.click();
+      await expect(confirm).toBeHidden();
+
+      await expect.poll(names).toEqual([third, first, second]);
+    });
+
     await test.step('a tap still toggles a folder', async () => {
       await scrollTreeToTop(tree);
       await characters.tap();
       await expect(characters).toHaveAttribute('aria-expanded', 'false');
       await characters.tap();
       await expect(characters).toHaveAttribute('aria-expanded', 'true');
+    });
+
+    await test.step('and opens no menu, not even later', async () => {
+      const at = await centreOf(characters);
+      const lifted = await page.evaluate(() => Date.now());
+      await finger.tap(at);
+      await page.waitForFunction(since => Date.now() - since > 700, lifted);
+      await expect(page.getByTestId('context-menu')).toHaveCount(0);
+    });
+  });
+
+  test('a finger that rests on a row opens its menu', async ({
+    localPage: page,
+  }) => {
+    await page.getByTestId('empty-state').waitFor({ state: 'visible' });
+    await createProjectWithTwoSteps(
+      page,
+      'Touch Menu',
+      'touch-menu',
+      undefined,
+      'worldbuilding-demo'
+    );
+    const projectUrl = page.url();
+    await page.getByRole('button', { name: 'Toggle sidebar' }).click();
+    await expandTreeFolder(page, 'Characters');
+
+    const finger = await Finger.on(page);
+    const menu = page.getByTestId('context-menu');
+    const characters = page.getByTestId('element-Characters');
+    const elara = page.getByTestId('element-Elara Nightwhisper');
+    const menuShows = () => expect(menu).toBeVisible();
+
+    await test.step('and lifting it opens nothing else', async () => {
+      await finger.hold(await centreOf(elara), menuShows);
+      await afterRender(page);
+      await expect(menu).toBeVisible();
+      expect(page.url()).toBe(projectUrl);
+
+      await menu.getByRole('menuitem', { name: 'Rename' }).tap();
+      await page.getByTestId('rename-input').fill('Elara Dawnwhisper');
+      await page.getByTestId('rename-confirm-button').tap();
+      await expect(page.getByTestId('element-Elara Dawnwhisper')).toBeVisible();
+    });
+
+    await test.step('a folder stays as it was', async () => {
+      await finger.hold(await centreOf(characters), menuShows);
+      await afterRender(page);
+      await expect(menu).toBeVisible();
+      expect(await characters.getAttribute('aria-expanded')).toBe('true');
+      await page.keyboard.press('Escape');
+      await expect(menu).toBeHidden();
+    });
+
+    await test.step('a tap on another row only closes the menu', async () => {
+      const renamed = page.getByTestId('element-Elara Dawnwhisper');
+      await finger.hold(await centreOf(renamed), menuShows);
+      const locations = page.getByTestId('element-Locations');
+      await finger.tap(await centreOf(locations));
+      await expect(menu).toBeHidden();
+      await afterRender(page);
+      expect(await locations.getAttribute('aria-expanded')).toBe('false');
+
+      await finger.hold(await centreOf(characters), menuShows);
+      await finger.tap(await centreOf(renamed));
+      await expect(menu).toBeHidden();
+      await afterRender(page);
+      expect(page.url()).toBe(projectUrl);
+    });
+
+    await test.step('the menu gives way when the finger goes on to drag', async () => {
+      const start = await centreOf(characters);
+      await finger.drag(start, { x: start.x, y: start.y + 90 }, menuShows);
+      await expect(menu).toBeHidden();
+      await cancelMoveDialog(page);
+    });
+  });
+
+  test.describe('on a tablet', () => {
+    test.use({ viewport: { width: 1024, height: 768 } });
+
+    test('a finger that rests on a tab opens its menu', async ({
+      localPageWithProject: page,
+    }) => {
+      await page.goto('/testuser/test-project');
+      await page.getByTestId('element-README').tap();
+      const readme = page.getByTestId('tab-README');
+      await expect(readme).toHaveAttribute('aria-selected', 'true');
+      const home = page.getByTestId('home-tab-button');
+      await home.tap();
+      await expect(home).toHaveAttribute('aria-selected', 'true');
+
+      const finger = await Finger.on(page);
+      const menu = page.getByTestId('tab-context-menu');
+      await finger.hold(await centreOf(readme.locator('.tab-name')), () =>
+        expect(menu).toBeVisible()
+      );
+      await afterRender(page);
+      await expect(menu).toBeVisible();
+      await expect(home).toHaveAttribute('aria-selected', 'true');
     });
   });
 });

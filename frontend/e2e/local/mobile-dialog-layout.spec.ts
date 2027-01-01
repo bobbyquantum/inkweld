@@ -36,6 +36,19 @@ test.describe('Mobile Dialog Layout', () => {
       await page.getByTestId('import-project-button').click();
       await expect(page.getByTestId('import-drop-zone')).toBeVisible();
       await expectDialogFitsViewport(page, 'import-drop-zone');
+    });
+
+    await test.step('a long message leaves its sign the room it needs', async () => {
+      await page.getByTestId('import-file-input').setInputFiles({
+        name: 'harbour-lights.zip',
+        mimeType: 'application/zip',
+        buffer: Buffer.from('not a ZIP file'),
+      });
+      const sign = page.getByTestId('import-parse-error').locator('mat-icon');
+      await expect(sign).toBeVisible();
+      const { width, height } = (await sign.boundingBox())!;
+      expect(width).toBe(height);
+
       await page.getByTestId('import-cancel-button').click();
       await expect(page.getByTestId('import-drop-zone')).not.toBeVisible();
     });
@@ -56,12 +69,9 @@ test.describe('Mobile Dialog Layout', () => {
       await page.getByTestId('element-name-input').fill('Mobile Dialog Test');
 
       await page.getByTestId('create-element-button').click();
-      await expect(
-        page.getByTestId('element-Mobile Dialog Test')
-      ).toBeVisible();
-      // The mobile sidenav stays open in overlay mode; close it so it
-      // doesn't intercept the next interaction.
-      await page.keyboard.press('Escape');
+      // The new document opens, and the menu that would cover it closes.
+      await expect(page).toHaveURL(/\/document\/[^/]+$/);
+      await expect(page.getByTestId('project-tree')).toBeHidden();
     });
 
     await test.step('name step still fits an iPhone SE-class viewport', async () => {

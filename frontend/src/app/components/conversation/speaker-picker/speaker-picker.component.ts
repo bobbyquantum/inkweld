@@ -13,7 +13,9 @@ import {
 import { MatIconModule } from '@angular/material/icon';
 import { type SpeechExtension } from '@inkweld/prosemirror/schema';
 import { TranslocoModule } from '@jsverse/transloco';
+import { ViewportService } from '@services/core/viewport.service';
 import { ConversationService } from '@services/project/conversation.service';
+import { besideLine } from '@utils/beside-line';
 
 import { type Speaker, speakerKey } from '../conversation-commands';
 import { speakerColor } from '../conversation-plugin';
@@ -37,9 +39,10 @@ interface PickerOption {
   icon: string | null;
 }
 
-const PANEL_WIDTH = 300;
-const PANEL_MAX_HEIGHT = 380;
-const MARGIN = 8;
+/** Largest size of the panel; the stylesheet knows the width too. */
+const PANEL_SIZE = { width: 300, height: 380 };
+/** Between the panel and the button that opened it. */
+const GAP = 8;
 /** How soon after `compositionend` an Enter still belongs to the IME. */
 const COMPOSITION_GRACE_MS = 50;
 
@@ -60,6 +63,7 @@ const COMPOSITION_GRACE_MS = 50;
 })
 export class SpeakerPickerComponent implements AfterViewInit {
   private readonly conversation = inject(ConversationService);
+  private readonly viewport = inject(ViewportService);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
 
   /** Anchor the picker below (or above) this rectangle. */
@@ -137,27 +141,10 @@ export class SpeakerPickerComponent implements AfterViewInit {
     return options;
   });
 
-  /** Fixed-position style keeping the panel inside the viewport. */
-  readonly panelStyle = computed(() => {
-    const rect = this.anchor();
-    const width = Math.min(PANEL_WIDTH, globalThis.innerWidth - 2 * MARGIN);
-    const left = Math.max(
-      MARGIN,
-      Math.min(rect.left, globalThis.innerWidth - width - MARGIN)
-    );
-    const below = rect.bottom + MARGIN;
-    const fitsBelow = below + PANEL_MAX_HEIGHT <= globalThis.innerHeight;
-    const style: Record<string, string> = {
-      left: `${left}px`,
-      width: `${width}px`,
-      'max-height': `${PANEL_MAX_HEIGHT}px`,
-    };
-    if (fitsBelow) style['top'] = `${below}px`;
-    else
-      style['bottom'] =
-        `${Math.max(MARGIN, globalThis.innerHeight - rect.top + MARGIN)}px`;
-    return style;
-  });
+  /** At the line's button, always inside what can be seen. */
+  protected readonly placement = computed(() =>
+    besideLine(this.anchor(), PANEL_SIZE, this.viewport.visibleArea(), GAP)
+  );
 
   ngAfterViewInit(): void {
     this.searchInput()?.nativeElement.focus();

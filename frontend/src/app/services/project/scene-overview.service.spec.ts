@@ -224,7 +224,7 @@ describe('SceneOverviewService', () => {
     it('opens elements and reads link icons', () => {
       const mira = h.elements().find(e => e.id === 'mira')!;
       service.open(mira);
-      expect(h.projectState.openDocument).toHaveBeenCalledWith(mira);
+      expect(h.elementNavigation.openElement).toHaveBeenCalledWith(mira);
       expect(service.linkIcon(mira)).toBe('person');
       expect(service.linkIcon({ ...mira, metadata: { icon: 'star' } })).toBe(
         'star'

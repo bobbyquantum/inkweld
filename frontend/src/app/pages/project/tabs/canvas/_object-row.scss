@@ -1,3 +1,5 @@
+@use '../../../../../themes/touch';
+
 // The rows of the canvas sidebar: an object, a pin, or the word that there is
 // none. For the canvas tab and the parts of its sidebar that are components.
 
@@ -67,6 +69,10 @@
   opacity: 0;
 
   .object-item:hover & {
+    opacity: 1;
+  }
+
+  @include touch.screen {
     opacity: 1;
   }
 

@@ -217,7 +217,7 @@
   border: 1px solid var(--sys-outline-variant);
   background-color: var(--sys-surface-container);
   color: var(--sys-on-surface);
-  font-size: 12px;
+  font-size: max(12px, var(--least-field-letters));
   font-family: inherit;
   min-width: 160px;
   max-width: 300px;

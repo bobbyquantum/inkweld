@@ -147,7 +147,7 @@ export class AddRelationshipDialogComponent implements OnInit {
   /** Filtered elements based on search and type constraints */
   filteredElements = computed(() => {
     const elements = this.allElements();
-    const query = this.form.elementSearch().value().toLowerCase();
+    const query = this.form.elementSearch().value().trim().toLowerCase();
     const selectedType = this.selectedType();
     const sourceId = this.data.sourceElementId;
 

@@ -96,6 +96,7 @@
             <div
               class="grid-item"
               cdkDrag
+              [cdkDragStartDelay]="{ touch: 500, mouse: 0 }"
               [cdkDragData]="element"
               (dblclick)="openElement(element)">
               <div class="grid-item-content">
@@ -149,6 +150,7 @@
               @for (element of childElements(); track element.id) {
                 <tr
                   cdkDrag
+                  [cdkDragStartDelay]="{ touch: 500, mouse: 0 }"
                   [cdkDragData]="element"
                   (dblclick)="openElement(element)">
                   <td>

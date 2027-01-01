@@ -21,6 +21,7 @@ import {
 } from '../relationship/scene-relationship-types';
 import { TimeSystemLibraryService } from '../timeline/time-system-library.service';
 import { WorldbuildingService } from '../worldbuilding/worldbuilding.service';
+import { ElementNavigationService } from './element-navigation.service';
 import { ProjectStateService } from './project-state.service';
 
 /** What a row in the corkboard / outline represents. */
@@ -88,6 +89,7 @@ const NO_LINKS: SceneLinks = { pov: [], location: [] };
 @Injectable({ providedIn: 'root' })
 export class SceneOverviewService {
   private readonly projectState = inject(ProjectStateService);
+  private readonly elementNavigation = inject(ElementNavigationService);
   private readonly relationshipService = inject(RelationshipService);
   private readonly stats = inject(PublishPlanStatsService);
   private readonly timeSystemLibrary = inject(TimeSystemLibraryService);
@@ -197,7 +199,7 @@ export class SceneOverviewService {
   }
 
   open(element: Element): void {
-    this.projectState.openDocument(element);
+    this.elementNavigation.openElement(element);
   }
 
   setStatus(elementId: string, status: SceneStatus | null): void {

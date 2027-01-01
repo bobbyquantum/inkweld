@@ -52,11 +52,16 @@ export class Finger {
   /**
    * A long press then a slide: the CDK only starts a touch drag once the
    * finger has been still for its delay. Nothing on the page changes while
-   * the finger is held, so there is no condition to wait for but time.
+   * the finger is held that briefly, so there is no condition to wait for but
+   * time. Pass `held` to slide later, once it is through.
    */
-  async drag(from: Point, to: Point): Promise<void> {
+  async drag(
+    from: Point,
+    to: Point,
+    held = () => this.page.waitForTimeout(DRAG_HOLD_MS)
+  ): Promise<void> {
     await this.send('touchStart', [from]);
-    await this.page.waitForTimeout(DRAG_HOLD_MS);
+    await held();
     await this.slide([from], [to]);
     await expect(this.page.locator('.cdk-drag-preview')).toBeAttached();
     await this.send('touchEnd', []);

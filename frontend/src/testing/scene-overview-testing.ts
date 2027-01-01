@@ -1,3 +1,4 @@
+import { ElementNavigationService } from '@services/project/element-navigation.service';
 import { type ElementTypeSchema } from '@models/schema-types';
 import { type Provider, signal, type WritableSignal } from '@angular/core';
 import { type Element, ElementType } from '@inkweld/index';
@@ -100,11 +101,10 @@ export interface SceneOverviewHarness {
   wordCounts: WritableSignal<ReadonlyMap<string, WordCountEntry>>;
   projectState: {
     updateElementMetadata: Mock;
-    openDocument: Mock;
     moveElement: Mock;
     setDocumentRole: Mock;
-    showNewElementDialog: Mock;
   };
+  elementNavigation: { openElement: Mock; createAndOpen: Mock };
   stats: { ensureCounted: Mock; recount: Mock };
   dialogGateway: { openSceneDetailsDialog: Mock };
 }
@@ -152,13 +152,12 @@ export function sceneOverviewHarness(): SceneOverviewHarness {
     isLoading: signal(false),
     error: signal<string | undefined>(undefined),
     updateElementMetadata: vi.fn(),
-    openDocument: vi.fn(),
     setDocumentRole: vi.fn(),
-    showNewElementDialog: vi.fn(),
     moveElement: vi.fn((id: string, targetIndex: number, level: number) => {
       elements.set(tree.moveElement(elements(), id, targetIndex, level));
     }),
   };
+  const elementNavigation = { openElement: vi.fn(), createAndOpen: vi.fn() };
   const stats = {
     wordCounts,
     ensureCounted: vi.fn(),
@@ -173,10 +172,12 @@ export function sceneOverviewHarness(): SceneOverviewHarness {
     canWrite,
     wordCounts,
     projectState,
+    elementNavigation,
     stats,
     dialogGateway,
     providers: [
       { provide: ProjectStateService, useValue: projectState },
+      { provide: ElementNavigationService, useValue: elementNavigation },
       { provide: RelationshipService, useValue: { relationships } },
       { provide: PublishPlanStatsService, useValue: stats },
       { provide: DialogGatewayService, useValue: dialogGateway },

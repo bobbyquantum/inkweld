@@ -67,7 +67,7 @@ Things you can do on a card:
 - **Type in the synopsis** — it is saved when you click away.
 - **Click the status dot** to change the draft status.
 - **Click the tune button** to open Scene details.
-- **Drag a card by its header** to move it. The project tree updates to match, and a folder's contents travel with it.
+- **Drag a card by its header** to move it. On a touch screen, press and hold the header first. The project tree updates to match, and a folder's contents travel with it.
 
 ## Outline
 

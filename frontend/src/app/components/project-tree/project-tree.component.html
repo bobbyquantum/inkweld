@@ -94,7 +94,11 @@
     role="tree"
     class="aria-tree"
     data-testid="project-tree-scroll"
+    appLongPressMenu
+    #rootMenu="cdkContextMenuTriggerFor"
     [cdkContextMenuTriggerFor]="rootContextMenu"
+    (cdkContextMenuOpened)="openMenu = rootMenu"
+    (cdkContextMenuClosed)="openMenu = null"
     (scroll)="onTreeScroll($event)"
     cdkDropList
     [cdkDropListData]="treeElements()"
@@ -111,7 +115,7 @@
         cdkDrag
         [cdkDragData]="node"
         [cdkDragStartDelay]="dragStartDelay()"
-        (cdkDragStarted)="dragStarted(node)"
+        (cdkDragStarted)="rowMenu.close(); dragStarted(node)"
         (cdkDragEnded)="dragEnded()"
         (cdkDragMoved)="dragMove($event)"
         [cdkDragDisabled]="isLoading() || !projectStateService.canWrite()"
@@ -127,8 +131,10 @@
         "
         (mousedown)="onNodeDown(node)"
         (touchstart)="onNodeDown(node, $event)"
+        #rowMenu="cdkContextMenuTriggerFor"
         [cdkContextMenuTriggerFor]="contextMenu"
         (contextmenu)="onContextMenuOpen(node, $event)"
+        (cdkContextMenuOpened)="openMenu = rowMenu"
         (cdkContextMenuClosed)="onContextMenuClose()"
         [cdkContextMenuTriggerData]="{ node: node }"
         (click)="

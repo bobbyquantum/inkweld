@@ -41,10 +41,18 @@ export const Chapter: Story = {
   play: waitForText(/night ferry for forty years/),
 };
 
-/** The chapter on a phone, where most of the toolbar moves into a menu. */
+/**
+ * The chapter on a small phone. Most of the toolbar moves into a menu, and
+ * the reading time goes, so that the word count keeps to one line.
+ */
 export const Phone: Story = {
   ...Chapter,
-  globals: { viewport: { value: 'mobile2', isRotated: false } },
+  globals: { viewport: { value: 'mobile1', isRotated: false } },
+  play: async context => {
+    await Chapter.play?.(context);
+    const count = await context.canvas.findByText(/^[\d,]+ words$/);
+    await expect(count.offsetHeight).toBeLessThan(20);
+  },
 };
 
 /** A scene written as a conversation, one bubble per line. */

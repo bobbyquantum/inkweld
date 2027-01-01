@@ -19,6 +19,8 @@ import { MatTooltipModule } from '@angular/material/tooltip';
 import { DismissableDirective } from '@directives/dismissable.directive';
 import { TooltipAriaLabelDirective } from '@directives/tooltip-aria-label.directive';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
+import { ViewportService } from '@services/core/viewport.service';
+import { besideLine } from '@utils/beside-line';
 import { formatRelativeDate } from '@utils/date-format';
 
 import type {
@@ -36,6 +38,12 @@ import type { CommentMarkAttrs } from '../comment-mark-schema';
 interface CommentReplyFormValue {
   replyText: string;
 }
+
+/** Largest size of the popover; the stylesheet knows the width too. */
+const POPOVER_SIZE = { width: 320, height: 400 };
+
+/** Between the place that was pressed and the popover: the word stays free. */
+const LINE_HEIGHT = 24;
 
 @Component({
   selector: 'app-comment-popover',
@@ -59,6 +67,7 @@ export class CommentPopoverComponent {
   private readonly commentService = inject(CommentService);
   private readonly transloco = inject(TranslocoService);
   private readonly userService = inject(UnifiedUserService);
+  private readonly viewport = inject(ViewportService);
 
   /** The mark attributes of the clicked comment */
   attrs = input.required<CommentMarkAttrs>();
@@ -186,29 +195,15 @@ export class CommentPopoverComponent {
     return a.createdAt ? this.formatDate(a.createdAt) : '';
   });
 
-  /** Adjust position to keep popover within viewport */
-  adjustedPosition = computed(() => {
-    const pos = this.position();
-    const popoverWidth = 320;
-    const popoverHeight = 300;
-    const margin = 8;
-
-    let left = pos.x;
-    let top = pos.y + 24; // Below the click point
-
-    // Keep within horizontal bounds
-    if (left + popoverWidth > globalThis.innerWidth - margin) {
-      left = globalThis.innerWidth - popoverWidth - margin;
-    }
-    if (left < margin) left = margin;
-
-    // If below would overflow, show above
-    if (top + popoverHeight > globalThis.innerHeight - margin) {
-      top = pos.y - popoverHeight - 8;
-    }
-    if (top < margin) top = margin;
-
-    return { top, left };
+  /** At the word that was pressed, always inside what can be seen. */
+  protected readonly placement = computed(() => {
+    const { x, y } = this.position();
+    return besideLine(
+      { left: x, top: y, bottom: y },
+      POPOVER_SIZE,
+      this.viewport.visibleArea(),
+      LINE_HEIGHT
+    );
   });
 
   private readonly commentId = computed(() => this.attrs().commentId);

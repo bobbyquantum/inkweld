@@ -1,9 +1,6 @@
 <div
   class="comment-popover"
-  [style.position]="'fixed'"
-  [style.z-index]="'1100'"
-  [style.top.px]="adjustedPosition().top"
-  [style.left.px]="adjustedPosition().left"
+  [style]="placement()"
   appDismissable
   [keepOpen]="!!model().replyText.trim()"
   (dismissed)="closed.emit()"

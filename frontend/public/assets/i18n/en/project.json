@@ -172,7 +172,7 @@
   "homeTab": {
     "editDetails": "Edit project details",
     "pinned": "Pinned",
-    "noPinned": "No pinned elements yet. Right-click an element to pin it.",
+    "noPinned": "No pinned elements yet. Right-click an element (long-press on touch) to pin it.",
     "recentElements": "Recent Elements",
     "noRecent": "No recent elements yet. Elements you open will appear here.",
     "customize": "Customize home page",

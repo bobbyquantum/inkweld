@@ -11,12 +11,14 @@ import {
   type OnDestroy,
   output,
   signal,
+  untracked,
 } from '@angular/core';
 import { MatIconModule } from '@angular/material/icon';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { type Editor } from '@bobbyquantum/ngx-editor';
 import { TooltipAriaLabelDirective } from '@directives/tooltip-aria-label.directive';
 import { TranslocoModule } from '@jsverse/transloco';
+import { ViewportService } from '@services/core/viewport.service';
 import { toggleMark } from 'prosemirror-commands';
 import { type MarkType } from 'prosemirror-model';
 import {
@@ -94,6 +96,7 @@ export class EditorFloatingMenuComponent implements OnDestroy {
   private isDragging = false;
 
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly viewport = inject(ViewportService);
 
   /** Pending position update after a scroll, at most one per frame */
   private scrollFrame: number | null = null;
@@ -128,6 +131,12 @@ export class EditorFloatingMenuComponent implements OnDestroy {
         this.updateSelectionState();
         this.updatePosition();
       }
+    });
+
+    // The keyboard of a phone opens or closes, or the phone is turned
+    effect(() => {
+      this.viewport.visibleArea();
+      untracked(() => this.updatePosition());
     });
   }
 
@@ -234,12 +243,13 @@ export class EditorFloatingMenuComponent implements OnDestroy {
     // On touch devices use a larger gap below to clear OS selection handles
     const touchGapBelow = 32;
 
-    // Viewport boundaries with some padding
+    // Boundaries of what can be seen (never behind a keyboard) with some padding
     // Never over the editor's toolbar (or the app's, without one)
-    const viewportTop = Math.max(60, textArea?.top ?? 0);
+    const area = untracked(this.viewport.visibleArea);
+    const viewportTop = Math.max(60, textArea?.top ?? 0, area.top + 10);
     const viewportLeft = 10;
-    const viewportRight = globalThis.innerWidth - 10;
-    const viewportBottom = globalThis.innerHeight - 10;
+    const viewportRight = area.width - 10;
+    const viewportBottom = area.top + area.height - 10;
 
     // Determine vertical position.
     // On touch devices prefer below to avoid conflicting with the OS context menu

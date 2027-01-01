@@ -13,6 +13,7 @@ import {
 } from '@models/element-ref.model';
 import { DialogGatewayService } from '@services/core/dialog-gateway.service';
 import { SystemConfigService } from '@services/core/system-config.service';
+import { ElementNavigationService } from '@services/project/element-navigation.service';
 import { ProjectStateService } from '@services/project/project-state.service';
 import { RelationshipService } from '@services/relationship';
 import { WorldbuildingService } from '@services/worldbuilding/worldbuilding.service';
@@ -30,12 +31,12 @@ describe('MetaPanelComponent', () => {
   };
   let projectStateMock: {
     elements: ReturnType<typeof signal>;
-    openDocument: ReturnType<typeof vi.fn>;
     project: ReturnType<typeof signal>;
     canWrite: ReturnType<typeof signal<boolean>>;
     trashedElements: ReturnType<typeof signal<Map<string, object>>>;
     trashedElementIds: Signal<Set<string>>;
   };
+  const elementNavigation = { openElement: vi.fn() };
   let relationshipServiceMock: {
     relationships: ReturnType<typeof signal>;
     customRelationshipTypes: ReturnType<typeof signal>;
@@ -60,12 +61,12 @@ describe('MetaPanelComponent', () => {
     const trashedElements = signal(new Map<string, object>());
     projectStateMock = {
       elements: signal([]),
-      openDocument: vi.fn(),
       project: signal(null),
       canWrite: signal(true),
       trashedElements,
       trashedElementIds: computed(() => new Set(trashedElements().keys())),
     };
+    elementNavigation.openElement.mockClear();
 
     dialogGatewayMock = {
       openAddRelationshipDialog: vi.fn().mockResolvedValue(undefined),
@@ -110,6 +111,7 @@ describe('MetaPanelComponent', () => {
         { provide: SystemConfigService, useValue: systemConfigMock },
         { provide: RelationshipService, useValue: relationshipServiceMock },
         { provide: ProjectStateService, useValue: projectStateMock },
+        { provide: ElementNavigationService, useValue: elementNavigation },
         { provide: DialogGatewayService, useValue: dialogGatewayMock },
         { provide: ElementRefService, useValue: elementRefServiceMock },
         { provide: WorldbuildingService, useValue: worldbuildingServiceMock },
@@ -471,7 +473,7 @@ describe('MetaPanelComponent', () => {
 
       component.navigateToElement(relationship, true);
 
-      expect(projectStateMock.openDocument).toHaveBeenCalledWith(sourceElement);
+      expect(elementNavigation.openElement).toHaveBeenCalledWith(sourceElement);
     });
 
     it('should not navigate if element not found', () => {
@@ -489,7 +491,7 @@ describe('MetaPanelComponent', () => {
 
       component.navigateToElement(relationship, false);
 
-      expect(projectStateMock.openDocument).not.toHaveBeenCalled();
+      expect(elementNavigation.openElement).not.toHaveBeenCalled();
     });
 
     it('should hide the hover tooltip before navigating', () => {
@@ -516,7 +518,7 @@ describe('MetaPanelComponent', () => {
       component.navigateToElement(relationship, false);
 
       expect(elementRefServiceMock.hideTooltip).toHaveBeenCalled();
-      expect(projectStateMock.openDocument).toHaveBeenCalledWith(targetElement);
+      expect(elementNavigation.openElement).toHaveBeenCalledWith(targetElement);
     });
   });
 

@@ -40,6 +40,7 @@ import { type InsertLinkDialogResult } from '@dialogs/insert-link-dialog/insert-
 import { type SnapshotsDialogData } from '@dialogs/snapshots-dialog/snapshots-dialog.component';
 import { type TagEditorDialogData } from '@dialogs/tag-editor-dialog/tag-editor-dialog.component';
 import { DismissableDirective } from '@directives/dismissable.directive';
+import { LongPressMenuDirective } from '@directives/long-press-menu.directive';
 import { parseProseAddress } from '@inkweld/project-library';
 import {
   type AutoReviewMarkAttrs,
@@ -58,6 +59,7 @@ import { LoggerService } from '@services/core/logger.service';
 import { SettingsService } from '@services/core/settings.service';
 import { StorageContextService } from '@services/core/storage-context.service';
 import { SystemConfigService } from '@services/core/system-config.service';
+import { ViewportService } from '@services/core/viewport.service';
 import {
   AutoReviewApiService,
   type AutoReviewClickEvent,
@@ -67,11 +69,13 @@ import { DocumentStorageService } from '@services/local/document-storage.service
 import { CommentService } from '@services/project/comment.service';
 import { ConversationService } from '@services/project/conversation.service';
 import { DocumentService } from '@services/project/document.service';
+import { ElementNavigationService } from '@services/project/element-navigation.service';
 import { ProjectStateService } from '@services/project/project-state.service';
 import { ZenModeService } from '@services/project/zen-mode.service';
 import { RelationshipService } from '@services/relationship';
 import { DocStatsService } from '@services/sync/doc-stats.service';
 import { TagService } from '@services/tag/tag.service';
+import { besideLine } from '@utils/beside-line';
 import { focusAt } from '@utils/focus-at';
 import { openFormDialog } from '@utils/form-dialog';
 import { replaceTrimmedText } from '@utils/replace-text';
@@ -128,6 +132,11 @@ import { UnreadableNoticeComponent } from '../unreadable-notice/unreadable-notic
 import { setWritingModes } from '../writing-modes';
 import { ZenStatusOverlayComponent } from '../zen-status-overlay/zen-status-overlay.component';
 
+/** Largest size of a suggestion's window; the stylesheet knows the width too. */
+const SUGGESTION_SIZE = { width: 320, height: 300 };
+/** Between that window and the place that was pressed. */
+const SUGGESTION_GAP = 12;
+
 @Component({
   selector: 'app-document-element-editor',
   imports: [
@@ -146,6 +155,7 @@ import { ZenStatusOverlayComponent } from '../zen-status-overlay/zen-status-over
     EditorToolbarComponent,
     EditorFloatingMenuComponent,
     FindInDocumentComponent,
+    LongPressMenuDirective,
     CommentPopoverComponent,
     CommentPanelComponent,
     ConversationBarComponent,
@@ -176,6 +186,7 @@ export class DocumentElementEditorComponent
 {
   private readonly documentService = inject(DocumentService);
   protected projectState = inject(ProjectStateService);
+  private readonly elementNavigation = inject(ElementNavigationService);
   private readonly settingsService = inject(SettingsService);
   private readonly relationshipService = inject(RelationshipService);
   private readonly dialog = inject(MatDialog);
@@ -280,6 +291,16 @@ export class DocumentElementEditorComponent
   protected readonly autoReviewPopover = inject(AutoReviewPopoverService);
   autoReviewPopoverAttrs = signal<AutoReviewMarkAttrs | null>(null);
   autoReviewPopoverPosition = signal<{ x: number; y: number }>({ x: 0, y: 0 });
+  /** At the words that were pressed, always inside what can be seen. */
+  protected readonly autoReviewPlacement = computed(() => {
+    const { x, y } = this.autoReviewPopoverPosition();
+    return besideLine(
+      { left: x, top: y, bottom: y },
+      SUGGESTION_SIZE,
+      this.viewport.visibleArea(),
+      SUGGESTION_GAP
+    );
+  });
 
   /**
    * True once the editor has the document's text and plugins (including
@@ -306,6 +327,7 @@ export class DocumentElementEditorComponent
   private readonly transloco = inject(TranslocoService);
   private readonly zenModeService = inject(ZenModeService);
   private readonly environmentInjector = inject(EnvironmentInjector);
+  private readonly viewport = inject(ViewportService);
   readonly docStatsTooltip = signal('');
 
   /**
@@ -1050,10 +1072,9 @@ export class DocumentElementEditorComponent
         break;
 
       case 'navigate': {
-        // Navigate to the element by opening it as a tab
         const element = this.elementRefService.getElementById(action.elementId);
         if (element) {
-          this.projectState.openDocument(element);
+          this.elementNavigation.openElement(element);
         }
         this.contextMenuData.set(null);
         break;

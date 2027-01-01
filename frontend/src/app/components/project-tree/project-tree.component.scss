@@ -12,6 +12,9 @@
     min-height: 36px;
     padding: 4px 8px;
     outline: none;
+    // A finger that rests on a row opens its menu; it must not select the name.
+    user-select: none;
+    -webkit-touch-callout: none;
     transition: background-color 150ms ease;
 
     &:focus {

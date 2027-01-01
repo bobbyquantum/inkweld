@@ -3,6 +3,7 @@ import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { Router } from '@angular/router';
 import { type Element, ElementType } from '@inkweld/index';
+import { type ElementTypeSchema } from '@models/schema-types';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -53,6 +54,9 @@ describe('ElementNavigationService', () => {
     elements: ReturnType<typeof signal<Element[]>>;
     project: ReturnType<typeof signal<object | undefined>>;
     openDocument: ReturnType<typeof vi.fn>;
+    openSchemaEditor: ReturnType<typeof vi.fn>;
+    showNewElementDialog: ReturnType<typeof vi.fn>;
+    showNewFolderDialog: ReturnType<typeof vi.fn>;
   };
   let router: Router;
   let navigateSpy: ReturnType<typeof vi.fn>;
@@ -62,6 +66,9 @@ describe('ElementNavigationService', () => {
       elements: signal<Element[]>([]),
       project: signal({ username: 'alice', slug: 'novel' }),
       openDocument: vi.fn(),
+      openSchemaEditor: vi.fn(),
+      showNewElementDialog: vi.fn(),
+      showNewFolderDialog: vi.fn(),
     };
 
     navigateSpy = vi.fn().mockResolvedValue(true);
@@ -138,5 +145,70 @@ describe('ElementNavigationService', () => {
     service.openElement(el);
     expect(projectStateMock.openDocument).toHaveBeenCalledWith(el);
     expect(navigateSpy).not.toHaveBeenCalled();
+  });
+
+  it('goes to a new element, with or without a tab bar', async () => {
+    const folder = makeElement('fold-1', ElementType.Folder);
+    const before = makeElement('doc-1', ElementType.Item);
+    const created = makeElement('scene-2', ElementType.Item);
+    const data = { skipTypeSelection: true, preselectedType: ElementType.Item };
+    projectStateMock.showNewElementDialog.mockResolvedValue(created);
+
+    await service.createAndOpen(folder, before, data);
+
+    expect(projectStateMock.showNewElementDialog).toHaveBeenCalledWith(
+      folder,
+      before,
+      data
+    );
+    expect(projectStateMock.openDocument).toHaveBeenCalledWith(created);
+    expect(navigateSpy).toHaveBeenCalledWith([
+      '/',
+      'alice',
+      'novel',
+      'document',
+      'scene-2',
+    ]);
+  });
+
+  it('goes to a new folder', async () => {
+    const created = makeElement('fold-2', ElementType.Folder);
+    projectStateMock.showNewFolderDialog.mockResolvedValue(created);
+
+    await service.createFolderAndOpen();
+
+    expect(projectStateMock.openDocument).toHaveBeenCalledWith(created);
+    expect(navigateSpy).toHaveBeenCalledWith([
+      '/',
+      'alice',
+      'novel',
+      'folder',
+      'fold-2',
+    ]);
+  });
+
+  it('stays where it is when nothing was created', async () => {
+    projectStateMock.showNewElementDialog.mockResolvedValue(undefined);
+    projectStateMock.showNewFolderDialog.mockResolvedValue(undefined);
+
+    await service.createAndOpen();
+    await service.createFolderAndOpen();
+
+    expect(projectStateMock.openDocument).not.toHaveBeenCalled();
+    expect(navigateSpy).not.toHaveBeenCalled();
+  });
+
+  it('goes to the editor of a template', () => {
+    const template = { id: 'spell-v1', name: 'Spell' } as ElementTypeSchema;
+    service.openTemplate(template);
+
+    expect(projectStateMock.openSchemaEditor).toHaveBeenCalledWith(template);
+    expect(navigateSpy).toHaveBeenCalledWith([
+      '/',
+      'alice',
+      'novel',
+      'schema',
+      'spell-v1',
+    ]);
   });
 });

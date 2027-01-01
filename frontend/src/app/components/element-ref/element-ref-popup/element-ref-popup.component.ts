@@ -29,13 +29,11 @@ import { type ElementRefPopupPosition } from '@components/element-ref/element-re
 import { type ElementType } from '@inkweld/index';
 import { TranslocoModule } from '@jsverse/transloco';
 import { type ElementSearchResult } from '@models/element-ref.model';
+import { ViewportService } from '@services/core/viewport.service';
+import { besideLine } from '@utils/beside-line';
 
-/** Largest size of the popup, mirrored from the stylesheet. */
-const POPUP_MAX_WIDTH = 400;
-const POPUP_MAX_HEIGHT = 350;
-const VIEWPORT_MARGIN = 8;
-/** Space between the popup and the line it opens above. */
-const LINE_GAP = 4;
+/** Largest size of the popup; the stylesheet knows the width too. */
+const POPUP_SIZE = { width: 400, height: 350 };
 
 @Component({
   selector: 'app-element-ref-popup',
@@ -52,32 +50,21 @@ const LINE_GAP = 4;
 })
 export class ElementRefPopupComponent implements AfterViewInit, OnDestroy {
   private readonly elementRefService = inject(ElementRefService);
+  private readonly viewport = inject(ViewportService);
 
   @ViewChild('searchInput') searchInput!: ElementRef<HTMLInputElement>;
 
   /** Position for the popup */
   position = input.required<ElementRefPopupPosition>();
 
-  /**
-   * Where the popup goes: below the cursor's line, or above it when there is
-   * more room there, and always inside the viewport.
-   */
+  /** At the cursor's line, always inside what can be seen. */
   protected readonly placement = computed(() => {
     const { x, y, lineTop } = this.position();
-    const viewportHeight = window.innerHeight;
-    const left = Math.max(
-      VIEWPORT_MARGIN,
-      Math.min(x, window.innerWidth - POPUP_MAX_WIDTH - VIEWPORT_MARGIN)
+    return besideLine(
+      { left: x, top: lineTop ?? 0, bottom: y },
+      POPUP_SIZE,
+      this.viewport.visibleArea()
     );
-    const roomBelow = viewportHeight - y - VIEWPORT_MARGIN;
-    const roomAbove = (lineTop ?? 0) - LINE_GAP - VIEWPORT_MARGIN;
-    const above = roomBelow < POPUP_MAX_HEIGHT && roomAbove > roomBelow;
-    return {
-      left,
-      top: above ? null : y,
-      bottom: above ? viewportHeight - (lineTop ?? 0) + LINE_GAP : null,
-      maxHeight: Math.min(POPUP_MAX_HEIGHT, above ? roomAbove : roomBelow),
-    };
   });
 
   /** Initial search query */

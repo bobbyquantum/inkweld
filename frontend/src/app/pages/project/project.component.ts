@@ -183,9 +183,6 @@ export class ProjectComponent implements OnInit, OnDestroy, AfterViewInit {
    */
   protected readonly isPopout = this.popoutService.isPopout;
 
-  /** Document element id in the current URL, else null. */
-  private readonly urlDocumentId = signal<string | null>(null);
-
   /** Element id named by the URL, whichever kind of tab it opens. */
   private readonly urlElementId = signal<string | null>(null);
 
@@ -209,8 +206,8 @@ export class ProjectComponent implements OnInit, OnDestroy, AfterViewInit {
     return upToDate && !elements.some(element => element.id === elementId);
   });
 
-  /** Document id the URL has already been turned into an open tab for. */
-  private urlDocumentOpenedFor: string | null = null;
+  /** Element id the URL has already been turned into an open tab for. */
+  private urlElementOpenedFor: string | null = null;
 
   public readonly isMobile = signal(false);
   public readonly isZenMode = signal(false);
@@ -409,17 +406,16 @@ export class ProjectComponent implements OnInit, OnDestroy, AfterViewInit {
       }
     });
 
-    // The tab bar turns a document URL into an open tab
+    // The tab bar turns the URL of an element into an open tab
     // (TabInterfaceComponent.updateSelectedTabFromUrl). A pop-out window, a
     // phone, or a desktop with tabs turned off has no tab bar, so nothing
-    // else would: a deep link to a document that was not already open sat on
-    // "Loading document..." forever. Wait for the project to finish loading,
-    // then open the document the URL names. Re-runs on navigation so following a
-    // breadcrumb (or the browser's Back button) lands on the right document.
+    // else would: the tree, the commands and the next visit would go by
+    // another tab than the page that is shown. Re-runs on navigation, so
+    // following a breadcrumb (or the browser's Back button) counts as well.
     effect(() => {
-      const elementId = this.urlDocumentId();
+      const elementId = this.urlElementId();
       if (!elementId) {
-        this.urlDocumentOpenedFor = null;
+        this.urlElementOpenedFor = null;
         return;
       }
       if (
@@ -434,17 +430,21 @@ export class ProjectComponent implements OnInit, OnDestroy, AfterViewInit {
       // replaces the open tabs with the cached ones, so a tab opened earlier
       // would be dropped again.
       if (this.projectState.isLoading()) return;
-      const elements = this.projectState.elements();
-      // Opened once per arrival at the URL: later element edits (renames,
-      // moves) must not reopen a tab the user has since closed.
-      if (elementId === this.urlDocumentOpenedFor || elements.length === 0) {
+
+      const element = this.projectState
+        .elements()
+        .find(e => e.id === elementId);
+      if (!element) {
+        // Not here yet, or in the Trash, which closed its tab. It opens again
+        // when it comes, or when the writer presses Undo.
+        this.urlElementOpenedFor = null;
         return;
       }
 
-      const element = elements.find(e => e.id === elementId);
-      if (!element) return;
-
-      this.urlDocumentOpenedFor = elementId;
+      // Opened once per arrival at the URL: later element edits (renames,
+      // moves) must not reopen a tab the user has since closed.
+      if (elementId === this.urlElementOpenedFor) return;
+      this.urlElementOpenedFor = elementId;
       // Untracked, and it must stay that way: openDocument reaches into the
       // recent-files list, which reads its own signal and then writes a fresh
       // array stamped with the current time. Tracked, that read becomes a
@@ -728,13 +728,16 @@ export class ProjectComponent implements OnInit, OnDestroy, AfterViewInit {
     }
     this.logger.debug('ProjectComponent', 'ProjectComponent init');
 
-    this.trackUrlDocumentId();
+    this.trackUrlElementId();
     this.router.events
       .pipe(
         filter(event => event instanceof NavigationEnd),
         takeUntil(this.destroy$)
       )
-      .subscribe(() => this.trackUrlDocumentId());
+      .subscribe(() => {
+        this.trackUrlElementId();
+        this.closePhoneMenu();
+      });
 
     this.paramsSubscription = this.route.params.subscribe(params => {
       const username = params['username'] as string;
@@ -859,9 +862,9 @@ export class ProjectComponent implements OnInit, OnDestroy, AfterViewInit {
       showActivity: () => this.onShowActivity(),
       showSettings: () => this.onShowSettings(),
       showNewElementDialog: (parent, after, data) =>
-        this.projectState.showNewElementDialog(parent, after, data),
+        void this.elementNavigation.createAndOpen(parent, after, data),
       showNewFolderDialog: parent =>
-        this.projectState.showNewFolderDialog(parent),
+        void this.elementNavigation.createFolderAndOpen(parent),
       openSnapshots: (documentId, startWithCreate) =>
         void this.dialogGateway.openSnapshotsDialog({
           documentId,
@@ -872,16 +875,12 @@ export class ProjectComponent implements OnInit, OnDestroy, AfterViewInit {
   }
 
   /**
-   * Reads the document element id out of the current URL
-   * (`/:username/:slug/document/:elementId`), or null when the URL points at
-   * anything else.
+   * Reads the element id out of the current URL
+   * (`/:username/:slug/document/:elementId`, and the same for the other kinds),
+   * or null when the URL points at anything else.
    */
-  private trackUrlDocumentId(): void {
+  private trackUrlElementId(): void {
     const segments = projectUrlSegments(this.router.url);
-    const isDocumentUrl = segments.length === 4 && segments[2] === 'document';
-    this.urlDocumentId.set(
-      isDocumentUrl ? decodeURIComponent(segments[3]) : null
-    );
     this.urlElementId.set(
       segments.length === 4 && ELEMENT_TAB_PATHS.has(segments[2])
         ? decodeURIComponent(segments[3])
@@ -964,10 +963,13 @@ export class ProjectComponent implements OnInit, OnDestroy, AfterViewInit {
 
   onDocumentOpened = (element: Element) => {
     this.elementNavigation.openElement(element);
-    if (this.isMobile()) {
-      void this.sidenav.close();
-    }
+    this.closePhoneMenu();
   };
+
+  /** On a phone the menu covers the page that was opened from it. */
+  private closePhoneMenu(): void {
+    if (this.isMobile() && this.sidenav) void this.sidenav.close();
+  }
 
   closeTab = (index: number, event?: MouseEvent) => {
     if (event) {
@@ -1026,7 +1028,7 @@ export class ProjectComponent implements OnInit, OnDestroy, AfterViewInit {
     const elements = this.projectState.elements();
     const element = elements.find(e => e.id === documentId);
     if (element) {
-      this.projectState.openDocument(element);
+      this.elementNavigation.openElement(element);
     }
   }
 
@@ -1221,7 +1223,7 @@ export class ProjectComponent implements OnInit, OnDestroy, AfterViewInit {
 
   // Create a new document at the root level (used from collapsed sidebar)
   onCreateNewDocument(): void {
-    this.projectState.showNewElementDialog(undefined);
+    void this.elementNavigation.createAndOpen();
   }
 
   // Check if a system tab is currently selected
