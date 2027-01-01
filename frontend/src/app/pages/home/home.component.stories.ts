@@ -1,4 +1,4 @@
-import { inject } from '@angular/core';
+import { inject, signal } from '@angular/core';
 import {
   type CollaboratedProject,
   CollaboratorRole,
@@ -10,9 +10,14 @@ import {
   type StorageUsage,
 } from '@inkweld/index';
 import { CloudSyncEngineService } from '@services/cloud-sync/cloud-sync-engine.service';
+import { NetworkStatusService } from '@services/core/network-status.service';
 import { ProjectActivationService } from '@services/local/project-activation.service';
 import { UnifiedProjectService } from '@services/local/unified-project.service';
-import { type Meta, type StoryObj } from '@storybook/angular-vite';
+import {
+  applicationConfig,
+  type Meta,
+  type StoryObj,
+} from '@storybook/angular-vite';
 import { expect, screen, userEvent, within } from 'storybook/test';
 
 import {
@@ -311,6 +316,51 @@ export const Loading: Story = {
 /** The server failed and there is no saved list to show instead. */
 export const LoadError: Story = {
   decorators: [serverHome({ 'GET /api/v1/projects': apiError(500) })],
+};
+
+/** Without a connection, on a device that has seen no list yet. */
+export const Offline: Story = {
+  decorators: [
+    applicationConfig({
+      providers: [
+        {
+          provide: NetworkStatusService,
+          useValue: { online: signal(false).asReadonly() },
+        },
+      ],
+    }),
+    serverHome({
+      'GET /api/v1/projects': apiError(0),
+      'GET /api/v1/collaboration/collaborated': apiError(0),
+    }),
+  ],
+  play: async ({ canvas }) => {
+    await expect(
+      await canvas.findByTestId('projects-error-state')
+    ).toHaveTextContent("You're offline");
+  },
+};
+
+/** What others share is there; the user's own projects are not. */
+export const OwnProjectsMissing: Story = {
+  decorators: [
+    serverHome({
+      'GET /api/v1/projects': apiError(500),
+      'GET /api/v1/collaboration/collaborated': SHARED,
+    }),
+  ],
+  play: async ({ canvas }) => {
+    await expect(
+      await canvas.findByTestId('own-projects-missing')
+    ).toBeVisible();
+    await expect(canvas.getAllByTestId('project-card')[0]).toBeVisible();
+  },
+};
+
+/** The same on a phone. */
+export const OwnProjectsMissingPhone: Story = {
+  ...OwnProjectsMissing,
+  globals: PHONE,
 };
 
 /** Signed out of a server, with one of its public announcements. */

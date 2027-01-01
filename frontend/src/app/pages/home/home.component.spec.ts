@@ -48,6 +48,7 @@ import {
 } from '@services/local/project-copies.service';
 import { UnifiedProjectService } from '@services/local/unified-project.service';
 import { ProjectServiceError } from '@services/project/project-service-error';
+import { SharedProjectsService } from '@services/project/shared-projects.service';
 import { CoverSyncService } from '@services/sync/cover-sync.service';
 import { LeftCopiesService } from '@services/sync/left-copies.service';
 import { LocalCopyCheckService } from '@services/sync/local-copy-check.service';
@@ -62,6 +63,7 @@ import {
   describe,
   expect,
   it,
+  type Mock,
   type MockedObject,
   vi,
 } from 'vitest';
@@ -98,7 +100,12 @@ describe('HomeComponent', () => {
   let snackBar: MockedObject<MatSnackBar>;
   const asideCopies = signal<AsideCopy[]>([]);
   const removedTitles = signal<readonly string[]>([]);
-  const followList = vi.fn<ProjectCopiesService['follow']>();
+  const mockSharedProjects = signal<readonly CollaboratedProject[]>([]);
+  let sharedProjects: {
+    projects: typeof mockSharedProjects;
+    showKnown: Mock<SharedProjectsService['showKnown']>;
+    refresh: Mock<SharedProjectsService['refresh']>;
+  };
   let coverSyncService: { syncCovers: ReturnType<typeof vi.fn> };
   let projectsService: {
     getProjectStorageSize: ReturnType<typeof vi.fn>;
@@ -259,17 +266,23 @@ describe('HomeComponent', () => {
       projects: mockProjectsSignal,
       hasProjects: computed(() => mockProjectsSignal().length > 0),
       initialized: mockProjectInitialized,
-      loadProjects: vi.fn().mockResolvedValue(undefined),
-      reloadProjects: vi.fn().mockResolvedValue(undefined),
+      loadProjects: vi.fn().mockResolvedValue(true),
+      reloadProjects: vi.fn().mockResolvedValue(true),
       deleteProject: vi.fn().mockResolvedValue(undefined),
     };
 
     // Setup mock collaboration service
     collaborationApiService = {
       getPendingInvitations: vi.fn().mockReturnValue(of([])),
-      getCollaboratedProjects: vi.fn().mockReturnValue(of([])),
       acceptInvitation: vi.fn().mockReturnValue(of({ message: 'accepted' })),
       declineInvitation: vi.fn().mockReturnValue(of({ message: 'declined' })),
+    };
+
+    mockSharedProjects.set([]);
+    sharedProjects = {
+      projects: mockSharedProjects,
+      showKnown: vi.fn().mockResolvedValue(undefined),
+      refresh: vi.fn().mockResolvedValue(undefined),
     };
 
     // Setup mock offline storage service (for UserAvatarComponent)
@@ -340,7 +353,6 @@ describe('HomeComponent', () => {
 
     asideCopies.set([]);
     removedTitles.set([]);
-    followList.mockReset().mockResolvedValue(true);
 
     await TestBed.configureTestingModule({
       imports: [HomeComponent, translocoTestProvider()],
@@ -365,6 +377,7 @@ describe('HomeComponent', () => {
         { provide: ThemeService, useValue: themeService },
         { provide: UnifiedUserService, useValue: userService },
         { provide: UnifiedProjectService, useValue: projectService },
+        { provide: SharedProjectsService, useValue: sharedProjects },
         { provide: CollaborationApiService, useValue: collaborationApiService },
         { provide: SetupService, useValue: setupService },
         { provide: DialogGatewayService, useValue: dialogGateway },
@@ -411,8 +424,6 @@ describe('HomeComponent', () => {
             asideCopies,
             removedTitles,
             forgetRemoved: () => removedTitles.set([]),
-            asking: () => ({ owner: 'testuser', askedAt: 'before' }),
-            follow: followList,
           },
         },
         { provide: LeftCopiesService, useValue: {} },
@@ -439,6 +450,11 @@ describe('HomeComponent', () => {
     localStorage.removeItem(PROJECT_SORT_STORAGE_KEY);
     localStorage.removeItem(PINNED_PROJECTS_STORAGE_KEY);
   });
+
+  const byTestId = (testId: string): HTMLElement | null =>
+    (fixture.nativeElement as HTMLElement).querySelector<HTMLElement>(
+      `[data-testid="${testId}"]`
+    );
 
   it('puts the project list in a main landmark under a page heading', () => {
     fixture.detectChanges();
@@ -571,31 +587,6 @@ describe('HomeComponent', () => {
     expect(component.isMobile()).toBe(false);
   });
 
-  it('loads a project list that failed offline again once back online', async () => {
-    mockProjectInitialized.set(false);
-    mockProjectsSignal.set([]);
-    networkOnline.set(false);
-    fixture.detectChanges();
-    projectService.loadProjects = vi
-      .fn()
-      .mockRejectedValueOnce(new Error('Failed to fetch'))
-      .mockResolvedValue(undefined);
-    userService.initialize = vi.fn().mockResolvedValue(undefined);
-    await component.loadProjects();
-    expect(component.loadError).toBe(true);
-    const callsBefore = vi.mocked(projectService.loadProjects).mock.calls
-      .length;
-
-    networkOnline.set(true);
-    fixture.detectChanges();
-    await fixture.whenStable();
-
-    expect(
-      vi.mocked(projectService.loadProjects).mock.calls.length
-    ).toBeGreaterThan(callsBefore);
-    expect(component.loadError).toBe(false);
-  });
-
   it('should navigate to create-project route when openNewProjectDialog is called', () => {
     // Call the method
     component.openNewProjectDialog();
@@ -640,11 +631,13 @@ describe('HomeComponent', () => {
       projectService.reloadProjects = vi
         .fn()
         .mockRejectedValue(new Error('offline'));
-      vi.spyOn(console, 'warn').mockImplementation(() => {});
+      vi.spyOn(console, 'error').mockImplementation(() => {});
 
       await component.loadProjects();
+      fixture.detectChanges();
 
-      expect(component.loadError).toBe(false);
+      expect(byTestId('projects-error-state')).toBeNull();
+      expect(byTestId('project-card')).not.toBeNull();
       expect(coverSyncService.syncCovers).toHaveBeenCalledWith(mockProjects);
     });
 
@@ -656,21 +649,169 @@ describe('HomeComponent', () => {
       expect(projectService.loadProjects).not.toHaveBeenCalled();
     });
 
-    it('should handle session expired error without setting loadError', async () => {
-      const sessionError = new ProjectServiceError(
-        'SESSION_EXPIRED',
-        'Session expired'
-      );
-      projectService.loadProjects = vi.fn().mockRejectedValue(sessionError);
-      // Ensure userService.initialize succeeds so we proceed to loadProjects
-      userService.initialize = vi.fn().mockResolvedValue(undefined);
-      const consoleSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    it('leaves an ended session to the way to the welcome page', async () => {
+      projectService.loadProjects = vi
+        .fn()
+        .mockRejectedValue(
+          new ProjectServiceError('SESSION_EXPIRED', 'Session expired')
+        );
+      const error = vi.spyOn(console, 'error');
 
       await component.loadProjects();
+      fixture.detectChanges();
 
-      expect(component.loadError).toBe(false);
-      expect(consoleSpy).toHaveBeenCalled();
-      consoleSpy.mockRestore();
+      expect(byTestId('projects-error-state')).toBeNull();
+      expect(error).not.toHaveBeenCalled();
+    });
+
+    it('asks for the own projects and the shared ones side by side', async () => {
+      let giveOwn = (): void => {};
+      projectService.loadProjects = vi.fn().mockReturnValue(
+        new Promise<boolean>(resolve => {
+          giveOwn = () => resolve(true);
+        })
+      );
+
+      fixture.detectChanges();
+      await vi.waitFor(() => {
+        expect(sharedProjects.refresh).toHaveBeenCalledOnce();
+      });
+      expect(projectService.loadProjects).toHaveBeenCalledOnce();
+      expect(coverSyncService.syncCovers).not.toHaveBeenCalled();
+
+      giveOwn();
+      await vi.waitFor(() => {
+        expect(coverSyncService.syncCovers).toHaveBeenCalledOnce();
+      });
+    });
+  });
+
+  describe('without the lists of the server', () => {
+    const text = (testId: string) => byTestId(testId)?.textContent ?? '';
+
+    const retry = (testId: string) =>
+      byTestId(testId)!.querySelector('button')!.click();
+
+    /** Let what was begun end, and draw the page. */
+    const settle = async () => {
+      await new Promise(resolve => setTimeout(resolve));
+      fixture.detectChanges();
+    };
+
+    beforeEach(() => {
+      mockProjectInitialized.set(false);
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+    });
+
+    it('keeps the projects that this device knows', async () => {
+      mockProjectsSignal.set(mockProjects);
+      projectService.loadProjects = vi.fn().mockResolvedValue(false);
+
+      fixture.detectChanges();
+      await settle();
+
+      expect(byTestId('project-card')).not.toBeNull();
+      expect(byTestId('projects-error-state')).toBeNull();
+      expect(byTestId('own-projects-missing')).toBeNull();
+    });
+
+    it.each([
+      ['knows none', () => Promise.reject(new Error('down'))],
+      ['knows that there were none', () => Promise.resolve(false)],
+    ])(
+      'says so where the device %s, and tries again',
+      async (_case, answer) => {
+        projectService.loadProjects = vi.fn(answer);
+        fixture.detectChanges();
+        await settle();
+
+        expect(text('projects-error-state')).toContain(
+          'Failed to load projects'
+        );
+        expect(byTestId('empty-state')).toBeNull();
+
+        projectService.loadProjects = vi.fn(() => {
+          mockProjectsSignal.set(mockProjects);
+          return Promise.resolve(true);
+        });
+        retry('projects-error-state');
+        await settle();
+
+        expect(projectService.loadProjects).toHaveBeenCalledOnce();
+        expect(byTestId('projects-error-state')).toBeNull();
+        expect(byTestId('project-card')).not.toBeNull();
+      }
+    );
+
+    it('blames the connection where there is none', async () => {
+      networkOnline.set(false);
+      projectService.loadProjects = vi.fn().mockRejectedValue(new Error('-'));
+
+      fixture.detectChanges();
+      await settle();
+
+      expect(text('projects-error-state')).toContain("You're offline");
+      expect(text('projects-error-state')).not.toContain('Failed to load');
+      expect(
+        byTestId('projects-error-state')!.classList.contains('offline')
+      ).toBe(true);
+    });
+
+    it('shows what others share, and that the own projects lack', async () => {
+      mockSharedProjects.set(mockCollaboratedProjects);
+      projectService.loadProjects = vi.fn().mockRejectedValue(new Error('-'));
+
+      fixture.detectChanges();
+      await settle();
+
+      expect(byTestId('projects-error-state')).toBeNull();
+      expect(byTestId('project-card')).not.toBeNull();
+      expect(text('own-projects-missing')).toContain(
+        "Your own projects couldn't be loaded."
+      );
+
+      projectService.loadProjects = vi.fn().mockResolvedValue(true);
+      retry('own-projects-missing');
+      await settle();
+
+      expect(projectService.loadProjects).toHaveBeenCalledOnce();
+      expect(byTestId('own-projects-missing')).toBeNull();
+      expect(byTestId('project-card')).not.toBeNull();
+    });
+
+    it('does not miss own projects where the device knows of none', async () => {
+      mockSharedProjects.set(mockCollaboratedProjects);
+      projectService.loadProjects = vi.fn().mockResolvedValue(false);
+
+      fixture.detectChanges();
+      await settle();
+
+      expect(byTestId('project-card')).not.toBeNull();
+      expect(byTestId('own-projects-missing')).toBeNull();
+    });
+
+    it.each([
+      ['there were none', () => Promise.reject(new Error('offline'))],
+      ['they were those of this device', () => Promise.resolve(false)],
+    ])('asks again once back online if %s', async (_case, answer) => {
+      networkOnline.set(false);
+      projectService.loadProjects = vi.fn(answer);
+      fixture.detectChanges();
+      await settle();
+      expect(projectService.loadProjects).toHaveBeenCalledOnce();
+
+      projectService.loadProjects = vi.fn().mockResolvedValue(true);
+      networkOnline.set(true);
+      await settle();
+      expect(projectService.loadProjects).toHaveBeenCalledOnce();
+      expect(byTestId('projects-error-state')).toBeNull();
+
+      // It has them now
+      networkOnline.set(false);
+      await settle();
+      networkOnline.set(true);
+      await settle();
+      expect(projectService.loadProjects).toHaveBeenCalledOnce();
     });
   });
 
@@ -760,7 +901,7 @@ describe('HomeComponent', () => {
 
     it('should interleave shared projects according to the sort order', () => {
       mockProjectsSignal.set(sortableProjects);
-      component.collaboratedProjects.set([
+      mockSharedProjects.set([
         {
           projectId: 'shared',
           projectSlug: 'shared',
@@ -904,7 +1045,7 @@ describe('HomeComponent', () => {
 
     it('should pin shared projects too', () => {
       mockProjectsSignal.set(projects);
-      component.collaboratedProjects.set([
+      mockSharedProjects.set([
         {
           projectId: 'shared',
           projectSlug: 'shared',
@@ -981,55 +1122,36 @@ describe('HomeComponent', () => {
     });
 
     describe('loadCollaborationData', () => {
-      it('should load pending invitations and collaborated projects', async () => {
+      it('should load pending invitations', async () => {
         (collaborationApiService.getPendingInvitations as any).mockReturnValue(
           of(mockPendingInvitations)
         );
-        (
-          collaborationApiService.getCollaboratedProjects as any
-        ).mockReturnValue(of(mockCollaboratedProjects));
 
         await component.loadCollaborationData();
 
         expect(
           collaborationApiService.getPendingInvitations
         ).toHaveBeenCalled();
-        expect(
-          collaborationApiService.getCollaboratedProjects
-        ).toHaveBeenCalled();
         expect(component.pendingInvitations()).toEqual(mockPendingInvitations);
-        expect(component.collaboratedProjects()).toEqual(
-          mockCollaboratedProjects
-        );
       });
 
-      it('should let the copies here follow before it shows the list', async () => {
-        vi.mocked(
-          collaborationApiService.getCollaboratedProjects!
-        ).mockReturnValue(of(mockCollaboratedProjects) as never);
-        component.collaboratedProjects.set([]);
-        let isMoved!: (done: boolean) => void;
-        followList.mockReturnValue(new Promise(resolve => (isMoved = resolve)));
+      it('shows the shared projects known here before it asks', async () => {
+        vi.clearAllMocks();
+        let shown = (): void => {};
+        sharedProjects.showKnown.mockReturnValue(
+          new Promise(resolve => {
+            shown = resolve;
+          })
+        );
 
         const loading = component.loadCollaborationData();
-        await vi.waitFor(() => expect(followList).toHaveBeenCalled());
+        await new Promise(resolve => setTimeout(resolve));
+        expect(sharedProjects.showKnown).toHaveBeenCalledOnce();
+        expect(sharedProjects.refresh).not.toHaveBeenCalled();
 
-        expect(followList).toHaveBeenLastCalledWith({
-          projects: [
-            {
-              id: 'proj-2',
-              username: 'owner2',
-              slug: 'collaborated-project',
-            },
-          ],
-          askedAt: 'before',
-        });
-        expect(component.collaboratedProjects()).toEqual([]);
-        isMoved(true);
+        shown();
         await loading;
-        expect(component.collaboratedProjects()).toEqual(
-          mockCollaboratedProjects
-        );
+        expect(sharedProjects.refresh).toHaveBeenCalledOnce();
       });
 
       it('should not load if not authenticated', async () => {
@@ -1044,9 +1166,8 @@ describe('HomeComponent', () => {
         expect(
           collaborationApiService.getPendingInvitations
         ).not.toHaveBeenCalled();
-        expect(
-          collaborationApiService.getCollaboratedProjects
-        ).not.toHaveBeenCalled();
+        expect(sharedProjects.showKnown).not.toHaveBeenCalled();
+        expect(sharedProjects.refresh).not.toHaveBeenCalled();
       });
 
       it('should handle errors gracefully', async () => {
@@ -1068,15 +1189,14 @@ describe('HomeComponent', () => {
       it('should accept invitation and update state', async () => {
         const invitation = mockPendingInvitations[0];
         component.pendingInvitations.set([...mockPendingInvitations]);
-        (
-          collaborationApiService.getCollaboratedProjects as any
-        ).mockReturnValue(of(mockCollaboratedProjects));
+        sharedProjects.refresh.mockClear();
 
         await component.acceptInvitation(invitation);
 
         expect(collaborationApiService.acceptInvitation).toHaveBeenCalledWith(
           invitation.projectId
         );
+        expect(sharedProjects.refresh).toHaveBeenCalledOnce();
         expect(
           component
             .pendingInvitations()
@@ -1279,7 +1399,7 @@ describe('HomeComponent', () => {
     describe('allProjects computed', () => {
       it('should combine own and shared projects', () => {
         mockProjectsSignal.set(mockProjects);
-        component.collaboratedProjects.set(mockCollaboratedProjects);
+        mockSharedProjects.set(mockCollaboratedProjects);
 
         const all = component['allProjects']();
         expect(all).toHaveLength(3);
@@ -1292,7 +1412,7 @@ describe('HomeComponent', () => {
         'should find a project by "%s"',
         term => {
           mockProjectsSignal.set(mockProjects);
-          component.collaboratedProjects.set(mockCollaboratedProjects);
+          mockSharedProjects.set(mockCollaboratedProjects);
 
           // Matches one own project. Setting the model value directly bypasses
           // the debounce timer.
@@ -2068,7 +2188,7 @@ describe('HomeComponent', () => {
       it('explains instead of syncing while offline', async () => {
         networkOnline.set(false);
         // ngOnInit already re-read the list on the way in.
-        projectService.reloadProjects = vi.fn().mockResolvedValue(undefined);
+        projectService.reloadProjects = vi.fn().mockResolvedValue(true);
 
         await component.syncAllProjects();
 
@@ -2136,7 +2256,7 @@ describe('HomeComponent', () => {
         const order: string[] = [];
         projectService.reloadProjects = vi.fn(() => {
           order.push('reload');
-          return Promise.resolve();
+          return Promise.resolve(true);
         });
         mockSyncQueueService.syncAllProjects.mockImplementation(() => {
           order.push('sync');
@@ -2145,9 +2265,7 @@ describe('HomeComponent', () => {
         await component.syncAllProjects();
 
         expect(order).toEqual(['reload', 'sync']);
-        expect(
-          collaborationApiService.getCollaboratedProjects
-        ).toHaveBeenCalled();
+        expect(sharedProjects.refresh).toHaveBeenCalled();
       });
 
       it('picks up new projects even when nothing is activated here', async () => {
@@ -2164,11 +2282,11 @@ describe('HomeComponent', () => {
       });
 
       it('ignores a second click while the list is still loading', async () => {
-        let finishReload!: () => void;
+        let finishReload = (): void => {};
         projectService.reloadProjects = vi.fn(
           () =>
-            new Promise<void>(resolve => {
-              finishReload = resolve;
+            new Promise<boolean>(resolve => {
+              finishReload = () => resolve(true);
             })
         );
 
@@ -2187,7 +2305,7 @@ describe('HomeComponent', () => {
         projectService.reloadProjects = vi
           .fn()
           .mockRejectedValue(new Error('server down'));
-        vi.spyOn(console, 'warn').mockImplementation(() => {});
+        vi.spyOn(console, 'error').mockImplementation(() => {});
 
         await component.syncAllProjects();
 
@@ -2237,6 +2355,8 @@ describe('HomeComponent', () => {
       it('should show no activated projects message', () => {
         mockActivationService.isActivationRequired.mockReturnValue(true);
         mockActivationService.isActivated.mockReturnValue(false);
+        // Other than the service, its stand-in doesn't tell of a change
+        mockProjectsSignal.set([...mockProjects]);
         expect(component['syncAllTooltip']()).toBe(
           'No activated projects to sync'
         );
@@ -2296,9 +2416,7 @@ describe('HomeComponent', () => {
       becomeVisible();
 
       expect(projectService.reloadProjects).toHaveBeenCalledTimes(1);
-      expect(
-        collaborationApiService.getCollaboratedProjects
-      ).toHaveBeenCalled();
+      expect(sharedProjects.showKnown).toHaveBeenCalled();
     });
 
     it('ignores the tab being hidden', () => {
@@ -2354,8 +2472,27 @@ describe('HomeComponent', () => {
     });
 
     it('keeps the grid when only shared projects are on screen', () => {
-      component.collaboratedProjects.set(mockCollaboratedProjects);
+      mockSharedProjects.set(mockCollaboratedProjects);
       mockLoadingSignal.set(true);
+      expect(component['isLoading']()).toBe(false);
+    });
+
+    it('waits for the shared projects before it calls the shelf empty', async () => {
+      let giveShared = (): void => {};
+      sharedProjects.refresh.mockReturnValue(
+        new Promise(resolve => {
+          giveShared = resolve;
+        })
+      );
+
+      const loading = component.loadProjects();
+      await vi.waitFor(() => {
+        expect(sharedProjects.refresh).toHaveBeenCalled();
+      });
+      expect(component['isLoading']()).toBe(true);
+
+      giveShared();
+      await loading;
       expect(component['isLoading']()).toBe(false);
     });
 
@@ -2396,16 +2533,43 @@ describe('HomeComponent', () => {
       expect(cloudSync.syncNow).not.toHaveBeenCalled();
     });
 
-    it('keeps the existing grid and warns when the refresh fails', async () => {
+    it.each([
+      ['gives no list', () => Promise.resolve(false)],
+      ['refuses', () => Promise.reject(new Error('403'))],
+    ])(
+      'keeps the grid, syncs nothing and says so when the server %s',
+      async (_case, answer) => {
+        mockProjectsSignal.set(mockProjects);
+        projectService.reloadProjects = vi.fn(answer);
+        vi.spyOn(console, 'error').mockImplementation(() => {});
+
+        await component['refreshProjects']();
+        component.isInitializing.set(false);
+        fixture.detectChanges();
+
+        // The error state would replace the grid the user is looking at.
+        expect(byTestId('projects-error-state')).toBeNull();
+        expect(byTestId('own-projects-missing')).toBeNull();
+        expect(byTestId('project-card')).not.toBeNull();
+        expect(snackBar.open).toHaveBeenCalledExactlyOnceWith(
+          "Couldn't refresh projects",
+          'Dismiss',
+          { duration: 3000 }
+        );
+        expect(mockSyncQueueService.syncAllProjects).not.toHaveBeenCalled();
+      }
+    );
+
+    it('says nothing about a session that has ended', async () => {
+      mockProjectsSignal.set(mockProjects);
       projectService.reloadProjects = vi
         .fn()
-        .mockRejectedValue(new Error('offline'));
+        .mockRejectedValue(new ProjectServiceError('SESSION_EXPIRED', '-'));
 
       await component['refreshProjects']();
 
-      // The error state would replace the grid the user is looking at.
-      expect(component.loadError).toBe(false);
-      expect(snackBar.open).toHaveBeenCalled();
+      expect(snackBar.open).not.toHaveBeenCalled();
+      expect(mockSyncQueueService.syncAllProjects).not.toHaveBeenCalled();
     });
 
     it('does nothing when signed out', async () => {

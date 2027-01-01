@@ -1,17 +1,22 @@
 import { type Locator, type Page } from '@playwright/test';
 
+import { TEST_PASSWORDS } from '../common/test-credentials';
 import { openProjectFromGrid } from '../common/test-helpers';
 import {
   ARRIVAL,
   card,
   chapter,
+  ON_THE_TRAIN,
   PROLOGUE,
+  writeAtEnd,
   writeChapter,
 } from '../common/two-devices';
 import {
+  authenticateUser,
   controlServer,
   createProject,
   expect,
+  getApiBaseUrl,
   test as base,
 } from './fixtures';
 
@@ -78,6 +83,87 @@ test.describe('The bookshelf', () => {
     await page.getByTestId('sidebar-exit-button').click();
     await read(page, 'Night Ferry', 'Arrival');
     await expect(chapter(page)).toContainText(ARRIVAL);
+  });
+
+  test('has projects of others too, and they can be written in', async ({
+    authenticatedPage: page,
+    anonymousPage: author,
+  }) => {
+    const server = await controlServer(page);
+    const name = `author-${Date.now()}`;
+    const token = await authenticateUser(author, name, TEST_PASSWORDS.USER);
+    await author.addInitScript(
+      stored => localStorage.setItem('srv:server-1:auth_token', stored),
+      token
+    );
+    await createProject(author, 'Glass House', 'glass-house');
+    await writeChapter(author, 'Arrival', ARRIVAL);
+    const invitation = await author.request.post(
+      `${getApiBaseUrl()}/api/v1/collaboration/${name}/glass-house/collaborators`,
+      {
+        headers: { Authorization: `Bearer ${token}` },
+        data: { username: page.testCredentials.username, role: 'editor' },
+      }
+    );
+    expect(invitation.ok()).toBe(true);
+
+    await page.goto('/');
+    await page.getByTestId('accept-invitation').click();
+    await download(page, 'Glass House');
+    await expect(sync(page, 'Glass House')).toHaveClass(/synced/);
+
+    await server.takeDown();
+    await page.reload();
+    await read(page, 'Glass House', 'Arrival');
+    await writeAtEnd(page, ON_THE_TRAIN);
+
+    await server.bringUp();
+    await page.reload();
+    await expect(chapter(author)).toContainText(`${ARRIVAL}${ON_THE_TRAIN}`);
+  });
+
+  test('is not hidden by an answer that is not from the server', async ({
+    authenticatedPage: desk,
+    laptop: { page },
+  }) => {
+    await createProject(desk, 'Night Ferry', 'night-ferry');
+    let isAway = true;
+    let asked = 0;
+    await page.route(
+      url => url.pathname === '/api/v1/projects',
+      route => {
+        asked++;
+        // What Cloudflare says for a server that it doesn't reach
+        return isAway
+          ? route.fulfill({
+              status: 530,
+              contentType: 'text/html',
+              body: '<h1>Error 1033</h1>',
+            })
+          : route.continue();
+      }
+    );
+
+    await test.step('a device that knows no project asks again', async () => {
+      await page.goto('/');
+      await expect(page.getByTestId('projects-error-state')).toBeVisible();
+      isAway = false;
+      await page.getByRole('button', { name: 'Retry' }).click();
+      await expect(card(page, 'Night Ferry')).toBeVisible();
+    });
+
+    await test.step('a device that knows them shows them', async () => {
+      isAway = true;
+      asked = 0;
+      await page.reload();
+      // It asks four times before it gives up
+      await expect.poll(() => asked).toBe(4);
+      await card(page, 'Night Ferry').click();
+      await page.getByTestId('cover-open-close').click();
+      await expect(page.getByTestId('project-cover-open')).toBeHidden();
+      await expect(card(page, 'Night Ferry')).toBeVisible();
+      await expect(page.getByTestId('projects-error-state')).toHaveCount(0);
+    });
   });
 
   test('says what a sync could not bring, and fetches it the next time', async ({

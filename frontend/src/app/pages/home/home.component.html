@@ -313,11 +313,20 @@
                 [attr.aria-label]="'loading' | transloco" />
               <p>{{ 'home.loadingProjects' | transloco }}</p>
             </div>
-          } @else if (loadError) {
-            <div class="error-state" data-testid="projects-error-state">
-              <mat-icon class="error-icon">error_outline</mat-icon>
-              <h2>{{ 'home.failedToLoad' | transloco }}</h2>
-              <p>{{ 'home.serverConnectionError' | transloco }}</p>
+          } @else if (hasNoList()) {
+            <div
+              class="error-state"
+              [class.offline]="!network.online()"
+              data-testid="projects-error-state">
+              @if (network.online()) {
+                <mat-icon class="error-icon">error_outline</mat-icon>
+                <h2>{{ 'home.failedToLoad' | transloco }}</h2>
+                <p>{{ 'home.serverConnectionError' | transloco }}</p>
+              } @else {
+                <mat-icon class="error-icon">cloud_off</mat-icon>
+                <h2>{{ 'home.offline' | transloco }}</h2>
+                <p>{{ 'home.projectsOnceOnline' | transloco }}</p>
+              }
               <button
                 mat-raised-button
                 color="primary"
@@ -337,6 +346,13 @@
               <app-storage-warning-banner />
             } @else {
               <app-install-app-banner />
+            }
+            @if (isOwnListMissing()) {
+              <app-retry-notice
+                class="own-projects-missing"
+                data-testid="own-projects-missing"
+                [message]="'home.ownProjectsMissing' | transloco"
+                (retry)="loadProjects()" />
             }
 
             <!-- Pending Invitations Section -->

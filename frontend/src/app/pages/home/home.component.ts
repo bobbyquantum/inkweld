@@ -31,6 +31,7 @@ import { LeftCopiesComponent } from '@components/left-copies/left-copies.compone
 import { LegalLinksComponent } from '@components/legal-links/legal-links.component';
 import { MovedProjectsBannerComponent } from '@components/moved-projects-banner/moved-projects-banner.component';
 import { ProjectCardComponent } from '@components/project-card/project-card.component';
+import { RetryNoticeComponent } from '@components/retry-notice/retry-notice.component';
 import { ServerInfoBubbleComponent } from '@components/server-info-bubble/server-info-bubble.component';
 import { StorageMeterComponent } from '@components/storage-meter/storage-meter.component';
 import { StorageWarningBannerComponent } from '@components/storage-warning-banner/storage-warning-banner.component';
@@ -67,12 +68,10 @@ import { TutorialService } from '@services/core/tutorial.service';
 import { addressKey } from '@services/local/copy-plan';
 import { LocalProjectDataService } from '@services/local/local-project-data.service';
 import { ProjectActivationService } from '@services/local/project-activation.service';
-import {
-  asListed,
-  ProjectCopiesService,
-} from '@services/local/project-copies.service';
+import { ProjectCopiesService } from '@services/local/project-copies.service';
 import { UnifiedProjectService } from '@services/local/unified-project.service';
 import { ProjectServiceError } from '@services/project/project-service-error';
+import { SharedProjectsService } from '@services/project/shared-projects.service';
 import { CoverSyncService } from '@services/sync/cover-sync.service';
 import { LocalCopyCheckService } from '@services/sync/local-copy-check.service';
 import { SyncQueueService } from '@services/sync/sync-queue.service';
@@ -102,6 +101,13 @@ export const PINNED_PROJECTS_STORAGE_KEY = 'inkweld-home-pinned-projects';
 
 /** Minimum gap between project list re-reads triggered by the tab showing. */
 const VISIBLE_REFRESH_MIN_INTERVAL_MS = 60_000;
+
+/**
+ * What the list of the user's own projects is: the server's, or the one of
+ * this device because the server gave none, or missing because this device has
+ * none either.
+ */
+type OwnList = 'current' | 'stored' | 'missing';
 
 /** A project of somebody else in the form of the user's own. */
 function asProject(shared: CollaboratedProject): Project {
@@ -141,6 +147,7 @@ function asProject(shared: CollaboratedProject): Project {
     LeftCopiesComponent,
     MovedProjectsBannerComponent,
     ProjectCardComponent,
+    RetryNoticeComponent,
     ServerInfoBubbleComponent,
     UserMenuComponent,
     StorageMeterComponent,
@@ -176,13 +183,13 @@ export class HomeComponent implements OnInit, OnDestroy {
   private readonly localProjectData = inject(LocalProjectDataService);
   private readonly localCopyCheck = inject(LocalCopyCheckService);
   private readonly tutorialService = inject(TutorialService);
-  private readonly network = inject(NetworkStatusService);
+  protected readonly network = inject(NetworkStatusService);
+  private readonly sharedProjects = inject(SharedProjectsService);
 
   /** True when the app is running in local-only mode (no backend). */
   protected readonly isLocalMode = this.storageContext.isLocalMode;
 
   // Component state
-  loadError = false;
   isMobile = signal(false);
   mobileSearchActive = signal(false); // Track mobile search mode
   isInitializing = signal(true); // Track if we're still initializing user state
@@ -206,8 +213,10 @@ export class HomeComponent implements OnInit, OnDestroy {
 
   // Collaboration state
   pendingInvitations = signal<PendingInvitation[]>([]);
-  collaboratedProjects = signal<CollaboratedProject[]>([]);
+  protected readonly collaboratedProjects = this.sharedProjects.projects;
   loadingInvitations = signal(false);
+
+  private readonly ownList = signal<OwnList>('current');
 
   protected user = this.userService.currentUser;
   /**
@@ -217,9 +226,18 @@ export class HomeComponent implements OnInit, OnDestroy {
    */
   protected isLoading = computed(
     () =>
-      this.projectService.isLoading() &&
-      !this.projectService.hasProjects() &&
-      this.collaboratedProjects().length === 0
+      this.listedProjects().length === 0 &&
+      (this.projectService.isLoading() || this.loadingInvitations())
+  );
+
+  /** There is nothing to show, because the server gave no list. */
+  protected readonly hasNoList = computed(
+    () => this.ownList() !== 'current' && this.listedProjects().length === 0
+  );
+
+  /** Whoever sees the projects of others has to know that their own lack. */
+  protected readonly isOwnListMissing = computed(
+    () => this.ownList() === 'missing' && !this.projectService.hasProjects()
   );
 
   /** The browser deletes the projects on this shelf if nobody opens them */
@@ -402,12 +420,12 @@ export class HomeComponent implements OnInit, OnDestroy {
       if (titles.length > 0) untracked(() => this.sayRemoved(titles));
     });
 
-    // A project list that failed to load (opened offline with nothing
-    // cached) loads again by itself once the network is back.
+    // Lists that the server didn't give (the app was opened offline) load
+    // again by themselves once the network is back.
     let wasOnline = this.network.online();
     effect(() => {
       const online = this.network.online();
-      if (online && !wasOnline && this.loadError) {
+      if (online && !wasOnline && untracked(this.ownList) !== 'current') {
         untracked(() => void this.loadProjects());
       }
       wasOnline = online;
@@ -481,10 +499,7 @@ export class HomeComponent implements OnInit, OnDestroy {
       this.projectService.projects().length > 0
     ) {
       this.isInitializing.set(false);
-      await Promise.all([
-        this.reloadProjectListQuietly(),
-        this.loadCollaborationData(),
-      ]);
+      await this.reloadLists();
       this.triggerCoverSync();
       return;
     }
@@ -507,29 +522,48 @@ export class HomeComponent implements OnInit, OnDestroy {
       return;
     }
 
-    this.loadError = false;
+    await Promise.all([
+      this.readOwnList(this.projectService.loadProjects()),
+      this.loadCollaborationData(),
+    ]);
+    this.triggerCoverSync();
+  }
+
+  /**
+   * Wait for the list of the user's own projects. What is shown stays when it
+   * doesn't come. Never rejects; resolves to undefined if the session is over.
+   */
+  private async readOwnList(
+    request: Promise<boolean>
+  ): Promise<OwnList | undefined> {
+    let list: OwnList;
     try {
-      await this.projectService.loadProjects();
-      // Also load collaboration data
-      await this.loadCollaborationData();
-      this.triggerCoverSync();
+      list = (await request) ? 'current' : 'stored';
     } catch (error: unknown) {
-      // Check if this is a session expired error
       if (
         error instanceof ProjectServiceError &&
         error.code === 'SESSION_EXPIRED'
       ) {
-        // Don't set loadError for session expired errors
-        // The auth interceptor will handle the redirect to welcome page
-        console.warn(
-          'Session expired while loading projects, user will be redirected'
-        );
-        return;
+        // The auth interceptor redirects to the welcome page from here.
+        return undefined;
       }
-
-      this.loadError = true;
       console.error('Failed to load projects:', error);
+      list = 'missing';
     }
+    this.ownList.set(list);
+    return list;
+  }
+
+  /**
+   * Re-read the user's own projects and those shared with them, side by side.
+   * Resolves like {@link readOwnList}.
+   */
+  private async reloadLists(): Promise<OwnList | undefined> {
+    const [list] = await Promise.all([
+      this.readOwnList(this.projectService.reloadProjects()),
+      this.loadCollaborationData(),
+    ]);
+    return list;
   }
 
   /**
@@ -543,48 +577,37 @@ export class HomeComponent implements OnInit, OnDestroy {
    * In server mode it also triggers the same sync as the Sync All button, so
    * the gesture is an alternative to reaching for that button.
    *
-   * A failed refresh keeps the grid we already have rather than replacing it
-   * with the error state.
+   * A failed refresh keeps the grid we already have and says so.
    */
   protected readonly refreshProjects = async (): Promise<void> => {
     if (!this.isAuthenticated()) return;
 
-    try {
-      if (this.setupService.getMode() === 'cloud') {
-        // Pull from the user's own cloud storage first, then read what landed.
-        await this.cloudSync.syncNow();
-      }
-      await this.projectService.reloadProjects();
-      // The gesture equivalent of pressing Sync All, so it kicks the same
-      // sync. Fire-and-forget like the button: progress belongs to the header
-      // sync button, which is where the user already looks for it, not to an
-      // indicator pinned over the grid for however long a sync takes.
-      //
-      // canSyncAll() already covers offline, already-syncing and
-      // nothing-activated, so a pull in any of those states quietly refreshes
-      // the list instead of scolding the user the way the button does.
-      if (this.canSyncAll()) {
-        void this.syncQueueService.syncAllProjects(this.getActivatedProjects());
-      }
-      await this.loadCollaborationData();
-      this.triggerCoverSync();
-      this.loadError = false;
-    } catch (error: unknown) {
-      if (
-        error instanceof ProjectServiceError &&
-        error.code === 'SESSION_EXPIRED'
-      ) {
-        // The auth interceptor redirects to the welcome page from here.
-        return;
-      }
-
-      console.error('Failed to refresh projects:', error);
+    if (this.setupService.getMode() === 'cloud') {
+      // Pull from the user's own cloud storage first, then read what landed.
+      await this.cloudSync.syncNow();
+    }
+    const list = await this.reloadLists();
+    if (!list) return;
+    if (list !== 'current') {
       this.snackBar.open(
         this.transloco.translate('home.snackbar.refreshFailed'),
         this.transloco.translate('dismiss'),
         { duration: 3000 }
       );
+      return;
     }
+    // The gesture equivalent of pressing Sync All, so it kicks the same
+    // sync. Fire-and-forget like the button: progress belongs to the header
+    // sync button, which is where the user already looks for it, not to an
+    // indicator pinned over the grid for however long a sync takes.
+    //
+    // canSyncAll() already covers already-syncing and nothing-activated, so a
+    // pull in any of those states quietly refreshes the list instead of
+    // scolding the user the way the button does.
+    if (this.canSyncAll()) {
+      void this.syncQueueService.syncAllProjects(this.getActivatedProjects());
+    }
+    this.triggerCoverSync();
   };
 
   setupBreakpointObserver() {
@@ -622,18 +645,6 @@ export class HomeComponent implements OnInit, OnDestroy {
   }
 
   /**
-   * Re-read the project list, keeping what is on screen if that fails (the
-   * failure is already logged by the project service).
-   */
-  private async reloadProjectListQuietly(): Promise<void> {
-    try {
-      await this.projectService.reloadProjects();
-    } catch (error: unknown) {
-      console.warn('Failed to refresh the project list:', error);
-    }
-  }
-
-  /**
    * Re-read the project and collaboration lists when the app comes back into
    * view. At most once a minute, so flicking between windows does not refetch
    * every time, and never while signed out, offline or before the first load.
@@ -649,10 +660,7 @@ export class HomeComponent implements OnInit, OnDestroy {
       return;
     }
     this.lastVisibleRefreshAt = now;
-    void Promise.all([
-      this.reloadProjectListQuietly(),
-      this.loadCollaborationData(),
-    ]);
+    void this.reloadLists();
   }
 
   /**
@@ -677,10 +685,7 @@ export class HomeComponent implements OnInit, OnDestroy {
     if (this.refreshingForSync()) return;
     this.refreshingForSync.set(true);
     try {
-      await Promise.all([
-        this.reloadProjectListQuietly(),
-        this.loadCollaborationData(),
-      ]);
+      await this.reloadLists();
     } finally {
       this.refreshingForSync.set(false);
     }
@@ -1197,7 +1202,8 @@ export class HomeComponent implements OnInit, OnDestroy {
   }
 
   /**
-   * Load pending invitations and collaborated projects.
+   * Load pending invitations and the projects that others share, of which
+   * those that this device knows are shown at once.
    * Skipped in offline mode since collaboration requires a server.
    */
   async loadCollaborationData(): Promise<void> {
@@ -1212,9 +1218,10 @@ export class HomeComponent implements OnInit, OnDestroy {
 
     this.loadingInvitations.set(true);
     try {
+      await this.sharedProjects.showKnown();
       const [invitations] = await Promise.all([
         firstValueFrom(this.collaborationApiService.getPendingInvitations()),
-        this.loadCollaboratedProjects(),
+        this.sharedProjects.refresh(),
       ]);
       this.pendingInvitations.set(invitations);
     } catch (error) {
@@ -1222,17 +1229,6 @@ export class HomeComponent implements OnInit, OnDestroy {
     } finally {
       this.loadingInvitations.set(false);
     }
-  }
-
-  private async loadCollaboratedProjects(): Promise<void> {
-    const { askedAt } = this.projectCopies.asking();
-    const collaborated = await firstValueFrom(
-      this.collaborationApiService.getCollaboratedProjects()
-    );
-    // Before the list is shown: it tells which projects are here
-    const projects = collaborated.map(asListed);
-    await this.projectCopies.follow({ projects, askedAt });
-    this.collaboratedProjects.set(collaborated);
   }
 
   /**
@@ -1247,7 +1243,7 @@ export class HomeComponent implements OnInit, OnDestroy {
       this.pendingInvitations.update(invitations =>
         invitations.filter(i => i.projectId !== invitation.projectId)
       );
-      await this.loadCollaboratedProjects();
+      await this.sharedProjects.refresh();
       this.snackBar.open(
         this.transloco.translate('home.snackbar.nowCollaborator', {
           title: invitation.projectTitle,

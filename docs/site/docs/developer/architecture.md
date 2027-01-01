@@ -516,6 +516,12 @@ the files. What is asked for meanwhile waits its turn.
   project is still wanted. **Cancel** ends it there. So does taking the project
   off the device; what arrives after that is removed again.
 
+The bookshelf itself is made of two lists: `ProjectService` has the person's own
+projects, `SharedProjectsService` those that others share with them. Both are
+kept in the project cache of the profile and shown until the server has
+answered. An answer that doesn't come from the server, such as the error page of
+a proxy in front of it, never replaces a list that is known.
+
 ### Sending a Whole Project
 
 A move to a server, an import and the deletion of a copy on this device all
