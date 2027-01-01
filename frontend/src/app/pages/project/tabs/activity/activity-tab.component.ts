@@ -6,6 +6,7 @@ import {
   effect,
   inject,
   signal,
+  untracked,
   viewChild,
 } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
@@ -14,19 +15,25 @@ import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { ProjectStatsSummaryComponent } from '@components/project-stats-summary/project-stats-summary.component';
 import { TooltipAriaLabelDirective } from '@directives/tooltip-aria-label.directive';
+import type { Element } from '@inkweld/index';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import type {
   ActivityEventType,
   ProjectActivityEvent,
+  ProjectActivityResponse,
 } from '@models/activity-event';
 import { LoggerService } from '@services/core/logger.service';
 import { StorageContextService } from '@services/core/storage-context.service';
 import { ElementNavigationService } from '@services/project/element-navigation.service';
 import { ProjectStateService } from '@services/project/project-state.service';
-import { ActivityFeedService } from '@services/stats/activity-feed.service';
+import {
+  ActivityFeedService,
+  type FeedPageOptions,
+} from '@services/stats/activity-feed.service';
 import {
   type ActivityDescriptionSegment,
   describeActivityEventSegments,
+  elementIdOf,
 } from '@utils/activity-event-describe';
 import { formatRelativeDate } from '@utils/date-format';
 import { firstValueFrom } from 'rxjs';
@@ -40,8 +47,8 @@ import { firstValueFrom } from 'rxjs';
  * Online-only: relies on the `/api/v1/activity/projects/...` backend endpoint;
  * offline / unreachable backends surface an error state with retry.
  *
- * Pagination: cursor-based using the `nextBefore` (unix-ms) value returned
- * by the API. Initial page size is 50; "Load more" appends the next page.
+ * Pagination: cursor-based, with what the API says about where the next page
+ * begins. Initial page size is 50; "Load more" appends the next page.
  */
 @Component({
   selector: 'app-activity-tab',
@@ -81,24 +88,32 @@ export class ActivityTabComponent {
   protected readonly loadingMore = signal(false);
   /** Last error message, if any. */
   protected readonly error = signal<string | null>(null);
-  /** Cursor for the next page; null when exhausted. */
-  protected readonly nextBefore = signal<number | null>(null);
+  /** Where the next page begins; null when there is none. */
+  private readonly nextPage = signal<FeedPageOptions | null>(null);
 
-  protected readonly hasMore = computed(() => this.nextBefore() !== null);
+  protected readonly hasMore = computed(() => this.nextPage() !== null);
   protected readonly isEmpty = computed(
     () => !this.loading() && this.events().length === 0 && !this.error()
   );
 
+  private readonly elementsById = computed(
+    () =>
+      new Map(
+        this.projectState.elements().map(element => [element.id, element])
+      )
+  );
+
   constructor() {
-    // Load (or reload) the feed whenever the active project changes.
-    // Using an effect ensures we also handle the case where project() is
-    // still undefined when the component first mounts (e.g. during route
-    // transitions) and becomes defined shortly after.
+    // Load the feed for the active project, which can still be undefined when
+    // the component first mounts (e.g. during route transitions). Only another
+    // project or the right to see its feed loads it anew: the project itself
+    // is replaced at every pin, new title or cover, and whoever reads further
+    // down would be back at the top.
     effect(() => {
-      const project = this.projectState.project();
-      if (project?.username && project.slug) {
-        void this.loadInitial();
-      }
+      this.projectState.projectKey();
+      this.storageContext.isLocalMode();
+      this.projectState.showActivity();
+      untracked(() => void this.loadInitial());
     });
   }
 
@@ -119,19 +134,20 @@ export class ActivityTabComponent {
     if (!this.projectState.showActivity()) return;
 
     this.loading.set(true);
+    this.loadingMore.set(false);
     this.error.set(null);
     this.events.set([]);
-    this.nextBefore.set(null);
+    this.nextPage.set(null);
 
     try {
       const res = await firstValueFrom(
         this.activityFeed.getProjectActivity(project.username, project.slug, {
-          limit: 50,
+          limit: PAGE_SIZE,
         })
       );
       if (token !== this.requestToken) return; // stale response — discard
       this.events.set(res.events);
-      this.nextBefore.set(res.nextBefore);
+      this.nextPage.set(pageAfter(res));
     } catch (err) {
       if (token !== this.requestToken) return;
       this.logger.error('ActivityTab', 'Failed to load activity feed', err);
@@ -144,25 +160,29 @@ export class ActivityTabComponent {
   }
 
   protected async loadMore(): Promise<void> {
-    const before = this.nextBefore();
+    const token = this.requestToken;
+    const page = this.nextPage();
     const project = this.projectState.project();
-    if (before === null || !project?.username || !project.slug) return;
+    if (!page || !project?.username || !project.slug) return;
     if (this.storageContext.isLocalMode()) return;
 
     this.loadingMore.set(true);
     try {
       const res = await firstValueFrom(
-        this.activityFeed.getProjectActivity(project.username, project.slug, {
-          limit: 50,
-          before,
-        })
+        this.activityFeed.getProjectActivity(
+          project.username,
+          project.slug,
+          page
+        )
       );
+      // The list that this page goes on with was replaced by a newer one
+      if (token !== this.requestToken) return;
       this.events.update(curr => [...curr, ...res.events]);
-      this.nextBefore.set(res.nextBefore);
+      this.nextPage.set(pageAfter(res));
     } catch (err) {
       this.logger.error('ActivityTab', 'Failed to load more activity', err);
     } finally {
-      this.loadingMore.set(false);
+      if (token === this.requestToken) this.loadingMore.set(false);
     }
   }
 
@@ -181,8 +201,10 @@ export class ActivityTabComponent {
   protected describeSegments(
     event: ProjectActivityEvent
   ): ActivityDescriptionSegment[] {
-    return describeActivityEventSegments(event, (k, p) =>
-      this.transloco.translate(k, p)
+    return describeActivityEventSegments(
+      event,
+      (k, p) => this.transloco.translate(k, p),
+      this.elementFor(event)
     );
   }
 
@@ -192,14 +214,13 @@ export class ActivityTabComponent {
    * these render as links; deleted elements stay plain text.
    */
   protected isElementLinked(event: ProjectActivityEvent): boolean {
-    if (!event.entityId) return false;
-    return this.projectState.elements().some(e => e.id === event.entityId);
+    return this.elementFor(event) !== undefined;
   }
 
   /** Resolve the live element for `event`, if it still exists. */
-  protected elementFor(event: ProjectActivityEvent) {
-    if (!event.entityId) return undefined;
-    return this.projectState.elements().find(e => e.id === event.entityId);
+  protected elementFor(event: ProjectActivityEvent): Element | undefined {
+    const id = elementIdOf(event);
+    return id === null ? undefined : this.elementsById().get(id);
   }
 
   /** Open the referenced element in a tab and navigate to it. */
@@ -222,6 +243,22 @@ export class ActivityTabComponent {
     if (!type) return 'item';
     return String(type).toLowerCase();
   }
+}
+
+/** How many events "Load more" and the first page bring. */
+const PAGE_SIZE = 50;
+
+/** The page that goes on where `res` ends; null when that was the last one. */
+function pageAfter({
+  nextBefore,
+  nextBeforeId,
+}: ProjectActivityResponse): FeedPageOptions | null {
+  if (nextBefore === null) return null;
+  return {
+    limit: PAGE_SIZE,
+    before: nextBefore,
+    ...(nextBeforeId && { beforeId: nextBeforeId }),
+  };
 }
 
 const ACTIVITY_ICONS: Record<ActivityEventType, string> = {

@@ -10,22 +10,24 @@
  *     -> Recent events across every project the user owns or collaborates on,
  *        used to populate the home dashboard "what's new" widget.
  *
- * Both endpoints support cursor pagination via `?before=<ms-timestamp>` and
- * a `?limit=` (default 50, max 100). Events are returned newest-first and
- * are enriched with the actor's username and (for the cross-project
+ * Both endpoints return a page of events, newest first (`?limit=`, default 50,
+ * max 100). `nextBefore` and `nextBeforeId` say where a full page ended, and
+ * the next one begins there with `?before=<nextBefore>&beforeId=<nextBeforeId>`.
+ * Events are enriched with the actor's username and (for the cross-project
  * variant) the project's display title so the frontend can render a
  * fully-formed feed without N+1 lookups.
  */
 
 import { OpenAPIHono } from '@hono/zod-openapi';
+import type { Context } from 'hono';
 import { requireProjectReadAuth } from '../middleware/public-project-read';
 import { projectService } from '../services/project.service';
 import { collaborationService } from '../services/collaboration.service';
-import { activityService } from '../services/activity.service';
+import { activityService, type FeedPage } from '../services/activity.service';
 import { userService } from '../services/user.service';
 import { UnauthorizedError, ForbiddenError, NotFoundError } from '../errors';
 import { type AppContext, type DatabaseInstance } from '../types/context';
-import type { ActivityEventType } from '../db/schema/activity-events';
+import type { ActivityEvent, ActivityEventType } from '../db/schema/activity-events';
 
 const activityRoutes = new OpenAPIHono<AppContext>();
 
@@ -62,10 +64,21 @@ function parseLimit(raw: string | undefined): number {
   return Math.min(n, 100);
 }
 
-function parseBefore(raw: string | undefined): number | undefined {
-  if (!raw) return undefined;
-  const n = Number.parseInt(raw, 10);
-  return Number.isFinite(n) && n > 0 ? n : undefined;
+/** The page that a request asks for. */
+function feedPage(c: Context<AppContext>): FeedPage & { limit: number } {
+  const limit = parseLimit(c.req.query('limit'));
+  const createdAt = Number.parseInt(c.req.query('before') ?? '', 10);
+  if (!Number.isFinite(createdAt) || createdAt <= 0) return { limit };
+  return { limit, before: { createdAt, id: c.req.query('beforeId') } };
+}
+
+/** Where the next page begins, or nulls when there is none. */
+function nextPage(
+  events: ActivityEvent[],
+  { limit }: { limit: number }
+): { nextBefore: number | null; nextBeforeId: string | null } {
+  const last = events.length === limit ? events.at(-1) : undefined;
+  return { nextBefore: last?.createdAt ?? null, nextBeforeId: last?.id ?? null };
 }
 
 /** Batch-resolve userIds → usernames, ignoring null ids (e.g. MCP actors). */
@@ -101,14 +114,13 @@ activityRoutes.get('/projects/:username/:slug', async (c) => {
     if (!access.canRead) throw new ForbiddenError();
   }
 
-  const limit = parseLimit(c.req.query('limit'));
-  const before = parseBefore(c.req.query('before'));
+  const page = feedPage(c);
   // A comment event carries a preview of the comment, so a public link's
   // readers see them only when the project shares its comments too
   const eventTypes = publicRead
     ? [...PUBLIC_EVENT_TYPES, ...(project.publicComments ? COMMENT_EVENT_TYPES : [])]
     : undefined;
-  const events = await activityService.listForProject(db, project.id, limit, before, eventTypes);
+  const events = await activityService.listForProject(db, project.id, { ...page, eventTypes });
 
   const userMap = await resolveUsernames(db, events);
 
@@ -125,7 +137,7 @@ activityRoutes.get('/projects/:username/:slug', async (c) => {
       metadata: e.metadata,
       createdAt: e.createdAt,
     })),
-    nextBefore: events.length === limit ? events.at(-1)!.createdAt : null,
+    ...nextPage(events, page),
   });
 });
 
@@ -134,62 +146,29 @@ activityRoutes.get('/me', async (c) => {
   const user = c.get('user');
   if (!user) throw new UnauthorizedError();
 
-  const [owned, collaborated] = await Promise.all([
-    projectService.findByUserId(db, user.id),
-    collaborationService.getCollaboratedProjects(db, user.id),
-  ]);
-  const projectInfo = new Map<
-    string,
-    { id: string; slug: string; title: string; ownerUsername: string }
-  >();
-  for (const p of owned) {
-    if (!projectInfo.has(p.id)) {
-      projectInfo.set(p.id, {
-        id: p.id,
-        slug: p.slug,
-        title: p.title,
-        ownerUsername: p.username,
-      });
-    }
-  }
-  for (const p of collaborated) {
-    if (!projectInfo.has(p.projectId)) {
-      projectInfo.set(p.projectId, {
-        id: p.projectId,
-        slug: p.projectSlug,
-        title: p.projectTitle,
-        ownerUsername: p.ownerUsername,
-      });
-    }
-  }
-  const projectIds = Array.from(projectInfo.keys());
-
-  const limit = parseLimit(c.req.query('limit'));
-  const before = parseBefore(c.req.query('before'));
-  const events = await activityService.listForProjects(db, projectIds, limit, before);
+  const page = feedPage(c);
+  const found = await activityService.listForUser(db, user.id, page);
+  const events = found.map(({ event }) => event);
 
   const userMap = await resolveUsernames(db, events);
 
   return c.json({
-    events: events.map((e) => {
-      const proj = projectInfo.get(e.projectId);
-      return {
-        id: e.id,
-        projectId: e.projectId,
-        projectSlug: proj?.slug ?? null,
-        projectTitle: proj?.title ?? null,
-        projectOwnerUsername: proj?.ownerUsername ?? null,
-        userId: e.userId,
-        username: e.userId ? (userMap.get(e.userId) ?? null) : null,
-        actorLabel: e.actorLabel ?? null,
-        eventType: e.eventType,
-        entityId: e.entityId,
-        entityName: e.entityName,
-        metadata: e.metadata,
-        createdAt: e.createdAt,
-      };
-    }),
-    nextBefore: events.length === limit ? events.at(-1)!.createdAt : null,
+    events: found.map(({ event: e, project }) => ({
+      id: e.id,
+      projectId: e.projectId,
+      projectSlug: project.slug,
+      projectTitle: project.title,
+      projectOwnerUsername: project.ownerUsername,
+      userId: e.userId,
+      username: e.userId ? (userMap.get(e.userId) ?? null) : null,
+      actorLabel: e.actorLabel ?? null,
+      eventType: e.eventType,
+      entityId: e.entityId,
+      entityName: e.entityName,
+      metadata: e.metadata,
+      createdAt: e.createdAt,
+    })),
+    ...nextPage(events, page),
   });
 });
 

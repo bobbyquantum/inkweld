@@ -8,7 +8,8 @@ import {
 import { type ProjectStatsResponse } from '@models/writing-stats';
 import { ProjectStateService } from '@services/project/project-state.service';
 import { type Meta, type StoryObj } from '@storybook/angular-vite';
-import { expect } from 'storybook/test';
+import { AUTO_SNAPSHOT_NAME_PREFIX } from '@utils/auto-snapshot-name';
+import { expect, within } from 'storybook/test';
 
 import {
   API_PENDING,
@@ -25,6 +26,7 @@ import { ActivityTabComponent } from './activity-tab.component';
 
 const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
+const PROJECT_PATH = `${STORY_USER.username}/${STORY_PROJECT_SLUG}`;
 
 /** [event, who, what, element id, how long ago] */
 type EventRow = [
@@ -35,15 +37,31 @@ type EventRow = [
   number,
 ];
 
+/** What the server records of these has an id of its own, and names its text. */
+const ABOUT_TEXTS: ReadonlySet<ActivityEventType> = new Set([
+  'comment_thread_created',
+  'comment_reply_added',
+  'snapshot_created',
+]);
+
 const ROWS: EventRow[] = [
   ['document_edit', 'ada', 'Low Water', 'doc-low-water', 0.2 * HOUR],
-  ['comment_thread_created', 'tomas', 'Low Water', 'doc-low-water', 2 * HOUR],
-  ['comment_reply_added', 'ada', 'Low Water', 'doc-low-water', 3 * HOUR],
+  ['comment_thread_created', 'tomas', null, 'doc-low-water', 2 * HOUR],
+  ['comment_reply_added', 'ada', null, 'doc-low-water', 3 * HOUR],
   ['worldbuilding_updated', 'ada', 'Elias Quill', 'char-elias', 5 * HOUR],
   ['relationship_created', 'ada', 'brother of Ada Quill', null, 5.5 * HOUR],
   ['element_created', 'ada', 'The Far Landing', 'loc-landing', DAY],
   ['element_deleted', 'tomas', 'Old ending', null, 1.2 * DAY],
-  ['snapshot_created', 'ada', 'Before the big cut', null, 2 * DAY],
+  ['snapshot_created', 'ada', 'Before the big cut', 'doc-low-water', 2 * DAY],
+  [
+    'snapshot_created',
+    'ada',
+    `${AUTO_SNAPSHOT_NAME_PREFIX} Low Water — Jun 1, 2026`,
+    'doc-low-water',
+    2.5 * DAY,
+  ],
+  // In a chapter that was deleted since
+  ['comment_thread_created', 'tomas', null, 'doc-old-ending', 2.8 * DAY],
   ['file_published', 'ada', 'the-night-ferry.epub', null, 3 * DAY],
   ['collaborator_joined', 'tomas', null, null, 6 * DAY],
   ['collaborator_invited', 'ada', 'tomas', null, 7 * DAY],
@@ -57,9 +75,15 @@ function events(): ProjectActivityEvent[] {
     userId: username && `user-${username}`,
     username,
     eventType,
-    entityId,
     entityName,
-    metadata: null,
+    ...(ABOUT_TEXTS.has(eventType)
+      ? {
+          entityId: `comment-or-snapshot-${i}`,
+          metadata: {
+            documentId: `${PROJECT_PATH.replace('/', ':')}:${entityId}`,
+          },
+        }
+      : { entityId, metadata: null }),
     createdAt: Date.now() - ago,
   }));
 }
@@ -91,7 +115,6 @@ function stats(words: number[] = DAILY_WORDS): ProjectStatsResponse {
   };
 }
 
-const PROJECT_PATH = `${STORY_USER.username}/${STORY_PROJECT_SLUG}`;
 const ACTIVITY = `GET /api/v1/activity/projects/${PROJECT_PATH}`;
 const STATS = `GET /api/v1/stats/projects/${PROJECT_PATH}`;
 
@@ -149,6 +172,13 @@ type Story = StoryObj<ActivityTabComponent>;
 /** The month's writing on top, then what everyone did, newest first. */
 export const Feed: Story = {
   decorators: [activityApp({ [ACTIVITY]: FEED, [STATS]: stats() })],
+  play: async ({ canvas }) => {
+    const entries = await canvas.findAllByTestId('event-item');
+    const comment = within(entries[1]);
+    await expect(comment.getByTestId('event-element-link')).toHaveTextContent(
+      'Low Water'
+    );
+  },
 };
 
 /** The same feed on a phone. */

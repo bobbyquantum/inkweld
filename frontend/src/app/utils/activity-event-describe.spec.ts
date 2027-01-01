@@ -1,10 +1,13 @@
 import type { ProjectActivityEvent } from '@models/activity-event';
 import { describe, expect, it } from 'vitest';
 
+import project from '../../../public/assets/i18n/en/project.json';
 import {
   describeActivityEvent,
   describeActivityEventSegments,
+  elementIdOf,
 } from './activity-event-describe';
+import { AUTO_SNAPSHOT_NAME_PREFIX } from './auto-snapshot-name';
 
 /**
  * Minimal fake translate function: returns the key verbatim with `{{params}}`
@@ -21,6 +24,16 @@ function fakeT(key: string, params?: Record<string, unknown>): string {
   }
   return out;
 }
+
+const sentences: Record<string, string> = project.activity.events;
+
+/** The English sentences, with their placeholders filled in. */
+const english = (key: string, params?: Record<string, unknown>): string =>
+  Object.entries(params ?? {}).reduce(
+    (sentence, [name, value]) =>
+      sentence.replaceAll(`{{${name}}}`, String(value)),
+    sentences[key.split('.').at(-1)!]
+  );
 
 /** Translates every event to its resolved `who`, and plain keys to themselves. */
 const whoT = (key: string, params?: Record<string, unknown>): string =>
@@ -237,5 +250,85 @@ describe('describeActivityEventSegments', () => {
       t
     );
     expect(segments).toEqual([{ text: 'no placeholders here', kind: 'text' }]);
+  });
+
+  describe('with the element that the event is about', () => {
+    /** The sentence, with the entity in brackets. */
+    const sentence = (overrides: Partial<ProjectActivityEvent>, name: string) =>
+      describeActivityEventSegments(makeEvent(overrides), english, { name })
+        .map(({ kind, text }) => (kind === 'entity' ? `[${text}]` : text))
+        .join('');
+
+    it.each([
+      ['comment_thread_created', 'alice started a comment thread on [Two]'],
+      ['comment_reply_added', 'alice replied to a comment on [Two]'],
+    ] as const)('names the chapter of a %s', (eventType, expected) => {
+      expect(sentence({ eventType, entityName: null }, 'Two')).toBe(expected);
+    });
+
+    it('names the chapter and the snapshot that somebody has named', () => {
+      const event = {
+        eventType: 'snapshot_created',
+        entityName: 'Before the big cut',
+      } as const;
+      expect(sentence(event, 'Two')).toBe(
+        'alice saved the snapshot "Before the big cut" of [Two]'
+      );
+    });
+
+    it.each([`${AUTO_SNAPSHOT_NAME_PREFIX} Two — Dec 25, 2026`, null])(
+      'names only the chapter of a snapshot called %s',
+      entityName => {
+        expect(
+          sentence({ eventType: 'snapshot_created', entityName }, 'Two')
+        ).toBe('alice saved a snapshot of [Two]');
+      }
+    );
+
+    it('keeps the name that an item had at the time', () => {
+      const event = {
+        eventType: 'document_edit',
+        entityName: 'Chapter 1',
+      } as const;
+      expect(sentence(event, 'Two')).toBe('alice edited [Chapter 1]');
+    });
+  });
+
+  it('puts a snapshot name with braces into the sentence as it is', () => {
+    const segments = describeActivityEventSegments(
+      makeEvent({ eventType: 'snapshot_created', entityName: '{{who}}' }),
+      english,
+      { name: '{{snapshot}}' }
+    );
+    expect(segments.map(({ text }) => text).join('')).toBe(
+      'alice saved the snapshot "{{who}}" of {{snapshot}}'
+    );
+  });
+});
+
+describe('elementIdOf', () => {
+  it.each<[string, Partial<ProjectActivityEvent>, string | null]>([
+    ['an edit', { entityId: 'el-1' }, 'el-1'],
+    [
+      'a comment',
+      { entityId: 'thread-1', metadata: { documentId: 'ann:novel:el-2' } },
+      'el-2',
+    ],
+    [
+      'a comment on a text tab',
+      {
+        entityId: 'thread-1',
+        metadata: { documentId: 'ann:novel:el-3#back%3Astory' },
+      },
+      'el-3',
+    ],
+    [
+      'a snapshot taken by an assistant',
+      { entityId: 'snapshot-1', metadata: { documentId: 'el-4' } },
+      'el-4',
+    ],
+    ['somebody who joined', { entityId: null }, null],
+  ])('finds the element of %s', (_what, overrides, expected) => {
+    expect(elementIdOf(makeEvent(overrides))).toBe(expected);
   });
 });

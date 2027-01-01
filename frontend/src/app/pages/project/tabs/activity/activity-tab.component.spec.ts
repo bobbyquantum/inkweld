@@ -1,4 +1,9 @@
-import { provideZonelessChangeDetection, signal } from '@angular/core';
+import {
+  computed,
+  provideZonelessChangeDetection,
+  type Signal,
+  signal,
+} from '@angular/core';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { ElementType } from '@inkweld/index';
@@ -12,7 +17,7 @@ import { ElementNavigationService } from '@services/project/element-navigation.s
 import { ProjectStateService } from '@services/project/project-state.service';
 import { ActivityFeedService } from '@services/stats/activity-feed.service';
 import { WritingStatsService } from '@services/stats/writing-stats.service';
-import { of, throwError } from 'rxjs';
+import { of, Subject, throwError } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mockDeep } from 'vitest-mock-extended';
 
@@ -41,12 +46,14 @@ describe('ActivityTabComponent', () => {
   let activityFeed: ReturnType<typeof mockDeep<ActivityFeedService>>;
   let statsService: ReturnType<typeof mockDeep<WritingStatsService>>;
   let projectState: {
-    project: ReturnType<typeof signal>;
+    project: ReturnType<typeof signal<object | null>>;
+    projectKey: Signal<string | null>;
     elements: ReturnType<typeof signal<object[]>>;
     openDocument: ReturnType<typeof vi.fn>;
     showActivity: ReturnType<typeof signal<boolean>>;
   };
   let logger: ReturnType<typeof mockDeep<LoggerService>>;
+  let isLocalMode: ReturnType<typeof signal<boolean>>;
 
   const project = { id: 'p-1', username: 'alice', slug: 'my-book' };
 
@@ -68,12 +75,18 @@ describe('ActivityTabComponent', () => {
       })
     );
     logger = mockDeep<LoggerService>();
+    const open = signal(proj);
     projectState = {
-      project: signal(proj),
+      project: open,
+      projectKey: computed(() => {
+        const key = open();
+        return key && `${key.username}/${key.slug}`;
+      }),
       elements: signal<object[]>([]),
       openDocument: vi.fn(),
       showActivity: signal(showActivity),
     };
+    isLocalMode = signal(localMode);
 
     if (initial instanceof Error) {
       activityFeed.getProjectActivity.mockReturnValue(
@@ -92,10 +105,7 @@ describe('ActivityTabComponent', () => {
         { provide: WritingStatsService, useValue: statsService },
         { provide: ProjectStateService, useValue: projectState },
         { provide: LoggerService, useValue: logger },
-        {
-          provide: StorageContextService,
-          useValue: { isLocalMode: signal(localMode) },
-        },
+        { provide: StorageContextService, useValue: { isLocalMode } },
       ],
     }).compileComponents();
 
@@ -202,6 +212,153 @@ describe('ActivityTabComponent', () => {
     expect((component as any).events()).toHaveLength(3);
     expect((component as any).hasMore()).toBe(false);
     expect((component as any).loadingMore()).toBe(false);
+  });
+
+  it('goes on after the last event shown, also when others are of its moment', async () => {
+    await setup({
+      events: [makeEvent('a')],
+      nextBefore: 1_699_000_000_000,
+      nextBeforeId: 'a',
+    });
+    activityFeed.getProjectActivity.mockReturnValue(
+      of({
+        events: [makeEvent('b')],
+        nextBefore: 1_699_000_000_000,
+        nextBeforeId: 'b',
+      })
+    );
+
+    await (component as any).loadMore();
+    await (component as any).loadMore();
+
+    const pages = activityFeed.getProjectActivity.mock.calls.slice(1);
+    expect(pages.map(([, , page]) => page)).toEqual([
+      { limit: 50, before: 1_699_000_000_000, beforeId: 'a' },
+      { limit: 50, before: 1_699_000_000_000, beforeId: 'b' },
+    ]);
+  });
+
+  it('drops a page that comes after the list was loaded anew', async () => {
+    await setup({ events: [makeEvent('a')], nextBefore: 2 });
+    const older = new Subject<ProjectActivityResponse>();
+    activityFeed.getProjectActivity.mockReturnValueOnce(older);
+    const paging = (component as any).loadMore();
+    expect((component as any).loadingMore()).toBe(true);
+
+    activityFeed.getProjectActivity.mockReturnValueOnce(
+      of({ events: [makeEvent('new'), makeEvent('a')], nextBefore: 3 })
+    );
+    await (component as any).loadInitial();
+    expect((component as any).loadingMore()).toBe(false);
+    const newer = new Subject<ProjectActivityResponse>();
+    activityFeed.getProjectActivity.mockReturnValueOnce(newer);
+    const pagingAnew = (component as any).loadMore();
+
+    older.next({ events: [makeEvent('b')], nextBefore: null });
+    older.complete();
+    await paging;
+    const ids = () => (component as any).events().map((e: any) => e.id);
+    expect(ids()).toEqual(['new', 'a']);
+    expect((component as any).hasMore()).toBe(true);
+    expect((component as any).loadingMore()).toBe(true);
+
+    newer.next({ events: [makeEvent('c')], nextBefore: null });
+    newer.complete();
+    await pagingAnew;
+    expect(ids()).toEqual(['new', 'a', 'c']);
+    expect((component as any).loadingMore()).toBe(false);
+  });
+
+  it.each<[string, (request: Subject<ProjectActivityResponse>) => void]>([
+    [
+      'answers',
+      request => {
+        request.next({ events: [makeEvent('late')], nextBefore: 2 });
+        request.complete();
+      },
+    ],
+    ['fails', request => request.error(new Error('late'))],
+  ])(
+    'waits for the last request when an earlier one %s',
+    async (_what, end) => {
+      await setup({ events: [makeEvent('a')], nextBefore: 2 });
+      const earlier = new Subject<ProjectActivityResponse>();
+      const last = new Subject<ProjectActivityResponse>();
+      activityFeed.getProjectActivity
+        .mockReturnValueOnce(earlier)
+        .mockReturnValueOnce(last);
+      const tab = component as any;
+      const loads = [tab.loadInitial(), tab.loadInitial()];
+
+      end(earlier);
+      await loads[0];
+      expect(tab.loading()).toBe(true);
+      expect(tab.error()).toBeNull();
+      expect(tab.events()).toEqual([]);
+      expect(tab.hasMore()).toBe(false);
+
+      last.next({ events: [makeEvent('new')], nextBefore: null });
+      last.complete();
+      await loads[1];
+      expect(tab.loading()).toBe(false);
+      expect(tab.events().map((event: any) => event.id)).toEqual(['new']);
+    }
+  );
+
+  it("keeps its place when the project's details change", async () => {
+    await setup({ events: [makeEvent('a')], nextBefore: 2 });
+    activityFeed.getProjectActivity.mockReturnValue(
+      of({ events: [makeEvent('b')], nextBefore: null })
+    );
+    await (component as any).loadMore();
+    activityFeed.getProjectActivity.mockClear();
+
+    // As at every pin, new title, cover or check of the access rights
+    projectState.project.set({ ...project, title: 'Another title' });
+    projectState.elements.set([{ id: 'e-1', name: 'Chapter 1' }]);
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(activityFeed.getProjectActivity).not.toHaveBeenCalled();
+    expect((component as any).events()).toHaveLength(2);
+  });
+
+  it('loads the feed of another project', async () => {
+    await setup({ events: [makeEvent('a')], nextBefore: null });
+    activityFeed.getProjectActivity.mockClear();
+
+    projectState.project.set({ id: 'p-2', username: 'bob', slug: 'other' });
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(activityFeed.getProjectActivity.mock.calls).toEqual([
+      ['bob', 'other', { limit: 50 }],
+    ]);
+  });
+
+  it('loads the feed once the owner turns out to share it', async () => {
+    await setup(
+      { events: [makeEvent('a')], nextBefore: null },
+      project,
+      false,
+      false
+    );
+    projectState.showActivity.set(true);
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(activityFeed.getProjectActivity).toHaveBeenCalledTimes(1);
+    expect((component as any).events()).toHaveLength(1);
+  });
+
+  it('loads the feed once the project has moved to a server', async () => {
+    await setup({ events: [makeEvent('a')], nextBefore: null }, project, true);
+    expect(activityFeed.getProjectActivity).not.toHaveBeenCalled();
+
+    isLocalMode.set(false);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(activityFeed.getProjectActivity).toHaveBeenCalledOnce();
   });
 
   it('loadMore() is a no-op when nextBefore is null', async () => {
@@ -330,6 +487,59 @@ describe('ActivityTabComponent', () => {
 
     link.click();
     expect(projectState.openDocument).toHaveBeenCalledWith(element);
+  });
+
+  it.each([
+    ['comment_thread_created', null, 'alice started a comment thread on Two'],
+    ['comment_reply_added', null, 'alice replied to a comment on Two'],
+    [
+      'snapshot_created',
+      'Before the big cut',
+      'alice saved the snapshot "Before the big cut" of Two',
+    ],
+  ] as const)(
+    'names and links the chapter of a %s',
+    async (eventType, entityName, sentence) => {
+      const chapter = { id: 'e-2', name: 'Two', type: ElementType.Item };
+      await setup({
+        events: [
+          makeEvent('a', {
+            eventType,
+            entityId: 'an-id-of-its-own',
+            entityName,
+            metadata: { documentId: 'alice:my-book:e-2' },
+          }),
+        ],
+        nextBefore: null,
+      });
+      projectState.elements.set([chapter]);
+      fixture.detectChanges();
+
+      const text = fixture.nativeElement.querySelector('.event-text');
+      expect(text.textContent.replace(/\s+/g, ' ').trim()).toBe(sentence);
+      const link = text.querySelector('[data-testid="event-element-link"]');
+      expect(link.textContent.trim()).toBe('Two');
+      link.click();
+      expect(projectState.openDocument).toHaveBeenCalledWith(chapter);
+    }
+  );
+
+  it('says only that somebody commented when the chapter is gone', async () => {
+    await setup({
+      events: [
+        makeEvent('a', {
+          eventType: 'comment_thread_created',
+          entityId: 'thread-1',
+          entityName: null,
+          metadata: { documentId: 'alice:my-book:e-2' },
+        }),
+      ],
+      nextBefore: null,
+    });
+
+    const text = fixture.nativeElement.querySelector('.event-text');
+    expect(text.textContent.trim()).toBe('alice started a comment thread');
+    expect(text.querySelector('a')).toBeNull();
   });
 
   it('does not render a link for events referencing a missing element', async () => {

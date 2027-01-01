@@ -6,6 +6,7 @@ import {
   effect,
   inject,
   signal,
+  untracked,
 } from '@angular/core';
 import { MatIconModule } from '@angular/material/icon';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
@@ -145,12 +146,13 @@ export class ProjectStatsSummaryComponent {
     // Reload whenever the active project or storage mode changes. Every
     // transition goes through reload() so that an in-flight request for a
     // previous project (or from before local mode was selected) is
-    // invalidated rather than landing on the new state.
+    // invalidated rather than landing on the new state. The project object
+    // itself is replaced at every pin, new title or cover.
     effect(() => {
-      this.projectState.project();
+      this.projectState.projectKey();
       this.storageContext.isLocalMode();
       this.publicContext.active();
-      void this.reload();
+      untracked(() => void this.reload());
     });
   }
 

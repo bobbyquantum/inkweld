@@ -6,11 +6,12 @@
  * - Activity tab empty state for a brand-new project
  * - Project writing-stats summary renders above the feed and survives a
  *   refresh
+ * - A comment in the feed names its chapter and opens it
  * - Activity tab error state when the API is unreachable
  * - Writing-stats widget renders against the real /api/v1/stats/me endpoint
  */
 
-import { expect, test } from './fixtures';
+import { createProject, expect, getApiBaseUrl, test } from './fixtures';
 
 test.describe('Stats + Activity — Online Mode', () => {
   test('activity tab renders events emitted by project creation', async ({
@@ -57,6 +58,38 @@ test.describe('Stats + Activity — Online Mode', () => {
     await page.getByTestId('activity-refresh-button').click();
     await expect(items.first()).toBeVisible({ timeout: 15_000 });
     await expect(summary).toBeVisible({ timeout: 15_000 });
+  });
+
+  test('a comment in the feed names its chapter and opens it', async ({
+    authenticatedPage: page,
+  }) => {
+    const { username } = page.testCredentials;
+    await createProject(page, 'Commented', 'commented');
+    await expect(page.getByTestId('element-README')).toBeVisible();
+    const token = await page.evaluate(() =>
+      localStorage.getItem('srv:server-1:auth_token')
+    );
+    const response = await page.request.post(
+      `${getApiBaseUrl()}/api/v1/comments/${username}/commented`,
+      {
+        headers: { Authorization: `Bearer ${token}` },
+        data: {
+          id: crypto.randomUUID(),
+          documentId: `${username}:commented:readme-001`,
+          text: 'Is this the beginning?',
+        },
+      }
+    );
+    expect(response.status()).toBe(201);
+
+    await page.getByTestId('sidebar-activity-button').click();
+    const comment = page
+      .getByTestId('event-item')
+      .filter({ hasText: 'started a comment thread' });
+    await expect(comment).toContainText('thread on README');
+    await comment.getByTestId('event-element-link').click();
+    await expect(page).toHaveURL(/\/commented\/document\/readme-001$/);
+    await expect(page.getByTestId('document-editor')).toBeVisible();
   });
 
   test('activity tab surfaces an error state when the API is blocked', async ({

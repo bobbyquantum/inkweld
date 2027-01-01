@@ -1,5 +1,6 @@
 import { forEachSequential } from '@inkweld/async';
-import { eq, desc, sql, and, between, inArray, lt } from 'drizzle-orm';
+import { eq, desc, and, between, inArray, lt, or, type SQL } from 'drizzle-orm';
+import type { D1DatabaseInstance } from '../db/d1';
 import type { DatabaseInstance } from '../types/context';
 import {
   activityEvents,
@@ -7,6 +8,9 @@ import {
   type ActivityEventType,
   type InsertActivityEvent,
 } from '../db/schema/activity-events';
+import { projectCollaborators } from '../db/schema/project-collaborators';
+import { projects } from '../db/schema/projects';
+import { users } from '../db/schema/users';
 import type { ElementActivity } from '../utils/element-activity';
 import { logger } from './logger.service';
 
@@ -14,6 +18,30 @@ const log = logger.child('Activity');
 
 /** Default coalesce window for repeat document_edit events: 5 minutes (ms). */
 export const DEFAULT_EDIT_COALESCE_WINDOW_MS = 5 * 60 * 1000;
+
+const DEFAULT_PAGE_SIZE = 50;
+
+/**
+ * The place in the feed where a page ended. Many events can be of the same
+ * moment, such as those of an import, so it takes the id of the last one to
+ * go on right after it. Without an id, all of that moment count as shown.
+ */
+export interface FeedPlace {
+  createdAt: number;
+  id?: string;
+}
+
+export interface FeedPage {
+  limit?: number;
+  before?: FeedPlace;
+}
+
+/** What a feed of several projects says about the project of an event. */
+export interface EventProject {
+  slug: string;
+  title: string;
+  ownerUsername: string | null;
+}
 
 /** Build a new {@link InsertActivityEvent} row with a fresh id and timestamp. */
 function buildRow(fields: {
@@ -205,45 +233,69 @@ class ActivityService {
     }
   }
 
-  /** Recent events for a single project, newest first. */
+  /** A page of a project's events, newest first. */
   listForProject(
     db: DatabaseInstance,
     projectId: string,
-    limit = 50,
-    beforeTs?: number,
-    eventTypes?: readonly ActivityEventType[]
+    { eventTypes, ...page }: FeedPage & { eventTypes?: readonly ActivityEventType[] } = {}
   ): Promise<ActivityEvent[]> {
-    const conditions = [eq(activityEvents.projectId, projectId)];
-    if (beforeTs !== undefined) conditions.push(lt(activityEvents.createdAt, beforeTs));
-    // Chosen in the query, so a page is still `limit` events long
-    if (eventTypes) conditions.push(inArray(activityEvents.eventType, [...eventTypes]));
     return db
       .select()
       .from(activityEvents)
-      .where(and(...conditions))
-      .orderBy(desc(activityEvents.createdAt))
-      .limit(limit);
+      .where(
+        and(
+          eq(activityEvents.projectId, projectId),
+          // Chosen in the query, so a page is still `limit` events long
+          eventTypes && inArray(activityEvents.eventType, [...eventTypes]),
+          olderThan(page.before)
+        )
+      )
+      .orderBy(...NEWEST_FIRST)
+      .limit(page.limit ?? DEFAULT_PAGE_SIZE);
   }
 
-  /** Recent events across an arbitrary set of project IDs (for the home dashboard). */
-  listForProjects(
+  /**
+   * A page of the events of all projects that somebody owns or works in, newest
+   * first. The projects are looked up within the query: D1 takes no more than
+   * 100 values with one, and somebody can have more projects than that.
+   */
+  listForUser(
     db: DatabaseInstance,
-    projectIds: string[],
-    limit = 50,
-    beforeTs?: number
-  ): Promise<ActivityEvent[]> {
-    if (projectIds.length === 0) return Promise.resolve([]);
-    const filter =
-      beforeTs === undefined
-        ? sql`${activityEvents.projectId} IN ${projectIds}`
-        : sql`${activityEvents.projectId} IN ${projectIds} AND ${activityEvents.createdAt} < ${beforeTs}`;
-    return db
-      .select()
+    userId: string,
+    page: FeedPage = {}
+  ): Promise<Array<{ event: ActivityEvent; project: EventProject }>> {
+    const d1 = db as D1DatabaseInstance;
+    const shared = d1
+      .select({ id: projectCollaborators.projectId })
+      .from(projectCollaborators)
+      .where(
+        and(eq(projectCollaborators.userId, userId), eq(projectCollaborators.status, 'accepted'))
+      );
+    return d1
+      .select({
+        event: activityEvents,
+        project: { slug: projects.slug, title: projects.title, ownerUsername: users.username },
+      })
       .from(activityEvents)
-      .where(filter)
-      .orderBy(desc(activityEvents.createdAt))
-      .limit(limit);
+      .innerJoin(projects, eq(projects.id, activityEvents.projectId))
+      .innerJoin(users, eq(users.id, projects.userId))
+      .where(
+        and(or(eq(projects.userId, userId), inArray(projects.id, shared)), olderThan(page.before))
+      )
+      .orderBy(...NEWEST_FIRST)
+      .limit(page.limit ?? DEFAULT_PAGE_SIZE);
   }
+}
+
+/** The ids put the events of one moment in an order that stays the same. */
+const NEWEST_FIRST = [desc(activityEvents.createdAt), desc(activityEvents.id)];
+
+function olderThan(place?: FeedPlace): SQL | undefined {
+  if (!place) return undefined;
+  const { createdAt, id } = place;
+  const isOlder = lt(activityEvents.createdAt, createdAt);
+  if (!id) return isOlder;
+  return or(isOlder, and(eq(activityEvents.createdAt, createdAt), lt(activityEvents.id, id)));
 }
 
 export const activityService = new ActivityService();

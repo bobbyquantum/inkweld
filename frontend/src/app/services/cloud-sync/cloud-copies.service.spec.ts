@@ -15,7 +15,7 @@ import {
   type MediaInfo,
 } from '@services/local/local-storage.service';
 import { ProjectCopiesService } from '@services/local/project-copies.service';
-import { AUTO_SNAPSHOT_NAME_PREFIX } from '@services/project/auto-snapshot.service';
+import { AUTO_SNAPSHOT_NAME_PREFIX } from '@utils/auto-snapshot-name';
 import { yjsStateDigest } from '@utils/yjs-state-digest';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';

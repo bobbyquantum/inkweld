@@ -1,4 +1,9 @@
-import { provideZonelessChangeDetection, signal } from '@angular/core';
+import {
+  computed,
+  provideZonelessChangeDetection,
+  type Signal,
+  signal,
+} from '@angular/core';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import type { ProjectStatsResponse } from '@models/writing-stats';
 import { LoggerService } from '@services/core/logger.service';
@@ -38,7 +43,10 @@ describe('ProjectStatsSummaryComponent', () => {
   let component: ProjectStatsSummaryComponent;
   let statsService: ReturnType<typeof mockDeep<WritingStatsService>>;
   let logger: ReturnType<typeof mockDeep<LoggerService>>;
-  let projectState: { project: ReturnType<typeof signal> };
+  let projectState: {
+    project: ReturnType<typeof signal<object | null>>;
+    projectKey: Signal<string | null>;
+  };
   let localMode: ReturnType<typeof signal<boolean>>;
   let publicLink: ReturnType<typeof signal<boolean>>;
 
@@ -52,7 +60,14 @@ describe('ProjectStatsSummaryComponent', () => {
   ) => {
     statsService = mockDeep<WritingStatsService>();
     logger = mockDeep<LoggerService>();
-    projectState = { project: signal(proj) };
+    const open = signal(proj);
+    projectState = {
+      project: open,
+      projectKey: computed(() => {
+        const key = open();
+        return key && `${key.username}/${key.slug}`;
+      }),
+    };
     localMode = signal(isLocal);
     publicLink = signal(isPublic);
 
@@ -220,6 +235,18 @@ describe('ProjectStatsSummaryComponent', () => {
       'other',
       30
     );
+  });
+
+  it("doesn't ask again when the project is pinned to or gets a new title", async () => {
+    await setup();
+    statsService.getProjectStats.mockClear();
+
+    projectState.project.set({ ...project, title: 'Another title' });
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(statsService.getProjectStats).not.toHaveBeenCalled();
+    expect(el('project-stats-summary')).toBeTruthy();
   });
 
   it.each([

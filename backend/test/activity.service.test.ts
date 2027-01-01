@@ -1,9 +1,12 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'bun:test';
+import type { Database } from 'bun:sqlite';
 import { eq } from 'drizzle-orm';
+import { drizzle } from 'drizzle-orm/bun-sqlite';
 
 import { getDatabase } from '../src/db/index';
 import type { DatabaseInstance } from '../src/types/context';
-import { users, projects } from '../src/db/schema/index';
+import * as schema from '../src/db/schema/index';
+import { users, projects, projectCollaborators } from '../src/db/schema/index';
 import { activityEvents } from '../src/db/schema/activity-events';
 import { activityService } from '../src/services/activity.service';
 import { projectService } from '../src/services/project.service';
@@ -136,25 +139,65 @@ describe('ActivityService – listForProject', () => {
     expect(events[2].eventType).toBe('document_edit');
   });
 
-  it('paginates with the beforeTs cursor', async () => {
+  it('goes on where a page ended', async () => {
     const now = Date.now();
     const tsList = [now, now - 1_000, now - 2_000, now - 3_000, now - 4_000];
     for (const ts of tsList) await seed(PROJECT_A, 'document_edit', ts);
 
-    const page1 = await activityService.listForProject(db, PROJECT_A, 2);
-    expect(page1).toHaveLength(2);
-    expect(page1[0].createdAt).toBe(now);
-    expect(page1[1].createdAt).toBe(now - 1_000);
+    const page1 = await activityService.listForProject(db, PROJECT_A, { limit: 2 });
+    expect(page1.map((event) => event.createdAt)).toEqual([now, now - 1_000]);
 
-    const page2 = await activityService.listForProject(
-      db,
-      PROJECT_A,
-      2,
-      page1[page1.length - 1].createdAt
-    );
-    expect(page2).toHaveLength(2);
-    expect(page2[0].createdAt).toBe(now - 2_000);
-    expect(page2[1].createdAt).toBe(now - 3_000);
+    const page2 = await activityService.listForProject(db, PROJECT_A, {
+      limit: 2,
+      before: page1[1],
+    });
+    expect(page2.map((event) => event.createdAt)).toEqual([now - 2_000, now - 3_000]);
+  });
+
+  it('shows each event of one moment on one of the pages', async () => {
+    const now = Date.now();
+    const ids: string[] = [];
+    for (let i = 0; i < 7; i++) ids.push(await seed(PROJECT_A, 'element_created', now));
+    await seed(PROJECT_A, 'document_edit', now - 1);
+
+    const page1 = await activityService.listForProject(db, PROJECT_A, { limit: 3 });
+    const page2 = await activityService.listForProject(db, PROJECT_A, {
+      limit: 3,
+      before: page1[2],
+    });
+    const page3 = await activityService.listForProject(db, PROJECT_A, {
+      limit: 3,
+      before: page2[2],
+    });
+    const shown = [...page1, ...page2, ...page3];
+    expect(shown.slice(0, 7).map((event) => event.id)).toEqual(ids.toSorted().toReversed());
+    expect(shown.slice(7).map((event) => event.eventType)).toEqual(['document_edit']);
+  });
+
+  it('goes on with earlier events when only the moment is known', async () => {
+    const now = Date.now();
+    await seed(PROJECT_A, 'document_edit', now);
+    await seed(PROJECT_A, 'document_edit', now);
+    await seed(PROJECT_A, 'element_created', now - 1);
+
+    const events = await activityService.listForProject(db, PROJECT_A, {
+      before: { createdAt: now },
+    });
+    expect(events.map((event) => event.eventType)).toEqual(['element_created']);
+  });
+
+  it('fills a page with events of the kinds that were asked for', async () => {
+    const now = Date.now();
+    await seed(PROJECT_A, 'document_edit', now - 3_000);
+    await seed(PROJECT_A, 'element_created', now - 2_000);
+    await seed(PROJECT_A, 'snapshot_created', now - 1_000);
+    await seed(PROJECT_A, 'collaborator_joined', now);
+
+    const events = await activityService.listForProject(db, PROJECT_A, {
+      limit: 2,
+      eventTypes: ['document_edit', 'element_created'],
+    });
+    expect(events.map((event) => event.eventType)).toEqual(['element_created', 'document_edit']);
   });
 
   it('does not return events from other projects', async () => {
@@ -173,54 +216,113 @@ describe('ActivityService – listForProject', () => {
   });
 });
 
-describe('ActivityService – listForProjects', () => {
+describe('ActivityService – listForUser', () => {
+  const OTHER_ID = crypto.randomUUID();
+  const OTHER = 'actother';
+  let SHARED: string;
+  let INVITED: string;
+  let FOREIGN: string;
+
   async function seed(projectId: string, createdAt: number): Promise<void> {
-    await db.insert(activityEvents).values({
-      id: crypto.randomUUID(),
-      projectId,
-      userId: USER_ID,
-      eventType: 'document_edit',
-      entityId: null,
-      entityName: null,
-      metadata: null,
-      createdAt,
-    });
+    await db
+      .insert(activityEvents)
+      .values({ projectId, userId: USER_ID, eventType: 'document_edit', createdAt });
   }
 
-  it('returns [] for empty project list', async () => {
-    const events = await activityService.listForProjects(db, []);
-    expect(events).toEqual([]);
+  const invite = (projectId: string, status: 'accepted' | 'pending') =>
+    db.insert(projectCollaborators).values({
+      projectId,
+      userId: USER_ID,
+      role: 'viewer',
+      status,
+      invitedAt: Date.now(),
+    });
+
+  beforeAll(async () => {
+    await db.insert(users).values({ id: OTHER_ID, username: OTHER, enabled: true });
+    const create = async (slug: string) =>
+      (await projectService.create(db, { slug, title: `Act ${slug}`, userId: OTHER_ID })).id;
+    SHARED = await create('act-shared');
+    INVITED = await create('act-invited');
+    FOREIGN = await create('act-foreign');
+    await invite(SHARED, 'accepted');
+    await invite(INVITED, 'pending');
   });
 
-  it('merges events from multiple projects newest-first', async () => {
+  afterAll(async () => {
+    await db.delete(projects).where(eq(projects.userId, OTHER_ID));
+    await db.delete(users).where(eq(users.id, OTHER_ID));
+  });
+
+  beforeEach(async () => {
+    for (const id of [SHARED, INVITED, FOREIGN]) {
+      await db.delete(activityEvents).where(eq(activityEvents.projectId, id));
+    }
+  });
+
+  it('merges the events of own and shared projects, newest first', async () => {
     const now = Date.now();
-    await seed(PROJECT_A, now - 2_000);
-    await seed(PROJECT_B, now - 1_000);
     await seed(PROJECT_A, now - 3_000);
+    await seed(PROJECT_B, now - 2_000);
+    await seed(SHARED, now - 1_000);
+    await seed(INVITED, now);
+    await seed(FOREIGN, now);
 
-    const events = await activityService.listForProjects(db, [PROJECT_A, PROJECT_B]);
-    expect(events).toHaveLength(3);
-    expect(events[0].projectId).toBe(PROJECT_B);
-    expect(events[0].createdAt).toBe(now - 1_000);
-    expect(events[2].createdAt).toBe(now - 3_000);
+    const found = await activityService.listForUser(db, USER_ID);
+    expect(found.map(({ event }) => event.createdAt)).toEqual([
+      now - 1_000,
+      now - 2_000,
+      now - 3_000,
+    ]);
+    expect(found.map(({ project }) => project)).toEqual([
+      { slug: 'act-shared', title: 'Act act-shared', ownerUsername: OTHER },
+      { slug: 'act-b', title: 'Act B', ownerUsername: USERNAME },
+      { slug: 'act-a', title: 'Act A', ownerUsername: USERNAME },
+    ]);
   });
 
-  it('respects the limit and beforeTs cursor across projects', async () => {
+  it('goes on where a page ended, whichever project the events are of', async () => {
     const now = Date.now();
-    for (let i = 0; i < 4; i++) await seed(PROJECT_A, now - i * 1_000);
-    for (let i = 0; i < 4; i++) await seed(PROJECT_B, now - (i * 1_000 + 500));
+    for (const projectId of [PROJECT_A, PROJECT_B, SHARED]) {
+      await seed(projectId, now);
+      await seed(projectId, now - 1_000);
+    }
 
-    const page1 = await activityService.listForProjects(db, [PROJECT_A, PROJECT_B], 3);
-    expect(page1).toHaveLength(3);
-    expect(page1[0].createdAt).toBe(now);
+    const page1 = await activityService.listForUser(db, USER_ID, { limit: 4 });
+    const page2 = await activityService.listForUser(db, USER_ID, {
+      limit: 4,
+      before: page1[3].event,
+    });
+    const shown = [...page1, ...page2].map(({ event }) => event);
+    expect(shown.map((event) => event.createdAt)).toEqual([
+      ...[now, now, now],
+      ...[now - 1_000, now - 1_000, now - 1_000],
+    ]);
+    expect(new Set(shown.map((event) => event.id)).size).toBe(6);
+  });
 
-    const page2 = await activityService.listForProjects(
-      db,
-      [PROJECT_A, PROJECT_B],
-      3,
-      page1[page1.length - 1].createdAt
-    );
-    expect(page2[0].createdAt).toBeLessThan(page1[page1.length - 1].createdAt);
+  it('has nothing for somebody without a project', async () => {
+    await seed(PROJECT_A, Date.now());
+    expect(await activityService.listForUser(db, crypto.randomUUID())).toEqual([]);
+  });
+
+  it('asks with a handful of values, however many projects there are', async () => {
+    // D1 refuses a query with more than 100 of them
+    const counts: number[] = [];
+    const counted = drizzle((db as unknown as { $client: Database }).$client, {
+      schema,
+      logger: { logQuery: (_query, params) => counts.push(params.length) },
+    });
+    const many = Array.from({ length: 120 }, (_, n) => `act-many-${n}`);
+    for (const slug of many) {
+      const { id } = await projectService.create(db, { slug, title: slug, userId: USER_ID });
+      await seed(id, Date.now());
+    }
+
+    expect(await activityService.listForUser(counted, USER_ID, { limit: 100 })).toHaveLength(100);
+    expect(Math.max(...counts)).toBeLessThan(10);
+
+    for (const slug of many) await db.delete(projects).where(eq(projects.slug, slug));
   });
 });
 
