@@ -228,10 +228,33 @@ describe('ElementTreeService', () => {
       expect(service.getDropInsertIndex(elements, unknown, 0)).toBe(4);
     });
 
-    it('should append to the folder when dropping into it', () => {
-      // Dropping inside the folder at level 1 lands after its last child
-      // (indices 0-2 are the folder's subtree), not before its first child.
+    it('should append to a closed folder when dropping into it', () => {
+      // Its children are out of sight, so the element lands after the last one
+      // (indices 0-2 are the folder's subtree).
       expect(service.getDropInsertIndex(elements, elements[0], 1)).toBe(3);
+    });
+
+    it.each([
+      ['its last child', '3', ['1', '3', '2', '4']],
+      ['its first child, which stays', '2', ['1', '2', '3', '4']],
+      ['an element from outside', '4', ['1', '4', '2', '3']],
+    ])(
+      'should put first what is dropped right below an open folder: %s',
+      (_what, id, expected) => {
+        const open = { ...elements[0], expanded: true };
+        const index = service.getDropInsertIndex(elements, open, 1);
+        const moved = service.moveElement(elements, id, index, 1);
+        expect(moved.map(e => e.id)).toEqual(expected);
+        expect(moved.find(e => e.id === id)).toMatchObject({
+          parentId: '1',
+          level: 1,
+        });
+      }
+    );
+
+    it('should skip the children of an open folder when dropping beside it', () => {
+      const open = { ...elements[0], expanded: true };
+      expect(service.getDropInsertIndex(elements, open, 0)).toBe(3);
     });
 
     it('should keep order fields consistent after dropping into a folder', () => {

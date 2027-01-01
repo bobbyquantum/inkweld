@@ -1667,7 +1667,10 @@ export class ProjectStateService implements OnDestroy {
     return this.elementTreeService.getValidDropLevels(nodeAbove, nodeBelow);
   }
 
-  getDropInsertIndex(nodeAbove: Element | null, targetLevel: number): number {
+  getDropInsertIndex(
+    nodeAbove: ProjectElement | null,
+    targetLevel: number
+  ): number {
     return this.elementTreeService.getDropInsertIndex(
       this.elements(),
       nodeAbove,

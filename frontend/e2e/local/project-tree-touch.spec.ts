@@ -142,6 +142,26 @@ test.describe('Project tree touch gestures', () => {
       await expect(tree).toBeVisible();
     });
 
+    await test.step('a document can be dragged to the first place in its folder', async () => {
+      await scrollTreeToTop(tree);
+      const names = () =>
+        tree
+          .locator('[data-level="1"] > .node-title')
+          .allTextContents()
+          .then(all => all.slice(0, 3).map(name => name.trim()));
+      const [first, second, third] = await names();
+      const start = await centreOf(page.getByTestId(`element-${third}`));
+      await finger.drag(
+        start,
+        await centreOf(page.getByTestId(`element-${first}`))
+      );
+      const confirm = page.getByTestId('move-dialog-confirm');
+      await confirm.click();
+      await expect(confirm).toBeHidden();
+
+      await expect.poll(names).toEqual([third, first, second]);
+    });
+
     await test.step('a tap still toggles a folder', async () => {
       await scrollTreeToTop(tree);
       await characters.tap();
