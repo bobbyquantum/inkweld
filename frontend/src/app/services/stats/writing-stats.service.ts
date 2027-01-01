@@ -5,6 +5,7 @@ import type {
   UserStatsResponse,
 } from '@models/writing-stats';
 import { SetupService } from '@services/core/setup.service';
+import { browserTimeZone } from '@utils/calendar-days';
 import { encodePathSegment } from '@utils/url-path';
 import type { Observable } from 'rxjs';
 
@@ -15,8 +16,10 @@ import type { Observable } from 'rxjs';
  * the backend is unreachable, matching the pattern used by `AdminEmailService`.
  *
  * Endpoints (see `backend/src/routes/stats.routes.ts`):
- * - `GET /api/v1/stats/projects/:username/:slug?days=N`
- * - `GET /api/v1/stats/me?days=N`
+ * - `GET /api/v1/stats/projects/:username/:slug?days=N&tz=Area/City`
+ * - `GET /api/v1/stats/me?days=N&tz=Area/City`
+ *
+ * The days are those of this browser's time zone, today included.
  */
 @Injectable({
   providedIn: 'root',
@@ -44,19 +47,24 @@ export class WritingStatsService {
   ): Observable<ProjectStatsResponse> {
     const url = `${this.baseUrl}/projects/${encodePathSegment(username)}/${encodePathSegment(slug)}`;
     return this.http.get<ProjectStatsResponse>(url, {
-      params: { days: String(days) },
+      params: this.lastDays(days),
       withCredentials: true,
     });
   }
 
   /**
-   * Cross-project stats for the signed-in user.
+   * What the signed-in user has written themselves, in all projects.
    * `days` is clamped server-side to 1–365; default 30.
    */
   getMyStats(days = 30): Observable<UserStatsResponse> {
     return this.http.get<UserStatsResponse>(`${this.baseUrl}/me`, {
-      params: { days: String(days) },
+      params: this.lastDays(days),
       withCredentials: true,
     });
+  }
+
+  private lastDays(count: number): Record<string, string> {
+    const timeZone = browserTimeZone();
+    return { days: String(count), ...(timeZone && { tz: timeZone }) };
   }
 }

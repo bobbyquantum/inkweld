@@ -184,6 +184,27 @@ describe('Stats Routes', () => {
       expect(owner?.username).toBe(ownerUsername);
     });
 
+    it('says whose words they are', async () => {
+      await seedSession(ownerUserId, 12);
+      await seedSession(collabUserId, 30);
+
+      const { json } = await collabClient.request(
+        `/api/v1/stats/projects/${ownerUsername}/${projectSlug}`
+      );
+      const { totalWords, contributors } = (await json()) as {
+        totalWords: number;
+        contributors: Array<{ username: string | null; words: number }>;
+      };
+      expect(totalWords).toBe(42);
+      expect(contributors).toHaveLength(2);
+      expect(contributors).toContainEqual(
+        expect.objectContaining({ username: ownerUsername, words: 12 })
+      );
+      expect(contributors).toContainEqual(
+        expect.objectContaining({ username: 'statscollab', words: 30 })
+      );
+    });
+
     it('allows a collaborator with read access', async () => {
       const { response } = await collabClient.request(
         `/api/v1/stats/projects/${ownerUsername}/${projectSlug}`
@@ -278,12 +299,43 @@ describe('Stats Routes', () => {
       expect(data.totalWords).toBe(0);
     });
 
-    it('includes activity from collaborated projects', async () => {
-      await seedSession(ownerUserId, 9);
-      const { json } = await collabClient.request('/api/v1/stats/me');
-      const data = (await json()) as { projectCount: number; totalWords: number };
-      expect(data.projectCount).toBeGreaterThanOrEqual(1);
-      expect(data.totalWords).toBeGreaterThanOrEqual(9);
+    it('counts what somebody wrote in a shared project, not what the others wrote', async () => {
+      await seedSession(ownerUserId, 900);
+      expect(await (await collabClient.request('/api/v1/stats/me')).json()).toMatchObject({
+        projectCount: 0,
+        totalWords: 0,
+        daily: [],
+      });
+
+      await seedSession(collabUserId, 9);
+      expect(await (await collabClient.request('/api/v1/stats/me')).json()).toMatchObject({
+        projectCount: 1,
+        totalWords: 9,
+      });
+    });
+  });
+
+  // ──────────────── Days ────────────────
+
+  describe.each([
+    ['a project', () => `/api/v1/stats/projects/${ownerUsername}/${projectSlug}`],
+    ['one person', () => '/api/v1/stats/me'],
+  ])('the days in the statistics of %s', (_, path) => {
+    const DAY_MS = 24 * 60 * 60 * 1000;
+    const today = new Date().toISOString().slice(0, 10);
+    /** Half past eleven in the evening in Greenwich, which is the next morning in Tokyo. */
+    const evening = Date.parse(`${today}T23:30:00Z`) - 3 * DAY_MS;
+    const dayOfEvening = new Date(evening).toISOString().slice(0, 10);
+    const dayAfter = new Date(evening + DAY_MS).toISOString().slice(0, 10);
+
+    it.each([
+      ['begin at midnight where the reader is', '&tz=Asia/Tokyo', 'Asia/Tokyo', dayAfter],
+      ['are those of UTC for an earlier app', '', 'UTC', dayOfEvening],
+      ['are those of UTC for an unknown zone', '&tz=Not/AZone', 'UTC', dayOfEvening],
+    ])('%s', async (_case, query, timeZone, day) => {
+      await seedSession(ownerUserId, 5, evening);
+      const { json } = await ownerClient.request(`${path()}?days=30${query}`);
+      expect(await json()).toMatchObject({ timeZone, daily: [{ day, words: 5 }] });
     });
   });
 });

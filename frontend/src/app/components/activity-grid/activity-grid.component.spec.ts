@@ -11,7 +11,6 @@ import {
   buildMonthLabels,
   levelFor,
   quartileThresholds,
-  todayIn,
   weekdayIndex,
 } from './activity-grid.component';
 
@@ -106,15 +105,6 @@ describe('activity grid helpers', () => {
         .map(l => l.label)
         .at(-1)
     ).toBe('Sep');
-  });
-
-  it('todayIn resolves the calendar date in the given zone', () => {
-    vi.useFakeTimers({ toFake: ['Date'] });
-    vi.setSystemTime(new Date('2026-09-06T23:30:00Z'));
-    expect(todayIn('UTC')).toBe('2026-09-06');
-    expect(todayIn('Pacific/Auckland')).toBe('2026-09-07');
-    expect(todayIn('Not/AZone')).toMatch(/^\d{4}-\d{2}-\d{2}$/);
-    vi.useRealTimers();
   });
 
   it('buildMonthLabels emits one label per month with no near-collisions', () => {

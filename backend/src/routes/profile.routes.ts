@@ -32,7 +32,7 @@ import { type AppContext } from '../types/context';
 import { userService } from '../services/user.service';
 import { projectService } from '../services/project.service';
 import { resolveProfileAccess } from '../services/profile-visibility.service';
-import { profileActivityService, isValidTimeZone } from '../services/profile-activity.service';
+import { profileActivityService } from '../services/profile-activity.service';
 import { appearanceService, BACKGROUND_PRESET_IDS } from '../services/appearance.service';
 import { imageService, MAX_BACKGROUND_UPLOAD_BYTES } from '../services/image.service';
 import { getStorageService } from '../services/storage.service';
@@ -42,6 +42,7 @@ import {
   MessageResponseSchema,
   ProfileVisibilitySchema,
 } from '../schemas/common.schemas';
+import { dayIn, isValidTimeZone, yearOf } from '../utils/calendar-days';
 
 const profileRoutes = new OpenAPIHono<AppContext>();
 
@@ -282,9 +283,7 @@ profileRoutes.openapi(getActivityRoute, async (c) => {
   }
 
   const timeZone = isValidTimeZone(tz) ? tz : 'UTC';
-  const currentYear = Number(
-    new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric' }).format(new Date())
-  );
+  const currentYear = yearOf(dayIn(timeZone)(Date.now()));
   let year = rawYear ? Number(rawYear) : currentYear;
   // Clamp to a sane range so a typo can't request the year 9999.
   if (year < 2000 || year > currentYear) year = currentYear;

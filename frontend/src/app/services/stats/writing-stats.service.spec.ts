@@ -11,10 +11,19 @@ import type {
 } from '@models/writing-stats';
 import { SetupService } from '@services/core/setup.service';
 import { firstValueFrom } from 'rxjs';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
 import { WritingStatsService } from './writing-stats.service';
+
+/** Lets this browser stand in `timeZone`; an empty one it doesn't tell. */
+function inZone(timeZone: string): void {
+  const options = Intl.DateTimeFormat().resolvedOptions();
+  vi.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions').mockReturnValue({
+    ...options,
+    timeZone,
+  });
+}
 
 describe('WritingStatsService', () => {
   let service: WritingStatsService;
@@ -40,6 +49,7 @@ describe('WritingStatsService', () => {
   });
 
   afterEach(() => {
+    vi.restoreAllMocks();
     httpController.verify();
   });
 
@@ -80,6 +90,26 @@ describe('WritingStatsService', () => {
       expect(req.request.params.get('days')).toBe('7');
       req.flush(mockResponse);
       await promise;
+    });
+
+    it('asks for the days of this browser', () => {
+      inZone('Pacific/Auckland');
+      service.getProjectStats('alice', 'my-book').subscribe();
+      service.getMyStats().subscribe();
+
+      const requests = httpController.match(() => true);
+      expect(requests.map(({ request }) => request.params.get('tz'))).toEqual([
+        'Pacific/Auckland',
+        'Pacific/Auckland',
+      ]);
+    });
+
+    it('names no zone where the browser tells none', () => {
+      inZone('');
+      service.getProjectStats('alice', 'my-book').subscribe();
+
+      const { request } = httpController.expectOne(() => true);
+      expect(request.params.has('tz')).toBe(false);
     });
 
     it('URL-encodes the username and slug', async () => {

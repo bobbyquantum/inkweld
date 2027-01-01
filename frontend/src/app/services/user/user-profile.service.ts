@@ -4,6 +4,7 @@ import type { ProfileActivityYear } from '@inkweld/model/profile-activity-year';
 import type { ProfileBackground } from '@inkweld/model/profile-background';
 import type { UserProfile } from '@inkweld/model/user-profile';
 import { SetupService } from '@services/core/setup.service';
+import { browserTimeZone } from '@utils/calendar-days';
 import { encodePathSegment } from '@utils/url-path';
 import type { Observable } from 'rxjs';
 
@@ -45,7 +46,7 @@ export class UserProfileService {
   getActivity(
     username: string,
     year?: number,
-    timeZone = UserProfileService.browserTimeZone()
+    timeZone = browserTimeZone()
   ): Observable<ProfileActivityYear> {
     const params: Record<string, string> = {};
     if (year !== undefined) params['year'] = String(year);
@@ -108,14 +109,5 @@ export class UserProfileService {
     return this.http.delete(`${this.baseUrl}/me/banner`, {
       withCredentials: true,
     });
-  }
-
-  /** IANA zone of the current browser, or undefined when unavailable. */
-  static browserTimeZone(): string | undefined {
-    try {
-      return Intl.DateTimeFormat().resolvedOptions().timeZone || undefined;
-    } catch {
-      return undefined;
-    }
   }
 }

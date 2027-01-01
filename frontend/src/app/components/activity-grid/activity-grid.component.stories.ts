@@ -5,9 +5,10 @@ import {
   type Meta,
   type StoryObj,
 } from '@storybook/angular-vite';
+import { todayIn } from '@utils/calendar-days';
 import { expect, userEvent, within } from 'storybook/test';
 
-import { ActivityGridComponent, todayIn } from './activity-grid.component';
+import { ActivityGridComponent } from './activity-grid.component';
 
 /** A year of a steady writer: most weekdays, few Sundays, a break in August. */
 function writingYear(year: number): ProfileActivityDay[] {

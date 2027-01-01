@@ -147,140 +147,117 @@ describe('WritingSessionService – record', () => {
   });
 });
 
-describe('WritingSessionService – aggregations', () => {
-  async function seedClosed(
-    projectId: string,
-    userId: string,
-    delta: number,
-    sessionEnd: number
+describe('WritingSessionService – the last days', () => {
+  const NOW = Date.UTC(2026, 2, 14, 18);
+  const lastDays = (count: number, timeZone = 'UTC') => ({ count, timeZone, now: NOW });
+
+  async function write(
+    wordsDelta: number,
+    { at = NOW, by = USER_ID, projectId = PROJECT_ID, startedAt = at - 1000 } = {}
   ): Promise<void> {
     await db.insert(writingSessions).values({
-      id: crypto.randomUUID(),
       projectId,
       elementId: ELEMENT_ID,
-      userId,
-      sessionStart: sessionEnd - 1000,
-      sessionEnd,
-      startWordCount: 0,
-      endWordCount: delta,
-      wordsDelta: delta,
+      userId: by,
+      sessionStart: startedAt,
+      sessionEnd: at,
+      startWordCount: 100,
+      endWordCount: 100 + wordsDelta,
+      wordsDelta,
     });
   }
 
-  it('dailyWordsForProject buckets only positive deltas by UTC day', async () => {
-    const now = Date.now();
-    await seedClosed(PROJECT_ID, USER_ID, 10, now);
-    await seedClosed(PROJECT_ID, USER_ID, 5, now);
-    await seedClosed(PROJECT_ID, USER_ID, -3, now); // negative excluded
-    // Skip-open: an open session must not be counted
+  it('adds up what was written in a project on each day, and how much by whom', async () => {
+    await write(10);
+    await write(5, { at: NOW - 60_000 });
+    await write(12, { at: NOW - DAY_MS, by: OTHER_USER_ID });
+    await write(3, { at: NOW - DAY_MS });
+    await write(7, { projectId: OTHER_PROJECT_ID });
+
+    const { totalWords, daily, contributors } = await writingSessionService.writtenInProject(
+      db,
+      PROJECT_ID,
+      lastDays(30)
+    );
+    expect(totalWords).toBe(30);
+    expect(daily).toEqual([
+      { day: '2026-03-13', words: 15 },
+      { day: '2026-03-14', words: 15 },
+    ]);
+    expect(contributors).toHaveLength(2);
+    expect(contributors).toContainEqual({ userId: USER_ID, words: 18 });
+    expect(contributors).toContainEqual({ userId: OTHER_USER_ID, words: 12 });
+  });
+
+  it('counts nothing for stretches that took words away or aren’t over', async () => {
+    await write(10);
+    await write(-3);
     await db.insert(writingSessions).values({
       projectId: PROJECT_ID,
       elementId: ELEMENT_ID,
       userId: USER_ID,
-      sessionStart: now,
+      sessionStart: NOW,
       startWordCount: 0,
     });
 
-    const days = await writingSessionService.dailyWordsForProject(db, PROJECT_ID, now - DAY_MS);
-    expect(days).toHaveLength(1);
-    expect(days[0].words).toBe(15);
-    expect(days[0].day).toBe(new Date(now).toISOString().slice(0, 10));
+    expect(
+      (await writingSessionService.writtenInProject(db, PROJECT_ID, lastDays(1))).totalWords
+    ).toBe(10);
   });
 
-  it('dailyWordsForProject excludes sessions older than sinceMs', async () => {
-    const now = Date.now();
-    await seedClosed(PROJECT_ID, USER_ID, 100, now - 10 * DAY_MS);
-    await seedClosed(PROJECT_ID, USER_ID, 7, now);
+  it('counts whole days, today included', async () => {
+    await write(1, { at: Date.UTC(2026, 2, 12, 23, 59) });
+    await write(20, { at: Date.UTC(2026, 2, 13, 0, 1), startedAt: Date.UTC(2026, 2, 12, 23, 50) });
+    await write(300);
 
-    const days = await writingSessionService.dailyWordsForProject(db, PROJECT_ID, now - DAY_MS);
-    const total = days.reduce((acc, d) => acc + d.words, 0);
-    expect(total).toBe(7);
-  });
-
-  it('dailyWordsForProjects returns [] for an empty project list', async () => {
-    const days = await writingSessionService.dailyWordsForProjects(db, [], 0);
-    expect(days).toEqual([]);
-  });
-
-  it('dailyWordsForProjects sums across projects', async () => {
-    const now = Date.now();
-    await seedClosed(PROJECT_ID, USER_ID, 4, now);
-    await seedClosed(OTHER_PROJECT_ID, USER_ID, 6, now);
-    await seedClosed(OTHER_PROJECT_ID, USER_ID, -5, now); // excluded
-
-    const days = await writingSessionService.dailyWordsForProjects(
-      db,
-      [PROJECT_ID, OTHER_PROJECT_ID],
-      now - DAY_MS
-    );
-    const total = days.reduce((acc, d) => acc + d.words, 0);
-    expect(total).toBe(10);
-  });
-
-  it('contributorTotalsForProject groups positive deltas by user', async () => {
-    const now = Date.now();
-    await seedClosed(PROJECT_ID, USER_ID, 30, now);
-    await seedClosed(PROJECT_ID, USER_ID, 5, now);
-    await seedClosed(PROJECT_ID, OTHER_USER_ID, 12, now);
-    await seedClosed(PROJECT_ID, OTHER_USER_ID, -8, now); // excluded
-
-    const totals = await writingSessionService.contributorTotalsForProject(
-      db,
-      PROJECT_ID,
-      now - DAY_MS
-    );
-    const byUser = new Map(totals.map((t) => [t.userId, t.words]));
-    expect(byUser.get(USER_ID)).toBe(35);
-    expect(byUser.get(OTHER_USER_ID)).toBe(12);
-  });
-
-  it('totalWordsForProject sums daily totals', async () => {
-    const now = Date.now();
-    await seedClosed(PROJECT_ID, USER_ID, 11, now);
-    await seedClosed(PROJECT_ID, USER_ID, 22, now);
-
-    const total = await writingSessionService.totalWordsForProject(db, PROJECT_ID, now - DAY_MS);
-    expect(total).toBe(33);
-  });
-
-  it('lastActivityByProject returns the latest end (or start) per project', async () => {
-    const now = Date.now();
-    await seedClosed(PROJECT_ID, USER_ID, 1, now - 5_000);
-    await seedClosed(PROJECT_ID, USER_ID, 1, now - 1_000);
-    await seedClosed(OTHER_PROJECT_ID, USER_ID, 1, now - 3_000);
-
-    const map = await writingSessionService.lastActivityByProject(db, [
-      PROJECT_ID,
-      OTHER_PROJECT_ID,
+    const { daily } = await writingSessionService.writtenInProject(db, PROJECT_ID, lastDays(2));
+    expect(daily).toEqual([
+      { day: '2026-03-13', words: 20 },
+      { day: '2026-03-14', words: 300 },
     ]);
-    expect(map.get(PROJECT_ID)).toBe(now - 1_000);
-    expect(map.get(OTHER_PROJECT_ID)).toBe(now - 3_000);
   });
 
-  it('lastActivityByProject returns empty Map for empty input', async () => {
-    const map = await writingSessionService.lastActivityByProject(db, []);
-    expect(map.size).toBe(0);
+  it('begins the days at midnight in the time zone', async () => {
+    // In Tokyo it is 3 in the morning of the 15th, and the 14th began 27 hours ago
+    await write(1, { at: Date.UTC(2026, 2, 13, 14, 59) });
+    await write(20, { at: Date.UTC(2026, 2, 13, 15, 1) });
+    await write(300, { at: Date.UTC(2026, 2, 14, 15, 1) });
+
+    const tokyo = await writingSessionService.writtenInProject(
+      db,
+      PROJECT_ID,
+      lastDays(2, 'Asia/Tokyo')
+    );
+    expect(tokyo.daily).toEqual([
+      { day: '2026-03-14', words: 20 },
+      { day: '2026-03-15', words: 300 },
+    ]);
+    // In Honolulu it is still 8 in the morning of the 14th, which began 8 hours ago
+    const honolulu = await writingSessionService.writtenInProject(
+      db,
+      PROJECT_ID,
+      lastDays(1, 'Pacific/Honolulu')
+    );
+    expect(honolulu.daily).toEqual([{ day: '2026-03-14', words: 300 }]);
   });
 
-  it('recentSessionsForProject returns sessions newest-first capped by limit', async () => {
-    const now = Date.now();
-    for (let i = 0; i < 5; i++) {
-      await db.insert(writingSessions).values({
-        id: crypto.randomUUID(),
-        projectId: PROJECT_ID,
-        elementId: ELEMENT_ID,
-        userId: USER_ID,
-        sessionStart: now - i * 1_000,
-        sessionEnd: now - i * 1_000 + 100,
-        startWordCount: 0,
-        endWordCount: i,
-        wordsDelta: i,
-      });
-    }
-    const recent = await writingSessionService.recentSessionsForProject(db, PROJECT_ID, 3);
-    expect(recent).toHaveLength(3);
-    // Newest first
-    expect(recent[0].sessionStart).toBeGreaterThan(recent[1].sessionStart);
-    expect(recent[1].sessionStart).toBeGreaterThan(recent[2].sessionStart);
+  it('counts for somebody only what they have written themselves, in all projects', async () => {
+    await write(7);
+    await write(3);
+    await write(4, { projectId: OTHER_PROJECT_ID, at: NOW - DAY_MS });
+    await write(500, { by: OTHER_USER_ID });
+
+    expect(await writingSessionService.writtenByUser(db, USER_ID, lastDays(30))).toEqual({
+      projectCount: 2,
+      totalWords: 14,
+      daily: [
+        { day: '2026-03-13', words: 4 },
+        { day: '2026-03-14', words: 10 },
+      ],
+    });
+    expect(await writingSessionService.writtenByUser(db, USER_ID, lastDays(1))).toMatchObject({
+      projectCount: 1,
+      totalWords: 10,
+    });
   });
 });
