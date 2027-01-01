@@ -16,6 +16,7 @@ import { MatInputModule } from '@angular/material/input';
 import { MatSelectModule } from '@angular/material/select';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { TooltipAriaLabelDirective } from '@directives/tooltip-aria-label.directive';
+import { changesOnTop } from '@inkweld/project-library';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import {
   cloneGenerator,
@@ -103,11 +104,11 @@ export class GeneratorEditPageComponent {
   /** Bumped to re-roll the preview without changing the draft. */
   private readonly previewSeed = signal(1);
 
-  /** The draft as it was loaded, to tell whether there is anything to lose. */
-  private readonly loadedDraft = signal('');
+  /** The draft as it was loaded, to tell what was changed in it. */
+  private readonly loadedDraft = signal<Generator | null>(null);
 
   private readonly isDirty = computed(
-    () => JSON.stringify(this.draft()) !== this.loadedDraft()
+    () => JSON.stringify(this.draft()) !== JSON.stringify(this.loadedDraft())
   );
 
   /** The draft as a real generator, for validation and preview. */
@@ -209,7 +210,7 @@ export class GeneratorEditPageComponent {
       { _id: nextRuleId++, key: 'first', entriesText: '' },
       { _id: nextRuleId++, key: 'last', entriesText: '' },
     ]);
-    this.loadedDraft.set(JSON.stringify(this.draft()));
+    this.loadedDraft.set(this.draft());
   }
 
   private loadFromLibrary(stored: Generator): void {
@@ -218,6 +219,11 @@ export class GeneratorEditPageComponent {
     const generator = cloneGenerator(stored);
 
     this.loadError.set(null);
+    this.fillDraft(generator);
+    this.loadedDraft.set(this.draft());
+  }
+
+  private fillDraft(generator: Generator): void {
     this.name.set(generator.name);
     this.description.set(generator.description);
     this.category.set(generator.category);
@@ -229,7 +235,6 @@ export class GeneratorEditPageComponent {
         entriesText: formatEntryLines(rule.entries),
       }))
     );
-    this.loadedDraft.set(JSON.stringify(this.draft()));
   }
 
   /** The draft rules parsed back into their stored shape. */
@@ -292,20 +297,34 @@ export class GeneratorEditPageComponent {
   protected onSave(): void {
     if (!this.canSave()) return;
 
-    const payload = {
-      name: this.name().trim(),
-      icon: DEFAULT_GENERATOR_ICON,
-      description: this.description().trim(),
-      category: this.category(),
-      template: this.template().trim(),
-      rules: this.draftRules(),
+    const draft = this.draft();
+    const edited = {
+      ...draft,
+      name: draft.name.trim(),
+      description: draft.description.trim(),
+      template: draft.template.trim(),
     };
-
-    const id = this.generatorId();
-    if (id) {
-      this.library.updateGenerator(id, payload);
+    const loaded = this.loadedDraft();
+    const stored = this.library.findGenerator(this.generatorId() ?? undefined);
+    if (loaded && stored) {
+      // Somebody else can have changed it since it was loaded.
+      const theirs = cloneGenerator(stored);
+      const merged = changesOnTop(loaded, edited, theirs);
+      if (
+        validateGenerator(merged).some(({ severity }) => severity === 'error')
+      ) {
+        // Each is right by itself, but not both: one uses a rule, say, that
+        // the other has removed. The editor shows them together, with what is
+        // wrong, and saves once that is put right.
+        this.loadFromLibrary(theirs);
+        this.fillDraft(merged);
+        return;
+      }
+      this.library.updateGenerator(stored.id, merged);
     } else {
-      this.library.addGenerator(payload);
+      // A new one, or one that was deleted elsewhere meanwhile.
+      const { id: _id, ...content } = edited;
+      this.library.addGenerator(content);
     }
     this.done.emit();
   }

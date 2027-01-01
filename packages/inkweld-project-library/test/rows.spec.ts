@@ -1,10 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 
 import {
   readElementRows,
   readRows,
   uniqueRows,
+  updateElementRow,
   withOrder,
   writeElementRows,
   writeRows,
@@ -518,6 +519,16 @@ describe('writeElementRows', () => {
     });
   });
 
+  it('only deletes a copy of an element that has another order', () => {
+    const doc = new Y.Doc();
+    elementsOf(doc).insert(0, [
+      item('a', 0, { parentId: null }),
+      item('b', 1, { parentId: null }),
+      item('b', 3, { parentId: null }),
+    ]);
+    expect(countWrites(doc, read(doc))).toEqual({ inserted: 0, deleted: 1 });
+  });
+
   it('stores the index as the order of a list written for the first time', () => {
     const [doc] = twoDevices('abc');
     expect(elementsOf(doc).map((r) => r.order)).toEqual([0, 1, 2]);
@@ -535,6 +546,133 @@ describe('writeElementRows', () => {
     const [doc] = twoDevices('abc');
     write(doc, []);
     expect(elementsOf(doc)).toHaveLength(0);
+  });
+
+  it('notes what was changed in an element, but not that it was moved', () => {
+    const odd = { changed: { name: 1 } } as Partial<Item>;
+    const doc = new Y.Doc();
+    write(doc, [item('a', 0, odd), item('b'), item('c')]);
+    write(doc, move(read(doc), 'c', 0));
+    write(doc, change(read(doc), 'a', { level: 1, ...odd }));
+    expect(storedIds(doc)).toBe('cab');
+    expect(
+      elementsOf(doc)
+        .toJSON()
+        .some((row: object) => 'changed' in row),
+    ).toBe(false);
+
+    write(doc, change(read(doc), 'a', { name: 'A', ...odd }));
+    expect(elementsOf(doc).toJSON()[1]).toMatchObject({
+      name: 'A',
+      changed: { name: expect.any(Number) as number },
+    });
+  });
+});
+
+describe('the version of an element with two copies', () => {
+  const stored = (...copies: Partial<Item>[]): Y.Doc => {
+    const doc = new Y.Doc();
+    elementsOf(doc).insert(
+      0,
+      copies.map((copy) => item('a', 0, copy)),
+    );
+    return doc;
+  };
+
+  it.each([
+    [1, 3, 'second'],
+    [3, 1, 'first'],
+    [2, 2, 'first'],
+  ])(
+    'decides if older builds wrote them, %i against %i',
+    (one, other, name) => {
+      const doc = stored(
+        { name: 'first', version: one },
+        { name: 'second', version: other },
+      );
+      expect(read(doc)).toEqual([
+        item('a', 0, { name, version: Math.max(one, other), parentId: null }),
+      ]);
+    },
+  );
+
+  it('is higher than theirs if the two are joined, for older builds', () => {
+    const [a, b] = twoDevices('ab');
+    write(a, change(read(a), 'a', { name: 'A' }));
+    write(a, change(read(a), 'a', { name: 'AA' }));
+    write(b, change(read(b), 'a', { metadata: { icon: 'x' } }));
+    sync(a, b);
+    expect(read(a)[0]).toMatchObject({ name: 'AA', version: 3 });
+    expect(read(b)).toEqual(read(a));
+  });
+
+  it('stays if one of them has all there is', () => {
+    const [a, b] = twoDevices('abc');
+    write(a, change(read(a), 'a', { name: 'A' }));
+    write(b, move(read(b), 'a', 2));
+    sync(a, b);
+    expect(storedIds(a)).toBe('abca');
+    expect(read(a)[2]).toMatchObject({ name: 'A', version: 1 });
+  });
+});
+
+describe('updateElementRow', () => {
+  const rename = (doc: Y.Doc, id: string, name: string): void =>
+    doc.transact(() =>
+      updateElementRow(elementsOf(doc), id, (element) => ({
+        ...element,
+        name,
+      })),
+    );
+
+  it('changes the one element, and leaves the others as they are stored', () => {
+    const [a] = twoDevices('abc');
+    const stored = elementsOf(a).toArray();
+
+    rename(a, 'b', 'Renamed');
+
+    expect(read(a).map(({ name, version }) => [name, version])).toEqual([
+      ['a', undefined],
+      ['Renamed', 1],
+      ['c', undefined],
+    ]);
+    const [first, , last] = elementsOf(a).toArray();
+    expect(first).toBe(stored[0]);
+    expect(last).toBe(stored[2]);
+  });
+
+  it('changes what two devices made of the element together', () => {
+    const [a, b] = twoDevices('abc');
+    rename(a, 'b', 'Renamed');
+    write(b, change(read(b), 'b', { metadata: { synopsis: 'New' } }));
+    sync(a, b);
+    expect(storedIds(a)).toBe('abbc');
+
+    a.transact(() =>
+      updateElementRow(elementsOf(a), 'b', (element) => ({
+        ...element,
+        metadata: { ...element.metadata, icon: 'map' },
+      })),
+    );
+
+    expect(storedIds(a)).toBe('abc');
+    expect(read(a)[1]).toMatchObject({
+      name: 'Renamed',
+      metadata: { synopsis: 'New', icon: 'map' },
+    });
+  });
+
+  it('writes nothing without a change, or without the element', () => {
+    const [a] = twoDevices('abc');
+    const updates = vi.fn();
+    const edit = vi.fn((element: Item) => element);
+    a.on('update', updates);
+
+    rename(a, 'b', 'b');
+    updateElementRow(elementsOf(a), 'gone', edit);
+
+    expect(edit).not.toHaveBeenCalled();
+    expect(updates).not.toHaveBeenCalled();
   });
 });
 
@@ -581,6 +719,18 @@ describe('writeRows and readRows', () => {
     expect(array.get(0).metadata).toEqual({ icon: 'x' });
     writeRows(array, rows);
     expect(array.get(0).metadata).toEqual({ icon: 'y' });
+  });
+
+  it('hands out copies of the lists in a row as well', () => {
+    const doc = new Y.Doc();
+    const array = doc.getArray<{ id: string; tabs: { key: string }[] }>(
+      'schemas',
+    );
+    writeRows(array, [{ id: 'a', tabs: [{ key: 'x' }] }]);
+    const [row] = readRows(array);
+    row.tabs[0].key = 'y';
+    row.tabs.push({ key: 'z' });
+    expect(array.get(0).tabs).toEqual([{ key: 'x' }]);
   });
 
   it('treats an undefined property as absent', () => {

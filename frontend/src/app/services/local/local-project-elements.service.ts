@@ -9,13 +9,11 @@ import {
   writePlanRows,
   writeRows,
 } from '@inkweld/project-library';
-import { parseCoverSource, serializeCoverSource } from '@models/cover-source';
 import {
   type ElementRelationship,
   type RelationshipTypeDefinition,
 } from '@models/element-ref.model';
 import { type Generator } from '@models/generator';
-import { parseHomePage, serializeHomePage } from '@models/home-page';
 import { type ElementTag, type TagDefinition } from '@models/tag.model';
 import {
   readTrashEntries,
@@ -41,6 +39,11 @@ import { StorageContextService } from '../core/storage-context.service';
 import { ElementTreeService } from '../project/element-tree.service';
 import { BroadcastSyncProvider } from '../sync/broadcast-sync.provider';
 import { type ProjectMeta } from '../sync/element-sync-provider.interface';
+import {
+  observeProjectMeta,
+  readProjectMeta,
+  writeProjectMeta,
+} from '../sync/project-meta';
 import { type DocumentPersistence } from './document-persistence';
 import { DocumentStorageService } from './document-storage.service';
 
@@ -72,7 +75,6 @@ interface YjsProjectConnection {
   mediaTagsArray: Y.Array<MediaTag>;
   mediaProjectTagsArray: Y.Array<MediaProjectTag>;
   trashMap: Y.Map<TrashEntry>;
-  projectMetaMap: Y.Map<string>;
 }
 
 /**
@@ -175,7 +177,7 @@ export class LocalProjectElementsService {
       this.mediaTags.set(readRows(connection.mediaTagsArray));
       this.mediaProjectTags.set(readRows(connection.mediaProjectTagsArray));
       this.trash.set(readTrashEntries(connection.trashMap.values()));
-      this.projectMeta.set(this.extractProjectMeta(connection.projectMetaMap));
+      this.projectMeta.set(readProjectMeta(connection.doc));
 
       this.logger.debug(
         'LocalProjectElements',
@@ -639,50 +641,20 @@ export class LocalProjectElementsService {
     try {
       const connection = await this.getOrCreateConnection(username, slug);
 
-      connection.doc.transact(() => {
-        // Only write name/description if they're non-empty; avoid overwriting
-        // an existing value (or the absence of one) with an empty placeholder.
-        if (meta.name) {
-          connection.projectMetaMap.set('name', meta.name);
-        }
-        if (meta.description !== undefined && meta.description !== '') {
-          connection.projectMetaMap.set('description', meta.description);
-        }
-        if (meta.coverMediaId !== undefined) {
-          connection.projectMetaMap.set('coverMediaId', meta.coverMediaId);
-        }
-        if (meta.pinnedElementIds !== undefined) {
-          if (meta.pinnedElementIds.length === 0) {
-            connection.projectMetaMap.delete('pinnedElementIds');
-          } else {
-            connection.projectMetaMap.set(
-              'pinnedElementIds',
-              JSON.stringify(meta.pinnedElementIds)
-            );
-          }
-        }
-        if ('coverSource' in meta) {
-          setOrDelete(
-            connection.projectMetaMap,
-            'coverSource',
-            meta.coverSource && serializeCoverSource(meta.coverSource)
-          );
-        }
-        if ('homePage' in meta) {
-          setOrDelete(
-            connection.projectMetaMap,
-            'homePage',
-            meta.homePage && serializeHomePage(meta.homePage)
-          );
-        }
-        connection.projectMetaMap.set('updatedAt', new Date().toISOString());
-      });
+      // Only write name/description if they're non-empty; avoid overwriting
+      // an existing value (or the absence of one) with an empty placeholder.
+      const { name, description, ...others } = meta;
+      connection.doc.transact(() =>
+        writeProjectMeta(connection.doc, {
+          ...others,
+          ...(name && { name }),
+          ...(description && { description }),
+        })
+      );
 
       // Update signal with current values
       if (this.isShown(username, slug))
-        this.projectMeta.set(
-          this.extractProjectMeta(connection.projectMetaMap)
-        );
+        this.projectMeta.set(readProjectMeta(connection.doc));
       this.logger.debug(
         'LocalProjectElements',
         `Saved project meta for ${username}/${slug}`,
@@ -696,32 +668,6 @@ export class LocalProjectElementsService {
       );
       throw error;
     }
-  }
-
-  /**
-   * Extract ProjectMeta from Y.Map
-   */
-  private extractProjectMeta(map: Y.Map<string>): ProjectMeta | undefined {
-    // Return undefined only if the map has no meaningful content at all
-    if (map.size === 0) return undefined;
-
-    return {
-      name: map.get('name') ?? '',
-      description: map.get('description') || '',
-      coverMediaId: map.get('coverMediaId'),
-      coverSource: parseCoverSource(map.get('coverSource')),
-      homePage: parseHomePage(map.get('homePage')),
-      pinnedElementIds: (() => {
-        const raw = map.get('pinnedElementIds');
-        if (!raw) return undefined;
-        try {
-          return JSON.parse(raw) as string[];
-        } catch {
-          return undefined;
-        }
-      })(),
-      updatedAt: map.get('updatedAt') || new Date().toISOString(),
-    };
   }
 
   /**
@@ -788,7 +734,6 @@ export class LocalProjectElementsService {
     const mediaProjectTagsArray =
       doc.getArray<MediaProjectTag>('mediaProjectTags');
     const trashMap = doc.getMap<TrashEntry>(TRASH_MAP_KEY);
-    const projectMetaMap = doc.getMap<string>('projectMeta');
 
     // Set up observers for all arrays
     const isShown = () => this.isShown(username, slug);
@@ -848,9 +793,8 @@ export class LocalProjectElementsService {
       if (isShown()) this.trash.set(readTrashEntries(trashMap.values()));
     });
 
-    projectMetaMap.observe(() => {
-      if (isShown())
-        this.projectMeta.set(this.extractProjectMeta(projectMetaMap));
+    observeProjectMeta(doc, () => {
+      if (isShown()) this.projectMeta.set(readProjectMeta(doc));
     });
 
     const connection: YjsProjectConnection = {
@@ -870,7 +814,6 @@ export class LocalProjectElementsService {
       mediaTagsArray,
       mediaProjectTagsArray,
       trashMap,
-      projectMetaMap,
     };
     this.yjsConnections.set(projectKey, connection);
 
@@ -1055,14 +998,4 @@ export class LocalProjectElementsService {
       order: index,
     }));
   }
-}
-
-/** Store a value, or remove the key when there is none. */
-function setOrDelete(
-  map: Y.Map<string>,
-  key: string,
-  value: string | undefined
-): void {
-  if (value === undefined) map.delete(key);
-  else map.set(key, value);
 }

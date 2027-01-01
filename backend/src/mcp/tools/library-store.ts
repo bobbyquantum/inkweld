@@ -6,13 +6,14 @@
  * data model, validation and roll engine come from `@inkweld/project-library`,
  * so the tools check a calendar or generator exactly as the app does.
  *
- * The app rewrites a whole array on every change; these tools change one row
- * in place, so an agent's edit doesn't undo a collaborator's change to another
- * row. Copies edited apart (a Worker's copy, another device) can merge into two
- * rows with one id, so readers keep the first and every write deletes the rest,
- * as the tag tools do (`tag-store.ts`).
+ * These tools change one row, so an agent's edit doesn't undo a collaborator's
+ * change to another one. A row that was edited apart (on a Worker's copy, on
+ * another device) is stored twice until the next write: readers join the
+ * copies, and every write stores one row again (see `rows.ts` in
+ * `@inkweld/project-library`).
  */
 
+import { joinRows, writeRow, writeRows } from '@inkweld/project-library';
 import type * as Y from 'yjs';
 import type { McpContext, McpToolResult } from '../mcp.types';
 import { ToolArgumentError } from '../tool-arguments';
@@ -39,37 +40,25 @@ function isRow(value: unknown): value is LibraryRow {
   return !!value && typeof value === 'object' && typeof (value as LibraryRow).id === 'string';
 }
 
-/** The rows of `arrayName`, one per id (the first wins). */
+/** The rows of `arrayName`, one per id. */
 export function readRows(doc: Y.Doc, arrayName: LibraryArray): LibraryRow[] {
-  const seen = new Set<string>();
-  return doc
-    .getArray<unknown>(arrayName)
-    .toArray()
-    .filter((row): row is LibraryRow => {
-      if (!isRow(row) || seen.has(row.id)) return false;
-      seen.add(row.id);
-      return true;
-    });
+  return joinRows(doc.getArray<unknown>(arrayName).toArray().filter(isRow));
 }
 
-/** Delete the duplicate rows `readRows` skips. Returns how many were removed. */
+/** Store the copies that `readRows` joins as one row. Returns how many rows fewer there are. */
 export function compactRows(doc: Y.Doc, arrayName: LibraryArray): number {
-  const ids = new Set<string>();
-  return deleteWhere(doc.getArray<unknown>(arrayName), (row) => {
-    if (!isRow(row)) return false;
-    if (ids.has(row.id)) return true;
-    ids.add(row.id);
-    return false;
-  });
+  const array = doc.getArray<unknown>(arrayName);
+  const before = array.length;
+  writeRows(array, joinRows(array.toArray()));
+  return before - array.length;
 }
 
-/** Replace the first row with `row.id` in place, keeping its position. */
+/** Store `row` in the place of the one with its id. */
 export function replaceRow(doc: Y.Doc, arrayName: LibraryArray, row: { id: string }): void {
-  const array = doc.getArray<unknown>(arrayName);
-  const index = array.toArray().findIndex((r) => isRow(r) && r.id === row.id);
-  if (index < 0) throw new LibraryToolError(`no row "${row.id}" to replace`);
-  array.delete(index, 1);
-  array.insert(index, [row]);
+  if (!readRows(doc, arrayName).some((r) => r.id === row.id)) {
+    throw new LibraryToolError(`no row "${row.id}" to replace`);
+  }
+  writeRow(doc.getArray<unknown>(arrayName), row);
 }
 
 /** Delete every row with `id`. Returns how many were removed. */
@@ -149,8 +138,8 @@ function noSuchRow(
 /**
  * Run `edit` on the project elements doc in one transaction and persist it.
  * `edit` must throw `LibraryToolError` before writing anything when the
- * request is invalid. Read-only tools pass `commit: false`. A write also
- * removes duplicate rows of `arrayName` left by a merge.
+ * request is invalid. Read-only tools pass `commit: false`. A write also makes
+ * one row of the copies that a merge left in `arrayName`.
  */
 export async function withLibraryDoc<T>(
   ctx: McpContext,

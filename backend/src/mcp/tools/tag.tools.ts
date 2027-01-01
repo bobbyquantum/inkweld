@@ -14,7 +14,7 @@
  * back as a Yjs update on Workers).
  */
 
-import { type OrderedRow, readElementRows } from '@inkweld/project-library';
+import { type OrderedRow, readElementRows, writeRow } from '@inkweld/project-library';
 import type * as Y from 'yjs';
 import type { McpContext, McpToolResult } from '../mcp.types';
 import { registerTool } from '../mcp.handler';
@@ -363,12 +363,7 @@ registerTool({
         if (description === '') delete updated.description;
         else if (description !== undefined) updated.description = description;
 
-        const array = doc.getArray<unknown>('customTags');
-        const index = array
-          .toArray()
-          .findIndex((t) => (t as { id?: unknown } | null)?.id === existing.id);
-        array.delete(index, 1);
-        array.insert(index, [updated]);
+        writeRow(doc.getArray<unknown>('customTags'), updated);
         return textResult(`Updated tag "${updated.name}".`, {
           success: true,
           tag: presentTag(updated),

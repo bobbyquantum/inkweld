@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 
 import { type CanvasContents, diffCanvasContents } from '../src/edit';
@@ -9,6 +9,7 @@ import {
   mirrorCanvasToElement,
   readCanvasContents,
   readCanvasMap,
+  type UpdateElement,
   writeCanvasEdit,
 } from '../src/storage';
 
@@ -559,10 +560,18 @@ describe('mirrorCanvasToElement', () => {
     return { doc, elements };
   }
 
+  /** Stores an element in a plain way; how the app does it isn't known here. */
+  const update: UpdateElement = (elements, id, change) => {
+    const index = elements.toArray().findIndex((element) => element.id === id);
+    if (index < 0) return;
+    elements.insert(index, [change(elements.get(index))]);
+    elements.delete(index + 1, 1);
+  };
+
   it('writes the snapshot onto the element, keeping its other metadata', () => {
     const { doc, elements } = docWithElement();
     writeCanvasEdit(Y, doc, 'c', { layers: [LAYER], upserts: [pin('a')] });
-    mirrorCanvasToElement(doc, 'c');
+    mirrorCanvasToElement(doc, 'c', update);
 
     const element = elements.get(1) as {
       name: string;
@@ -580,8 +589,8 @@ describe('mirrorCanvasToElement', () => {
     const { doc, elements } = docWithElement();
     writeCanvasEdit(Y, doc, 'c#map', { layers: [LAYER], upserts: [pin('a')] });
     writeCanvasEdit(Y, doc, 'c#tree', { layers: [LAYER] });
-    mirrorCanvasToElement(doc, 'c#map');
-    mirrorCanvasToElement(doc, 'c#tree');
+    mirrorCanvasToElement(doc, 'c#map', update);
+    mirrorCanvasToElement(doc, 'c#tree', update);
 
     const metadata = (elements.get(1) as { metadata: Record<string, string> })
       .metadata;
@@ -595,43 +604,11 @@ describe('mirrorCanvasToElement', () => {
     );
   });
 
-  it('does not rewrite an element whose snapshot is unchanged', () => {
-    const { doc, elements } = docWithElement();
-    writeCanvasEdit(Y, doc, 'c', { layers: [LAYER] });
-    mirrorCanvasToElement(doc, 'c');
-
-    let writes = 0;
-    elements.observe(() => {
-      writes += 1;
-    });
-    mirrorCanvasToElement(doc, 'c');
-    expect(writes).toBe(0);
-  });
-
-  it('changes the copy whose content the app shows, and counts the change', () => {
-    const { doc, elements } = docWithElement();
-    elements.push([{ id: 'c', name: 'Renamed map', version: 1 }]);
-    writeCanvasEdit(Y, doc, 'c', { layers: [LAYER] });
-    mirrorCanvasToElement(doc, 'c');
-
-    expect(elements.get(1)).toEqual({
-      id: 'c',
-      name: 'Map',
-      metadata: { keep: 'me' },
-    });
-    expect(elements.get(2)).toMatchObject({
-      name: 'Renamed map',
-      version: 2,
-      metadata: { canvasConfig: JSON.stringify(readCanvasContents(doc, 'c')) },
-    });
-  });
-
-  it('does nothing without a stored canvas, or without the element', () => {
-    const { doc, elements } = docWithElement();
-    mirrorCanvasToElement(doc, 'c');
-    writeCanvasEdit(Y, doc, 'gone', { layers: [LAYER] });
-    mirrorCanvasToElement(doc, 'gone');
-    expect(elements.get(1)['metadata']).toEqual({ keep: 'me' });
+  it('does nothing without a stored canvas', () => {
+    const { doc } = docWithElement();
+    const change = vi.fn<UpdateElement>();
+    mirrorCanvasToElement(doc, 'c', change);
+    expect(change).not.toHaveBeenCalled();
   });
 });
 

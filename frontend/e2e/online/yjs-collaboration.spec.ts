@@ -1,6 +1,6 @@
 import { type Page } from '@playwright/test';
 
-import { expect, openProjectFromGrid, test } from './fixtures';
+import { controlSync, expect, openProjectFromGrid, test } from './fixtures';
 
 async function createProject(page: Page, slug: string): Promise<string> {
   await page.goto('/create-project');
@@ -16,34 +16,6 @@ async function createProject(page: Page, slug: string): Promise<string> {
     throw new Error(`Unexpected project URL: ${page.url()}`);
   }
   return `/${pathParts[0]}/${pathParts[1]}`;
-}
-
-/**
- * Holds back everything the page and the server send each other over the Yjs
- * sockets, so edits in two browsers are made without either having seen the
- * other's, as when they happen at the same moment.
- */
-async function controlSync(page: Page) {
-  let held = false;
-  const waiting: Array<() => void> = [];
-  const pass = (send: () => void) => {
-    if (held) waiting.push(send);
-    else send();
-  };
-  await page.routeWebSocket(/\/api\/v1\/ws\/yjs/, ws => {
-    const server = ws.connectToServer();
-    ws.onMessage(message => pass(() => server.send(message)));
-    server.onMessage(message => pass(() => ws.send(message)));
-  });
-  return {
-    hold: () => {
-      held = true;
-    },
-    release: () => {
-      held = false;
-      waiting.splice(0).forEach(send => send());
-    },
-  };
 }
 
 async function createDocument(page: Page, name: string): Promise<void> {

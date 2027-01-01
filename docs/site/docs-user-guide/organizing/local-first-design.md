@@ -137,6 +137,16 @@ CRDTs track the _intention_ of each edit, not just the result. When merging:
 
 For example, if you add a paragraph offline while a collaborator adds a different paragraph online, both paragraphs appear in the merged document.
 
+### Timelines, Canvases, Templates and Plans
+
+What isn't running text is merged piece by piece: timelines, canvases, scene details, templates, publish plans, tags, generators, calendars, pinned items and the home page. If you add an event to a timeline offline while a collaborator adds another one online, the timeline has both. If you give a publish plan a new title while they add a chapter to it, the plan has the new title and the chapter.
+
+When both of you change the _same_ piece before your devices have synced, the later change counts. A piece is, for example, one event of a timeline, one object on a canvas, one field of a template, one chapter of a plan or one setting. The same goes for something that one of you deletes and the other changes.
+
+A whole template, plan, tag, generator or calendar is different. When one of you deletes it and the other changes it before your devices have synced, it stays, whichever came last. Delete it again if nobody needs it.
+
+Canvases in a project on a server are the exception. When both of you change the _same_ object of such a canvas before your devices have synced, one of the two changes stays, but not always the later one.
+
 ### Edge Cases
 
 In rare scenarios with simultaneous edits to the _exact same text_:
@@ -144,6 +154,8 @@ In rare scenarios with simultaneous edits to the _exact same text_:
 - Characters may interleave
 - Review the content after reconnecting
 - Use [document snapshots](./documents#document-snapshots) to restore earlier versions if needed
+
+A device that has been offline for more than three months can bring back things that were deleted from a timeline, a canvas or a list in the meantime. Delete them again after it has synced.
 
 ### When a Project Was Renamed or Deleted Elsewhere
 

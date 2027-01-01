@@ -17,9 +17,10 @@
  */
 
 import {
+  joinRows,
   TIME_SYSTEM_TEMPLATES,
-  uniqueRows,
   WORLDBUILDING_TAB_TYPES,
+  writeRow,
 } from '@inkweld/project-library';
 import { nanoid } from 'nanoid';
 import type * as Y from 'yjs';
@@ -170,21 +171,21 @@ async function editProjectDoc<T>(
   return result;
 }
 
-function findSchema(doc: Y.Doc, schemaId: string): { index: number; schema: StoredSchema } {
-  const schemas = doc.getArray<unknown>('schemas').toArray();
-  const index = schemas.findIndex((s) => isSchema(s) && s.id === schemaId);
-  if (index < 0) {
-    const ids = schemas.filter(isSchema).map((s) => s.id);
+function readSchemas(doc: Y.Doc): StoredSchema[] {
+  return joinRows(doc.getArray<unknown>('schemas').toArray().filter(isSchema));
+}
+
+/** A copy of the schema, which the caller may change. */
+function findSchema(doc: Y.Doc, schemaId: string): StoredSchema {
+  const schemas = readSchemas(doc);
+  const schema = schemas.find((s) => s.id === schemaId);
+  if (!schema) {
+    const ids = schemas.map((s) => s.id);
     throw new SchemaToolError(
       `schema "${schemaId}" not found. Available: ${ids.join(', ') || 'none'} (see get_project_schemas)`
     );
   }
-  return { index, schema: structuredClone(schemas[index]) as StoredSchema };
-}
-
-function replaceAt<T>(array: Y.Array<T>, index: number, value: T): void {
-  array.delete(index, 1);
-  array.insert(index, [value]);
+  return schema;
 }
 
 /** Delete the items matching `predicate`, last first so indices stay valid. */
@@ -198,7 +199,7 @@ function deleteWhere<T>(array: Y.Array<T>, predicate: (item: T) => boolean): num
 }
 
 function readRelationshipTypes(doc: Y.Doc): RelationshipTypeDef[] {
-  return uniqueRows(doc.getArray<unknown>('customRelationshipTypes').toArray()).filter(
+  return joinRows(doc.getArray<unknown>('customRelationshipTypes').toArray()).filter(
     (t): t is RelationshipTypeDef =>
       !!t && typeof t === 'object' && typeof (t as RelationshipTypeDef).id === 'string'
   );
@@ -218,11 +219,7 @@ function applyRelationshipTypeChanges(
   relationshipsRemoved: number;
 } {
   const types = doc.getArray<RelationshipTypeDef>('customRelationshipTypes');
-  for (const type of changes.upserts) {
-    const index = types.toArray().findIndex((t) => t?.id === type.id);
-    if (index >= 0) replaceAt(types, index, type);
-    else types.push([type]);
-  }
+  for (const type of changes.upserts) writeRow(types, type);
   const removed = new Set(changes.removedTypeIds);
   const relationshipTypesRemoved = deleteWhere(types, (t) => removed.has(t?.id));
   const relationshipsRemoved = deleteWhere(
@@ -423,12 +420,11 @@ registerTool({
 
       const result = await editProjectDoc(ctx, username, slug, (doc) => {
         const schemas = doc.getArray<unknown>('schemas');
-        const existing = schemas.toArray().filter(isSchema);
-        if (existing.some((s) => s.name.trim().toLowerCase() === name.toLowerCase())) {
+        if (readSchemas(doc).some((s) => s.name.trim().toLowerCase() === name.toLowerCase())) {
           throw new SchemaToolError(`a schema named "${name}" already exists`);
         }
 
-        const source = cloneFrom ? findSchema(doc, cloneFrom).schema : null;
+        const source = cloneFrom ? findSchema(doc, cloneFrom) : null;
         const stored = fieldsOf(source?.tabs ?? []);
         let tabs: SchemaTab[];
         if (source) {
@@ -605,17 +601,11 @@ registerTool({
       }
 
       const result = await editProjectDoc(ctx, username, slug, (doc) => {
-        const { index, schema } = findSchema(doc, schemaId);
+        const schema = findSchema(doc, schemaId);
         if (name && name.toLowerCase() !== schema.name.trim().toLowerCase()) {
-          const clash = doc
-            .getArray<unknown>('schemas')
-            .toArray()
-            .some(
-              (s) =>
-                isSchema(s) &&
-                s.id !== schemaId &&
-                s.name.trim().toLowerCase() === name.toLowerCase()
-            );
+          const clash = readSchemas(doc).some(
+            (s) => s.id !== schemaId && s.name.trim().toLowerCase() === name.toLowerCase()
+          );
           if (clash) throw new SchemaToolError(`a schema named "${name}" already exists`);
         }
 
@@ -648,7 +638,7 @@ registerTool({
           tabs,
           readRelationshipTypes(doc)
         );
-        replaceAt(doc.getArray<unknown>('schemas'), index, updated);
+        writeRow(doc.getArray<unknown>('schemas'), updated);
         return {
           schema: updated,
           relationships: applyRelationshipTypeChanges(doc, changes),
@@ -709,7 +699,7 @@ registerTool({
       if (!schemaId) throw new SchemaToolError('schemaId is required');
 
       const result = await editProjectDoc(ctx, username, slug, (doc) => {
-        const { schema } = findSchema(doc, schemaId);
+        const schema = findSchema(doc, schemaId);
         // Every copy: a merge can leave two, and the other would come back.
         deleteWhere(doc.getArray<unknown>('schemas'), (s) => isSchema(s) && s.id === schemaId);
         // Every type this schema's fields manage, even ones whose field is gone.

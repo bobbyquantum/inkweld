@@ -760,7 +760,11 @@ describe('EditProjectDialogComponent', () => {
           description: updatedDescription,
         })
       );
-      expect(dialogRef.close).toHaveBeenCalledWith(mockProject);
+      expect(dialogRef.close).toHaveBeenCalledWith({
+        ...mockProject,
+        title: updatedTitle,
+        description: updatedDescription,
+      });
     });
 
     it('should call uploadProjectCover if a new cover image was selected', async () => {
@@ -780,7 +784,11 @@ describe('EditProjectDialogComponent', () => {
         'Close',
         expect.any(Object)
       );
-      expect(dialogRef.close).toHaveBeenCalledWith(mockProject);
+      expect(dialogRef.close).toHaveBeenCalledWith({
+        ...mockProject,
+        title: 'Valid Title',
+        description: '',
+      });
     });
 
     it('saves title and description before a cover that uploads slowly', async () => {
@@ -799,6 +807,55 @@ describe('EditProjectDialogComponent', () => {
         title: 'New title',
         description: 'New text',
       });
+      expect(projectStateService.updateProject).toHaveBeenLastCalledWith(
+        { ...mockProject, title: 'New title', description: 'New text' },
+        'cover-1'
+      );
+    });
+
+    describe('when somebody else changes the project meanwhile', () => {
+      const theirs = { ...mockProject, description: 'Theirs' };
+
+      beforeEach(() => {
+        projectStateService.coverMediaId.mockReturnValue('cover-old');
+        component.ngOnInit();
+        projectStateService.coverMediaId.mockReturnValue('cover-theirs');
+        projectStateService.project.mockReturnValue(theirs);
+      });
+
+      it('saves a new title and nothing else', async () => {
+        component.model.update(form => ({ ...form, title: 'Mine' }));
+
+        await component.onSave();
+
+        const saved = { ...theirs, title: 'Mine' };
+        expect(projectStateService.updateProject.mock.calls).toEqual([
+          [saved],
+          [saved, undefined],
+        ]);
+        expect(unifiedProjectService.updateProject).toHaveBeenCalledWith(
+          mockProject.username,
+          mockProject.slug,
+          { title: 'Mine' }
+        );
+        expect(dialogRef.close).toHaveBeenCalledWith(saved);
+      });
+
+      it('saves a new description over theirs', async () => {
+        component.model.update(form => ({ ...form, description: 'Mine' }));
+
+        await component.onSave();
+
+        expect(projectStateService.updateProject).toHaveBeenLastCalledWith(
+          { ...mockProject, description: 'Mine' },
+          undefined
+        );
+      });
+    });
+
+    it('stores the cover of the server that this device did not know of', async () => {
+      await component.onSave();
+
       expect(projectStateService.updateProject).toHaveBeenLastCalledWith(
         mockProject,
         'cover-1'
@@ -828,7 +885,11 @@ describe('EditProjectDialogComponent', () => {
 
       expect(unifiedProjectService.updateProject).toHaveBeenCalled();
       expect(projectService.uploadProjectCover).not.toHaveBeenCalled();
-      expect(dialogRef.close).toHaveBeenCalledWith(mockProject);
+      expect(dialogRef.close).toHaveBeenCalledWith({
+        ...mockProject,
+        title: 'Valid Title',
+        description: '',
+      });
     });
 
     it('should succeed even if cover upload to server fails (offline-first)', async () => {
@@ -852,7 +913,11 @@ describe('EditProjectDialogComponent', () => {
         'Close',
         expect.any(Object)
       );
-      expect(dialogRef.close).toHaveBeenCalledWith(mockProject);
+      expect(dialogRef.close).toHaveBeenCalledWith({
+        ...mockProject,
+        title: 'Valid Title',
+        description: '',
+      });
       // Verify the error was logged but didn't fail the operation
       expect(consoleWarnSpy).toHaveBeenCalledWith(
         expect.stringContaining('Failed to upload cover to server'),

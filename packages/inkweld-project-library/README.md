@@ -36,7 +36,19 @@ the project elements Yjs document, next to schemas and tags.
   `relationships`, `schemas`, `publishPlans`, tags, ...) is read and written.
   `writeRows` / `writeElementRows` write only the rows that changed, so
   simultaneous edits merge instead of duplicating the list, and `readRows` /
-  `readElementRows` keep one row per id.
+  `readElementRows` make one row of the copies of each id. `writeRow` and
+  `updateElementRow` change a single one.
+- **What was changed in a row** (`row-changes.ts`): two devices that change the
+  same row apart leave two copies of it. A row notes in `changed` when each of
+  its parts was changed last, so the row made of both has both changes. A part
+  is a field, or one thing in a list, such as an event of a timeline. Only this
+  module and `rows.ts` know the notes. `changesOnTop(loaded, edited, stored)` is
+  for an editor that holds a row for a while and saves it whole: it puts what
+  was edited on top of what is stored by then.
+- **Pinned elements and home page** (`project-lists.ts`): `readProjectList` and
+  `writeProjectList` keep them as rows of the `projectLists` array. As JSON
+  texts in the `projectMeta` map, where they were, only one of two changes at
+  once would be left; the texts are still written for earlier builds.
 - **Texts of publish plans** (`plan-texts.ts`): what is typed into a plan's
   front and back matter is stored in the `planTexts` Y.Map, not in the plan's
   row, so a setting changed elsewhere can't undo it. `readPlanRows` and

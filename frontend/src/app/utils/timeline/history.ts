@@ -7,7 +7,11 @@
  * else has changed it. So undoing never discards what a collaborator has
  * added or changed since, and never brings back what they have deleted.
  */
-import type { TimelineConfig, TimelineEvent } from '@models/timeline.model';
+import {
+  onExistingTracks,
+  type TimelineConfig,
+  type TimelineEvent,
+} from '@models/timeline.model';
 
 type DatedItem = Partial<Pick<TimelineEvent, 'start' | 'end'>>;
 type ListKey = 'tracks' | 'events' | 'eras';
@@ -112,16 +116,11 @@ export function applyEdit(
   const allTracks = [...tracks, ...kept];
   // A timeline always has a track.
   if (allTracks.length === 0) allTracks.push(...config.tracks);
-  const trackIds = new Set(allTracks.map(track => track.id));
   return {
     ...config,
     tracks: allTracks,
-    // An event that comes back after its track was deleted moves to another.
-    events: events.map(event =>
-      trackIds.has(event.trackId)
-        ? event
-        : { ...event, trackId: allTracks[0].id }
-    ),
+    // One can come back after its track was deleted.
+    events: onExistingTracks(events, allTracks),
     eras: patch('eras', config.eras),
   };
 }

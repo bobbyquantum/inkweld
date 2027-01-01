@@ -109,6 +109,28 @@ describe('TimelineService', () => {
       expect(config.eras).toEqual([]);
     });
 
+    it('shows an event on the first track if its own is gone', () => {
+      const stored = createDefaultTimelineConfig('timeline-1');
+      const [main] = stored.tracks;
+      const event = (id: string, trackId: string): TimelineEvent => ({
+        id,
+        trackId,
+        title: id,
+        start: { systemId: RELATIVE_YEARS_SYSTEM.id, units: ['0'] },
+      });
+      stored.events = [event('a', main.id), event('b', 'deleted elsewhere')];
+      mockElements.set([
+        makeTimelineElement({
+          metadata: { [TIMELINE_CONFIG_META_KEY]: JSON.stringify(stored) },
+        }),
+      ]);
+      const { events } = service.loadConfig('timeline-1');
+      expect(events.map(({ id, trackId }) => [id, trackId])).toEqual([
+        ['a', main.id],
+        ['b', main.id],
+      ]);
+    });
+
     it('restores persisted config from metadata', () => {
       const stored = createDefaultTimelineConfig('timeline-1');
       stored.timeSystemId = RELATIVE_YEARS_SYSTEM.id;

@@ -10,6 +10,7 @@ import {
   writeCanvasEdit,
   type CanvasContents,
 } from '@inkweld/canvas';
+import { updateElementRow } from '@inkweld/project-library';
 import * as Y from 'yjs';
 import '../src/mcp';
 import { handleMcpRequest } from '../src/mcp/mcp.handler';
@@ -544,7 +545,7 @@ function fakeProjectObject(serverDoc: Y.Doc, afterStateRead?: () => void) {
         Uint8Array.from(atob(body.yUpdate), (c) => c.codePointAt(0) ?? 0)
       );
       // As the real object does: yjs-do-mirror-canvas.test.ts.
-      if (body.mirrorCanvas) mirrorCanvasToElement(serverDoc, body.mirrorCanvas);
+      if (body.mirrorCanvas) mirrorCanvasToElement(serverDoc, body.mirrorCanvas, updateElementRow);
       return new Response(JSON.stringify({ success: true }), { status: 200 });
     }
     return new Response('unexpected', { status: 500 });

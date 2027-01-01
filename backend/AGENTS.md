@@ -385,8 +385,11 @@ Docs: `docs/site/docs/developer/mcp-oauth.md`.
   `ICON_OPTIONS` / `COLOR_OPTIONS` (`mcp-tag-tools.test.ts` compares them).
 - **Replacing a list of the elements doc** (`elements`, `relationships`) goes
   through `writeElementRows` / `writeRows` from `@inkweld/project-library`,
-  which write only the rows that changed, and reads keep one row per id
-  (`uniqueRows`). Emptying the array and inserting the list again duplicates
+  which write only the rows that changed, and reads go through `readRows` or
+  `joinRows`, which make one row of the copies of an id; `updateElementRow` and
+  `writeRow` change a single one. Never replace a stored row by hand: it would
+  not say what was changed in it, and lose to any other copy. Emptying the array
+  and inserting the list again duplicates
   it when someone edits in the app at the same moment
   (`frontend/src/app/services/sync/AGENTS.md`, "Lists in the elements
   document").
@@ -420,14 +423,14 @@ Docs: `docs/site/docs/developer/mcp-oauth.md`.
   reads. Never store tags in element metadata: the app doesn't read it.
   `tag_element` refuses tags that aren't defined in the project. Copies
   edited apart (a Worker's copy, another device) can merge into duplicate
-  entries, so readers keep the first definition per id and the first
+  entries, so readers join the definitions of an id and keep the first
   assignment per element and tag: `tag-store.ts` here and
   `frontend/src/app/utils/unique-tags.ts` in the app's sync provider. Tag
   writes delete the duplicates they see.
 - **MCP time system and generator tools** (`mcp/tools/time-system.tools.ts`,
   `generator.tools.ts`, plumbing in `library-store.ts`) edit the elements
   doc's `timeSystems` and `generators` arrays one row at a time, with the same
-  first-row-per-id reading and cleanup as the tags. Validation, templates and
+  joined reading and cleanup as the tags. Validation, templates and
   the roll engine come from `@inkweld/project-library`, which the app uses
   too; never copy that logic here, or MCP and the app drift apart.
 - **Both halves of an MCP answer**: some MCP clients show an agent only a

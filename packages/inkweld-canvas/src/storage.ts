@@ -270,47 +270,38 @@ export function writeCanvasEdit(
 /** The part of an element this module needs. */
 interface ElementWithMetadata {
   id: string;
-  version?: number;
+  order: number;
   metadata?: Record<string, string>;
 }
+
+/** Changes one element of the list, as the caller stores its elements. */
+export type UpdateElement = (
+  elements: YjsTypes.Array<ElementWithMetadata>,
+  id: string,
+  change: (element: ElementWithMetadata) => ElementWithMetadata,
+) => void;
 
 /**
  * Mirror a canvas's stored contents onto its element's metadata
  * (`canvasMetadataKey`), the interchange format that archives, templates and
  * the media-usage scan read. Call inside a transaction.
+ *
+ * `update` is `updateElementRow` of `@inkweld/project-library`: a stored
+ * element also says when each part of it was changed, which only that package
+ * knows.
  */
 export function mirrorCanvasToElement(
   doc: YjsTypes.Doc,
   canvasId: string,
+  update: UpdateElement,
 ): void {
   const contents = readCanvasContents(doc, canvasId);
   if (!contents) return;
 
   const { elementId } = parseCanvasId(canvasId);
-  const elements = doc.getArray<ElementWithMetadata>('elements');
-  const rows = elements.toArray();
-  // Of several copies, the one whose content the app shows, and `version`
-  // counts the change (see rows.ts in @inkweld/project-library).
-  let index = -1;
-  rows.forEach((row, i) => {
-    if (row.id !== elementId) return;
-    if (index === -1 || (row.version ?? 0) > (rows[index].version ?? 0)) {
-      index = i;
-    }
-  });
-  if (index === -1) return;
-
-  const element = rows[index];
   const key = canvasMetadataKey(canvasId);
-  const serialized = JSON.stringify(contents);
-  if (element.metadata?.[key] === serialized) return;
-
-  elements.delete(index, 1);
-  elements.insert(index, [
-    {
-      ...element,
-      version: (element.version ?? 0) + 1,
-      metadata: { ...element.metadata, [key]: serialized },
-    },
-  ]);
+  update(doc.getArray('elements'), elementId, (element) => ({
+    ...element,
+    metadata: { ...element.metadata, [key]: JSON.stringify(contents) },
+  }));
 }

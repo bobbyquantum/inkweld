@@ -272,7 +272,7 @@ describe('update_tag', () => {
       color: 'sienna',
     });
     expect(json.result?.isError).toBeUndefined();
-    expect(project.tags()[1]).toEqual({
+    expect(project.tags()[1]).toMatchObject({
       ...draft,
       icon: 'construction',
       color: '#A0522D',
@@ -683,6 +683,15 @@ describe('two Worker copies writing at once', () => {
     compactTags(server);
     expect(server.getArray('customTags')).toHaveLength(1);
     expect(server.getArray('elementTags')).toHaveLength(1);
+  });
+});
+
+describe('an entry that is no tag, with the id of one', () => {
+  it('does not take its place when the tags are cleaned up', () => {
+    const doc = new Y.Doc();
+    doc.getArray('customTags').push([{ id: hero.id }, hero]);
+    compactTags(doc);
+    expect(readTagDefinitions(doc)).toEqual([hero]);
   });
 });
 

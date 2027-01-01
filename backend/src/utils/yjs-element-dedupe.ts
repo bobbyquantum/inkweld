@@ -35,6 +35,8 @@
  * supplies the rows by reading each `Y.Array` through `yValueToJson`.
  */
 
+import { PROJECT_LISTS_KEY } from '@inkweld/project-library';
+
 /**
  * The id-bearing top-level arrays that make up the elements document "bundle".
  * Must mirror the set the frontend observes in
@@ -52,6 +54,7 @@ export const ELEMENT_BUNDLE_ARRAYS = [
   'generators',
   'mediaTags',
   'mediaProjectTags',
+  PROJECT_LISTS_KEY,
 ] as const;
 
 /** A row as seen by the planner: a plain object, or null when not dedupeable. */

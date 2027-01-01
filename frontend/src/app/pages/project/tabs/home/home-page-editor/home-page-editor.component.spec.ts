@@ -2,7 +2,11 @@ import { type CdkDragDrop } from '@angular/cdk/drag-drop';
 import { provideZonelessChangeDetection, signal } from '@angular/core';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { type Element, ElementType } from '@inkweld/index';
-import { type HomeBlock, type HomePage } from '@models/home-page';
+import {
+  defaultHomeBlocks,
+  type HomeBlock,
+  type HomePage,
+} from '@models/home-page';
 import { DialogGatewayService } from '@services/core/dialog-gateway.service';
 import { MediaSyncService } from '@services/local/media-sync.service';
 import { ElementNavigationService } from '@services/project/element-navigation.service';
@@ -235,7 +239,9 @@ describe('HomePageEditorComponent', () => {
   });
 
   it("asks before replacing someone else's change", async () => {
-    homePage.set({ blocks: [{ id: 'x', type: 'recent', width: 'full' }] });
+    const pinned = { id: 'pinned', type: 'pinned', width: 'full' } as const;
+    edit({ ...pinned, title: 'Mine' });
+    homePage.set({ blocks: [{ ...pinned, title: 'Theirs' }] });
     dialogs.openConfirmationDialog.mockResolvedValueOnce(false);
     await click('home-editor-save');
     expect(setHomePage).not.toHaveBeenCalled();
@@ -243,7 +249,25 @@ describe('HomePageEditorComponent', () => {
 
     dialogs.openConfirmationDialog.mockResolvedValueOnce(true);
     await click('home-editor-save');
-    expect(setHomePage).toHaveBeenCalled();
+    expect(setHomePage).toHaveBeenCalledWith({
+      blocks: [{ ...pinned, title: 'Mine' }],
+    });
+  });
+
+  it('asks nothing when someone else changed another block', async () => {
+    edit(...defaultHomeBlocks().slice(0, 2));
+    homePage.set({
+      blocks: [
+        ...defaultHomeBlocks(),
+        { id: 'x', type: 'text', width: 'full', markdown: 'Theirs' },
+      ],
+    });
+    await click('home-editor-save');
+
+    expect(dialogs.openConfirmationDialog).not.toHaveBeenCalled();
+    expect(setHomePage.mock.lastCall?.[0]).toMatchObject({
+      blocks: [{ id: 'header' }, { id: 'pinned' }, { id: 'x' }],
+    });
   });
 
   it('cancels without saving', async () => {

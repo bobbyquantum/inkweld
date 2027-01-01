@@ -188,6 +188,7 @@ describe('YjsProject DO GET /api/revisions', () => {
     const meta = doc.getMap('projectMeta');
     meta.set('name', 'Novel');
     meta.set('pinnedElementIds', '["doc-a"]');
+    doc.getArray('projectLists').push([{ id: 'pinnedElementIds', value: ['doc-a'] }]);
     const entries = new Map<string, unknown>([
       ['doc:alice:proj:elements:snapshot', Y.encodeStateAsUpdate(doc)],
     ]);
@@ -216,6 +217,7 @@ describe('YjsProject DO GET /api/revisions', () => {
     expect(body.customRelationshipTypes).toEqual([{ id: 'rival', name: 'Rival' }]);
     expect(body.publishPlans).toEqual([{ id: 'plan-1', name: 'EPUB' }]);
     expect(body.projectMeta).toEqual({ name: 'Novel', pinnedElementIds: '["doc-a"]' });
+    expect(body.projectLists).toEqual([{ id: 'pinnedElementIds', value: ['doc-a'] }]);
     // Types that are absent or empty are omitted rather than sent as empty values
     expect(body.relationships).toBeUndefined();
   });
