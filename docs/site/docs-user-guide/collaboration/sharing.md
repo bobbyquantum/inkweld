@@ -39,7 +39,7 @@ The invited person sees the invitation under **Pending Invitations** on their bo
 
 The Collaboration section lists everyone invited, with a count of those who have joined and a badge for invitations still **Pending**. Each row shows who they are, when they joined (or when and by whom they were invited), and lets you:
 
-- **Change their role** using the dropdown on the row. The change takes effect straight away, even for people who have the project open, and they see a short message about it.
+- **Change their role** using the dropdown on the row. The change takes effect straight away, even for people who have the project open. They see a short message when it changes whether they can edit.
 - **Remove them** with the remove button (person icon) to revoke access immediately.
 
 ### When someone wrote offline and is a Viewer now
