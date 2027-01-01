@@ -5,6 +5,7 @@ import { TranslocoService } from '@jsverse/transloco';
 import { type PublishPlan } from '@models/publish-plan';
 import {
   countDirections,
+  type DirectionCount,
   languageDirection,
   mainDirection,
   sumDirections,
@@ -15,13 +16,8 @@ import { LoggerService } from '../core/logger.service';
 import { DocumentService } from '../project/document.service';
 import { ProjectStateService } from '../project/project-state.service';
 import { flattenConversation } from './conversation-publish';
-import { withDirections } from './document-direction';
-import {
-  blocksOf,
-  type DocumentNode,
-  isPrinted,
-  plainTextOf,
-} from './document-node';
+import { countWords, withDirections } from './document-direction';
+import { blocksOf, type DocumentNode, isPrinted } from './document-node';
 import { nestHeadings } from './nested-headings';
 import { printedElements } from './plan-contents';
 import { smartenDocument } from './typography';
@@ -98,21 +94,21 @@ export class DocumentTextService {
     const elements = printedElements(plan, this.projectState.elements());
     let words = countDirections(title);
     await firstResultSequential(elements, async element => {
-      const text = countDirections(await this.textOf(element));
-      words = sumDirections([words, countDirections(element.name), text]);
+      const text = await this.wordsIn(element);
+      words = sumDirections([words, countDirections(element.name), ...text]);
       return words.ltr + words.rtl >= ENOUGH_WORDS || undefined;
     });
     return mainDirection(words, 'ltr');
   }
 
-  private async textOf({ id, type }: Element): Promise<string> {
-    if (type !== ElementType.Item) return '';
+  private async wordsIn({ id, type }: Element): Promise<DirectionCount[]> {
+    if (type !== ElementType.Item) return [];
     try {
       const documentId = this.documentIdOf(id);
       const content = await this.documents.getDocumentContent(documentId);
-      return blocksOf(content).map(plainTextOf).join('\n');
+      return [countWords(blocksOf(content))];
     } catch {
-      return ''; // `print` tells the writer
+      return []; // `print` tells the writer
     }
   }
 

@@ -22,16 +22,21 @@ export interface TypesetRequest {
   appUrl: string;
 }
 
-/** Sets a book with the program and the fonts that come with the app. */
-export function typesetWithAppFiles({
-  book,
-  format,
-  appUrl,
-}: TypesetRequest): Promise<TypesetBook> {
+/**
+ * Sets a book with the program and the fonts that come with the app.
+ *
+ * @param signal Stops it until the program has the book. A worker needs none:
+ * it is ended.
+ */
+export function typesetWithAppFiles(
+  { book, format, appUrl }: TypesetRequest,
+  signal?: AbortSignal
+): Promise<TypesetBook> {
   const addressOf = (path: string) => new URL(path, appUrl).href;
   const fonts = new FontFiles(addressOf('assets/fonts/'));
   return typesetBook(book, format, {
     engine: startTypst(addressOf(PROGRAM)),
     loadFile: name => fonts.load(name),
+    signal,
   });
 }

@@ -164,13 +164,13 @@ describe('TypstService', () => {
       inWorker.mockRejectedValueOnce(tooLong(1900));
       const file = typeset(37);
       inPage.mockResolvedValueOnce(file);
+      const { signal } = new AbortController();
 
-      expect(
-        await service.typeset(BOOK, 'pdf', new AbortController().signal)
-      ).toBe(file);
-      expect(inPage.mock.calls).toEqual([
-        [{ book: BOOK, format: 'pdf', appUrl: document.baseURI }],
-      ]);
+      expect(await service.typeset(BOOK, 'pdf', signal)).toBe(file);
+      expect(inPage).toHaveBeenCalledExactlyOnceWith(
+        { book: BOOK, format: 'pdf', appUrl: document.baseURI },
+        signal
+      );
     });
 
     it('does not try what is too long for the page as well', async () => {
@@ -193,6 +193,19 @@ describe('TypstService', () => {
       await expect(service.typeset(BOOK, 'pdf', signal)).rejects.toThrow(
         'Cancelled'
       );
+    });
+
+    it('does not wait for the page once it is cancelled', async () => {
+      const { signal, abort } = abortable();
+      inWorker.mockRejectedValueOnce(tooLong(1200));
+      inPage.mockReturnValueOnce(new Promise(() => undefined));
+      const book = service.typeset(BOOK, 'pdf', signal);
+      await vi.waitFor(() => expect(inPage).toHaveBeenCalled());
+      const reason = new Error('Cancelled');
+
+      abort(reason);
+
+      await expect(book).rejects.toBe(reason);
     });
   });
 

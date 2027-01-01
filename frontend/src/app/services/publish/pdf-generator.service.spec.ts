@@ -241,6 +241,8 @@ describe('PdfGeneratorService', () => {
     });
 
     it('should handle cancellation during generation', async () => {
+      const phases: PdfPhase[] = [];
+      service.progress$.subscribe(({ phase }) => phases.push(phase));
       // Start generation
       const generatePromise = service.generatePdf(mockPlan);
 
@@ -253,6 +255,8 @@ describe('PdfGeneratorService', () => {
       expect(result.error).toBe('Generation cancelled');
       expect(result.file).toBeUndefined();
       expect(typst.typeset).not.toHaveBeenCalled();
+      // What was under way reports nothing any more.
+      expect(phases.at(-1)).toBe(PdfPhase.Idle);
     });
 
     it('should load cover image when includeCover is true', async () => {
@@ -1393,6 +1397,7 @@ ISBN: 978\-3`
       it.each([
         ['its value in a quarter of the page', 'Job', keeper, 3, 1],
         ['its label', 'Responsibilities', 'None', 3, 1],
+        ['seven letters, as they can be wide ones', 'Job', 'WARDENS', 3, 1],
         ['one that has only a column of the page', 'Job', station, 12, 2],
       ] as const)(
         'is split: %s',

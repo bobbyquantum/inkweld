@@ -198,12 +198,11 @@ function eastAsianFontOf(language: string): string | null {
   if (name === 'ja') return JAPANESE;
   if (name === 'ko') return KOREAN;
   if (name !== 'zh') return null;
-  if (parts.some(part => ['hant', 'tw', 'hk', 'mo'].includes(part))) {
-    return TRADITIONAL;
-  }
-  return parts.some(part => ['hans', 'cn', 'sg'].includes(part))
-    ? SIMPLIFIED
-    : null;
+  if (parts.includes('hans')) return SIMPLIFIED;
+  if (parts.includes('hant')) return TRADITIONAL;
+  // Only a code without the way of writing leaves it to the country.
+  if (parts.some(part => ['tw', 'hk', 'mo'].includes(part))) return TRADITIONAL;
+  return parts.some(part => ['cn', 'sg'].includes(part)) ? SIMPLIFIED : null;
 }
 
 /**

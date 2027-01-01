@@ -152,6 +152,40 @@ describe('BookPagesComponent', () => {
     expect(drawn()).toEqual([7, 8]);
   });
 
+  describe('that is drawn when the reader has gone on', () => {
+    /** A book that the reader has left the first page of, and that page. */
+    async function goOn(before: (place: HTMLElement) => void = () => {}) {
+      const book = createOpenBook(9);
+      let arrive!: (svg: string) => void;
+      book.draw.mockReturnValueOnce(new Promise(resolve => (arrive = resolve)));
+      const view = show(book);
+      document.body.append(view.host);
+      await view.stopAt([0]);
+      before(view.places()[0]);
+      await view.stopAt([5], [0]);
+      arrive('<svg>late</svg>');
+      await view.wait(0);
+      return { book, ...view };
+    }
+
+    it('is left out, and drawn again when it is back', async () => {
+      const { book, places, stopAt, drawn } = await goOn();
+      expect(drawn()).toEqual([5]);
+
+      await stopAt([0], [5]);
+
+      expect(asked(book)).toEqual([0, 5, 0]);
+      expect(places()[0].textContent).toBe('1');
+    });
+
+    it('is shown if it has the focus', async () => {
+      const { places, drawn } = await goOn(place => place.focus());
+
+      expect(drawn()).toEqual([0, 5]);
+      expect(places()[0].textContent).toBe('late');
+    });
+  });
+
   it('says which page could not be drawn, and tries it again later', async () => {
     const book = createOpenBook(9);
     book.draw.mockRejectedValueOnce(new Error('out of memory'));

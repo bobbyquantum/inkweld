@@ -114,6 +114,42 @@ describe('typesetBook', () => {
     expect(engine.typeset).not.toHaveBeenCalled();
   });
 
+  it('loads and sets nothing more once it is cancelled', async () => {
+    const { engine, loadFile, tools } = setUp({ has: () => LATIN });
+    const waiting = new AbortController();
+    const reason = new Error('Cancelled');
+    engine.addFont.mockImplementationOnce(() => {
+      waiting.abort(reason);
+      return Promise.resolve(LATIN);
+    });
+
+    await expect(
+      typesetBook(BOOK, 'pdf', { ...tools, signal: waiting.signal })
+    ).rejects.toBe(reason);
+
+    // The files of the first font were on their way, those of others stay there.
+    expect(loadFile.mock.calls.flat()).toEqual(fontFilesOf('Lato'));
+    expect(engine.addPicture).not.toHaveBeenCalled();
+    expect(engine.typeset).not.toHaveBeenCalled();
+  });
+
+  it('sets nothing if it is cancelled while its last font arrives', async () => {
+    const { engine, tools } = setUp();
+    const waiting = new AbortController();
+    const reason = new Error('Cancelled');
+    engine.addFont.mockImplementation(() => {
+      waiting.abort(reason);
+      return Promise.resolve(EUROPEAN);
+    });
+
+    await expect(
+      typesetBook(BOOK, 'pdf', { ...tools, signal: waiting.signal })
+    ).rejects.toBe(reason);
+
+    expect(engine.addPicture).not.toHaveBeenCalled();
+    expect(engine.typeset).not.toHaveBeenCalled();
+  });
+
   it('passes on that the program could not be loaded', async () => {
     const { loadFile } = setUp();
     const failure = new TypesettingError('engine', 'offline');

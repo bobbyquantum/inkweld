@@ -233,11 +233,15 @@ describe('typst-fonts', () => {
         ['zh-TW', '这'],
         ['zh-Hant-HK', '这'],
         ['zh-MO', '这'],
+        // How it is written counts more than where.
+        ['zh-Hans-HK', '這'],
+        ['zh-Hans-TW', '這'],
+        ['zh-Hant-CN', '这'],
         ['ko', '道'],
       ])('goes by the language %s', async (language, text) => {
         const { loaded } = await choose(text, { language });
         const region = { ja: 'JP', ko: 'KR' }[language.slice(0, 2)];
-        const isTraditional = /TW|HK|MO/.test(language);
+        const isTraditional = text === '这';
 
         expect(loaded[1]).toBe(
           `Noto Serif ${region ?? (isTraditional ? 'TC' : language === 'zh' ? 'JP' : 'SC')}`

@@ -391,7 +391,9 @@ function textOf({ text = '', marks = [] }: DocumentNode): string {
 
 function blockquote(node: DocumentNode, around: Surroundings): string {
   const inner = blocks(node.content ?? [], around);
-  return inner ? `#doc-blockquote[${inner}]` : '';
+  if (!inner) return '';
+  const begins = around.direction === 'rtl' ? '(begins: right)' : '';
+  return `#doc-blockquote${begins}[${inner}]`;
 }
 
 function bulletList(node: DocumentNode, around: Surroundings): string {
@@ -451,9 +453,13 @@ function headRows(rows: readonly TableRow[]): number {
   let count = rows.findIndex(
     ({ cells, used }) => used === 0 || !cells.every(isHeader)
   );
-  const reachesOut = ({ cells }: TableRow, row: number) =>
-    cells.some(({ rowspan }) => row + rowspan > count);
-  while (count > 0 && rows.slice(0, count).some(reachesOut)) count--;
+  const isCutOff = (head: number) =>
+    rows
+      .slice(0, head)
+      .some(({ cells }, row) =>
+        cells.some(({ rowspan }) => row + rowspan > head)
+      );
+  while (count > 0 && isCutOff(count)) count--;
   return Math.max(count, 0);
 }
 

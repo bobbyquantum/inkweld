@@ -1,6 +1,11 @@
 import { type BackgroundSetting } from '@models/element-appearance';
 
-import { adjustHex, contrastRatio, mapGradientColors } from './color';
+import {
+  adjustHex,
+  changeGradientColors,
+  contrastRatio,
+  mixHex,
+} from './color';
 
 /** Printed pages and published web pages look like the light one. */
 export type BackgroundTheme = 'light' | 'dark';
@@ -13,6 +18,9 @@ const LETTERS: Record<BackgroundTheme, string> = {
 
 /** What small letters need to be read (WCAG 2, level AA). */
 const LEAST_CONTRAST = 4.5;
+
+/** Where the way from one colour of a gradient to the next is looked at. */
+const PLACES = Array.from({ length: 11 }, (_, index) => index / 10);
 
 /**
  * What a background shows in a theme: a colour, a gradient or the address of a
@@ -32,27 +40,51 @@ export function backgroundIn(
   if (!value) return undefined;
 
   const least = ((setting.intensity ?? 25) / 100) ** 2;
-  const fit = (color: string) => fitColor(color, least, theme) ?? color;
+  const fit = (colors: readonly string[]) => fitColors(colors, least, theme);
   return setting.type === 'gradient'
-    ? mapGradientColors(value, fit)
-    : fit(value);
+    ? changeGradientColors(value, fit)
+    : fit([value])[0];
 }
 
-function fitColor(
-  color: string,
+/**
+ * Lightens or darkens colours until letters can be read on each of them, and in
+ * a gradient also on the way from one to the next. Between a green and a pink
+ * lies a grey that is darker than both.
+ */
+function fitColors(
+  colors: readonly string[],
   least: number,
   theme: BackgroundTheme
-): string | null {
+): string[] {
   const direction = theme === 'light' ? 1 : -1;
-  let share = least;
-  let fitted = adjustHex(color, direction * share);
-  while (
-    fitted &&
-    share < 1 &&
-    contrastRatio(fitted, LETTERS[theme]) < LEAST_CONTRAST
-  ) {
-    share = Math.min(share + 0.01, 1);
-    fitted = adjustHex(color, direction * share);
-  }
-  return fitted;
+  const shares = colors.map(() => least);
+  const fitted = (index: number) =>
+    adjustHex(colors[index], direction * shares[index]);
+  const fit = (...indexes: number[]) => {
+    while (
+      !isReadable(
+        indexes.map(index => fitted(index)),
+        LETTERS[theme]
+      ) &&
+      indexes.some(index => shares[index] < 1)
+    ) {
+      for (const index of indexes) {
+        shares[index] = Math.min(shares[index] + 0.01, 1);
+      }
+    }
+  };
+  colors.forEach((_, index) => fit(index));
+  colors.slice(1).forEach((_, index) => fit(index, index + 1));
+  return colors.map((color, index) => fitted(index) ?? color);
+}
+
+/** Whether letters can be read on a colour, or from one to another. */
+function isReadable(
+  [one, other]: readonly (string | null)[],
+  letters: string
+): boolean {
+  // Of a colour that isn't a hex one nothing is known.
+  if (one === null || other === null) return true;
+  const colors = other ? PLACES.map(place => mixHex(one, other, place)) : [one];
+  return colors.every(color => contrastRatio(color, letters) >= LEAST_CONTRAST);
 }

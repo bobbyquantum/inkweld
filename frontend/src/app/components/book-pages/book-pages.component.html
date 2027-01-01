@@ -1,5 +1,5 @@
 <!-- The shapes of the letters, which the pages refer to -->
-<svg class="letters" aria-hidden="true" [innerHTML]="letters()"></svg>
+<svg class="letters" aria-hidden="true" [appDrawing]="book().letters"></svg>
 
 <ol class="pages">
   @for (size of book().sizes; track $index) {
@@ -14,7 +14,7 @@
       [style.aspect-ratio]="size.width / size.height"
       data-testid="book-page">
       @if (drawing) {
-        <div class="drawing" [innerHTML]="drawing"></div>
+        <div class="drawing" [appDrawing]="drawing"></div>
       } @else if (drawing === null) {
         <p>{{ 'publish.preview.pageFailed' | transloco: page }}</p>
       } @else {

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
   existsSync,
@@ -99,14 +99,43 @@ describe('fetch-publish-fonts', () => {
 
   it('removes fonts that the list no longer has, and nothing else', async () => {
     mkdirSync(folder);
+    const { pid } = spawnSync(process.execPath, ['--version']);
     writeFileSync(join(folder, 'old.ttf'), 'old');
-    writeFileSync(join(folder, 'new.ttf.123.part'), 'cut off');
+    writeFileSync(join(folder, `new.ttf.${pid}.part`), 'cut off');
     writeFileSync(join(folder, 'LICENSE.txt'), 'license');
     contents['new.ttf'] = 'new.ttf';
 
     await fetchFonts(font('new.ttf'));
 
     expect(readdirSync(folder).sort()).toEqual(['LICENSE.txt', 'new.ttf']);
+  });
+
+  it('leaves the files of an install alone that is still running', async () => {
+    mkdirSync(folder);
+    const unfinished = `new.ttf.${process.pid}.part`;
+    writeFileSync(join(folder, unfinished), 'half of it');
+    contents['new.ttf'] = 'new.ttf';
+
+    expect((await fetchFonts(font('new.ttf'))).code).toBe(0);
+
+    expect(readdirSync(folder).sort()).toEqual(['new.ttf', unfinished]);
+  });
+
+  it('works beside other installs', async () => {
+    mkdirSync(folder);
+    for (let index = 0; index < 500; index++) {
+      writeFileSync(join(folder, `old-${index}.ttf`), 'old');
+    }
+    const names = Array.from({ length: 20 }, (_, index) => `new-${index}.ttf`);
+    for (const name of names) contents[name] = name;
+    const files = Object.assign({}, ...names.map(name => font(name)));
+
+    const installs = await Promise.all(
+      Array.from({ length: 4 }, () => fetchFonts(files, { required: true }))
+    );
+
+    expect(installs.map(({ code }) => code)).toEqual([0, 0, 0, 0]);
+    expect(readdirSync(folder).sort()).toEqual([...names].sort());
   });
 
   it('tries again when a download fails', async () => {

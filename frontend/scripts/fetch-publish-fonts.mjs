@@ -112,6 +112,19 @@ async function downloadAll(files) {
   if (worst ?? errors[0]) throw worst ?? errors[0];
 }
 
+/** Whether this is the unfinished file of an install that is still running. */
+function isInUse(name) {
+  const [, pid] = /\.(\d+)\.part$/.exec(name) ?? [];
+  if (!pid) return false;
+  try {
+    // This sends nothing, it only looks whether the process is there.
+    process.kill(Number(pid), 0);
+    return true;
+  } catch (error) {
+    return error.code === 'EPERM';
+  }
+}
+
 /**
  * Removes fonts that the list doesn't have any more, and what is left of a
  * download that was cut off, so that no build ships them.
@@ -119,9 +132,12 @@ async function downloadAll(files) {
 async function removeOthers(files) {
   const wanted = new Set(files.map(({ name }) => name));
   const others = (await readdir(folder)).filter(
-    name => /\.(?:ttf|part)$/.test(name) && !wanted.has(name)
+    name => /\.(?:ttf|part)$/.test(name) && !wanted.has(name) && !isInUse(name)
   );
-  await Promise.all(others.map(name => rm(path.join(folder, name))));
+  await Promise.all(
+    // Another install may be removing the same ones.
+    others.map(name => rm(path.join(folder, name), { force: true }))
+  );
   if (others.length > 0) log(`removed ${others.length} old files`);
 }
 

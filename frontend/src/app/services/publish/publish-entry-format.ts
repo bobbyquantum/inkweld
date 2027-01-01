@@ -199,5 +199,6 @@ export function typstLinearGradient(css: string): string | null {
     positioned ? `(rgb("${stop.color}"), ${stop.at}%)` : `rgb("${stop.color}")`
   );
   const angle = (((cssAngle - 90) % 360) + 360) % 360;
-  return `gradient.linear(${stops.join(', ')}, angle: ${angle}deg)`;
+  // Browsers mix two colours in this way, Typst has another one of its own.
+  return `gradient.linear(${stops.join(', ')}, space: rgb, angle: ${angle}deg)`;
 }

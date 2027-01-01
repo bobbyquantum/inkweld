@@ -1,4 +1,5 @@
 import { inject, Injectable, InjectionToken } from '@angular/core';
+import { untilAborted } from '@utils/until-aborted';
 
 import type { TypesetRequest, typesetWithAppFiles } from './typst-app-files';
 import type { BookOfPages, PagesRequest } from './typst-pages';
@@ -35,9 +36,9 @@ export const TYPESETTING_PLACES = new InjectionToken<TypesettingPlaces>(
         new Worker(new URL('./typst-pages.worker', import.meta.url), {
           type: 'module',
         }),
-      typesetHere: async request => {
+      typesetHere: async (request, signal) => {
         const app = await import('./typst-app-files');
-        return app.typesetWithAppFiles(request);
+        return app.typesetWithAppFiles(request, signal);
       },
     }),
   }
@@ -77,9 +78,7 @@ export class TypstService {
     } catch (error) {
       if (!fitsInThePage(error)) throw error;
     }
-    const result = await this.places.typesetHere(request);
-    signal.throwIfAborted();
-    return result;
+    return untilAborted(() => this.places.typesetHere(request, signal), signal);
   }
 
   private async typesetInWorker(

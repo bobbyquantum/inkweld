@@ -233,7 +233,11 @@ ${indent}}`;
       .concat(boxStyleDecls(resolved.box ?? {}, target))
       .filter(Boolean);
     if (decls.length === 0) return '';
-    return `${NODE_TAGS[key]}, .ink-doc-${kebab(key)} { ${decls.join(' ')} }`;
+    const selectors = [NODE_TAGS[key], `.ink-doc-${kebab(key)}`];
+    return [
+      `${selectors.join(', ')} { ${decls.join(' ')} }`,
+      ...exchangedSides(selectors, resolved.box, target),
+    ].join('\n');
   }
 
   private markRules(
@@ -390,9 +394,37 @@ function indentRule(level: number, { start, end, exchanged }: Target): string {
   const indent = `${level * 2}em`;
   const rule = `${block} { margin-${start}: ${indent}; }`;
   if (!exchanged) return rule;
-  const turned = `[dir="${exchanged}"]`;
   return `${rule}
-${turned}${block}, ${turned} ${block} { margin-${start}: 0; margin-${end}: ${indent}; }`;
+${block}[dir="${exchanged}"] { margin-${start}: 0; margin-${end}: ${indent}; }`;
+}
+
+/**
+ * The sides of blocks that run the other way than the book, as in a list whose
+ * marks stand on the right. Every such block says so itself, and not only what
+ * it stands in: there it may be the one that turns back.
+ */
+function exchangedSides(
+  selectors: readonly string[],
+  box: ResolvedNodeStyle['box'],
+  { start, end, exchanged }: Target
+): string[] {
+  const sides = [
+    ['margin', box?.marginLeft, box?.marginRight] as const,
+    ['padding', box?.paddingLeft, box?.paddingRight] as const,
+  ]
+    .map(([name, left, right]) => ({
+      name,
+      left: cssNumber(left) ?? 0,
+      right: cssNumber(right) ?? 0,
+    }))
+    .filter(({ left, right }) => left !== right)
+    .map(
+      ({ name, left, right }) =>
+        `${name}-${start}: ${right}pt; ${name}-${end}: ${left}pt;`
+    );
+  if (!exchanged || sides.length === 0) return [];
+  const turned = selectors.map(selector => `${selector}[dir="${exchanged}"]`);
+  return [`${turned.join(', ')} { ${sides.join(' ')} }`];
 }
 
 /** Produces CSS declarations for a TextStyle. Skips undefined fields. */

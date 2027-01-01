@@ -236,7 +236,7 @@ describe('typstDocument', () => {
       ]);
 
       expect(typst(rtl(quotation))).toBe(
-        '#turned(rtl)[#doc-blockquote[א\n\n#pad(right: 2em)[ב]\n\n' +
+        '#turned(rtl)[#doc-blockquote(begins: right)[א\n\n#pad(right: 2em)[ב]\n\n' +
           '#turned(ltr)[c]]]'
       );
     });

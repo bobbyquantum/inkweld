@@ -147,6 +147,19 @@ describe('plan contents', () => {
         'epilogue',
       ]);
     });
+
+    it('leaves out what no book has a page for', () => {
+      const listed = withItems(
+        elementPlanItem('maps', Folder),
+        elementPlanItem('characters', Folder)
+      );
+
+      expect(printedElements(listed, elements).map(({ id }) => id)).toEqual([
+        'maps',
+        'characters',
+        'hero',
+      ]);
+    });
   });
 
   describe('uncoveredPlanItems', () => {

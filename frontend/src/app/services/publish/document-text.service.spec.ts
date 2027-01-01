@@ -266,6 +266,22 @@ describe('DocumentTextService', () => {
       expect(await directionOf([{ content }])).toBe('rtl');
     });
 
+    it('lets a mark at the beginning of a chapter speak for its line only', async () => {
+      const content = ['\u200e*** גשם ***', HEBREW, HEBREW];
+
+      expect(await directionOf([{ content }])).toBe('rtl');
+    });
+
+    it('counts no names of canvases and charts, which are not printed', async () => {
+      const book = [
+        { name: 'גשם ירד כל הלילה', type: ElementType.Canvas },
+        { name: 'הנמל', type: ElementType.RelationshipChart },
+        { content: 'The rain' },
+      ];
+
+      expect(await directionOf(book)).toBe('ltr');
+    });
+
     it('counts the names of characters and places, which have no text', async () => {
       const places = ['נמל', 'מגדלור'].map(name => ({
         name,

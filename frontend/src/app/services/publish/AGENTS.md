@@ -107,6 +107,9 @@ defines the functions that the writers call (`doc-heading-N`, `doc-aligned`,
   `split-wide-words`. It looks for them with a pattern that a function gives:
   Typst runs a function once for the same arguments, and making the pattern anew
   for each cell took most of the time.
+- Typst refuses the whole book ("maximum grouping depth exceeded") if one rule
+  applies more than 512 times in a paragraph. A rule for words takes a stretch
+  of text as a whole.
 - Typst never splits the header row of a table and drops what the page has no
   room for, so `doc-table` prints a high one like the other rows.
 

@@ -1,7 +1,7 @@
 import { type TextDirection } from '@utils/text-direction';
 import { describe, expect, it } from 'vitest';
 
-import { withDirections } from './document-direction';
+import { countWords, withDirections } from './document-direction';
 import { type DocumentNode } from './document-node';
 
 const HEBREW = 'הדרך ירדה אל הים בין שני קירות.';
@@ -148,10 +148,10 @@ describe('withDirections', () => {
     expect(marksOf([p(ENGLISH), list('חיפה.', '2')], 'ltr')).toEqual([
       'paragraph',
       'bullet_list rtl',
-      '  list_item',
-      '    paragraph',
-      '  list_item',
-      '    paragraph',
+      '  list_item rtl',
+      '    paragraph rtl',
+      '  list_item rtl',
+      '    paragraph rtl',
     ]);
   });
 
@@ -165,8 +165,8 @@ describe('withDirections', () => {
       '  list_item',
       '    paragraph',
       '    bullet_list ltr',
-      '      list_item',
-      '        paragraph',
+      '      list_item ltr',
+      '        paragraph ltr',
     ]);
   });
 
@@ -183,13 +183,13 @@ describe('withDirections', () => {
     expect(marksOf([p(ENGLISH), table('חיפה.', 'דן', 'Tom')], 'ltr')).toEqual([
       'paragraph',
       'table rtl',
-      '  table_row',
-      '    table_cell',
-      '      paragraph',
-      '    table_cell',
-      '      paragraph',
-      '    table_cell',
-      '      paragraph (ltr)',
+      '  table_row rtl',
+      '    table_cell rtl',
+      '      paragraph rtl',
+      '    table_cell rtl',
+      '      paragraph rtl',
+      '    table_cell rtl',
+      '      paragraph rtl (ltr)',
     ]);
   });
 
@@ -208,14 +208,15 @@ describe('withDirections', () => {
     ]);
   });
 
+  // In an e-book, the style of a block goes by what the block says itself.
   it('judges the paragraphs of a quotation by the quotation', () => {
     const quotation = block('blockquote', p(HEBREW), p('Tom ו-Mia'), p('Tom'));
 
     expect(marksOf([p(ENGLISH), quotation], 'ltr')).toEqual([
       'paragraph',
       'blockquote rtl',
-      '  paragraph',
-      '  paragraph',
+      '  paragraph rtl',
+      '  paragraph rtl',
       '  paragraph ltr',
     ]);
   });
@@ -258,6 +259,14 @@ describe('withDirections', () => {
       'bullet_list',
       'table',
     ]);
+  });
+
+  it('counts the words of each paragraph by what the writer put before it', () => {
+    // The mark of an English heading says nothing about the lines below it.
+    const blocks = [line('heading', `\u200e${HEBREW}`), p(HEBREW), p('12')];
+
+    expect(countWords(blocks)).toEqual({ ltr: 1, rtl: 7 });
+    expect(countWords([])).toEqual({ ltr: 0, rtl: 0 });
   });
 
   it('does not change the document that it reads', () => {

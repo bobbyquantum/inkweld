@@ -89,7 +89,8 @@ export function coveredElementIds(
 
 /**
  * The elements that a plan prints, in the order of the project. A folder leaves
- * out its notes: a note is printed only where the plan lists it.
+ * out its notes: a note is printed only where the plan lists it. Canvases,
+ * timelines and charts never are.
  */
 export function printedElements(
   plan: PublishPlan,
@@ -98,8 +99,9 @@ export function printedElements(
   const covered = coveredElementIds(plan, elements);
   const listed = new Set(elementItems(plan).map(item => item.elementId));
   return elements.filter(
-    ({ id, metadata }) =>
-      listed.has(id) || (covered.has(id) && isPublishableByDefault(metadata))
+    ({ id, type, metadata }) =>
+      isPlannableType(type) &&
+      (listed.has(id) || (covered.has(id) && isPublishableByDefault(metadata)))
   );
 }
 

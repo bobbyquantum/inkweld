@@ -511,10 +511,7 @@ describe.each<[string, Book]>([
     expect(success).toBe(true);
     expect(rules).toContain(`#set text(dir: ${direction})`);
     expect(rules).toContain(
-      TestBed.inject(PublishTypstEmitterService).emitPreamble(
-        book.plan.styles,
-        direction
-      )
+      TestBed.inject(PublishTypstEmitterService).emitPreamble(book.plan.styles)
     );
     expect(text).toContain(
       `${isRtl ? '#turned(ltr)[' : '\n\n'}#strong[#emph[${TRAIT}]] ${other}`

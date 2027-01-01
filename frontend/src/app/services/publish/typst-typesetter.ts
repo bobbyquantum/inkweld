@@ -73,18 +73,21 @@ export interface TypesetterTools {
   engine: Promise<TypstEngine>;
   /** Loads a font file. Gives null if it can't be had. */
   loadFile(name: string): Promise<Uint8Array | null>;
+  /** Stops it between two steps. Nothing can stop the engine itself. */
+  signal?: AbortSignal;
 }
 
 /** Sets a book, in the fonts that it needs. */
 export async function typesetBook(
   book: TypstBook,
   format: TypstFormat,
-  { engine, loadFile }: TypesetterTools
+  { engine, loadFile, signal }: TypesetterTools
 ): Promise<TypesetBook> {
   const missingFonts: string[] = [];
   let hasFonts = false;
 
   const loadFamily: LoadFamily = async name => {
+    signal?.throwIfAborted();
     const names = fontFilesOf(name);
     const [typst, ...files] = await Promise.all([
       engine,
@@ -104,6 +107,7 @@ export async function typesetBook(
   if (!hasFonts) throw new TypesettingError('fonts', 'No font could be loaded');
 
   const typst = await engine;
+  signal?.throwIfAborted();
   book.pictures.forEach((file, path) => typst.addPicture(path, file));
   const content = await typst.typeset(rules + book.rules + book.text, format);
   return {

@@ -1,3 +1,5 @@
+import { untilAborted } from '@utils/until-aborted';
+
 import { TypesettingError, type TypesettingFailure } from './typst-typesetter';
 
 /** An error loses its own fields on the way, so they are sent apart. */
@@ -24,11 +26,10 @@ export async function askWorker<Result>(
   signal: AbortSignal,
   file?: Uint8Array
 ): Promise<Result> {
-  signal.throwIfAborted();
   const { port1: here, port2: there } = new MessageChannel();
   const over = new AbortController();
-  try {
-    const answer = await new Promise<Answer<Result>>((resolve, reject) => {
+  const ask = () =>
+    new Promise<Answer<Result>>((resolve, reject) => {
       here.onmessage = ({ data }: MessageEvent<Answer<Result>>) =>
         resolve(data);
       worker.addEventListener(
@@ -36,11 +37,10 @@ export async function askWorker<Result>(
         ({ message }) => reject(new TypesettingError('engine', message)),
         { signal: over.signal }
       );
-      signal.addEventListener('abort', () => reject(signal.reason as Error), {
-        signal: over.signal,
-      });
       worker.postMessage(request, file ? [there, file.buffer] : [there]);
     });
+  try {
+    const answer = await untilAborted(ask, signal);
     if ('result' in answer) return answer.result;
     throw new TypesettingError(answer.failure, answer.message, answer.pages);
   } finally {

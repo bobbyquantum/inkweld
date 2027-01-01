@@ -11,10 +11,11 @@ import {
   signal,
   viewChildren,
 } from '@angular/core';
-import { DomSanitizer, type SafeHtml } from '@angular/platform-browser';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { KeyboardFocusService } from '@services/core/keyboard-focus.service';
 import type { OpenBook } from '@services/publish/typst.service';
+
+import { DrawingDirective } from './drawing.directive';
 
 /** Pages are drawn until they are more than the height of the view away. */
 const MARGIN = '100% 0px';
@@ -36,24 +37,21 @@ const PASSING = 80;
 @Component({
   selector: 'app-book-pages',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TranslocoModule],
+  imports: [DrawingDirective, TranslocoModule],
   templateUrl: './book-pages.component.html',
   styleUrl: './book-pages.component.scss',
   host: { '(click)': 'followLink($event)' },
 })
 export class BookPagesComponent {
   private readonly focus = inject(KeyboardFocusService);
-  private readonly sanitizer = inject(DomSanitizer);
   private readonly transloco = inject(TranslocoService);
 
   readonly book = input.required<OpenBook>();
 
-  protected readonly letters = computed(() => this.trust(this.book().letters));
-
   /** The pages that are drawn, and null for one that couldn't be. */
   protected readonly drawings = linkedSignal<
     OpenBook,
-    ReadonlyMap<number, SafeHtml | null>
+    ReadonlyMap<number, string | null>
   >({ source: this.book, computation: () => new Map() });
 
   private readonly places = viewChildren<ElementRef<HTMLElement>>('place');
@@ -109,31 +107,25 @@ export class BookPagesComponent {
 
   /** Has these pages drawn, and drops the others but the one with the focus. */
   private stopAt(near: readonly number[]): void {
-    const hasFocus = (page: number) =>
-      this.places()[page].nativeElement.contains(document.activeElement);
     this.near.set(near);
     this.drawings.update(
-      drawings =>
-        new Map(
-          [...drawings].filter(
-            ([page]) => near.includes(page) || hasFocus(page)
-          )
-        )
+      drawings => new Map([...drawings].filter(([page]) => this.isKept(page)))
     );
+  }
+
+  private isKept(page: number): boolean {
+    const place = this.places()[page].nativeElement;
+    return this.near().includes(page) || place.contains(document.activeElement);
   }
 
   private async draw(book: OpenBook, page: number): Promise<void> {
     const drawing = await book.draw(page).then(
-      svg => this.trust(this.nameLinks(svg)),
+      svg => this.nameLinks(svg),
       () => null
     );
-    if (book !== this.book()) return;
+    // Another book is open by now, or the reader has gone on.
+    if (book !== this.book() || !this.isKept(page)) return;
     this.drawings.update(drawings => new Map(drawings).set(page, drawing));
-  }
-
-  /** The program writes the drawings, and escapes the texts in them. */
-  private trust(svg: string): SafeHtml {
-    return this.sanitizer.bypassSecurityTrustHtml(svg);
   }
 
   /** A link to another page is only an area over the text. */

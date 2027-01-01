@@ -2,10 +2,11 @@ import { describe, expect, it, vi } from 'vitest';
 
 import {
   adjustHex,
+  changeGradientColors,
   contrastRatio,
   contrastText,
   cssColorToHex,
-  mapGradientColors,
+  mixHex,
   normalizeHex,
 } from './color';
 
@@ -50,23 +51,46 @@ describe('color utils', () => {
     });
   });
 
-  describe('mapGradientColors', () => {
-    const lighter = (color: string) => adjustHex(color, 0.25) ?? '';
+  describe('mixHex', () => {
+    it.each([
+      [0, '#102030'],
+      [0.25, '#1c2438'],
+      [0.5, '#282840'],
+      [1, '#403050'],
+    ])('gives the colour at %s of the way', (share, color) => {
+      expect(mixHex('#102030', '#403050', share)).toBe(color);
+    });
+  });
+
+  describe('changeGradientColors', () => {
+    const lighter = (colors: readonly string[]) =>
+      colors.map(color => adjustHex(color, 0.25) ?? '');
 
     it('changes every hex stop', () => {
       expect(
-        mapGradientColors('linear-gradient(#ff0000, #0000ff)', lighter)
+        changeGradientColors('linear-gradient(#ff0000, #0000ff)', lighter)
       ).toBe('linear-gradient(#ff4040, #4040ff)');
+    });
+
+    it('shows the change all stops in their order', () => {
+      const turned = (colors: readonly string[]) => [...colors].reverse();
+
+      expect(
+        changeGradientColors(
+          'linear-gradient(90deg, #fff 0%, #00ff00 30%, #000 100%)',
+          turned
+        )
+      ).toBe('linear-gradient(90deg, #000 0%, #00ff00 30%, #fff 100%)');
     });
 
     it('leaves non-hex colours untouched', () => {
       expect(
-        mapGradientColors('linear-gradient(rgb(255,0,0), #0000ff)', lighter)
+        changeGradientColors('linear-gradient(rgb(255,0,0), #0000ff)', lighter)
       ).toBe('linear-gradient(rgb(255,0,0), #4040ff)');
     });
 
     it('returns the input unchanged for a non-gradient', () => {
-      expect(mapGradientColors('#ff0000', lighter)).toBe('#ff0000');
+      expect(changeGradientColors('#ff0000', lighter)).toBe('#ff0000');
     });
   });
 

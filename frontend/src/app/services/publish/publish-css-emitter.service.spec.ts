@@ -185,14 +185,15 @@ describe('PublishCssEmitterService sides', () => {
     expect(of('.ink-doc-indent-2')).toBe('margin-inline-start: 4em;');
     expect(of('.ink-doc-table-header')).toContain('text-align: start;');
     expect(css).not.toMatch(/(?:margin|padding)-(?:left|right): \d/);
+    expect(css).not.toContain('[dir=');
   });
 
   it.each([
-    ['ltr', 'left', 'right', 'rtl'],
-    ['rtl', 'right', 'left', 'ltr'],
+    ['ltr', 'left', 'right'],
+    ['rtl', 'right', 'left'],
   ] as const)(
     'are those of the book in an e-book that is %s',
-    (direction, start, end, other) => {
+    (direction, start, end) => {
       const css = service.emitEpubStylesheet(plan(), direction);
       const of = (selector: string) => declarations(css, selector);
 
@@ -209,10 +210,39 @@ describe('PublishCssEmitterService sides', () => {
         `padding-${start}: 4em;`
       );
       expect(of('.ink-doc-indent-2')).toBe(`margin-${start}: 4em;`);
-      expect(of(`[dir="${other}"].ink-doc-indent-2`)).toBe(
+      expect(css).not.toContain('-inline-');
+    }
+  );
+
+  it.each([
+    ['ltr', 'left', 'right', 'rtl'],
+    ['rtl', 'right', 'left', 'ltr'],
+  ] as const)(
+    'change places where a block of an e-book that is %s runs the other way',
+    (direction, start, end, other) => {
+      const styles = plan();
+      styles.nodes.bulletList = { box: { marginLeft: 18 } };
+      styles.nodes.paragraph = { box: { marginLeft: 9, marginRight: 9 } };
+      const css = service.emitEpubStylesheet(styles, direction);
+      const turned = (selector: string) =>
+        declarations(css, `${selector}[dir="${other}"]`);
+
+      // The side that an e-reader indents is set back.
+      expect(turned('.ink-doc-indent-2')).toBe(
         `margin-${start}: 0; margin-${end}: 4em;`
       );
-      expect(css).not.toContain('-inline-');
+      expect(turned('ul')).toBe(`margin-${start}: 0pt; margin-${end}: 18pt;`);
+      // The blank space beside the line of a quotation moves with it.
+      expect(turned('.ink-doc-blockquote')).toBe(
+        `margin-${start}: 18pt; margin-${end}: 24pt; ` +
+          `padding-${start}: 0pt; padding-${end}: 12pt;`
+      );
+      expect(turned('.ink-doc-code-block')).toBe(
+        `padding-${start}: 5pt; padding-${end}: 7pt;`
+      );
+      expect(turned('p')).toBe('');
+      // What only stands in such a block can be the one that turns back.
+      expect(css).not.toContain(`[dir="${other}"] .ink-`);
     }
   );
 

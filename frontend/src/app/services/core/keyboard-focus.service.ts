@@ -1,5 +1,6 @@
 import { InputModalityDetector } from '@angular/cdk/a11y';
 import { DestroyRef, inject, Injectable } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { filter } from 'rxjs';
 
 /**
@@ -13,10 +14,16 @@ import { filter } from 'rxjs';
 export class KeyboardFocusService {
   private readonly input = inject(InputModalityDetector);
 
-  /** The press of a key that is still down has moved the focus. */
-  private hasMoved = false;
+  /** The key that is down, unless the mouse or a finger was used since. */
+  private held: string | null = null;
+
+  /** The key whose press has moved the focus, until it comes up. */
+  private spent: string | null = null;
 
   constructor() {
+    this.pointed.pipe(takeUntilDestroyed()).subscribe(() => {
+      this.held = null;
+    });
     const listening = new AbortController();
     inject(DestroyRef).onDestroy(() => listening.abort());
     // Capture phase, to be asked before anything on the page
@@ -41,14 +48,17 @@ export class KeyboardFocusService {
    * the chapter it has opened, or delete one row after the other.
    */
   move(focus: () => void): void {
-    this.hasMoved = true;
+    this.spent = this.held;
     focus();
   }
 
   private onKeydown(event: KeyboardEvent): void {
+    const key = nameOf(event);
     if (!event.repeat) {
-      this.hasMoved = false;
-    } else if (this.hasMoved) {
+      this.held = key;
+      // It came up while nobody was looking.
+      if (key === this.spent) this.spent = null;
+    } else if (key === this.spent) {
       event.preventDefault();
       event.stopImmediatePropagation();
     }
@@ -56,7 +66,15 @@ export class KeyboardFocusService {
 
   /** Space presses a button when it is let go. */
   private onKeyup(event: KeyboardEvent): void {
-    if (this.hasMoved) event.preventDefault();
-    this.hasMoved = false;
+    const key = nameOf(event);
+    if (key === this.held) this.held = null;
+    if (key !== this.spent) return;
+    event.preventDefault();
+    this.spent = null;
   }
+}
+
+/** The place on the keyboard. What it writes can change while it is down. */
+function nameOf({ code, key }: KeyboardEvent): string {
+  return code || key;
 }

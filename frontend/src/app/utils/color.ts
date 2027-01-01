@@ -24,30 +24,39 @@ export function normalizeHex(input: string): string | null {
 export function adjustHex(input: string, amount: number): string | null {
   const hex = normalizeHex(input);
   if (!hex) return null;
-  const clamp = (n: number) => Math.max(0, Math.min(255, Math.round(n)));
-  const channel = (i: number) => Number.parseInt(hex.slice(i, i + 2), 16);
-  const mix = (c: number) =>
-    amount >= 0 ? clamp(c + (255 - c) * amount) : clamp(c + c * amount);
-  const toHex = (n: number) => n.toString(16).padStart(2, '0');
-  return `#${toHex(mix(channel(1)))}${toHex(mix(channel(3)))}${toHex(
-    mix(channel(5))
-  )}`;
+  return mixHex(hex, amount >= 0 ? '#ffffff' : '#000000', Math.abs(amount));
 }
 
 /**
- * Change every hex colour stop in a CSS `linear-gradient(...)` string. Non-hex
- * colours (rgb/hsl/named) are left untouched. Returns the original string when
- * it is not a linear gradient or contains no hex stops.
+ * The colour that lies this far on the way from one `#rrggbb` colour to
+ * another: 0 is the first one, and 1 the other. A gradient in CSS has these.
  */
-export function mapGradientColors(
+export function mixHex(one: string, other: string, share: number): string {
+  const channels = [1, 3, 5].map(i => {
+    const from = Number.parseInt(one.slice(i, i + 2), 16);
+    const to = Number.parseInt(other.slice(i, i + 2), 16);
+    const mixed = Math.round(from + (to - from) * share);
+    return Math.max(0, Math.min(255, mixed)).toString(16).padStart(2, '0');
+  });
+  return `#${channels.join('')}`;
+}
+
+/**
+ * Change the hex colour stops in a CSS `linear-gradient(...)` string, all at
+ * once. Non-hex colours (rgb/hsl/named) are left untouched. Returns the
+ * original string when it is not a linear gradient or contains no hex stops.
+ */
+export function changeGradientColors(
   input: string,
-  change: (color: string) => string
+  change: (colors: readonly string[]) => readonly string[]
 ): string {
   const trimmed = input.trim();
   if (!/^linear-gradient\(/i.test(trimmed) || !trimmed.endsWith(')')) {
     return input;
   }
-  return trimmed.replaceAll(/#[0-9a-f]{3,8}\b/gi, change);
+  const stops = /#[0-9a-f]{3,8}\b/gi;
+  const changed = change(trimmed.match(stops) ?? []).values();
+  return trimmed.replaceAll(stops, stop => changed.next().value ?? stop);
 }
 
 /** How bright a `#rrggbb` colour is to the eye: 0 for black, 1 for white. */

@@ -83,6 +83,25 @@ describe('KeyboardFocusService', () => {
     expect(letGo(' ').defaultPrevented).toBe(false);
   });
 
+  it('is not misled by another key in between', () => {
+    pressEnter(button);
+    service.move(() => button.focus());
+
+    pressEnter(button, { key: 'Shift' });
+    expect(letGo('Shift').defaultPrevented).toBe(false);
+
+    expect(pressEnter(button, { repeat: true }).defaultPrevented).toBe(true);
+    expect(letGo('Enter').defaultPrevented).toBe(true);
+  });
+
+  it('knows a key again that writes something else by now', () => {
+    pressEnter(button, { code: 'KeyN', key: 'n' });
+    service.move(() => button.focus());
+
+    const held = { code: 'KeyN', key: 'N', repeat: true };
+    expect(pressEnter(button, held).defaultPrevented).toBe(true);
+  });
+
   it('hears the next press also when nobody saw the key come up', () => {
     pressEnter(button);
     service.move(() => button.focus());
@@ -95,6 +114,18 @@ describe('KeyboardFocusService', () => {
     expect(heard).toHaveBeenCalledTimes(2);
   });
 
+  it('leaves a key alone that had come up before the focus moved', () => {
+    pressEnter(button);
+    letGo('Enter');
+    service.move(() => button.focus());
+
+    // Held down since another window had the keyboard
+    const held = pressEnter(button, { repeat: true });
+
+    expect(held.defaultPrevented).toBe(false);
+    expect(letGo('Enter').defaultPrevented).toBe(false);
+  });
+
   it('leaves a key alone that is held down for something else', () => {
     pressEnter(button, { key: 'ArrowDown' });
     const held = pressEnter(button, { key: 'ArrowDown', repeat: true });
@@ -104,13 +135,29 @@ describe('KeyboardFocusService', () => {
     expect(letGo('ArrowDown').defaultPrevented).toBe(false);
   });
 
+  it.each(['mouse', 'touch'] as const)(
+    'leaves a key alone that is still down when the focus moves by %s',
+    input => {
+      pressEnter(button, { key: 'ArrowDown' });
+      lastInputIs(input);
+      service.move(() => button.focus());
+
+      const held = pressEnter(button, { key: 'ArrowDown', repeat: true });
+
+      expect(heard).toHaveBeenCalledTimes(2);
+      expect(held.defaultPrevented).toBe(false);
+      expect(letGo('ArrowDown').defaultPrevented).toBe(false);
+    }
+  );
+
   it('listens to nothing once it is destroyed', () => {
+    pressEnter(button);
     service.move(() => button.focus());
     TestBed.resetTestingModule();
 
     const held = pressEnter(button, { repeat: true });
 
-    expect(heard).toHaveBeenCalledOnce();
+    expect(heard).toHaveBeenCalledTimes(2);
     expect(held.defaultPrevented).toBe(false);
   });
 });

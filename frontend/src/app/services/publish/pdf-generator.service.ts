@@ -151,8 +151,8 @@ interface Placement {
   isChapter: boolean;
 }
 
-/** How many letters any page has room for in a line, however large they are. */
-const LETTERS_IN_LINE = 36;
+/** How many letters any page has room for in a line, however wide they are. */
+const LETTERS_IN_LINE = 24;
 
 /** Whether a word may be too wide for a share of the page's width. */
 function hasWideWord(markup: string, share: number): boolean {
@@ -213,9 +213,11 @@ export class PdfGeneratorService {
   async generatePdf(sourcePlan: PublishPlan): Promise<PdfResult> {
     const plan = typesetPlan(sourcePlan);
     this.generation = new AbortController();
-    const ctx = this.createContext(plan, this.generation.signal, progress =>
-      this.updateProgress(progress)
-    );
+    const { signal } = this.generation;
+    const ctx = this.createContext(plan, signal, progress => {
+      // Once it is cancelled, it goes on until the next look at the signal.
+      if (!signal.aborted) this.updateProgress(progress);
+    });
     const result: PdfResult = { success: false, warnings: ctx.warnings };
 
     try {
@@ -284,7 +286,7 @@ export class PdfGeneratorService {
   private bookOf(plan: PublishPlan, ctx: PdfContext): TypstBook {
     const rules =
       this.typstEmitter.emitDocumentInfo(plan.metadata, ctx.direction) +
-      this.typstEmitter.emitPreamble(plan.styles, ctx.direction);
+      this.typstEmitter.emitPreamble(plan.styles);
     this.logger.debug(
       'PdfGenerator',
       'Compiling Typst markup:\n' + rules + ctx.markup

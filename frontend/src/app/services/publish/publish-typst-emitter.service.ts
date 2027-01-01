@@ -122,10 +122,7 @@ export class PublishTypstEmitterService {
     ].join('\n');
   }
 
-  emitPreamble(
-    styles: PublishStyles | undefined | null,
-    direction: TextDirection
-  ): string {
+  emitPreamble(styles: PublishStyles | undefined | null): string {
     const page = this.resolver.resolvePage(styles);
     const body = this.resolver.resolveNode(styles, 'paragraph');
     const chapter = this.resolver.resolveChapterTitle(styles);
@@ -147,7 +144,7 @@ export class PublishTypstEmitterService {
       ...HEADING_LEVELS.map(level =>
         headingFunction(level, node(`heading${level}`), space)
       ),
-      quoteFunction(node('blockquote'), body, space, direction),
+      quoteFunction(node('blockquote'), body, space),
       codeBlockFunction(node('codeBlock'), space),
       pictureFunction(node('image').box, space),
       `#let doc-rule() = block(width: 100%, ${space.around(node('horizontalRule').box)}, line(length: 100%, stroke: 0.5pt + gray))`,
@@ -305,30 +302,47 @@ function listRules(
  * one before it. Codes and addresses get no hyphens, which would change them.
  * Arabic letters are joined, so they are left alone.
  *
+ * Only words that could be too wide are measured: W is the widest letter, and
+ * those in a heading or in bold are not twice as wide as that of the text.
+ * Typst refuses a book with a paragraph in which one rule applies more than 512
+ * times, so this one takes a stretch of text as a whole and not each word.
  * Making a pattern takes a while. Typst makes the same one only once when a
  * function gives it.
  */
 const SPLIT_WIDE_WORDS = String.raw`#let long-words(letters) = regex("[^\\s\\p{Arabic}]{" + str(letters) + ",}")
 
+#let stretches() = regex("\\S(.*\\S)?")
+
 #let code-signs() = regex("[\\d@/_]")
+
+#let split-wide-word(room, word) = {
+  let needed = measure(word).width
+  if needed <= room { return word }
+  let hyphen = if word.contains(code-signs()) { "" } else { "-" }
+  let split = text(hyphenate: hyphen != "", word)
+  if measure(width: room, split).width < room { return split }
+  let letters = word.clusters()
+  let parts = letters
+  for count in range(calc.ceil(needed / calc.max(room, 1pt)), letters.len()) {
+    parts = letters.chunks(calc.ceil(letters.len() / count)).map(part => part.join())
+    if parts.all(part => measure(part + hyphen).width <= room) { break }
+  }
+  parts.join(hyphen + linebreak())
+}
 
 #let split-wide-words(width, body) = context {
   let room = width + 6pt
-  let letters = calc.max(2, calc.floor(room / measure([N]).width))
+  let letters = calc.max(2, calc.floor(room / (2 * measure([W]).width)))
   set par(linebreaks: "simple")
-  show long-words(letters): word => context {
-    let needed = measure(word).width
-    if needed <= room { return word }
-    let hyphen = if word.text.contains(code-signs()) { "" } else { "-" }
-    let split = text(hyphenate: hyphen != "", word)
-    if measure(width: room, split).width < room { return split }
-    let letters = word.text.clusters()
-    let parts = letters
-    for count in range(calc.ceil(needed / calc.max(room, 1pt)), letters.len()) {
-      parts = letters.chunks(calc.ceil(letters.len() / count)).map(part => part.join())
-      if parts.all(part => measure(part + hyphen).width <= room) { break }
+  show stretches(): stretch => context {
+    let words = stretch.text
+    let end = 0
+    for word in words.matches(long-words(letters)) {
+      words.slice(end, word.start)
+      split-wide-word(room, word.text)
+      end = word.end
     }
-    parts.join(hyphen + linebreak())
+    words.slice(end)
   }
   body
 }`;
@@ -367,12 +381,15 @@ function headingFunction(
   return `#let doc-heading-${level}(side: none, level: ${Math.min(level + 1, 6)}, body) = block(width: 100%, sticky: true, ${space.around(box)}, titled(level, body => { ${look} }, body))`;
 }
 
-/** The paragraphs in a quotation are set off from each other as in the text. */
+/**
+ * The paragraphs in a quotation are set off from each other as in the text. Its
+ * lines begin on the right in a book or a chapter that runs that way, and the
+ * two sides of its box go with them.
+ */
 function quoteFunction(
   { text, box }: ResolvedNodeStyle,
   body: ResolvedNodeStyle,
-  space: Space,
-  direction: TextDirection
+  space: Space
 ): string {
   const rules = typstTextRules(text, {
     gap: Math.max(
@@ -383,10 +400,11 @@ function quoteFunction(
       numberOr(text.firstLineIndent, 0) ||
       numberOr(body.text.firstLineIndent, 0),
   });
-  const [start, end] =
-    direction === 'rtl' ? ['right', 'left'] : ['left', 'right'];
-  const inset = `(${start}: ${numberOr(box?.marginLeft, 0)}pt, ${end}: ${numberOr(box?.marginRight, 0)}pt)`;
-  return `#let doc-blockquote(body) = block(width: 100%, inset: ${inset}, ${space.around(box)}, { ${rules.join('; ')}; body })`;
+  const [start, end] = [box?.marginLeft, box?.marginRight].map(
+    side => `${numberOr(side, 0)}pt`
+  );
+  const inset = `if begins == left { (left: ${start}, right: ${end}) } else { (right: ${start}, left: ${end}) }`;
+  return `#let doc-blockquote(begins: left, body) = block(width: 100%, inset: ${inset}, ${space.around(box)}, { ${rules.join('; ')}; body })`;
 }
 
 function codeBlockFunction(

@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { type BackgroundSetting } from '@models/element-appearance';
 import { describe, expect, it } from 'vitest';
 
-import { contrastRatio } from './color';
+import { contrastRatio, mixHex } from './color';
 import { backgroundIn, type BackgroundTheme } from './theme-background';
 
 /** The letters of the labels on a sheet, as the themes define them. */
@@ -97,6 +97,39 @@ describe('backgroundIn', () => {
 
     expect(backgroundIn('light', gradient)).toBe(
       'linear-gradient(160deg, #b9b2b2 0%, #ffe5c4 100%)'
+    );
+  });
+
+  it('lets the labels be read between two colours of a gradient, too', () => {
+    // A green and a pink with a grey between them, which is darker than both
+    const shown = backgroundIn(
+      'light',
+      auto('linear-gradient(90deg, #00cc00, #ff33ff)', { type: 'gradient' })
+    );
+
+    const [green = '', pink = ''] = shown?.match(/#[0-9a-f]{6}/g) ?? [];
+    const contrastAt = (share: number) =>
+      contrastRatio(mixHex(green, pink, share), LABELS.light);
+    const contrasts = Array.from({ length: 21 }, (_, n) => contrastAt(n / 20));
+    expect(Math.min(...contrasts)).toBeGreaterThanOrEqual(4.49);
+    expect(Math.min(...contrasts)).toBeLessThan(4.6);
+    expect(Math.min(...contrasts)).toBeLessThan(
+      Math.min(contrastAt(0), contrastAt(1))
+    );
+  });
+
+  it('looks at each part of a gradient on its own', () => {
+    const gradient = (...colors: string[]) =>
+      backgroundIn(
+        'light',
+        auto(`linear-gradient(${colors.join(', ')})`, { type: 'gradient' })
+      ) ?? '';
+    const pair = gradient('#00cc00', '#ff33ff').slice(0, -1);
+
+    // The white needs nothing, and a colour without a number tells nothing.
+    expect(gradient('#00cc00', '#ff33ff', '#ffffff')).toBe(`${pair}, #ffffff)`);
+    expect(gradient('#ddffee', '#12345', '#ffeedd')).toBe(
+      'linear-gradient(#dfffef, #12345, #ffefdf)'
     );
   });
 

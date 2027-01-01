@@ -32,21 +32,17 @@ describe('PublishTypstEmitterService', () => {
   });
 
   /** All rules for the styles of a new plan with `change`. */
-  function emit(change?: Change, direction: TextDirection = 'ltr'): string {
+  function emit(change?: Change): string {
     const styles = createDefaultPublishStyles();
     // The space between two lines is 0.5em in all tests.
     styles.baseText.lineHeight = 1.5;
     change?.(styles);
-    return service.emitPreamble(styles, direction);
+    return service.emitPreamble(styles);
   }
 
   /** The rule, or the function, that begins with `start`. */
-  function rule(
-    start: string,
-    change?: Change,
-    direction?: TextDirection
-  ): string {
-    const rules = emit(change, direction).split(/\n\n(?=#)/);
+  function rule(start: string, change?: Change): string {
+    const rules = emit(change).split(/\n\n(?=#)/);
     const found = rules.filter(text => text.startsWith(start));
     expect(found, `rules that begin with “${start}”`).toHaveLength(1);
     return found[0];
@@ -63,7 +59,7 @@ describe('PublishTypstEmitterService', () => {
     };
 
   it.each([null, undefined])('has rules for a plan with styles %s', styles => {
-    const rules = service.emitPreamble(styles, 'ltr');
+    const rules = service.emitPreamble(styles);
 
     expect(rules).toContain('#set page(');
     expect(rules).toContain('#set text(');
@@ -371,15 +367,15 @@ describe('PublishTypstEmitterService', () => {
       };
       const quote = rule('#let doc-blockquote(', change);
 
-      expect(quote).toContain('inset: (left: 24pt, right: 18pt)');
+      // In a book or a chapter whose lines begin on the right, the two sides
+      // change places.
+      expect(quote).toContain(
+        'inset: if begins == left { (left: 24pt, right: 18pt) } else { (right: 24pt, left: 18pt) }'
+      );
       expect(quote).toContain('above: 10pt + 0.5em, below: 12pt + 0.5em');
       expect(quote).toContain('style: "italic"');
       expect(quote).toContain('spacing: 0.5em + 8pt');
       expect(quote).toContain('amount: 1.5em');
-      // Where the lines of a book begin on the right, its margins change sides.
-      expect(rule('#let doc-blockquote(', change, 'rtl')).toContain(
-        'inset: (right: 24pt, left: 18pt)'
-      );
     });
 
     it('sets a block of code in its own box and letters', () => {
@@ -443,7 +439,7 @@ describe('PublishTypstEmitterService', () => {
         '#show table.cell: cell => layout(size => split-wide-words(size.width - 12pt, cell))'
       );
 
-      const split = rule('#let split-wide-words(');
+      const split = rule('#let split-wide-word(');
       expect(split).toContain('if needed <= room { return word }');
       expect(split).toContain('text(hyphenate: hyphen != "", word)');
       // One without syllables: a name, a code, a word of another language.
@@ -451,8 +447,8 @@ describe('PublishTypstEmitterService', () => {
     });
 
     it('changes no code or address by a hyphen', () => {
-      expect(rule('#let split-wide-words(')).toContain(
-        'if word.text.contains(code-signs()) { "" } else { "-" }'
+      expect(rule('#let split-wide-word(')).toContain(
+        'if word.contains(code-signs()) { "" } else { "-" }'
       );
       expect(rule('#let code-signs()')).toContain(
         String.raw`regex("[\\d@/_]")`

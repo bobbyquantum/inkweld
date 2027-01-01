@@ -127,7 +127,7 @@ describe('Typst', () => {
       const styles = createDefaultPublishStyles();
       const emitter = TestBed.inject(PublishTypstEmitterService);
       rules = [
-        emitter.emitPreamble(styles, 'ltr'),
+        emitter.emitPreamble(styles),
         '#set page(width: 10cm, height: 10cm, margin: 1cm, header: none)',
         `#set text(font: ${typstFonts('Lato')}, size: 11pt, lang: "en")`,
         '#set par(justify: false)',
@@ -146,6 +146,8 @@ describe('Typst', () => {
       ['a word with syllables', 'uncharacteristically'],
       ['a code', 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123'],
       ['an address', 'bartholomew\\@example.org'],
+      ['a cry of the widest letters', 'WWWWW'],
+      ['the same in a heading', '#text(size: 1.5em, weight: "bold")[WWWW]'],
     ])('keep %s within a narrow column', async (_case, word) => {
       // What is measured is never wider than the width that is given.
       const width = (text: string) => `measure(width: 54pt, ${text}).width`;
@@ -179,9 +181,19 @@ describe('Typst', () => {
 
     it('split no word that fits', async () => {
       const text = '[They set out at dawn, *all four* of them.]';
+      const split = `split-wide-words(48pt, ${text})`;
+
+      await check(`measure(${split}).height == measure(${text}).height`);
+      await check(
+        `calc.abs(measure(${split}).width - measure(${text}).width) < 0.01pt`
+      );
+    });
+
+    it('split the words of a paragraph that has hundreds of them', async () => {
+      const text = `[${'Bartholomew *Bartholomew* '.repeat(600)}]`;
 
       await check(
-        `measure(split-wide-words(48pt, ${text})) == measure(${text})`
+        `measure(width: 48pt, split-wide-words(48pt, ${text})).height > 20cm`
       );
     });
 

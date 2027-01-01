@@ -146,17 +146,19 @@ describe('typstLinearGradient', () => {
     expect(
       typstLinearGradient('linear-gradient(160deg, #f4ecd8 0%, #cdb894 100%)')
     ).toBe(
-      'gradient.linear((rgb("#f4ecd8"), 0%), (rgb("#cdb894"), 100%), angle: 70deg)'
+      'gradient.linear((rgb("#f4ecd8"), 0%), (rgb("#cdb894"), 100%), space: rgb, angle: 70deg)'
     );
   });
 
   it('understands "to" directions and unpositioned stops', () => {
     expect(typstLinearGradient('linear-gradient(to right, #fff, #000)')).toBe(
-      'gradient.linear(rgb("#fff"), rgb("#000"), angle: 0deg)'
+      'gradient.linear(rgb("#fff"), rgb("#000"), space: rgb, angle: 0deg)'
     );
     expect(
       typstLinearGradient('linear-gradient(to bottom, #fff 0%, #000)')
-    ).toBe('gradient.linear(rgb("#fff"), rgb("#000"), angle: 90deg)');
+    ).toBe(
+      'gradient.linear(rgb("#fff"), rgb("#000"), space: rgb, angle: 90deg)'
+    );
   });
 
   it('refuses anything it cannot express safely', () => {
