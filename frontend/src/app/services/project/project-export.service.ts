@@ -47,6 +47,7 @@ import {
 import { packIdentity } from './archive-identity';
 import { DocumentService } from './document.service';
 import { ProjectStateService } from './project-state.service';
+import { templateSnapshotDocumentId } from './template-snapshot.service';
 
 /**
  * Worldbuilding element types that have their own Yjs documents.
@@ -231,7 +232,12 @@ export class ProjectExportService {
         'Packaging snapshots...'
       );
       const { snapshots, isComplete: hasAllSnapshots } =
-        await this.getSnapshots(project, exportedIds, fetched.isReached);
+        await this.getSnapshots(
+          project,
+          exportedIds,
+          lists.schemas,
+          fetched.isReached
+        );
 
       // Phase 4: Get media files
       this.updateProgress(
@@ -781,12 +787,17 @@ export class ProjectExportService {
   private async getSnapshots(
     { username, slug }: Project,
     exportedIds: ReadonlySet<string>,
+    schemas: ProjectArchive['schemas'],
     isServerReached: boolean
   ): Promise<{ snapshots: ArchiveSnapshot[]; isComplete: boolean }> {
+    const templateIds = new Set(
+      schemas.map(({ id }) => templateSnapshotDocumentId(id))
+    );
     // A snapshot holds the whole text, also of a chapter that is in the Trash
     // or was deleted for good. Whoever is given the file could read it.
     const isExported = ({ documentId }: { documentId: string }) =>
       exportedIds.has(documentId) ||
+      templateIds.has(documentId) ||
       exportedIds.has(snapshotElementId(documentId));
     const storedSnapshots = (
       await this.localSnapshots.getSnapshotsForExport(`${username}/${slug}`)

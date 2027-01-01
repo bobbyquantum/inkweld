@@ -969,6 +969,9 @@ describe('ProjectExportService', () => {
     });
 
     it('leaves out the snapshots of what is in the Trash or was deleted', async () => {
+      openProject.getSchemas.mockReturnValue([
+        { id: 'character-v1', name: 'Character' },
+      ] as never);
       syncFactory.isLocalMode.mockReturnValue(false);
       // An imported id that looks like the address of another element
       const imported = 'from:an:archive';
@@ -992,6 +995,8 @@ describe('ProjectExportService', () => {
         snapshotOf('elem-2'),
         snapshotOf('testuser:test-project:elem-3'),
         snapshotOf(imported),
+        snapshotOf('template:character-v1'),
+        snapshotOf('template:deleted'),
       ]);
       snapshotsApi.listProjectSnapshots.mockReturnValue(
         of([
@@ -1008,6 +1013,7 @@ describe('ProjectExportService', () => {
         'elem-2',
         'testuser:test-project:elem-3',
         imported,
+        'template:character-v1',
       ]);
     });
 
