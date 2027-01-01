@@ -853,7 +853,7 @@ describe('LocalElementSyncProvider', () => {
       expect(saved && 'homePage' in saved).toBe(true);
     });
 
-    it('should merge and save project metadata updates', async () => {
+    it('shows project metadata merged, and saves only what was changed', async () => {
       mockOfflineElementsService._projectMetaSubject.next(mockProjectMeta);
       mockOfflineElementsService.projectMeta.mockReturnValue(mockProjectMeta);
 
@@ -869,11 +869,7 @@ describe('LocalElementSyncProvider', () => {
       expect(mockOfflineElementsService.saveProjectMeta).toHaveBeenCalledWith(
         'testuser',
         'test-project',
-        expect.objectContaining({
-          name: 'Project Title',
-          description: 'Updated Description',
-          coverMediaId: 'cover-1',
-        })
+        { description: 'Updated Description' }
       );
     });
   });

@@ -133,8 +133,8 @@ describe('EpubGeneratorService', () => {
     documentServiceMock = {
       getDocumentContent: vi.fn().mockResolvedValue([
         {
-          nodeName: 'paragraph',
-          children: ['Sample document text content.'],
+          type: 'paragraph',
+          content: [{ type: 'text', text: 'Sample document text content.' }],
         },
       ]),
     };
@@ -558,16 +558,24 @@ describe('EpubGeneratorService', () => {
         [{ type: 'code_block', content: [{ text: 'const x = 1;' }] }],
         '<pre class="ink-doc-code-block"><code>const x = 1;</code></pre>',
       ],
-      ['hard_break', [{ type: 'hard_break' }], '<br />'],
+      [
+        'hard_break',
+        [
+          {
+            type: 'paragraph',
+            content: [
+              { type: 'text', text: 'One' },
+              { type: 'hard_break' },
+              { type: 'text', text: 'Two' },
+            ],
+          },
+        ],
+        'One<br />Two',
+      ],
       [
         'horizontal_rule',
         [{ type: 'horizontal_rule' }],
         '<hr class="ink-doc-horizontal-rule" />',
-      ],
-      [
-        'nodeName instead of type',
-        [{ nodeName: 'paragraph', children: [{ text: 'By nodeName' }] }],
-        '<p class="ink-doc-paragraph">By nodeName</p>',
       ],
       [
         'a top-level object',
@@ -579,20 +587,14 @@ describe('EpubGeneratorService', () => {
         },
         '<p class="ink-doc-paragraph">Single object</p>',
       ],
-      ['a string node', ['Plain text node'], 'Plain text node'],
-      [
-        'nested arrays',
-        [[{ type: 'paragraph', content: [{ text: 'Nested' }] }]],
-        '<p class="ink-doc-paragraph">Nested</p>',
-      ],
       [
         'bold',
-        [marked(['bold'])],
+        [marked(['strong'])],
         '<p class="ink-doc-paragraph"><strong class="ink-mark-bold">Styled</strong></p>',
       ],
       [
         'italic',
-        [marked(['italic'])],
+        [marked(['em'])],
         '<p class="ink-doc-paragraph"><em class="ink-mark-italic">Styled</em></p>',
       ],
       [
@@ -602,17 +604,17 @@ describe('EpubGeneratorService', () => {
       ],
       [
         'strike',
-        [marked(['strike'])],
+        [marked(['s'])],
         '<p class="ink-doc-paragraph"><s class="ink-mark-strike">Styled</s></p>',
       ],
       [
         'underline',
-        [marked(['underline'])],
+        [marked(['u'])],
         '<p class="ink-doc-paragraph"><u class="ink-mark-underline">Styled</u></p>',
       ],
       [
         'several marks',
-        [marked(['bold', 'italic', 'code'])],
+        [marked(['strong', 'em', 'code'])],
         '<p class="ink-doc-paragraph"><code class="ink-mark-code"><em class="ink-mark-italic"><strong class="ink-mark-bold">Styled</strong></em></code></p>',
       ],
       [
@@ -659,6 +661,19 @@ describe('EpubGeneratorService', () => {
           },
         ],
         '<p class="ink-doc-paragraph"><a class="ink-mark-link" href="https://www.a.org">a</a> at 9 p.m. <a class="ink-mark-link" href="tel:+4940123">call</a> above</p>',
+      ],
+      [
+        'an empty line between two scenes',
+        [
+          { type: 'paragraph', content: [{ text: 'She slept.' }] },
+          { type: 'paragraph' },
+          { type: 'paragraph', content: [{ text: 'Morning came.' }] },
+          { type: 'paragraph' },
+        ],
+        '<p class="ink-doc-paragraph">She slept.</p>' +
+          '<p class="ink-doc-paragraph"><br /></p>' +
+          '<p class="ink-doc-paragraph">Morning came.</p>' +
+          '<p class="ink-doc-paragraph"></p>',
       ],
     ])('should convert %s', async (_label, content, expected) => {
       documentServiceMock.getDocumentContent.mockResolvedValue(content);
@@ -765,24 +780,27 @@ describe('EpubGeneratorService', () => {
   });
 
   describe('document content handling', () => {
-    it('should handle null document content', async () => {
+    it('shows the name of a document without a text and tells the writer', async () => {
       documentServiceMock.getDocumentContent.mockResolvedValue(null);
 
-      const { read } = await build(mockPlan);
+      const { result, read } = await build(mockPlan);
+
       expect(await read('OEBPS/chapter_001.xhtml')).toContain(
-        'Document is empty'
+        '<h1 class="ink-chapter-title">Chapter 1</h1>'
       );
+      expect(result.warnings).toEqual(['No text was found for “Chapter 1”']);
     });
 
-    it('should handle document content retrieval failure', async () => {
+    it('tells which chapter could not be read', async () => {
       documentServiceMock.getDocumentContent.mockRejectedValue(
         new Error('Content error')
       );
 
-      const { read } = await build(mockPlan);
-      expect(await read('OEBPS/chapter_001.xhtml')).toContain(
-        'Content unavailable'
-      );
+      const { result } = await build(mockPlan);
+
+      expect(result.warnings).toEqual([
+        "“Chapter 1” couldn't be read, so its text is missing",
+      ]);
     });
 
     it('should handle element that is not found', async () => {
@@ -1024,6 +1042,22 @@ describe('EpubGeneratorService', () => {
       expect(second).toBeGreaterThan(first);
       expect(spineBodies[0]).toContain('epub:type="titlepage"');
       expect(spineBodies[1]).toContain('epub:type="copyright-page"');
+    });
+
+    it('prints each line of the copyright page as it was typed', async () => {
+      const plan = planWith([
+        {
+          id: 'fm-1',
+          type: PublishPlanItemType.Frontmatter,
+          contentType: FrontmatterType.Copyright,
+        },
+      ]);
+      plan.metadata.publisher = 'Sea & Sons';
+      const { zip, read } = await build(plan);
+      const names = Object.keys(zip.files).filter(n => n.endsWith('.xhtml'));
+      const pages = await Promise.all(names.map(name => read(name)));
+
+      expect(pages.join('\n')).toContain('<p>Published by Sea &amp; Sons</p>');
     });
 
     it('produces well-formed XML even from hostile content', async () => {
@@ -1522,11 +1556,116 @@ describe('EpubGeneratorService', () => {
       );
     });
 
+    it('numbers the entries for older readers in the order of the text', async () => {
+      projectStateMock.elements.set([
+        { id: 'f1', name: 'Part One', type: ElementType.Folder, level: 0 },
+        { id: 'c1', name: 'Arrival', type: ElementType.Item, level: 1 },
+        { id: 'c2', name: 'Departure', type: ElementType.Item, level: 1 },
+        { id: 'f2', name: 'Part Two', type: ElementType.Folder, level: 0 },
+        { id: 'c3', name: 'Return', type: ElementType.Item, level: 1 },
+      ] as Element[]);
+      contentByDoc({
+        c1: [
+          {
+            type: 'heading',
+            attrs: { level: 2 },
+            content: [{ type: 'text', text: 'At the Gate' }],
+          },
+          para('text'),
+        ],
+        c2: [para('more')],
+        c3: [para('the end')],
+      });
+      const { read } = await build(
+        planWith(
+          ['f1', 'f2'].map(elementId => ({
+            ...chapterItem(elementId, elementId),
+            includeChildren: true,
+            isChapter: false,
+          }))
+        )
+      );
+
+      const ncx = await read('OEBPS/toc.ncx');
+      const entries = [
+        ...ncx.matchAll(
+          /<navPoint id="([^"]+)" playOrder="(\d+)">\s*<navLabel>\s*<text>([^<]*)<\/text>\s*<\/navLabel>\s*<content src="([^"]+)"\/>/g
+        ),
+      ].map(match => match.slice(1).join(' | '));
+      // A folder leads to its first chapter, so both have the same number
+      expect(entries).toEqual([
+        'navPoint-1 | 1 | Part One | chapter_001.xhtml',
+        'navPoint-2 | 1 | Arrival | chapter_001.xhtml',
+        'navPoint-3 | 2 | At the Gate | chapter_001.xhtml#ink-h-1',
+        'navPoint-4 | 3 | Departure | chapter_002.xhtml',
+        'navPoint-5 | 4 | Part Two | chapter_003.xhtml',
+        'navPoint-6 | 4 | Return | chapter_003.xhtml',
+      ]);
+    });
+
+    it('keeps the words of a title on two lines apart', async () => {
+      contentByDoc({
+        'doc-1': [
+          {
+            type: 'heading',
+            attrs: { level: 2 },
+            content: [
+              { type: 'text', text: 'Book One' },
+              { type: 'hard_break' },
+              { type: 'text', text: 'The Beginning' },
+            ],
+          },
+          para('text'),
+        ],
+      });
+      const { read } = await build(planWith([chapterItem('i1', 'doc-1')]));
+
+      expect(await read('OEBPS/nav.xhtml')).toContain(
+        '>Book One The Beginning</a>'
+      );
+      expect(await read('OEBPS/toc.ncx')).toContain(
+        '<text>Book One The Beginning</text>'
+      );
+    });
+
     it('does not put the visible TOC in the spine without a TOC item', async () => {
       const { read } = await build(planWith([chapterItem('i1', 'doc-1')]));
       const opf = await read('OEBPS/content.opf');
       expect(opf).not.toContain('<itemref idref="nav"/>');
       expect(opf).toContain('properties="nav"');
+      // A landmark may only lead to a page of the book
+      const landmarks = (await read('OEBPS/nav.xhtml')).split(
+        'epub:type="landmarks"'
+      )[1];
+      expect(landmarks).not.toContain('nav.xhtml');
+      expect(landmarks).toContain(
+        '<a epub:type="bodymatter" href="chapter_001.xhtml">'
+      );
+    });
+
+    it('has one contents page, also when the plan has two', async () => {
+      const contents = (id: string) => ({
+        id,
+        type: PublishPlanItemType.TableOfContents as const,
+        title: 'Contents',
+        depth: 2,
+        includePageNumbers: false,
+      });
+      const { read } = await build(
+        planWith([
+          contents('toc-1'),
+          chapterItem('i1', 'doc-1'),
+          contents('toc-2'),
+        ])
+      );
+
+      const opf = await read('OEBPS/content.opf');
+      expect(
+        [...opf.matchAll(/<itemref idref="([^"]+)"/g)].map(match => match[1])
+      ).toEqual(['nav', 'chapter0']);
+      expect(await read('OEBPS/nav.xhtml')).toContain(
+        '<a epub:type="toc" href="nav.xhtml">Contents</a>'
+      );
     });
 
     it('attaches scene breaks to the preceding chapter', async () => {

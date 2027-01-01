@@ -932,6 +932,41 @@ describe('TemplateEditorPageComponent', () => {
       expect(labels(saved[0].tabs)).toEqual(['Basic Info', 'Past']);
     });
 
+    it('goes together with an unfinished edit of the same tab', async () => {
+      const [basic] = mockSchema.tabs;
+      const past = { key: 'past', label: 'Past', type: 'text' } as FieldSchema;
+      const rename = (fieldIndex: number, key: string) =>
+        component['onSchemaEdit']({
+          type: 'update-field',
+          tabKey: 'basic',
+          fieldKey: component.tabs()[0].fields[fieldIndex].key,
+          patch: { key },
+        });
+      const keys = (tab: TabSchema) => tab.fields.map(({ key }) => key);
+      rename(0, 'age');
+      expect(component.validationError()).not.toBeNull();
+      expect(saved).toEqual([]);
+
+      await receive({
+        ...mockSchema,
+        version: 2,
+        tabs: [{ ...basic, label: 'About', fields: [...basic.fields, past] }],
+      });
+      expect(keys(component.tabs()[0])).toEqual(['age', 'age', 'past']);
+
+      rename(0, 'fullName');
+      expect(saved[0].tabs[0].label).toBe('About');
+      expect(keys(saved[0].tabs[0])).toEqual(['fullName', 'age', 'past']);
+    });
+
+    it('leaves the fields that it is not about as they are', async () => {
+      const ids = () => component.tabs()[0].fields.map(({ id }) => id);
+      const before = ids();
+      await receive(elsewhere);
+
+      expect(ids()).toEqual(before);
+    });
+
     it('leaves an unfinished name as it is', async () => {
       component['onSchemaInfoChange']({ name: '' });
       component['flushAutosave']();

@@ -6,10 +6,11 @@ import type { ElementTag, TagDefinition } from '@models/tag.model';
  *
  * Copies of the doc edited apart (two devices, an MCP agent on a Worker)
  * merge as CRDTs, so `customTags` can end up with two entries for one id
- * and `elementTags` with two assignments of one tag to one element. Readers
- * keep the first of each; the next write of the list stores the cleaned
- * copy. Assignments from older builds that name a document instead of its
- * element (see `taggedElementId`) are put right the same way. The MCP tools read them the same way
+ * and `elementTags` with two assignments of one tag to one element. `readRows`
+ * joins the entries of one definition, and of the assignments readers keep the
+ * first; the next write of the list stores the cleaned copy. Assignments from
+ * older builds that name a document instead of its element (see
+ * `taggedElementId`) are put right the same way. So do the MCP tools
  * (`backend/src/mcp/tools/tag-store.ts`).
  */
 

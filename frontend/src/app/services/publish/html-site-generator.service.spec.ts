@@ -100,27 +100,27 @@ describe('HtmlSiteGeneratorService', () => {
   ];
 
   const paragraph = (text: string): unknown => ({
-    nodeName: 'paragraph',
-    children: [text],
+    type: 'paragraph',
+    content: [{ type: 'text', text }],
   });
 
   const docContent: Record<string, unknown[]> = {
     'doc-1': [
       paragraph('Welcome to the guide.'),
       {
-        nodeName: 'paragraph',
-        children: [
-          'See ',
+        type: 'paragraph',
+        content: [
+          { type: 'text', text: 'See ' },
           {
             type: 'elementRef',
             attrs: { elementId: 'doc-4', displayText: 'the appendix' },
           },
-          ' and ',
+          { type: 'text', text: ' and ' },
           {
             type: 'elementRef',
             attrs: { elementId: 'missing', displayText: 'a ghost' },
           },
-          '.',
+          { type: 'text', text: '.' },
         ],
       },
     ],
@@ -735,6 +735,31 @@ describe('HtmlSiteGeneratorService', () => {
       expect(reference).not.toContain('href="#reference"');
       // Pages without enough headings get no outline.
       expect(intro).not.toContain('ink-page-toc');
+    });
+
+    it('keeps the words of a heading on two lines apart in the outline', async () => {
+      const heading = (...content: unknown[]): unknown => ({
+        type: 'heading',
+        attrs: { level: 2 },
+        content,
+      });
+      documentServiceMock.getDocumentContent.mockResolvedValue([
+        heading(
+          { text: 'Book One' },
+          { type: 'hard_break' },
+          { text: 'The Beginning' }
+        ),
+        heading({ text: 'Book Two' }),
+      ]);
+
+      const result = await service.generateSite(
+        buildPlan([elementItem('doc-5')])
+      );
+      const { read } = await unzip(result.file!);
+
+      expect(await read('reference.html')).toContain(
+        '<a href="#book-one-the-beginning">Book One The Beginning</a>'
+      );
     });
 
     it('should keep heading ids independent per page', async () => {

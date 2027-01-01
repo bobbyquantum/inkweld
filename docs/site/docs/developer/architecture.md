@@ -189,7 +189,10 @@ convert them for a format and never write back to the stored content.
   turns `--` / `---` into dashes, using the quote style and dash convention of
   the plan's language (`metadata.language`; unknown languages use English).
   A paragraph is converted as one run, so a quote after an emphasised word
-  still opens correctly, and code blocks and code-marked text are left alone.
+  still opens correctly, and the name of a linked element counts as words
+  (`@Ada` followed by `'s`). Code blocks, code-marked text and web addresses are
+  left alone. Titles, element names and worldbuilding entries go through the
+  same rules (`typesetPlan`, `typesetElements`, `typesetEntries`).
 - **EPUB cover** — the stored project cover (or the cover chosen on the plan)
   is packaged as the `cover-image`. A project with no stored cover shows a CSS
   placeholder on its home page, which is not a file, so the EPUB generator
@@ -331,15 +334,25 @@ people changing different elements at the same moment, or on two offline
 devices, both keep their change.
 
 When two people change the _same_ row at the same moment, both copies survive
-the merge. Every client and the server then settle on the same one, and the
-next change to the list makes one row of them. For most lists that is the
-first copy. A stored element counts the changes of its content (`version`) and
-of its place (`moves`), so one person can move it, or drag another part of the
-tree past it, while someone else edits it. Only two changes to the content of
-one element, or two moves of it, leave one of the two. Its folder is the one
-`parentId` names; if that was deleted meanwhile, the element goes to the top
-level. Projects that an earlier version left with every element twice are
-repaired the same way.
+the merge. Every client and the server then make the same one row of them, and
+the next change to the list stores it. For this a row notes when each of its
+parts was last changed (`changed`, see `row-changes.ts`), and the copy with the
+later change gives the part. A part is a field, or one thing in a list: an event
+of a timeline, a chapter of a plan, an object on a canvas. What is deleted
+leaves its time for 90 days, so that the other copy can't bring it back. Only
+two changes to the same part leave one of the two, the later one. Copies without
+such notes were written by an earlier version; of those the first one counts.
+
+A stored element also counts the changes of its content (`version`) and of its
+place (`moves`), so one person can move it, or drag another part of the tree
+past it, while someone else edits it. Its folder is the one `parentId` names; if
+that was deleted meanwhile, the element goes to the top level. Projects that an
+earlier version left with every element twice are repaired the same way.
+
+The pinned elements and the home page are JSON texts in the `projectMeta` map,
+of which two changes at once would leave one. So they are rows as well, in the
+`projectLists` array (`project-lists.ts`). The texts are still written, for
+earlier versions.
 
 What somebody types into the front or back matter of a publish plan is kept out
 of the plan's row, in the `planTexts` Y.Map: one entry per text, with the ids of

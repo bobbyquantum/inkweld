@@ -46,10 +46,12 @@ import {
 import { mirrorCanvasToElement } from '@inkweld/canvas';
 import {
   PLAN_TEXTS_MAP_KEY,
+  PROJECT_LISTS_KEY,
   type OrderedRow,
   proseTabFragmentName,
   readElementRows,
   TRASH_MAP_KEY,
+  updateElementRow,
   writeRows,
 } from '@inkweld/project-library';
 import { parseXmlToYjsNodes } from '@inkweld/prosemirror/xml';
@@ -188,7 +190,7 @@ const HTTP_DOCUMENT_MAPS = [
 /**
  * Top-level Y.Arrays of records returned by `GET /api/document`, all from the
  * project elements doc: the tree, relationships, the schema library, custom
- * relationship types and publish plans.
+ * relationship types, publish plans, and the pins and the home page.
  */
 const HTTP_DOCUMENT_ARRAYS = [
   'elements',
@@ -196,6 +198,7 @@ const HTTP_DOCUMENT_ARRAYS = [
   'schemas',
   'customRelationshipTypes',
   'publishPlans',
+  PROJECT_LISTS_KEY,
 ] as const;
 
 declare const WebSocketPair: any;
@@ -1367,7 +1370,9 @@ export class YjsProject extends DurableObject<YjsEnv['Bindings']> {
       // Here rather than on the caller's copy, which can predate other edits:
       // see CommitOptions in services/yjs-document-access.ts.
       const canvasId = body.mirrorCanvas;
-      if (canvasId) sharedDoc.transact(() => mirrorCanvasToElement(sharedDoc, canvasId));
+      if (canvasId) {
+        sharedDoc.transact(() => mirrorCanvasToElement(sharedDoc, canvasId, updateElementRow));
+      }
     } else if (body.relationships) {
       return this.mutateRelationships(sharedDoc, body.relationships);
     } else if (body.updates && body.updates.length > 0) {

@@ -22,6 +22,7 @@ import {
   type UnitEditorResult,
 } from '@dialogs/unit-editor-dialog/unit-editor-dialog.component';
 import { TooltipAriaLabelDirective } from '@directives/tooltip-aria-label.directive';
+import { changesOnTop } from '@inkweld/project-library';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { TIME_SYSTEM_TEMPLATES, type TimeSystem } from '@models/time-system';
 import { DialogGatewayService } from '@services/core/dialog-gateway.service';
@@ -39,6 +40,8 @@ interface UnitDraft {
   aliases: Record<string, string>;
   subdivisionOverrides: Record<string, number>;
 }
+
+type CalendarContent = Omit<TimeSystem, 'id' | 'isBuiltIn'>;
 
 interface TimeSystemFormValue {
   name: string;
@@ -96,6 +99,9 @@ export class TimeSystemEditPageComponent {
 
   /** Local draft of the units list. Mutated through `onEditUnit` etc. */
   protected readonly units = signal<UnitDraft[]>([]);
+
+  /** The calendar as it was loaded, to tell what was changed in the form. */
+  private loaded?: CalendarContent;
 
   readonly model = signal<TimeSystemFormValue>({
     name: '',
@@ -165,6 +171,7 @@ export class TimeSystemEditPageComponent {
 
   private initialiseBlank(): void {
     this.loadError.set(null);
+    this.loaded = undefined;
     this.model.set({
       name: '',
       format: '{u0}-{u1}-{u2}',
@@ -214,6 +221,7 @@ export class TimeSystemEditPageComponent {
       parseSeparator: system.parseSeparator,
     });
     this.units.set(systemToDrafts(system));
+    this.loaded = this.draft();
   }
 
   protected loadTemplate(tpl: TimeSystem): void {
@@ -348,43 +356,49 @@ export class TimeSystemEditPageComponent {
 
   protected async onSave(): Promise<void> {
     if (!this.canSave()) return;
-    const raw = this.model();
-    const list = this.units();
+    const edited = this.draft();
     const id = this.systemId();
+    const before = id ? this.library.findSystem(id) : undefined;
 
-    const payload: Omit<TimeSystem, 'id' | 'isBuiltIn'> = {
-      name: raw.name.trim(),
-      unitLabels: list.map(u => u.name.trim()),
-      subdivisions: list.slice(1).map(u => u.subdivision ?? 1),
-      format: raw.format,
-      parseSeparator: raw.parseSeparator,
-      ...buildOptionalAliasArray(list),
-      ...buildOptionalAllowZeroArray(list),
-      ...buildOptionalInputModeArray(list),
-      ...buildOptionalSubdivisionOverridesArray(list),
-    };
-
-    if (id) {
-      const before = this.library.findSystem(id);
+    if (this.loaded && before) {
+      // Somebody else can have changed it since it was loaded.
+      const joined = changesOnTop<CalendarContent>(this.loaded, edited, before);
       if (
-        before &&
-        countingRules(before) !== countingRules(payload) &&
-        !(await this.confirmCounting(before, payload))
+        countingRules(before) !== countingRules(joined) &&
+        !(await this.confirmCounting(before, joined))
       ) {
         return;
       }
-      this.library.updateSystem(id, {
+      this.library.updateSystem(before.id, {
         // An extra that no unit uses any more is removed.
         unitAliases: undefined,
         unitAllowZero: undefined,
         unitInputMode: undefined,
         unitSubdivisionOverrides: undefined,
-        ...payload,
+        ...joined,
       });
     } else {
-      this.library.addCustomSystem(payload);
+      // A new one, or one that was deleted elsewhere meanwhile.
+      this.library.addCustomSystem(edited);
     }
     this.done.emit();
+  }
+
+  /** The calendar as it stands in the form. */
+  private draft(): CalendarContent {
+    const { name, format, parseSeparator } = this.model();
+    const list = this.units();
+    return {
+      name: name.trim(),
+      unitLabels: list.map(u => u.name.trim()),
+      subdivisions: list.slice(1).map(u => u.subdivision ?? 1),
+      format,
+      parseSeparator,
+      ...buildOptionalAliasArray(list),
+      ...buildOptionalAllowZeroArray(list),
+      ...buildOptionalInputModeArray(list),
+      ...buildOptionalSubdivisionOverridesArray(list),
+    };
   }
 
   /**

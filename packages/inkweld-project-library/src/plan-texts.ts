@@ -3,12 +3,14 @@
  * dedication, the acknowledgments, ...), stored apart from the plan.
  *
  * A plan is one row of the `publishPlans` array (`rows.ts`), written as a
- * whole. Of two changes made to it at the same moment, or while one device was
- * offline, only one survives. That is bearable for a setting, but a page that
- * somebody wrote must not disappear because another device switched the cover
- * off. So each of these texts is an entry of its own in the `planTexts` Y.Map
- * of the elements document, and its row is stored without it: changing a
- * setting leaves the texts alone, and typing leaves the settings alone.
+ * whole. With the texts in it, all of it would be written again whenever
+ * somebody pauses while typing. And of a page that two devices change at the
+ * same moment, or while one is offline, only one version survives: bearable
+ * for a setting, but a page that somebody wrote must not disappear because
+ * another device moved it to the back. So each of these texts is an entry of
+ * its own in the `planTexts` Y.Map of the elements document, and its row is
+ * stored without it: changing a setting leaves the texts alone, and typing
+ * leaves the settings alone.
  *
  * Callers don't see the difference. `readPlanRows` hands out whole plans and
  * `writePlanRows` takes whole plans.
@@ -23,7 +25,8 @@
  * No dependencies: the map is described structurally, and a `Y.Map` fits.
  */
 
-import { readRows, type RowArray, rowId, sameContent, writeRows } from './rows';
+import { sameContent } from './plain-data';
+import { readRows, type RowArray, rowId, writeRows } from './rows';
 
 /** Name of the top-level `Y.Map` of the elements document with these texts. */
 export const PLAN_TEXTS_MAP_KEY = 'planTexts';

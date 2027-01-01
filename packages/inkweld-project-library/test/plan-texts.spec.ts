@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 
 import {
@@ -13,6 +13,7 @@ interface Page {
   type: string;
   customTitle?: string;
   customContent?: string;
+  startOnRight?: boolean;
 }
 
 interface Plan {
@@ -28,11 +29,13 @@ const thanks = (customContent?: string): Page => ({
   ...(customContent === undefined ? {} : { customContent }),
 });
 
+const chapter: Page = { id: 'chapter', type: 'element' };
+
 const plan = (patch: Partial<Plan> = {}): Plan => ({
   id: 'epub',
   author: 'Ann',
   updatedAt: 'monday',
-  items: [{ id: 'chapter', type: 'element' }, thanks()],
+  items: [chapter, thanks()],
   ...patch,
 });
 
@@ -121,29 +124,47 @@ describe('plans with texts', () => {
         ]);
       });
 
-      it.each([
-        ['the plan', () => []],
-        ['the page', ([epub]: Plan[]) => [{ ...epub, items: [epub.items[0]] }]],
-      ])(
-        'keeps the text if %s is deleted while the plan is changed elsewhere',
-        (_what, without) => {
-          const [a, b] = twoDevices(clients);
-          typeThanks(a, 'To Mira.');
-          sync(a, b);
-          write(a, without(read(a)));
-          change(b, { author: 'Anna' });
-          sync(a, b);
-          expect(read(a)).toEqual(read(b));
-          const [epub] = read(a);
-          // Either row may win, but the page never comes back empty.
-          const page = epub.items.find(({ id }) => id === 'thanks');
-          if (epub.author === 'Anna') {
-            expect(page?.customContent).toBe('To Mira.');
-          } else {
-            expect(page).toBeUndefined();
-          }
-        },
-      );
+      it('keeps the text if the plan is deleted while it is changed elsewhere', () => {
+        const [a, b] = twoDevices(clients);
+        typeThanks(a, 'To Mira.');
+        sync(a, b);
+        write(a, []);
+        change(b, { author: 'Anna' });
+        sync(a, b);
+        expect(read(a)).toEqual(read(b));
+        expect(read(a)[0].author).toBe('Anna');
+        expect(thanksIn(a)).toBe('To Mira.');
+      });
+
+      it('goes without a page that is deleted while the plan is changed elsewhere', () => {
+        const [a, b] = twoDevices(clients);
+        typeThanks(a, 'To Mira.');
+        sync(a, b);
+        change(a, { items: [read(a)[0].items[0]] });
+        change(b, { author: 'Anna' });
+        sync(a, b);
+        expect(read(a)).toEqual(read(b));
+        expect(read(a)).toEqual([
+          plan({ author: 'Anna', updatedAt: 'tuesday', items: [chapter] }),
+        ]);
+      });
+
+      it('has the text of a page that is changed after it was deleted elsewhere', () => {
+        const clock = vi.spyOn(Date, 'now');
+        const [a, b] = twoDevices(clients);
+        typeThanks(a, 'To Mira.');
+        sync(a, b);
+        clock.mockReturnValue(Date.UTC(2027, 0, 1));
+        change(a, { items: [read(a)[0].items[0]] });
+        clock.mockReturnValue(Date.UTC(2027, 0, 2));
+        change(b, {
+          items: read(b)[0].items.map((page) => ({ ...page, startOnRight: true })),
+        });
+        sync(a, b);
+        clock.mockRestore();
+        expect(read(a)).toEqual(read(b));
+        expect(thanksIn(a)).toBe('To Mira.');
+      });
     });
   }
 

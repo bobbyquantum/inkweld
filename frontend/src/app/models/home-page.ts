@@ -6,9 +6,10 @@ import { stableStringify } from '../utils/schema-hash';
  * A project's own home page: the blocks shown on the project's Home tab, in
  * order. A project without one shows {@link defaultHomeBlocks}.
  *
- * Stored as one JSON string in the elements document's `projectMeta` map, so
- * it syncs to collaborators, public links and Cloud Sync with the rest of the
- * project. Saving replaces the whole page (the last save wins).
+ * Stored in the elements document (see `project-lists.ts` of
+ * `@inkweld/project-library`), so it syncs to collaborators, public links and
+ * Cloud Sync with the rest of the project. When two people change the page,
+ * the changes to different blocks all count.
  *
  * Blocks point at elements and media by id. Something deleted since is simply
  * not shown, so a restored element comes back on its own.
@@ -160,7 +161,8 @@ export function serializeHomePage(page: HomePage): string {
 /**
  * Read a stored home page. Anyone who can edit the project can store any
  * value, so every field is checked: blocks that don't make sense are left
- * out, and a page with none left counts as not customized.
+ * out, and a page with none left counts as not customized. So is a second block
+ * of a type that says nothing new twice: two people can have added one each.
  */
 export function parseHomePage(raw: unknown): HomePage | undefined {
   let value = raw;
@@ -175,11 +177,14 @@ export function parseHomePage(raw: unknown): HomePage | undefined {
   if (!Array.isArray(stored)) return undefined;
 
   const seen = new Set<string>();
+  const types = new Set<HomeBlockType>();
   const blocks: HomeBlock[] = [];
   for (const candidate of stored as unknown[]) {
     const block = parseHomeBlock(candidate);
     if (!block || seen.has(block.id)) continue;
+    if (SINGLE_HOME_BLOCKS.has(block.type) && types.has(block.type)) continue;
     seen.add(block.id);
+    types.add(block.type);
     blocks.push(block);
   }
   return blocks.length > 0 ? { blocks } : undefined;

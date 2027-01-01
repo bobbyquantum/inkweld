@@ -1,4 +1,5 @@
 import { computed, inject, Injectable, signal } from '@angular/core';
+import { changesOnTop } from '@inkweld/project-library';
 import {
   defaultHomeBlocks,
   type HomeBlock,
@@ -6,13 +7,13 @@ import {
   isDefaultHomePage,
   parseHomePage,
 } from '@models/home-page';
-import { stableStringify } from '@utils/schema-hash';
+import { compareKeys, stableStringify } from '@utils/schema-hash';
 
 import { ProjectStateService } from './project-state.service';
 
 interface HomePageDraft {
-  /** The stored page the draft started from, to notice someone else's save. */
-  base: string;
+  /** The page the draft started from, to tell what was changed in it. */
+  base: HomePage;
   blocks: HomeBlock[];
 }
 
@@ -49,11 +50,8 @@ export class HomePageDraftService {
   /** Start editing the open project's page, or carry on with its draft. */
   start(): void {
     if (!this.projectState.canWrite() || this.blocks()) return;
-    const page = this.projectState.homePage();
-    this.setDraft({
-      base: snapshot(page),
-      blocks: page?.blocks ?? defaultHomeBlocks(),
-    });
+    const base = this.storedPage();
+    this.setDraft({ base, blocks: base.blocks });
   }
 
   update(change: (blocks: HomeBlock[]) => HomeBlock[]): void {
@@ -65,20 +63,40 @@ export class HomePageDraftService {
     this.setDraft(null);
   }
 
-  /** Whether the stored page was changed since the draft was started. */
-  isOutdated(): boolean {
+  /** Whether something changed here was changed by someone else meanwhile. */
+  replacesOthers(): boolean {
     const draft = this.draft();
-    return !!draft && draft.base !== snapshot(this.projectState.homePage());
+    if (!draft) return false;
+    const { base, blocks } = draft;
+    const mine = { blocks };
+    const theirs = this.storedPage();
+    // It only matters which change counts if they are about the same thing.
+    return (
+      contentOf(changesOnTop(base, mine, theirs)) !==
+      contentOf(changesOnTop(base, theirs, mine))
+    );
   }
 
-  /** Store the draft and stop editing. An empty page is not saved. */
+  /**
+   * Store what was changed in the draft, and stop editing. What others changed
+   * since the draft was started stays. An empty page is not saved.
+   */
   save(): void {
-    const page = parseHomePage({ blocks: this.blocks() });
+    const draft = this.draft();
+    if (!draft || !this.projectState.canWrite()) return;
+    const { base, blocks } = draft;
+    const page = parseHomePage(
+      changesOnTop(base, { blocks }, this.storedPage())
+    );
     if (!page) return;
     this.projectState.setHomePage(
       isDefaultHomePage(page.blocks) ? undefined : page
     );
     this.setDraft(null);
+  }
+
+  private storedPage(): HomePage {
+    return this.projectState.homePage() ?? { blocks: defaultHomeBlocks() };
   }
 
   /** Replace or drop the open project's draft. */
@@ -94,6 +112,14 @@ export class HomePageDraftService {
   }
 }
 
-function snapshot(page: HomePage | undefined): string {
-  return stableStringify(page ?? null);
+/** What a page shows, whatever the sequence is, to compare two of them. */
+function contentOf({ blocks }: HomePage): string {
+  const contents = blocks.map(block => {
+    if (block.type !== 'links') return stableStringify(block);
+    const elementIds = [...block.elementIds];
+    elementIds.sort(compareKeys);
+    return stableStringify({ ...block, elementIds });
+  });
+  contents.sort(compareKeys);
+  return contents.join('\n');
 }

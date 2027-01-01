@@ -30,17 +30,16 @@ import {
   readElementRows,
   readPlanRows,
   readRows,
+  updateElementRow,
   writeElementRows,
   writePlanRows,
   writeRows,
 } from '@inkweld/project-library';
-import { parseCoverSource, serializeCoverSource } from '@models/cover-source';
 import {
   type ElementRelationship,
   type RelationshipTypeDefinition,
 } from '@models/element-ref.model';
 import { type Generator } from '@models/generator';
-import { parseHomePage, serializeHomePage } from '@models/home-page';
 import { type ElementTag, type TagDefinition } from '@models/tag.model';
 import {
   applyTrashChange,
@@ -102,6 +101,11 @@ import {
   type SyncConnectionConfig,
   type SyncConnectionResult,
 } from './element-sync-provider.interface';
+import {
+  observeProjectMeta,
+  readProjectMeta,
+  writeProjectMeta,
+} from './project-meta';
 import {
   initialConnectDenialReason,
   type ReconnectAttemptResult,
@@ -1095,7 +1099,8 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
    * Applies optimistic update immediately for responsive UI.
    */
   updateProjectMeta(meta: Partial<ProjectMeta>): void {
-    if (!this.doc) {
+    const doc = this.doc;
+    if (!doc) {
       this.logger.warn(
         'YjsSync',
         'Cannot update project metadata - not connected'
@@ -1105,68 +1110,16 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
 
     this.logger.debug('YjsSync', 'Updating project metadata', meta);
 
-    const metaMap = this.doc.getMap<string>('projectMeta');
-
-    // Get current values and merge with new ones
-    const current = this.projectMetaSubject.getValue();
-    const updated: ProjectMeta = {
-      name: meta.name ?? current?.name ?? '',
-      description: meta.description ?? current?.description ?? '',
-      coverMediaId: meta.coverMediaId ?? current?.coverMediaId,
-      pinnedElementIds: meta.pinnedElementIds ?? current?.pinnedElementIds,
-      // Key presence distinguishes "leave alone" from "clear".
-      coverSource:
-        'coverSource' in meta ? meta.coverSource : current?.coverSource,
-      homePage: 'homePage' in meta ? meta.homePage : current?.homePage,
-      updatedAt: new Date().toISOString(),
-    };
-
     // Set flag to prevent observer from emitting during transaction
     this.isUpdatingProjectMeta = true;
     try {
-      // Update the Yjs map
-      this.doc.transact(() => {
-        metaMap.set('name', updated.name);
-        metaMap.set('description', updated.description);
-        if (updated.coverMediaId === undefined) {
-          metaMap.delete('coverMediaId');
-        } else {
-          metaMap.set('coverMediaId', updated.coverMediaId);
-        }
-        if (
-          updated.pinnedElementIds === undefined ||
-          updated.pinnedElementIds.length === 0
-        ) {
-          metaMap.delete('pinnedElementIds');
-        } else {
-          metaMap.set(
-            'pinnedElementIds',
-            JSON.stringify(updated.pinnedElementIds)
-          );
-        }
-        if (updated.coverSource === undefined) {
-          metaMap.delete('coverSource');
-        } else {
-          metaMap.set('coverSource', serializeCoverSource(updated.coverSource));
-        }
-        // Only when it is what changed: writing it back with, say, a new title
-        // would undo a page someone else saved meanwhile, and lose blocks
-        // from a newer version of the app.
-        if ('homePage' in meta) {
-          if (meta.homePage === undefined) {
-            metaMap.delete('homePage');
-          } else {
-            metaMap.set('homePage', serializeHomePage(meta.homePage));
-          }
-        }
-        metaMap.set('updatedAt', updated.updatedAt);
-      });
+      doc.transact(() => writeProjectMeta(doc, meta));
     } finally {
       this.isUpdatingProjectMeta = false;
     }
 
     // Emit after flag is cleared - this is the single source of truth
-    this.projectMetaSubject.next(updated);
+    this.projectMetaSubject.next(readProjectMeta(doc));
 
     this.logger.debug('YjsSync', 'Project metadata updated in Yjs');
   }
@@ -1281,7 +1234,9 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
     if (pending.length === 0 || !doc) return;
 
     doc.transact(() => {
-      for (const canvasId of pending) mirrorCanvasToElement(doc, canvasId);
+      for (const canvasId of pending) {
+        mirrorCanvasToElement(doc, canvasId, updateElementRow);
+      }
     });
   }
 
@@ -2110,41 +2065,16 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
     }
 
     // Project metadata observer
-    const metaMap = this.doc.getMap<string>('projectMeta');
-    metaMap.observe(() => {
+    const doc = this.doc;
+    observeProjectMeta(doc, () => {
       // Skip if we're the source of this change (prevents feedback loop)
       if (this.isUpdatingProjectMeta) {
         return;
       }
-      const meta = this.extractProjectMeta(metaMap);
+      const meta = readProjectMeta(doc);
       this.logger.debug('YjsSync', 'Project metadata changed', meta);
       this.projectMetaSubject.next(meta);
     });
-  }
-
-  /**
-   * Extract ProjectMeta from a Yjs Map.
-   */
-  private extractProjectMeta(metaMap: Y.Map<string>): ProjectMeta | undefined {
-    // Not by the name: pins and covers saved in a Browser profile have none.
-    if (metaMap.size === 0) return undefined;
-    return {
-      name: metaMap.get('name') ?? '',
-      description: metaMap.get('description') ?? '',
-      coverMediaId: metaMap.get('coverMediaId'),
-      pinnedElementIds: (() => {
-        const raw = metaMap.get('pinnedElementIds');
-        if (!raw) return undefined;
-        try {
-          return JSON.parse(raw) as string[];
-        } catch {
-          return undefined;
-        }
-      })(),
-      coverSource: parseCoverSource(metaMap.get('coverSource')),
-      homePage: parseHomePage(metaMap.get('homePage')),
-      updatedAt: metaMap.get('updatedAt') ?? new Date().toISOString(),
-    };
   }
 
   /**
@@ -2267,8 +2197,7 @@ export class YjsElementSyncProvider implements IElementSyncProvider {
     this.mediaProjectTagsSubject.next(mediaProjectTags);
 
     // Load project metadata
-    const metaMap = this.doc.getMap<string>('projectMeta');
-    const meta = this.extractProjectMeta(metaMap);
+    const meta = readProjectMeta(this.doc);
     this.logger.debug('YjsSync', 'Loaded project metadata from Yjs', meta);
     this.projectMetaSubject.next(meta);
   }

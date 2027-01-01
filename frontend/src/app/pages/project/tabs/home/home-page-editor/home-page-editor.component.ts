@@ -218,7 +218,7 @@ export class HomePageEditorComponent {
   }
 
   protected async save(): Promise<void> {
-    if (this.draft.isOutdated()) {
+    if (this.draft.replacesOthers()) {
       const replace = await this.dialogs.openConfirmationDialog({
         title: this.label('conflictTitle'),
         message: this.label('conflictMessage'),

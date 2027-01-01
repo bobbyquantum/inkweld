@@ -319,7 +319,7 @@ describe('TimelineTabComponent', () => {
       expect(ticks()).toEqual(opened);
     });
 
-    it('leaves out dates from another calendar or on no track', async () => {
+    it('leaves out dates from another calendar', async () => {
       await render(
         config({
           events: [
@@ -329,12 +329,21 @@ describe('TimelineTabComponent', () => {
               title: 'Other',
               start: { systemId: 'gone', units: ['1'] },
             },
-            { id: 'lost', trackId: 'zzz', title: 'Lost', start: year(1) },
           ],
         })
       );
       expect(query('timeline-event-other')).toBeNull();
-      expect(query('timeline-event-lost')).toBeNull();
+    });
+
+    it('shows an event whose track was deleted elsewhere', async () => {
+      await render(
+        config({
+          events: [
+            { id: 'lost', trackId: 'zzz', title: 'Lost', start: year(1) },
+          ],
+        })
+      );
+      expect(query('timeline-event-lost')).not.toBeNull();
     });
 
     it('shows the background picture of an era', async () => {

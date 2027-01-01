@@ -147,6 +147,9 @@ export class EditProjectDialogComponent implements OnInit {
   /** Track the coverMediaId for Yjs sync (separate from API cover URL) */
   private currentCoverMediaId: string | undefined;
 
+  /** The cover that this device knew of when the dialog was opened */
+  private loadedCoverMediaId: string | undefined;
+
   ngOnInit(): void {
     this.project = this.dialogData;
 
@@ -157,6 +160,7 @@ export class EditProjectDialogComponent implements OnInit {
 
     // Get coverMediaId from project state (stored in Yjs)
     this.currentCoverMediaId = this.projectState.coverMediaId();
+    this.loadedCoverMediaId = this.currentCoverMediaId;
 
     // Load cover image if available
     if (this.project.username && this.project.slug) {
@@ -520,12 +524,8 @@ export class EditProjectDialogComponent implements OnInit {
 
     this.isSaving.set(true);
     try {
-      const formValues = this.model();
-      const updatedProject: Project = {
-        ...this.project,
-        title: formValues.title,
-        description: formValues.description,
-      };
+      const changes = this.changedDetails();
+      const updatedProject = this.withChanges(this.project, changes);
 
       if (!updatedProject.slug) {
         throw new Error('Project slug is required');
@@ -548,10 +548,7 @@ export class EditProjectDialogComponent implements OnInit {
         response = await this.unifiedProjectService.updateProject(
           updatedProject.username,
           updatedProject.slug,
-          {
-            title: updatedProject.title,
-            description: updatedProject.description,
-          }
+          changes
         );
       } catch (error: unknown) {
         recordUpdateError =
@@ -559,6 +556,8 @@ export class EditProjectDialogComponent implements OnInit {
         console.error('Failed to update project record:', recordUpdateError);
         response = updatedProject;
       }
+      // The answer can be older than what somebody else has changed meanwhile.
+      response = this.withChanges(response, changes);
 
       // Update project state with coverMediaId for Yjs sync — this is what
       // actually makes the cover show up, and it works offline-first.
@@ -603,9 +602,37 @@ export class EditProjectDialogComponent implements OnInit {
     }
   }
 
+  /** What was changed in the form since the dialog was opened. */
+  private changedDetails(): Partial<EditProjectFormValue> {
+    const { title, description } = this.model();
+    return {
+      ...(title === this.project.title ? {} : { title }),
+      ...(description === (this.project.description ?? '')
+        ? {}
+        : { description }),
+    };
+  }
+
+  /**
+   * `project` with `changes`. Its other details are as they are by now: somebody
+   * else can have changed them while the dialog was open.
+   */
+  private withChanges(
+    project: Project,
+    changes: Partial<EditProjectFormValue>
+  ): Project {
+    const now = this.projectState.project();
+    const isOpen =
+      now?.username === project.username && now?.slug === project.slug;
+    const { title, description } = isOpen ? now : this.project;
+    return { ...project, title, description, ...changes };
+  }
+
   /**
    * Upload the cover the user picked, if any, and return the cover media id
-   * to save with the project (the current one when nothing new was uploaded).
+   * to save with the project. Without a new cover that is undefined, as
+   * somebody else can have set one meanwhile, unless this device didn't know
+   * of the cover that the server has.
    */
   private async uploadPickedCover(
     project: Project
@@ -615,7 +642,9 @@ export class EditProjectDialogComponent implements OnInit {
       !project.username ||
       !project.slug
     ) {
-      return this.currentCoverMediaId;
+      const isKnown =
+        this.loadedCoverMediaId || this.projectState.coverMediaId();
+      return isKnown ? undefined : this.currentCoverMediaId;
     }
     // Upload to server — returns the unique cover filename (e.g. 'cover-1707900000000.jpg')
     // The upload method also saves to IndexedDB using the filename stem as mediaId
@@ -633,6 +662,7 @@ export class EditProjectDialogComponent implements OnInit {
         'Failed to upload cover to server (will sync later):',
         imageError
       );
+      return undefined;
     }
     return this.currentCoverMediaId;
   }

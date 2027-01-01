@@ -129,24 +129,41 @@ offline, merge into two copies of everything.
 
 - Writers touch only the rows that changed. A row moved or edited is still
   deleted and inserted, so two edits of the _same_ row leave two copies.
-- Readers settle on one copy of each row, by the same rules on every client
-  and on the server (top of `rows.ts`): the first one, and for `elements` the
-  content of the copy with the highest `version` at the place of the copy with
-  the most `moves`. The next write of the list makes one row of them, which is
-  also how projects duplicated by older builds heal. **Changing these rules
-  needs care**: until everyone has updated, two builds then show two different
-  trees, and each deletes copies the other one counts on.
-- Code that changes a stored element without `writeElementRows` must raise its
-  `version`, or the change loses to any other copy (`mirrorCanvasToElement`).
+- Readers make one row of the copies, by the same rules on every client and on
+  the server (top of `rows.ts` and of `row-changes.ts`). A row notes when each
+  of its parts was changed last (`changed`), and the copy with the later change
+  gives the part. Where the notes don't tell, the first copy counts, and for
+  `elements` the one with the highest `version`; the place in the tree is that
+  of the copy with the most `moves`. The next write of the list stores the one
+  row, which is also how projects duplicated by older builds heal. **Changing
+  these rules needs care**: until everyone has updated, two builds then show two
+  different trees, and each deletes copies the other one counts on.
+- **Nothing else may change a stored row.** One that is replaced by hand has no
+  notes, so it loses to any other copy. For one element there is
+  `updateElementRow`, for one row of another list `writeRow`.
+- **An editor that holds a row while somebody works on it** saves
+  `changesOnTop(loaded, edited, stored)`, never what it holds. Everything in
+  which that differs from the stored row would be noted as changed just now, so
+  saving a new name would undo what a co-author did to the rest meanwhile.
+  Templates, generators, calendars and the home page do this.
+- **Things in a list are told apart** by their `key`, `id`, `text` or `value`,
+  and what one of them says about itself is one part. So a new kind of list in a
+  row needs ids that stay the same, also when it is loaded again: with new ones
+  each time, a join has everything twice.
 - The folder of an element is the one `parentId` names; the array's sequence
   is the order within a folder. The stored `order` can repeat, and after a
   merge even decrease: rows whose `order` alone changed are not rewritten.
   `readElementRows` fills in the index.
-- A row is written as a whole, so of two changes to one row only one stays. What
-  people type into the pages of a publish plan is therefore not in its row but
-  in the `planTexts` map (`plan-texts.ts`): use `readPlanRows` and
-  `writePlanRows` for `publishPlans`. No release could edit these texts while
-  they were in the row, so this needed no protocol bump.
+- What people type into the pages of a publish plan is not in its row but in the
+  `planTexts` map (`plan-texts.ts`): use `readPlanRows` and `writePlanRows` for
+  `publishPlans`. No release could edit these texts while they were in the row,
+  so this needed no protocol bump.
+- **`projectMeta` keeps one value per key.** A new title and a new description
+  don't get in each other's way, but what people put together piece by piece
+  must not be one text in it: the pins and the home page are rows of the
+  `projectLists` array (`project-lists.ts`), read and written by
+  `project-meta.ts`, which stores only what differs. Setting the same value
+  again would win over somebody else's change.
 - No sync protocol bump: older builds read what this writes. One that is still
   open replaces the whole list with each edit, so an edit made at the same
   moment elsewhere can lose to its copy, but updated clients never show

@@ -10,18 +10,20 @@
  *
  * - **Writers** use `writeRows` / `writeElementRows`, which touch only the
  *   rows that changed. Edits to different rows then merge.
- * - **Readers** use `readRows` / `readElementRows`, which settle on one copy
- *   of each row. Two edits to the *same* row still leave two copies, as do
- *   builds from before this module; every client and the server must settle
- *   on the same one. The next write makes one row of them.
+ * - **Readers** use `readRows` / `readElementRows`, which make one row of the
+ *   copies of each. Two edits to the *same* row still leave two copies, as do
+ *   builds from before this module; every client and the server must make the
+ *   same row of them. The next write stores it.
  *
- * In most lists the first copy counts. Not in `elements`: a drag also writes
+ * A row says itself what was changed in it, and when (`changed`, see
+ * `row-changes.ts`), so the row made of two copies has both edits. Where that
+ * doesn't tell, the first copy counts. Not in `elements`: a drag also writes
  * rows that nobody changed, and the copy of such a row that somebody else did
  * change can end up behind them, or inside another folder. So a stored element
- * says what was done to it:
+ * also counts what was done to it:
  *
  * - `version` goes up when its content changes. The copy with the highest one
- *   gives the name, the icon, the metadata, ...
+ *   gives what `changed` doesn't tell.
  * - `moves` goes up when its place changes. The copy with the highest one
  *   gives the place. Going to another folder counts far more than being
  *   written elsewhere because of a drag nearby. Only this module knows the
@@ -30,14 +32,20 @@
  *   from before May 2026 didn't keep it up to date, so it only counts once a
  *   row has `moves`: the first write puts right those that are wrong.
  *
- * Whoever deletes a copy of an element that differs from the one that counts
- * also writes the element again. Two devices may not have the same copies yet,
- * and could otherwise each delete the one that counts for the other. The other
- * lists don't need that, as their rows are not moved, and shouldn't do it:
- * nothing there tells such a copy from a change somebody made.
+ * Whoever deletes a copy of a row also stores what it had that counts. Two
+ * devices may not have the same copies yet, and could otherwise each delete
+ * the one that counts for the other.
  *
  * No dependencies: the array is described structurally, and a `Y.Array` fits.
  */
+
+import { copyPlain, sameContent } from './plain-data';
+import {
+  changeTime,
+  joinCopies,
+  withChanges,
+  withoutChanges,
+} from './row-changes';
 
 /** The parts of a `Y.Array` used here. */
 export interface RowArray<T> {
@@ -61,6 +69,7 @@ interface StoredElement extends OrderedRow {
   parentId?: string | null;
   version?: number;
   moves?: number;
+  changed?: unknown;
 }
 
 /** What going to another folder adds to `moves`. */
@@ -72,7 +81,10 @@ export function rowId(row: unknown): string | undefined {
   return typeof id === 'string' && id !== '' ? id : undefined;
 }
 
-/** The first row of each key. Rows without a key are all kept. */
+/**
+ * The first row of each key. Rows without a key are all kept. Not for rows as
+ * they are stored: see {@link joinRows}.
+ */
 export function uniqueRows<T>(rows: readonly T[], key: RowKey<T> = rowId): T[] {
   const seen = new Set<string>();
   return rows.filter((row) => {
@@ -93,8 +105,46 @@ export function readRows<T>(
   array: Pick<RowArray<T>, 'toArray'>,
   key: RowKey<T> = rowId,
 ): T[] {
-  return uniqueRows(array.toArray(), key).map(copyPlain);
+  return joinRows(array.toArray(), key);
 }
+
+/** Like {@link readRows}, for rows that were taken out of their array. */
+export function joinRows<T>(
+  stored: readonly T[],
+  key: RowKey<T> = rowId,
+): T[] {
+  return joinedRows(stored, key).map(({ row }) =>
+    copyPlain(isRow(row) ? withoutChanges(row) : row),
+  );
+}
+
+/** What the stored copies of one row say together. */
+interface JoinedRow<T> {
+  row: T;
+  /** Where the first copy is in the array. */
+  index: number;
+}
+
+/** One entry per key, in the sequence of the array. */
+function joinedRows<T>(stored: readonly T[], key: RowKey<T>): JoinedRow<T>[] {
+  const entries: JoinedRow<T>[] = [];
+  const byKey = new Map<string, JoinedRow<T>>();
+  stored.forEach((row, index) => {
+    const k = key(row);
+    const known = k === undefined ? undefined : byKey.get(k);
+    if (known && isRow(known.row) && isRow(row)) {
+      known.row = joinCopies(known.row, row);
+    } else if (!known) {
+      const entry = { row, index };
+      entries.push(entry);
+      if (k !== undefined) byKey.set(k, entry);
+    }
+  });
+  return entries;
+}
+
+const isRow = (row: unknown): row is object =>
+  typeof row === 'object' && row !== null;
 
 /**
  * Like {@link readRows}, for `elements`: the project tree from top to bottom.
@@ -110,7 +160,7 @@ export function readElementRows<T extends OrderedRow>(
     ? byParent(rows)
     : byParent(foldersAbove(stored, entries));
   return tree.map((row, order) => {
-    const element = copyPlain({ ...row, order });
+    const element = copyPlain(withoutChanges({ ...row, order }));
     delete element.moves;
     return element;
   }) as unknown as T[];
@@ -133,16 +183,36 @@ export function writeRows<T>(
   key: RowKey<T> = rowId,
 ): void {
   const stored = array.toArray();
-  const next = uniqueRows(rows, key);
-  const first = new Map<string | undefined, number>();
-  stored.forEach((row, index) => {
-    const k = key(row);
-    if (k !== undefined && !first.has(k)) first.set(k, index);
+  const joined = new Map(
+    joinedRows(stored, key).map((entry) => [key(entry.row), entry]),
+  );
+  joined.delete(undefined);
+  const now = changeTime();
+  const next = uniqueRows(rows, key).map((row) => {
+    if (!isRow(row)) return row;
+    const known = joined.get(key(row));
+    return known && isRow(known.row)
+      ? withChanges(known.row, row, now)
+      : withoutChanges(row);
   });
-  const kept = matchInPlace(next.map((row) => first.get(key(row)) ?? -1));
+  const kept = matchInPlace(
+    next.map((row) => joined.get(key(row))?.index ?? -1),
+  );
   applyRows(array, stored.length, next, kept, (index) =>
     sameContent(stored[kept[index]], next[index]),
   );
+}
+
+/** Store one row, in the place of the one with its key or at the end. */
+export function writeRow<T>(
+  array: RowArray<T>,
+  row: T,
+  key: RowKey<T> = rowId,
+): void {
+  const rows = readRows(array, key);
+  const index = rows.findIndex((other) => key(other) === key(row));
+  rows.splice(index < 0 ? rows.length : index, index < 0 ? 0 : 1, row);
+  writeRows(array, rows, key);
 }
 
 /**
@@ -169,13 +239,14 @@ export function writeElementRows<T extends OrderedRow>(
   const next = bySequence(uniqueRows<StoredElement>(elements));
   const known = next.map((element) => settled.get(rowId(element)));
   const kept = matchInPlace(known.map((entry) => entry?.index ?? -1));
+  const now = changeTime();
 
   // The rows that can stay as they are, orders included.
   const untouched = new Array<boolean>(next.length).fill(false);
   let last = Number.NEGATIVE_INFINITY;
   const counted = next.map((element, index) => {
     const entry = known[index];
-    if (!entry) return { ...element, moves: 0 };
+    if (!entry) return { ...withoutChanges(element), moves: 0 };
     const { row, differs } = entry;
     const changed = !sameContent(
       { ...row, ...NO_PLACE },
@@ -191,7 +262,10 @@ export function writeElementRows<T extends OrderedRow>(
       countOf(row.level) === countOf(element.level) &&
       Number.isFinite(row.order) &&
       row.order >= last;
-    if (untouched[index]) last = row.order;
+    if (untouched[index]) {
+      last = row.order;
+      return row;
+    }
     // A new copy counts at least as much as those it replaces, and stands
     // before them if it doesn't count more. So whatever other devices do, the
     // copy that counts most never goes without another one taking its place.
@@ -199,7 +273,7 @@ export function writeElementRows<T extends OrderedRow>(
     if (newFolder) moves += NEW_FOLDER;
     else if (elsewhere) moves += 1;
     return {
-      ...element,
+      ...withChanges(row, element, now, COUNTED),
       version: countOf(row.version) + (changed ? 1 : 0),
       moves,
     };
@@ -227,6 +301,19 @@ export function writeElementRows<T extends OrderedRow>(
     kept,
     (index) => untouched[index],
   );
+}
+
+/** Change one stored element, if it is there. Call inside a transaction. */
+export function updateElementRow<T extends OrderedRow>(
+  array: RowArray<T>,
+  id: string,
+  change: (element: T) => T,
+): void {
+  const elements = readElementRows(array);
+  const index = elements.findIndex((element) => element.id === id);
+  if (index < 0) return;
+  elements[index] = change(elements[index]);
+  writeElementRows(array, elements);
 }
 
 /**
@@ -260,45 +347,68 @@ interface SettledElement {
 }
 
 /**
- * One entry per element, in the sequence of the array: the content of the copy
- * with the highest `version`, at the place of the copy with the most `moves`.
- * Of two copies with the same number, the first one counts.
+ * One entry per element, in the sequence of the array: the content of all its
+ * copies, joined, at the place of the copy with the most `moves`. Of two copies
+ * with the same number, the first one counts.
  */
 function settle(stored: readonly StoredElement[]): SettledElement[] {
-  const entries: { content: number; place: number; differs: boolean }[] = [];
+  const entries: { copies: StoredElement[]; place: number }[] = [];
   const byId = new Map<string, (typeof entries)[number]>();
   stored.forEach((row, index) => {
-    if (typeof row !== 'object' || row === null) return;
+    if (!isRow(row)) return;
     const id = rowId(row);
     const known = id === undefined ? undefined : byId.get(id);
     if (!known) {
-      const entry = { content: index, place: index, differs: false };
+      const entry = { copies: [row], place: index };
       entries.push(entry);
       if (id !== undefined) byId.set(id, entry);
       return;
     }
-    const content = stored[known.content];
-    const place = stored[known.place];
-    known.differs ||= !sameContent(
-      { ...place, order: 0 },
-      { ...row, order: 0 },
-    );
-    if (countOf(row.version) > countOf(content.version)) known.content = index;
-    if (countOf(row.moves) > countOf(place.moves)) known.place = index;
+    known.copies.push(row);
+    if (countOf(row.moves) > countOf(stored[known.place].moves)) {
+      known.place = index;
+    }
   });
   entries.sort((a, b) => a.place - b.place);
-  return entries.map(({ content, place, differs }) => {
+  return entries.map(({ copies, place }) => {
     const { order, level, parentId, moves } = stored[place];
-    const row =
-      content === place
-        ? stored[place]
-        : { ...stored[content], order, level, parentId, moves };
+    const [first, ...others] = copies;
+    const differs = others.some(
+      (copy) => !sameContent({ ...first, order: 0 }, { ...copy, order: 0 }),
+    );
+    const row = differs
+      ? { ...joinElements(copies), order, level, parentId, moves }
+      : stored[place];
     return { row, index: place, differs };
   });
 }
 
+/** The content of several copies of one element. */
+function joinElements(copies: readonly StoredElement[]): StoredElement {
+  const [first, ...others] = [...copies].sort(
+    (a, b) => countOf(b.version) - countOf(a.version),
+  );
+  const joined = others.reduce(
+    (row, copy) => joinCopies(row, copy, COUNTED),
+    first,
+  );
+  // For builds that go by the version alone.
+  const isNew = !sameContent(withoutChanges(joined), withoutChanges(first));
+  return isNew ? { ...joined, version: countOf(first.version) + 1 } : joined;
+}
+
 /** Laid over two rows, to compare the rest of them. */
-const NO_PLACE = { order: 0, level: 0, parentId: null, version: 0, moves: 0 };
+const NO_PLACE = {
+  order: 0,
+  level: 0,
+  parentId: null,
+  version: 0,
+  moves: 0,
+  changed: undefined,
+};
+
+/** What this module counts itself, and `changed` doesn't tell. */
+const COUNTED = ['order', 'level', 'parentId', 'version', 'moves'];
 
 const countOf = (value: number | undefined): number =>
   Number.isFinite(value) ? (value as number) : 0;
@@ -456,35 +566,4 @@ function applyRows<T>(
     end = index;
   }
   fillGap(0);
-}
-
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  if (typeof value !== 'object' || value === null) return false;
-  // Not `=== Object.prototype`: structuredClone can return objects of another
-  // realm (in tests), whose own Object.prototype still ends the chain.
-  const prototype: unknown = Object.getPrototypeOf(value);
-  return prototype === null || Object.getPrototypeOf(prototype) === null;
-}
-
-/** A deep copy of plain data. Anything else (a nested Y type) is kept as is. */
-function copyPlain<T>(value: T): T {
-  if (Array.isArray(value)) return value.map(copyPlain) as T;
-  if (!isPlainObject(value)) return value;
-  return Object.fromEntries(
-    Object.entries(value).map(([name, child]) => [name, copyPlain(child)]),
-  ) as T;
-}
-
-/** Deep equality of plain data; a property set to undefined counts as absent. */
-export function sameContent(a: unknown, b: unknown): boolean {
-  if (Object.is(a, b)) return true;
-  if (Array.isArray(a) && Array.isArray(b)) {
-    return (
-      a.length === b.length &&
-      a.every((item, index) => sameContent(item, b[index]))
-    );
-  }
-  if (!isPlainObject(a) || !isPlainObject(b)) return false;
-  const names = new Set([...Object.keys(a), ...Object.keys(b)]);
-  return [...names].every((name) => sameContent(a[name], b[name]));
 }

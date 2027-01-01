@@ -81,6 +81,17 @@ describe('PublishStyleResolverService', () => {
       expect(resolved.box?.marginTop).toBe(4);
     });
 
+    it('gives paragraphs the indent of the body text, and headings none', () => {
+      const styles = createDefaultPublishStyles();
+      styles.baseText.firstLineIndent = 2;
+
+      const indentOf = (key: DocNodeKey) =>
+        service.resolveNode(styles, key).text.firstLineIndent;
+
+      expect(indentOf('paragraph')).toBe(2);
+      expect(indentOf('heading1')).toBe(0);
+    });
+
     it('handles missing default node entries (returns just base merged with override)', () => {
       const styles = createDefaultPublishStyles();
       const resolved = service.resolveNode(styles, 'unknown' as DocNodeKey);
@@ -280,6 +291,16 @@ describe('PublishStyleResolverService', () => {
       expect(resolved.entryBox).toBeDefined();
       expect(resolved.fieldOverrides).toEqual({});
       expect(resolved.tabOverrides).toEqual({});
+    });
+
+    it('sets the titles of folders in their own style, on that of the text', () => {
+      const styles = createDefaultPublishStyles();
+      styles.baseText.font = 'mono';
+      styles.worldbuilding.sectionTitle = { fontSize: 31 };
+
+      expect(
+        service.resolveWorldbuildingEntry(styles, undefined).sectionTitle
+      ).toMatchObject({ font: 'mono', fontSize: 31 });
     });
 
     it('layout precedence: requested > schema override > wb.defaultLayout > "card"', () => {

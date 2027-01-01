@@ -15,17 +15,18 @@
 import { nanoid } from 'nanoid';
 import type * as Y from 'yjs';
 import {
-  DEFAULT_GENERATOR_ICON,
-  GENERATOR_CATEGORIES,
-  MODIFIER_NAMES,
-  RULE_KEY_PATTERN,
   cloneGenerator,
-  rollGenerator,
-  validateGenerator,
+  DEFAULT_GENERATOR_ICON,
   type Generator,
+  GENERATOR_CATEGORIES,
   type GeneratorEntry,
   type GeneratorIssue,
   type GeneratorRule,
+  joinRows,
+  MODIFIER_NAMES,
+  rollGenerator,
+  RULE_KEY_PATTERN,
+  validateGenerator,
 } from '@inkweld/project-library';
 import type { McpContext, McpToolResult } from '../mcp.types';
 import { registerTool } from '../mcp.handler';
@@ -139,7 +140,7 @@ function fieldsUsing(doc: Y.Doc, generatorId: string): string[] {
     }
     for (const child of Object.values(record)) visit(child, schemaName);
   };
-  for (const schema of doc.getArray<unknown>('schemas').toArray()) {
+  for (const schema of joinRows(doc.getArray<unknown>('schemas').toArray())) {
     const name = (schema as { name?: unknown } | null)?.name;
     visit(schema, typeof name === 'string' ? name : '');
   }

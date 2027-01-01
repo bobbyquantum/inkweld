@@ -250,6 +250,8 @@
     "warningsTitle": "Some things were left out or may look different",
     "missingFonts": "Some fonts could not be loaded, so letters outside the Western European alphabets may be missing or shown as boxes. Check your connection, reload the page and publish again.",
     "emptyMatter": "“{{name}}” has no text, so it was left out",
+    "emptyDocument": "No text was found for “{{name}}”",
+    "unreadableDocument": "“{{name}}” couldn't be read, so its text is missing",
     "missingCover": "The cover image isn't on this device, so it was left out",
     "olderCover": "The live cover couldn't be drawn on this device, so a stored picture was used, which may be out of date",
     "ownerOnly": "This file is saved on this device. Only the project's owner can store and share published files on the server.",

@@ -168,6 +168,21 @@ export function createDefaultTrack(
 }
 
 /**
+ * `events`, with those whose track is gone on the first one: no row would show
+ * them. A device without a connection can add an event to a track that is
+ * deleted on another one meanwhile.
+ */
+export function onExistingTracks(
+  events: readonly TimelineEvent[],
+  tracks: readonly TimelineTrack[]
+): TimelineEvent[] {
+  const ids = new Set(tracks.map(track => track.id));
+  return events.map(event =>
+    ids.has(event.trackId) ? event : { ...event, trackId: tracks[0].id }
+  );
+}
+
+/**
  * Build a fresh config for a new timeline element. `timeSystemId` is left as
  * the empty string — the UI prompts the user to pick a system on first open.
  */

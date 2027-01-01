@@ -96,8 +96,8 @@ describe('MarkdownGeneratorService', () => {
     documentServiceMock = {
       getDocumentContent: vi.fn().mockResolvedValue([
         {
-          nodeName: 'paragraph',
-          children: ['Sample document text content.'],
+          type: 'paragraph',
+          content: [{ type: 'text', text: 'Sample document text content.' }],
         },
       ]),
     };
@@ -465,9 +465,10 @@ describe('MarkdownGeneratorService', () => {
       expect(text).toContain('### Aria Voss');
     });
 
-    it('should handle copyright frontmatter', async () => {
+    it('prints each line of the copyright page as it was typed', async () => {
       const planWithCopyright: PublishPlan = {
         ...mockPlan,
+        metadata: { ...mockPlan.metadata, publisher: 'The *Sea* Press' },
         items: [
           {
             id: 'fm-1',
@@ -481,7 +482,9 @@ describe('MarkdownGeneratorService', () => {
 
       expect(result.success).toBe(true);
       const text = await result.file!.text();
-      expect(text).toContain('Copyright');
+      expect(text).toContain(
+        'All rights reserved.\n\nPublished by The \\*Sea\\* Press'
+      );
     });
 
     it('should handle custom frontmatter', async () => {
@@ -702,12 +705,8 @@ describe('MarkdownGeneratorService', () => {
       );
     });
 
-    it('should handle document content retrieval failure', async () => {
-      documentServiceMock.getDocumentContent.mockRejectedValue(
-        new Error('Content error')
-      );
-
-      const planWithElement: PublishPlan = {
+    describe('chapters without a text', () => {
+      const plan = (isChapter: boolean): PublishPlan => ({
         ...mockPlan,
         items: [
           {
@@ -715,39 +714,41 @@ describe('MarkdownGeneratorService', () => {
             type: PublishPlanItemType.Element,
             elementId: 'doc-1',
             includeChildren: false,
-            isChapter: true,
+            isChapter,
           },
         ],
-      };
+      });
 
-      const result = await service.generateMarkdown(planWithElement);
+      it('shows the name of a chapter and tells the writer', async () => {
+        documentServiceMock.getDocumentContent.mockResolvedValue(null);
 
-      expect(result.success).toBe(true);
-      const text = await result.file!.text();
-      expect(text).toContain('Content unavailable');
-    });
+        const result = await service.generateMarkdown(plan(true));
 
-    it('should handle null document content', async () => {
-      documentServiceMock.getDocumentContent.mockResolvedValue(null);
+        expect(await result.file!.text()).toContain('\n# Chapter 1\n');
+        expect(result.warnings).toEqual(['No text was found for “Chapter 1”']);
+      });
 
-      const planWithElement: PublishPlan = {
-        ...mockPlan,
-        items: [
-          {
-            id: 'item-1',
-            type: PublishPlanItemType.Element,
-            elementId: 'doc-1',
-            includeChildren: false,
-            isChapter: true,
-          },
-        ],
-      };
+      it('leaves out a scene, whose name nobody would expect there', async () => {
+        documentServiceMock.getDocumentContent.mockResolvedValue(null);
 
-      const result = await service.generateMarkdown(planWithElement);
+        const result = await service.generateMarkdown(plan(false));
 
-      expect(result.success).toBe(true);
-      const text = await result.file!.text();
-      expect(text).toContain('Document is empty');
+        expect(await result.file!.text()).not.toContain('# Chapter 1');
+        expect(result.warnings).toHaveLength(1);
+      });
+
+      it('tells which chapter could not be read', async () => {
+        documentServiceMock.getDocumentContent.mockRejectedValue(
+          new Error('Content error')
+        );
+
+        const result = await service.generateMarkdown(plan(true));
+
+        expect(result.success).toBe(true);
+        expect(result.warnings).toEqual([
+          "“Chapter 1” couldn't be read, so its text is missing",
+        ]);
+      });
     });
 
     it('should handle title override for elements', async () => {
@@ -1525,31 +1526,6 @@ describe('MarkdownGeneratorService', () => {
       expect(text).not.toContain('*Plain text*');
     });
 
-    it('should handle nodeName property (alternative to type)', async () => {
-      documentServiceMock.getDocumentContent.mockResolvedValue([
-        { nodeName: 'paragraph', children: [{ text: 'Text using nodeName' }] },
-      ]);
-
-      const planWithElement: PublishPlan = {
-        ...mockPlan,
-        items: [
-          {
-            id: 'item-1',
-            type: PublishPlanItemType.Element,
-            elementId: 'doc-1',
-            includeChildren: false,
-            isChapter: true,
-          },
-        ],
-      };
-
-      const result = await service.generateMarkdown(planWithElement);
-
-      expect(result.success).toBe(true);
-      const text = await result.file!.text();
-      expect(text).toContain('Text using nodeName');
-    });
-
     it('should handle object as top-level data', async () => {
       documentServiceMock.getDocumentContent.mockResolvedValue({
         type: 'doc',
@@ -1573,54 +1549,6 @@ describe('MarkdownGeneratorService', () => {
 
       expect(result.success).toBe(true);
       expect(await result.file!.text()).toContain('Single object');
-    });
-
-    it('should handle array of string nodes', async () => {
-      documentServiceMock.getDocumentContent.mockResolvedValue([
-        'Plain text node',
-      ]);
-
-      const planWithElement: PublishPlan = {
-        ...mockPlan,
-        items: [
-          {
-            id: 'item-1',
-            type: PublishPlanItemType.Element,
-            elementId: 'doc-1',
-            includeChildren: false,
-            isChapter: true,
-          },
-        ],
-      };
-
-      const result = await service.generateMarkdown(planWithElement);
-
-      expect(result.success).toBe(true);
-      expect(await result.file!.text()).toContain('Plain text node');
-    });
-
-    it('should handle nested array nodes', async () => {
-      documentServiceMock.getDocumentContent.mockResolvedValue([
-        [{ type: 'paragraph', content: [{ text: 'Nested' }] }],
-      ]);
-
-      const planWithElement: PublishPlan = {
-        ...mockPlan,
-        items: [
-          {
-            id: 'item-1',
-            type: PublishPlanItemType.Element,
-            elementId: 'doc-1',
-            includeChildren: false,
-            isChapter: true,
-          },
-        ],
-      };
-
-      const result = await service.generateMarkdown(planWithElement);
-
-      expect(result.success).toBe(true);
-      expect(await result.file!.text()).toContain('Nested');
     });
   });
 

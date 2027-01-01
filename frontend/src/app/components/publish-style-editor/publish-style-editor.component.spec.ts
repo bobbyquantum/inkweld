@@ -108,6 +108,29 @@ describe('PublishStyleEditorComponent', () => {
       expect(emissions[0].baseText.fontSize).toBe(13);
     });
 
+    it('shows and changes the indent that an older plan holds for paragraphs', () => {
+      const styles = createDefaultPublishStyles();
+      styles.baseText.firstLineIndent = 0.5;
+      styles.nodes.paragraph = {
+        text: { firstLineIndent: 1.25, letterSpacing: 0.1 },
+        box: { marginBottom: 4 },
+      };
+      const { component, emissions } = setupComponent(styles);
+
+      expect(component.bodyText).toEqual({
+        ...styles.baseText,
+        firstLineIndent: 1.25,
+      });
+      component.updateBaseText('firstLineIndent', 0);
+
+      const [{ baseText, nodes }] = emissions;
+      expect(baseText.firstLineIndent).toBe(0);
+      expect(nodes.paragraph?.text?.firstLineIndent).toBeUndefined();
+      // Nothing else that the plan says about paragraphs is lost.
+      expect(nodes.paragraph?.text?.letterSpacing).toBe(0.1);
+      expect(nodes.paragraph?.box).toEqual({ marginBottom: 4 });
+    });
+
     it('updateNodeText creates the per-node entry and merges text', () => {
       const { component, emissions } = setupComponent();
 

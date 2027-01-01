@@ -356,7 +356,6 @@ export const DEFAULT_BASE_TEXT: TextStyle = {
 
 export const DEFAULT_DOC_NODE_STYLES: DocNodeStyles = {
   paragraph: {
-    text: { firstLineIndent: 1.25 },
     box: { marginTop: 0, marginBottom: 0 },
   },
   heading1: {

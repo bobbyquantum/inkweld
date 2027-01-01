@@ -14,6 +14,7 @@ import {
 import { PLAN_TEXTS_MAP_KEY } from '@inkweld/project-library';
 import { type CanvasContents } from '@models/canvas-edit';
 import { type ElementRelationship } from '@models/element-ref.model';
+import { defaultHomeBlocks } from '@models/home-page';
 import { createDefaultPublishStyles } from '@models/publish-style';
 import { type ElementTag, type TagDefinition } from '@models/tag.model';
 import { type TimeSystem } from '@models/time-system';
@@ -321,7 +322,7 @@ describe('YjsElementSyncProvider', () => {
     expect(provider.getProjectMeta()?.coverSource).toBeUndefined();
   });
 
-  it('stores the home page as JSON and deletes it when cleared', () => {
+  it('stores the home page as JSON, and the default one when it is cleared', () => {
     const doc = attachDoc();
     const homePage = {
       blocks: [
@@ -335,26 +336,39 @@ describe('YjsElementSyncProvider', () => {
     };
 
     provider.updateProjectMeta({ name: 'P', homePage });
-    expect(doc.getMap('projectMeta').get('homePage')).toBe(
-      JSON.stringify(homePage)
-    );
+    const storedPage = () =>
+      JSON.parse(doc.getMap<string>('projectMeta').get('homePage') ?? '');
+    expect(storedPage()).toEqual(homePage);
 
     provider.updateProjectMeta({ description: 'd' });
     expect(provider.getProjectMeta()?.homePage).toEqual(homePage);
 
     provider.updateProjectMeta({ homePage: undefined });
-    expect(doc.getMap('projectMeta').has('homePage')).toBe(false);
+    expect(storedPage()).toEqual({ blocks: defaultHomeBlocks() });
     expect(provider.getProjectMeta()?.homePage).toBeUndefined();
   });
 
-  it('does not write the home page back with other changes', () => {
+  it('writes nothing back with a change of something else', () => {
     const doc = attachDoc();
-    const stored = '{"blocks":[{"id":"a","type":"from-a-newer-version"}]}';
-    doc.getMap('projectMeta').set('homePage', stored);
+    const stored = {
+      name: 'Title',
+      description: 'About it',
+      coverMediaId: 'cover-1',
+      coverSource: '{"type":"canvas","elementId":"c","frameId":"f"}',
+      pinnedElementIds: '["a"]',
+      homePage: '{"blocks":[{"id":"a","type":"from-a-newer-version"}]}',
+    };
+    const map = doc.getMap<string>('projectMeta');
+    for (const [key, text] of Object.entries(stored)) map.set(key, text);
+    const written = new Set<string>();
+    map.observe(event => {
+      for (const key of event.keysChanged) written.add(String(key));
+    });
 
     provider.updateProjectMeta({ name: 'New title' });
 
-    expect(doc.getMap('projectMeta').get('homePage')).toBe(stored);
+    expect(written).toEqual(new Set(['name', 'updatedAt']));
+    expect(map.toJSON()).toMatchObject({ ...stored, name: 'New title' });
   });
 
   it('warns and keeps state unchanged when updates are attempted without a document', () => {
@@ -1979,7 +1993,7 @@ describe('YjsElementSyncProvider', () => {
       expect(meta?.pinnedElementIds).toEqual(['elem-1', 'elem-2']);
     });
 
-    it('deletes pinnedElementIds key when array is empty', () => {
+    it('has no pins after the last one was taken away', () => {
       const doc = attachDoc();
 
       provider.updateProjectMeta({
@@ -1991,9 +2005,8 @@ describe('YjsElementSyncProvider', () => {
         pinnedElementIds: [],
       });
 
-      // The yjs map key should be deleted
-      expect(doc.getMap('projectMeta').get('pinnedElementIds')).toBeUndefined();
-      // In-memory state reflects empty array
+      const text = doc.getMap<string>('projectMeta').get('pinnedElementIds');
+      expect(JSON.parse(text ?? '')).toEqual([]);
       expect(provider.getProjectMeta()?.pinnedElementIds).toEqual([]);
     });
 

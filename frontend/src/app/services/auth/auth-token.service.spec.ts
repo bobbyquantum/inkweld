@@ -5,15 +5,7 @@ import {
   runInInjectionContext,
 } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import {
-  afterEach,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  onTestFinished,
-  vi,
-} from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { environment } from '../../../environments/environment';
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
@@ -396,13 +388,19 @@ describe('AuthTokenService', () => {
     const serverA = 'https://example.com/inkweld-a';
     const serverB = 'https://example.com/inkweld-b';
 
+    /** Closed after each test, or they go on listening in the tests that follow */
+    const secondTabs: StorageContextService[] = [];
+    afterEach(() => {
+      secondTabs.splice(0).forEach(tab => tab.ngOnDestroy());
+    });
+
     /** A second tab: its own profile list, read from the same storage */
     function openSecondTab(): {
       storage: StorageContextService;
       tokens: AuthTokenService;
     } {
       const storage = new StorageContextService();
-      onTestFinished(() => storage.ngOnDestroy());
+      secondTabs.push(storage);
       const injector = Injector.create({
         providers: [{ provide: StorageContextService, useValue: storage }],
         parent: TestBed.inject(Injector),

@@ -62,6 +62,16 @@ describe('home page model', () => {
     ]);
   });
 
+  it('has one block of the types that say nothing new twice', () => {
+    const [header, pinned, recent] = defaultHomeBlocks();
+    const text = { id: 't', type: 'text', width: 'full', markdown: 'Hi' };
+    const blocks = [header, pinned, text, recent, { ...text, id: 'u' }];
+    const second = { id: 'other', type: 'pinned', width: 'full' };
+    expect(parseHomePage({ blocks: [...blocks, second] })?.blocks).toEqual(
+      blocks
+    );
+  });
+
   it.each([
     undefined,
     '',

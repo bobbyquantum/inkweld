@@ -1,47 +1,71 @@
 import { describe, expect, it } from 'vitest';
 
-import { applyMarks, MARK_TAGS, TYPST_MARK_TAGS } from './publish-marks-helper';
+import { extendedSchema } from '../../components/element-ref/extended-schema';
+import {
+  canonicalMarkName,
+  styledHtml,
+  styledTypst,
+} from './publish-marks-helper';
+
+/** The styles that the editor can give a text, and what prints them. */
+const STYLES = [
+  ['strong', 'bold', 'strong', 'strong'],
+  ['em', 'italic', 'em', 'emph'],
+  ['u', 'underline', 'u', 'underline'],
+  ['s', 'strike', 's', 'strike'],
+  ['sub', 'subscript', 'sub', 'sub'],
+  ['sup', 'superscript', 'sup', 'super'],
+] as const;
 
 describe('publish-marks-helper', () => {
-  describe('TYPST_MARK_TAGS', () => {
-    it('should define Typst tag pairs for standard marks', () => {
-      expect(TYPST_MARK_TAGS['bold']).toEqual(['*', '*']);
-      expect(TYPST_MARK_TAGS['italic']).toEqual(['_', '_']);
-      expect(TYPST_MARK_TAGS['code']).toEqual(['`', '`']);
-      expect(TYPST_MARK_TAGS['underline']).toEqual(['#underline[', ']']);
-      expect(TYPST_MARK_TAGS['strike']).toEqual(['#strike[', ']']);
-    });
+  it.each(STYLES)(
+    'should print the style "%s" of the editor',
+    (mark, name, element, typst) => {
+      expect(canonicalMarkName(mark)).toBe(name);
+      expect(styledHtml('word', mark)).toBe(
+        `<${element} class="ink-mark-${name}">word</${element}>`
+      );
+      expect(styledTypst('word', mark)).toBe(`#${typst}[word];`);
+    }
+  );
+
+  it.each(STYLES)(
+    'should print the same for "%s" and its name in the style of a book',
+    (mark, name) => {
+      expect(styledHtml('word', name)).toBe(styledHtml('word', mark));
+      expect(styledTypst('word', name)).toBe(styledTypst('word', mark));
+    }
+  );
+
+  it('should know every style that the editor has', () => {
+    // Colours are left out on purpose. A link, code in Typst and what only the
+    // writer sees are not styles of this kind: the generators care for them.
+    const others = [
+      'auto_review',
+      'code',
+      'comment',
+      'link',
+      'text_background_color',
+      'text_color',
+    ];
+    const known = STYLES.map(([mark]) => mark);
+
+    expect(new Set(Object.keys(extendedSchema.marks))).toEqual(
+      new Set([...others, ...known])
+    );
   });
 
-  describe('applyMarks', () => {
-    it('should return text unchanged when marks array is empty', () => {
-      expect(applyMarks('hello', [], MARK_TAGS)).toBe('hello');
-    });
-
-    it('should wrap text with a single HTML mark', () => {
-      expect(applyMarks('hello', ['bold'], MARK_TAGS)).toBe(
-        '<strong class="ink-mark-bold">hello</strong>'
-      );
-    });
-
-    it('should wrap text with multiple HTML marks in order', () => {
-      const result = applyMarks('hello', ['bold', 'italic'], MARK_TAGS);
-      expect(result).toBe(
-        '<em class="ink-mark-italic"><strong class="ink-mark-bold">hello</strong></em>'
-      );
-    });
-
-    it('should skip unknown mark types', () => {
-      expect(applyMarks('hello', ['unknown'], MARK_TAGS)).toBe('hello');
-    });
-
-    it('should apply Typst marks correctly', () => {
-      const result = applyMarks(
-        'hello',
-        ['bold', 'underline'],
-        TYPST_MARK_TAGS
-      );
-      expect(result).toBe('#underline[*hello*]');
-    });
+  it('should print code as such on a web page', () => {
+    expect(styledHtml('x = 1', 'code')).toBe(
+      '<code class="ink-mark-code">x = 1</code>'
+    );
   });
+
+  it.each(['comment', 'text_color', 'constructor'])(
+    'should leave the text alone for the mark "%s"',
+    mark => {
+      expect(styledHtml('word', mark)).toBe('word');
+      expect(styledTypst('word', mark)).toBe('word');
+    }
+  );
 });

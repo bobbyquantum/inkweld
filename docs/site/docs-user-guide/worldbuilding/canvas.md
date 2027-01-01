@@ -71,9 +71,7 @@ Layers let you organize objects independently, similar to illustration software.
 
 What you draw goes on the selected layer. A canvas opens with the backmost layer that is visible and not locked, so you can draw right away when the base map is locked. When the selected layer is deleted, the next one behind it is selected.
 
-When the layers of a canvas are changed on two devices at once, for example while one of them is offline, only one of the two layer lists is kept. The drawings are not lost: whatever is on a layer that is missing from that list appears on a **Recovered layer**, in front of the others, or behind them when a background image is on it. Rename it, move it or delete it like any other layer.
-
-This works with an Inkweld Server. With **Cloud Sync** a canvas is stored in one piece. When it is changed on two devices before they sync, only the canvas of one device is kept, and what was drawn on the other is lost. Let one device finish syncing before you draw on the other.
+When a canvas is changed on two devices at once, for example while one of them is offline, what was drawn on both is kept. With an Inkweld Server, only one of the two layer lists is kept if both devices have changed the layers. The drawings are not lost then either: whatever is on a layer that is missing from that list appears on a **Recovered layer**, in front of the others, or behind them when a background image is on it. Rename it, move it or delete it like any other layer.
 
 ### Layer Visibility, Lock & Opacity
 

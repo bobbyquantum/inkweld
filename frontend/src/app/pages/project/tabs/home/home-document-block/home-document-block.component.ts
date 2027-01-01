@@ -23,6 +23,7 @@ import {
   typeRouteForElement,
 } from '@services/project/element-navigation.service';
 import { ProjectStateService } from '@services/project/project-state.service';
+import { blocksOf, isPrinted } from '@services/publish/document-node';
 import { HtmlGeneratorService } from '@services/publish/html-generator.service';
 import { htmlExcerpt } from '@utils/html-excerpt';
 import { projectRouteCommands } from '@utils/tab-route';
@@ -175,7 +176,7 @@ export class HomeDocumentBlockComponent {
         return { kind: 'unavailable' };
       }
       const stored = await this.documentService.getDocumentContent(documentId);
-      if (!hasContent(stored)) return { kind: 'empty' };
+      if (!blocksOf(stored).some(isPrinted)) return { kind: 'empty' };
 
       const links = new Map<string, string>();
       this.generator.resetRenderState();
@@ -184,9 +185,12 @@ export class HomeDocumentBlockComponent {
         if (href) links.set(href, id);
         return href;
       });
-      const html = await this.generator.getDocumentContent(elementId);
+      const html = await this.generator.documentHtml(
+        elementId,
+        this.element().name
+      );
       this.elementLinks.set(links);
-      return { kind: 'ready', html };
+      return html ? { kind: 'ready', html } : { kind: 'unavailable' };
     } catch {
       return { kind: 'unavailable' };
     }
@@ -204,13 +208,4 @@ export class HomeDocumentBlockComponent {
     ]);
     return this.location.prepareExternalUrl(this.router.serializeUrl(tree));
   }
-}
-
-/** Whether a stored document holds any text, image or other content. */
-function hasContent(node: unknown): boolean {
-  if (Array.isArray(node)) return node.some(hasContent);
-  if (typeof node !== 'object' || node === null) return false;
-  const { type, content } = node as { type?: unknown; content?: unknown };
-  if (content !== undefined) return hasContent(content);
-  return type !== 'paragraph' && type !== 'heading';
 }

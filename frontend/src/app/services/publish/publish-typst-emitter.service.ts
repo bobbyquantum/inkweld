@@ -1,317 +1,472 @@
 import { inject, Injectable } from '@angular/core';
+import { type PublishMetadata } from '@models/publish-plan';
 import {
+  type BoxStyle,
+  DEFAULT_PAGE_STYLE,
   type DocNodeKey,
   type PageStyle,
-  PUBLISH_FONT_TOKENS,
   type PublishStyles,
   type TextStyle,
 } from '@models/publish-style';
 
-import { PublishStyleResolverService } from './publish-style-resolver.service';
+import {
+  PublishStyleResolverService,
+  type ResolvedNodeStyle,
+  type ResolvedPageStyle,
+  type ResolvedWorldbuildingEntryStyle,
+} from './publish-style-resolver.service';
+import {
+  leadingOf,
+  numberOr,
+  sideOf,
+  typstColor,
+  typstFont,
+  typstLine,
+  typstTextArgs,
+  typstTextRules,
+} from './typst-style';
+import { typstString } from './typst-text';
 
 /**
- * Page configuration per page-size token.
- *
- * Typst's `#set page(paper: ...)` only accepts a fixed list of named paper
- * sizes (a4, a5, us-letter, etc.). For our custom book sizes (us-trade,
- * pocket) we instead emit explicit `width:` and `height:` arguments and
- * omit the `paper:` argument entirely.
+ * The size of a page. Typst knows some papers by name; the others are given by
+ * their width and height.
  */
-type PageDims =
-  | { kind: 'paper'; paper: string }
-  | { kind: 'custom'; width: string; height: string };
-
-const PAGE_TYPST: Record<PageStyle['size'], PageDims> = {
-  'us-letter': { kind: 'paper', paper: '"us-letter"' },
-  'us-trade': { kind: 'custom', width: '6in', height: '9in' },
-  a4: { kind: 'paper', paper: '"a4"' },
-  a5: { kind: 'paper', paper: '"a5"' },
-  b5: { kind: 'paper', paper: '"iso-b5"' },
-  pocket: { kind: 'custom', width: '4.25in', height: '6.87in' },
+const PAGE_SIZES: Record<PageStyle['size'], string> = {
+  'us-letter': 'paper: "us-letter"',
+  'us-trade': 'width: 6in,\n  height: 9in',
+  a4: 'paper: "a4"',
+  a5: 'paper: "a5"',
+  b5: 'paper: "iso-b5"',
+  pocket: 'width: 4.25in,\n  height: 6.87in',
 };
 
+const NUMBERINGS: Record<PageStyle['pageNumbers'], string> = {
+  none: 'none',
+  numeric: '"1"',
+  roman: '"i"',
+};
+
+const HEADING_LEVELS = [1, 2, 3, 4, 5, 6] as const;
+
+/** A code sign is larger than a letter of the same size, so it is set smaller. */
+const CODE_SIZE = '1.125em'; // of the 0.8em that Typst gives it
+
 /**
- * Emits a Typst preamble for a {@link PublishStyles} tree. The preamble:
+ * Functions that look the same in every book.
  *
- * - Sets `#set page(...)` from the page style.
- * - Sets `#set text(...)` from the base text style.
- * - Defines helper functions (`#let doc-paragraph`, `doc-heading`,
- *   `doc-blockquote`, `chapter-title`, `scene-break`, `wb-entry`,
- *   `wb-field`, ...) used by the PDF generator when emitting markup.
+ * `titled` is a heading that `look` draws. It is a real one, so that a screen
+ * reader can go from one to the next; `listed` names it in the contents page
+ * and the bookmarks of the file. `entry` does only that: it prints nothing.
+ */
+const COMMON_FUNCTIONS = [
+  `#let titled(level, look, body, listed: false) = {
+  show heading: it => look(it.body)
+  heading(level: level, outlined: listed, bookmarked: listed, body)
+}`,
+  `#let entry(body, level: 1) = place(hide(heading(level: level, outlined: true, bookmarked: true, body)))`,
+  // A page that stands before the book: it has a single column, no header and,
+  // unless asked for, no number.
+  `#let front-page(numbered: false, body) = page(columns: 1, header: none, ..if not numbered { (footer: none) }, {
+  set align(start)
+  set par(justify: false, first-line-indent: 0pt)
+  body
+})`,
+  // A line that the writer set to one side with the toolbar.
+  `#let doc-aligned(side, body) = align(side, par(justify: false, ..if side != left { (first-line-indent: 0pt) }, body))`,
+  // Empty lines that the writer left between two paragraphs.
+  `#let empty-lines(count) = context v(count * (1em + par.leading) + par.spacing, weak: true)`,
+];
+
+/**
+ * Writes what stands at the beginning of a book for Typst: the rules for its
+ * pages and its text, and the functions that the generators call for
+ * everything that has a style of its own (`chapter-title`, `doc-heading-1`,
+ * `scene-break`, `wb-entry` and so on).
  *
- * Generators concatenate the preamble with the document body produced via
- * the helper functions.
+ * A line is as high as its type is large, from 0.8 em above its foot to 0.2 em
+ * below it, and a margin of a style is what stands between two blocks besides
+ * the space between two lines. So the numbers of a plan mean the same here as
+ * on a web page.
  */
 @Injectable({ providedIn: 'root' })
 export class PublishTypstEmitterService {
   private readonly resolver = inject(PublishStyleResolverService);
 
+  /**
+   * What the file says about the book. Typst divides words at the end of a line
+   * by the rules of its language.
+   */
+  emitDocumentInfo(metadata: PublishMetadata): string {
+    const { title, author, description, keywords, language } = metadata;
+    const properties = [
+      ...Object.entries({ title, author, description })
+        .filter(([, value]) => isFilled(value))
+        .map(([name, value]) => `${name}: ${typstString(String(value))}`),
+      `keywords: ${typstList(Array.isArray(keywords) ? keywords : [])}`,
+    ];
+    return [
+      `#set document(${properties.join(', ')})`,
+      ...languageRules(language),
+      '',
+    ].join('\n');
+  }
+
   emitPreamble(styles: PublishStyles | undefined | null): string {
     const page = this.resolver.resolvePage(styles);
-    const base = this.resolver.resolveNode(styles, 'paragraph').text;
-    const ch = this.resolver.resolveChapterTitle(styles);
-    const sb = this.resolver.resolveSceneBreak(styles);
+    const body = this.resolver.resolveNode(styles, 'paragraph');
+    const chapter = this.resolver.resolveChapterTitle(styles);
+    const front = this.resolver.resolveFrontmatter(styles);
+    const back = this.resolver.resolveBackmatter(styles);
+    const contents = this.resolver.resolveToc(styles);
+    const sceneBreak = this.resolver.resolveSceneBreak(styles);
+    const node = (key: DocNodeKey) => this.resolver.resolveNode(styles, key);
+    const space = spaceBetween(body.text);
+    const code = this.resolver.resolveMark(styles, 'code');
 
-    // Page setup
-    const dims = PAGE_TYPST[page.size] ?? {
-      kind: 'paper' as const,
-      paper: '"us-letter"',
-    };
-    const paperLine =
-      dims.kind === 'paper'
-        ? `  paper: ${dims.paper},`
-        : `  width: ${dims.width},\n  height: ${dims.height},`;
-    const numbering = pageNumberingExpr(page.pageNumbers);
-    const twoColumns = page.columns === 2;
-    const columnsLine = twoColumns ? '\n  columns: 2,' : '';
-    const columnGutterRule = twoColumns
-      ? [`#set columns(gutter: ${page.columnGap}in)`]
-      : [];
+    return [
+      ...pageRules(page, chapter.pageBreakBefore),
+      ...bodyRules(body),
+      `#show raw: set text(font: ${typstFont(code.font ?? 'mono')}, size: ${CODE_SIZE})`,
+      ...listRules(node, space),
+      `#show table: set block(${space.around({ marginTop: 11, marginBottom: 11 })})`,
+      // A cell is too narrow to stretch its lines to the same width.
+      `#show table: set par(justify: false, first-line-indent: 0pt)`,
+      ...COMMON_FUNCTIONS,
+      ...HEADING_LEVELS.map(level =>
+        headingFunction(level, node(`heading${level}`), space)
+      ),
+      quoteFunction(node('blockquote'), body, space),
+      codeBlockFunction(node('codeBlock'), space),
+      pictureFunction(node('image').box, space),
+      `#let doc-rule() = block(width: 100%, ${space.around(node('horizontalRule').box)}, line(length: 100%, stroke: 0.5pt + gray))`,
+      ...chapterFunctions(chapter, page.columns === 2, space),
+      `#let scene-break(body) = block(width: 100%, breakable: false, ${space.around(sceneBreak.box)}, { ${typstLine(sceneBreak.text, 'body')} })`,
+      matterTitleFunction('frontmatter-title', front, space),
+      matterTitleFunction('backmatter-title', back, space),
+      matterTitleFunction(
+        'contents-title',
+        { ...contents, box: front.box },
+        space
+      ),
+      `#let contents(title, depth: none) = front-page(numbered: true, {
+  contents-title(title, listed: false)
+  outline(title: none, indent: ${numberOr(contents.indentPerLevel, 1.5)}em, depth: depth)
+})`,
+      ...worldbuildingFunctions(
+        this.resolver.resolveWorldbuildingEntry(styles, undefined),
+        page.columns === 2
+      ),
+      '',
+    ].join('\n\n');
+  }
+}
 
-    // Paragraph defaults
-    // CSS line-height is a unitless multiplier on font-size that includes
-    // the glyph box; Typst `leading` is the additional gap inserted
-    // between consecutive lines, on top of the glyph box. Convert by
-    // subtracting 1 (clamped at 0): line-height 1.0 -> leading 0em
-    // (single spaced, lines touch), 1.5 -> 0.5em, 2.0 -> 1em (double).
-    const indent = base.firstLineIndent ?? 1.25;
-    const lineHeight = base.lineHeight ?? 1.45;
-    const leading = Math.max(0, lineHeight - 1);
+function isFilled(value: unknown): value is string {
+  return typeof value === 'string' && value.trim() !== '';
+}
 
-    // Helper: heading levels 1-6
-    const headingHelpers: string[] = [];
-    for (
-      let lvl = 1 as 1 | 2 | 3 | 4 | 5 | 6;
-      lvl <= 6;
-      lvl = (lvl + 1) as 1 | 2 | 3 | 4 | 5 | 6
-    ) {
-      const key = `heading${lvl}` as DocNodeKey;
-      const r = this.resolver.resolveNode(styles, key);
-      const headingBody = wrapAlignTransform(
-        r.text,
-        `[#text(${typstTextArgs(r.text)})[#body]]`
-      );
-      headingHelpers.push(
-        `#let doc-heading-${lvl}(body) = block(sticky: true, above: ${r.box?.marginTop ?? 12}pt, below: ${r.box?.marginBottom ?? 6}pt)[#${headingBody}]`
-      );
-    }
+/** A Typst list of words. The comma makes one of a single word. */
+function typstList(words: readonly unknown[]): string {
+  const items = words.filter(isFilled).map(word => `${typstString(word)},`);
+  return `(${items.join(' ')})`;
+}
 
-    // Helper: blockquote
-    const bq = this.resolver.resolveNode(styles, 'blockquote');
-    // Helper: code block
-    const cb = this.resolver.resolveNode(styles, 'codeBlock');
+/**
+ * Only codes of two or three letters, and of two for the country: Typst stops
+ * at any other.
+ */
+function languageRules(language: unknown): string[] {
+  const [lang, ...rest] = isFilled(language)
+    ? language.trim().split(/[-_]/)
+    : [];
+  if (!lang || !/^[a-z]{2,3}$/i.test(lang)) return [];
+  const region = rest.find(part => /^[a-z]{2}$/i.test(part));
+  return [
+    `#set text(lang: "${lang.toLowerCase()}")`,
+    ...(region ? [`#set text(region: "${region.toUpperCase()}")`] : []),
+  ];
+}
 
-    // Helper: chapter title. Honors align (center/right) and uppercase
-    // transform on the title text style; numbering prefix is rendered
-    // with its own (typically smaller) text style above the title.
-    const chTitleInner = wrapAlignTransform(
-      ch.text,
-      `[#text(${typstTextArgs(ch.text)})[#body]]`
-    );
-    const chNumWrapped = chapterNumberPrefixExpr(ch.numberPrefix);
-    const chPageBreak = ch.pageBreakBefore ? '  pagebreak(weak: true)\n' : '';
-    // In two columns a chapter title that opens its own page spans both
-    // columns as a float at the top of the page. Without a page break the
-    // title stays in the flow, so it is not pulled away from the chapter's
-    // first lines (or up above the previous chapter's last ones).
-    const chBlockOpen =
-      twoColumns && ch.pageBreakBefore
-        ? `place(top, float: true, scope: "parent", clearance: ${ch.box.marginBottom ?? 24}pt, block(width: 100%)`
-        : `block(above: ${ch.box.marginTop ?? 48}pt, below: ${ch.box.marginBottom ?? 24}pt)`;
-    const chBlockClose = twoColumns && ch.pageBreakBefore ? ')' : '';
+/** Writes the margins of blocks, in a book whose lines stand `leading` apart. */
+interface Space {
+  around(box: BoxStyle | undefined): string;
+  below(box: BoxStyle | undefined): string;
+}
 
-    // Helper: worldbuilding entry + field
-    const wb = this.resolver.resolveWorldbuildingEntry(styles, undefined);
-    // Entries are not boxed in print: a box's border, inset and margins cost
-    // a lot of page for little. The entry border instead draws a rule under
-    // the title, in the title's colour, which also separates entries.
-    const wbRule = wb.entryBox.borderWidth
-      ? `#line(length: 100%, stroke: ${Math.max(0.75, wb.entryBox.borderWidth * 1.5)}pt + ${typstColor(wb.entryTitle.color ?? '#333333')})`
-      : '';
-    const wbSectionTitleStyle = styles?.worldbuilding?.sectionTitle ?? {};
-    const wbSectionTitleFlow = `block(sticky: true, above: 28pt, below: 6pt)[#outline-entry(1, body)#text(${typstTextArgs(wbSectionTitleStyle)})[#body]]`;
+function spaceBetween(body: TextStyle): Space {
+  const leading = leadingOf(body);
+  const margin = (value: unknown) => `${numberOr(value, 0)}pt + ${leading}`;
+  return {
+    around: box =>
+      `above: ${margin(box?.marginTop)}, below: ${margin(box?.marginBottom)}`,
+    below: box => margin(box?.marginBottom),
+  };
+}
 
-    const out: string[] = [
-      `#set page(
-${paperLine}
-  margin: (top: ${page.marginTop}in, bottom: ${page.marginBottom}in, inside: ${page.marginInside}in, outside: ${page.marginOutside}in),
-  numbering: ${numbering},${columnsLine}
-)`,
-      ...columnGutterRule,
-      `#set text(
-  font: ${typstFontList(base.font)},
-  size: ${base.fontSize ?? 11}pt,
-  fill: ${typstColor(base.color)},
-)`,
-      `#set par(
-  leading: ${leading.toFixed(2)}em,
-  first-line-indent: (amount: ${indent}em, all: false),
-  justify: ${base.align === 'justify' ? 'true' : 'false'},
-)`,
-      ...headingHelpers,
-      `#let doc-paragraph(body) = par[#body]`,
-      `#let doc-blockquote(body) = block(inset: (left: ${bq.box?.marginLeft ?? 24}pt, right: ${bq.box?.marginRight ?? 24}pt), above: ${bq.box?.marginTop ?? 10}pt, below: ${bq.box?.marginBottom ?? 10}pt)[#text(${typstTextArgs(bq.text)})[#body]]`,
-      `#let doc-code-block(body) = block(fill: ${typstColor(cb.box?.background ?? '#f5f5f5')}, inset: ${cb.box?.paddingLeft ?? 12}pt, above: ${cb.box?.marginTop ?? 10}pt, below: ${cb.box?.marginBottom ?? 10}pt, radius: ${cb.box?.borderRadius ?? 4}pt)[#text(${typstTextArgs(cb.text)})[#raw(body)]]`,
-      // An invisible heading puts each chapter in the table of contents
-      // and the PDF bookmarks without changing how the title looks.
-      `#let outline-entry(level, body) = place(hide(heading(level: level, outlined: true, bookmarked: true, body)))`,
-      `#let chapter-title(num: none, body) = {
-${chPageBreak}  ${chBlockOpen}[
-    #outline-entry(1, body)
-    #if num != none [#${chNumWrapped}]
-    #${chTitleInner}
-  ]${chBlockClose}
+function pageRules(
+  page: ResolvedPageStyle,
+  chaptersOpenPages: boolean
+): string[] {
+  const inches = (side: keyof typeof DEFAULT_PAGE_STYLE & `margin${string}`) =>
+    `${numberOr(page[side], DEFAULT_PAGE_STYLE[side])}in`;
+  const twoColumns = page.columns === 2;
+  const top = inches('marginTop');
+  const args = [
+    PAGE_SIZES[page.size] ?? PAGE_SIZES['us-letter'],
+    `margin: (top: ${top}, bottom: ${inches('marginBottom')}, inside: ${inches('marginInside')}, outside: ${inches('marginOutside')})`,
+    `numbering: ${NUMBERINGS[page.pageNumbers] ?? NUMBERINGS.numeric}`,
+    ...(page.runningHeader ? ['header: running-header'] : []),
+    ...(twoColumns ? ['columns: 2'] : []),
+  ].join(',\n  ');
+  return [
+    ...(page.runningHeader ? [runningHeader(top, chaptersOpenPages)] : []),
+    `#set page(\n  ${args},\n)`,
+    ...(twoColumns
+      ? [`#set columns(gutter: ${numberOr(page.columnGap, 0.25)}in)`]
+      : []),
+  ];
+}
+
+/**
+ * The title of the chapter that runs on over the top of a page. A page that a
+ * chapter opens has none, and neither has one before the first chapter.
+ */
+function runningHeader(top: string, chaptersOpenPages: boolean): string {
+  const isAtTop = chaptersOpenPages
+    ? ''
+    : ` and next.location().position().y < ${top} + 1em.to-absolute()`;
+  return `#let running-header = context {
+  let chapters = selector(heading.where(level: 1, outlined: true))
+  let next = query(chapters.after(here())).at(0, default: none)
+  let last = query(chapters.before(here())).at(-1, default: none)
+  let opens = next != none and next.location().page() == here().page()${isAtTop}
+  if last != none and not opens {
+    set par(justify: false)
+    align(center, text(size: 0.85em, style: "italic", last.body))
+  }
+}`;
+}
+
+function bodyRules({ text, box }: ResolvedNodeStyle): string[] {
+  const side = sideOf(text);
+  return [
+    `#set text(top-edge: 0.8em, bottom-edge: -0.2em)`,
+    ...typstTextRules(text, {
+      // Of two margins that meet, only the larger one counts.
+      gap: Math.max(
+        numberOr(box?.marginTop, 0),
+        numberOr(box?.marginBottom, 0)
+      ),
+      indent:
+        side === 'center' || side === 'right'
+          ? 0
+          : numberOr(text.firstLineIndent, 0),
+    }).map(rule => `#${rule}`),
+    // The quotation marks of a text are curled before it gets here, in the
+    // book's language, unless the writer wants them as typed.
+    `#set smartquote(enabled: false)`,
+  ];
+}
+
+function listRules(
+  node: (key: DocNodeKey) => ResolvedNodeStyle,
+  space: Space
+): string[] {
+  const between = space.below(node('listItem').box);
+  return (['bulletList', 'orderedList'] as const).flatMap(key => {
+    const box = node(key).box;
+    const name = key === 'bulletList' ? 'list' : 'enum';
+    return [
+      `#set ${name}(tight: false, spacing: ${between}, indent: ${numberOr(box?.marginLeft, 0)}pt)`,
+      `#show ${name}: set block(${space.around(box)})`,
+    ];
+  });
+}
+
+function headingFunction(
+  level: number,
+  { text, box }: ResolvedNodeStyle,
+  space: Space
+): string {
+  const look = typstLine(text, 'body', [
+    'set par(justify: false) if side != none',
+    'set align(side) if side != none',
+  ]);
+  return `#let doc-heading-${level}(side: none, level: ${Math.min(level + 1, 6)}, body) = block(width: 100%, sticky: true, ${space.around(box)}, titled(level, body => { ${look} }, body))`;
+}
+
+/** The paragraphs in a quotation are set off from each other as in the text. */
+function quoteFunction(
+  { text, box }: ResolvedNodeStyle,
+  body: ResolvedNodeStyle,
+  space: Space
+): string {
+  const rules = typstTextRules(text, {
+    gap: Math.max(
+      numberOr(body.box?.marginTop, 0),
+      numberOr(body.box?.marginBottom, 0)
+    ),
+    indent:
+      numberOr(text.firstLineIndent, 0) ||
+      numberOr(body.text.firstLineIndent, 0),
+  });
+  const inset = `(left: ${numberOr(box?.marginLeft, 0)}pt, right: ${numberOr(box?.marginRight, 0)}pt)`;
+  return `#let doc-blockquote(body) = block(width: 100%, inset: ${inset}, ${space.around(box)}, { ${rules.join('; ')}; body })`;
+}
+
+function codeBlockFunction(
+  { text, box }: ResolvedNodeStyle,
+  space: Space
+): string {
+  const letters = typstTextArgs({ font: text.font, fontSize: text.fontSize });
+  const args = [
+    'width: 100%',
+    `fill: ${typstColor(box?.background ?? '#f5f5f5')}`,
+    `inset: (x: ${numberOr(box?.paddingLeft, 12)}pt, y: ${numberOr(box?.paddingTop, 8)}pt)`,
+    `radius: ${numberOr(box?.borderRadius, 4)}pt`,
+    space.around(box),
+  ].join(', ');
+  return `#let doc-code-block(body) = block(${args}, { ${typstTextRules(text).join('; ')}; show raw: set text(${letters}); raw(body) })`;
+}
+
+/**
+ * A picture is never wider than `most` of the text around it. Without `contain`,
+ * Typst crops one that is taller than the page.
+ */
+function pictureFunction(box: BoxStyle | undefined, space: Space): string {
+  return `#let doc-picture(path, width: none, most: 100%, side: center, alt: none, caption: none) = align(side, block(${space.around(box)}, breakable: false, layout(size => {
+  let room = most * size.width
+  image(path, width: if width == none { room } else { calc.min(width, room) }, fit: "contain", alt: alt)
+  if caption != none { block(above: 4pt, text(size: 0.85em, style: "italic", caption)) }
+})))`;
+}
+
+interface TitleStyle {
+  text: TextStyle;
+  box: BoxStyle;
+}
+
+/**
+ * The title of a chapter. Where it opens a page, the style's space above it is
+ * kept, and in a book with two columns it spans both: as a float, which would
+ * jump to the top of the page anywhere else, over the end of the chapter before.
+ *
+ * `chapter-start` opens a chapter that brings its own title, or none.
+ */
+function chapterFunctions(
+  { text, box, pageBreakBefore }: TitleStyle & { pageBreakBefore: boolean },
+  twoColumns: boolean,
+  space: Space
+): string[] {
+  const above = `${numberOr(box.marginTop, 0)}pt`;
+  const title = `titled(1, body => { ${typstLine(text, 'body')} }, body, listed: true)`;
+  const start = `#let chapter-start(name) = {${pageBreakBefore ? ' pagebreak(weak: true);' : ''} entry(name) }`;
+  if (!pageBreakBefore) {
+    return [
+      `#let chapter-title(body) = block(width: 100%, sticky: true, ${space.around(box)}, ${title})`,
+      start,
+    ];
+  }
+  return [
+    twoColumns
+      ? `#let chapter-title(body) = {
+  pagebreak(weak: true)
+  place(top, float: true, scope: "parent", clearance: ${space.below(box)}, block(width: 100%, inset: (top: ${above}), ${title}))
+}`
+      : `#let chapter-title(body) = {
+  pagebreak(weak: true)
+  ${openingBlock(above, space.below(box), title)}
 }`,
-      `#let scene-break(text-content) = block(above: ${sb.box.marginTop ?? 18}pt, below: ${sb.box.marginBottom ?? 18}pt)[#align(center)[#text(${typstTextArgs(sb.text)})[#text-content]]]`,
-      // The title (with its rule) is sticky so it is never left alone at the
-      // foot of a page. The outline entry sits inside it: as the entry's
-      // first content it would otherwise start the entry on a page the title
-      // has left.
-      `#let wb-entry-body(title, body) = [
-  #block(sticky: true, below: 6pt)[#outline-entry(2, title)#text(${typstTextArgs(wb.entryTitle)})[#title]${wbRule ? `#v(-4pt)${wbRule}` : ''}]
-  #body
-]`,
-      // An entry with an authored background becomes a padded panel so its
-      // text does not run to the edge: a colour or gradient fill, or an
-      // image cover-fitted behind it under a light veil (as the editor does)
-      // so the text stays readable. An image panel is measured to size the
-      // image, so it is kept on one page. An entry too long for one, as a
-      // prose tab can make it, goes without the image: it would be cut off.
-      `#let wb-entry(title, body, fill: none, bg-image: none) = {
-  let pad = (x: ${wb.entryBox.paddingLeft ?? 12}pt, y: ${wb.entryBox.paddingTop ?? 8}pt)
+    start,
+  ];
+}
+
+/** A block at the top of a page, where Typst drops the space `above` a block. */
+function openingBlock(above: string, below: string, content: string): string {
+  return `v(${above})
+  block(width: 100%, sticky: true, above: 0pt, below: ${below}, ${content})`;
+}
+
+/** The title of a page such as a foreword, which begins a page of its own. */
+function matterTitleFunction(
+  name: string,
+  { title, box }: { title: TextStyle; box: BoxStyle },
+  space: Space
+): string {
+  const above = `${numberOr(box.marginTop, 0)}pt`;
+  const look = `titled(1, body => { ${typstLine(title, 'body')} }, body, listed: listed)`;
+  return `#let ${name}(body, listed: true) = {
+  ${openingBlock(above, space.below(box), look)}
+}`;
+}
+
+/**
+ * The entries of characters, places and so on. They are not boxed in print: a
+ * border, an inset and margins cost a lot of page for little. The border of
+ * the style is drawn as a rule under the title instead, which also separates
+ * the entries.
+ */
+function worldbuildingFunctions(
+  style: ResolvedWorldbuildingEntryStyle,
+  twoColumns: boolean
+): string[] {
+  const { entryBox: box } = style;
+  const radius = `${numberOr(box.borderRadius, 4)}pt`;
+  const border = numberOr(box.borderWidth, 0);
+  const rule =
+    border > 0
+      ? `\n    block(above: 2pt, line(length: 100%, stroke: ${Math.max(0.75, border * 1.5)}pt + ${typstColor(style.entryTitle.color ?? '#333333')}))`
+      : '';
+  const sectionTitle = `titled(1, body => { ${typstLine(style.sectionTitle, 'body')} }, body, listed: true)`;
+  const flowing = `block(width: 100%, sticky: true, above: 28pt, below: 6pt, ${sectionTitle})`;
+
+  return [
+    // Right after a page break, a title in two columns spans both, as a float.
+    twoColumns
+      ? `#let wb-section-title(body, float: false) = if float { place(top, float: true, scope: "parent", clearance: 12pt, block(width: 100%, ${sectionTitle})) } else { ${flowing} }`
+      : `#let wb-section-title(body, float: false) = ${flowing}`,
+    // The title is never left alone at the foot of a page.
+    `#let wb-entry-body(title, body) = {
+  block(width: 100%, sticky: true, below: 6pt, {
+    titled(2, body => { ${typstLine(style.entryTitle, 'body')} }, title, listed: true)${rule}
+  })
+  body
+}`,
+    // An entry with an authored background becomes a padded panel so its
+    // text does not run to the edge: a colour or gradient fill, or an
+    // image cover-fitted behind it under a light veil (as the editor does)
+    // so the text stays readable. An image panel is measured to size the
+    // image, so it is kept on one page. An entry too long for one, as a
+    // prose tab can make it, goes without the image: it would be cut off.
+    `#let wb-entry(title, body, fill: none, bg-image: none) = {
+  let pad = (x: ${numberOr(box.paddingLeft, 12)}pt, y: ${numberOr(box.paddingTop, 8)}pt)
   let panel = fill != none or bg-image != none
-  block(above: ${(wb.entryBox.marginTop ?? 12) + 6}pt, below: ${wb.entryBox.marginBottom ?? 12}pt, if bg-image != none {
+  block(above: ${numberOr(box.marginTop, 12) + 6}pt, below: ${numberOr(box.marginBottom, 12)}pt, if bg-image != none {
     layout(size => {
       let inner = block(width: size.width, inset: pad, wb-entry-body(title, body))
       let h = measure(inner).height
       if h > size.height { return inner }
-      block(breakable: false, radius: ${wb.entryBox.borderRadius ?? 4}pt, clip: true, {
+      block(breakable: false, radius: ${radius}, clip: true, {
         place(image(bg-image, width: size.width, height: h, fit: "cover"))
         place(rect(width: size.width, height: h, fill: white.transparentize(22%)))
         inner
       })
     })
   } else {
-    block(width: 100%, fill: fill, inset: if panel { pad } else { 0pt }, radius: if panel { ${wb.entryBox.borderRadius ?? 4}pt } else { 0pt }, wb-entry-body(title, body))
+    block(width: 100%, fill: fill, inset: if panel { pad } else { 0pt }, radius: if panel { ${radius} } else { 0pt }, wb-entry-body(title, body))
   })
 }`,
-      `#let wb-tab(title, body) = {
-  block(sticky: true, above: 8pt, below: 4pt)[#text(${typstTextArgs(wb.tabHeading)})[#title]]
+    `#let wb-tab(title, body) = {
+  block(width: 100%, sticky: true, above: 8pt, below: 4pt, titled(3, body => { ${typstLine(style.tabHeading, 'body')} }, title))
   body
 }`,
-      `#let wb-field(label, value) = grid(columns: (auto, 1fr), column-gutter: 8pt, [#text(${typstTextArgs(wb.fieldLabel)})[#label]], [#text(${typstTextArgs(wb.fieldValue)})[#value]])`,
-      // Worldbuilding fields on the schema's 12-column layout grid: each cell
-      // holds a field's label above its value and spans the field's columns.
-      // A cell is never split, so a label is not parted from its value.
-      // Its paragraphs (long-text lines) are not indented like body text.
-      `#let wb-fields(..cells) = grid(columns: (1fr,) * 12, column-gutter: 8pt, row-gutter: 6pt, ..cells)`,
-      `#let wb-cell(label, value) = block(breakable: false)[#block(below: 2pt)[#text(${typstTextArgs(wb.fieldLabel)})[#label]]#text(${typstTextArgs(wb.fieldValue)})[#set par(first-line-indent: 0pt, spacing: 0.7em);#value]]`,
-      // In two columns a section title that opens its own page (`float:
-      // true`, right after a page break) spans both columns as a float at
-      // the top of the page. Any other one stays in the flow: a parent-scope
-      // float is lifted to the top of the current page, above content that
-      // comes before it in the book.
-      twoColumns
-        ? `#let wb-section-title(body, float: false) = if float { place(top, float: true, scope: "parent", clearance: 12pt, block(width: 100%)[#outline-entry(1, body)#text(${typstTextArgs(wbSectionTitleStyle)})[#body]]) } else { ${wbSectionTitleFlow} }`
-        : `#let wb-section-title(body, float: false) = ${wbSectionTitleFlow}`,
-    ];
-
-    return out.join('\n\n') + '\n\n';
-  }
-}
-
-function pageNumberingExpr(mode: PageStyle['pageNumbers']): string {
-  if (mode === 'none') return 'none';
-  if (mode === 'roman') return '"i"';
-  return '"1"';
-}
-
-function chapterNumberPrefixExpr(numberPrefix: TextStyle): string {
-  const numAlign = typstAlign(numberPrefix.align);
-  const inner = `[#text(${typstTextArgs(numberPrefix)})[#num]]`;
-  const aligned = numAlign && numAlign !== 'left';
-  if (numberPrefix.transform === 'uppercase') {
-    return aligned ? `align(${numAlign})[#upper(${inner})]` : `upper(${inner})`;
-  }
-  return aligned ? `align(${numAlign})[${inner}]` : inner;
-}
-
-function typstFontList(token: TextStyle['font']): string {
-  if (!token) return `("${PUBLISH_FONT_TOKENS.serifClassic.typst}",)`;
-  const primary =
-    PUBLISH_FONT_TOKENS[token]?.typst ?? PUBLISH_FONT_TOKENS.serifClassic.typst;
-  return `("${primary}",)`;
-}
-
-export function typstColor(hexOrName: string | undefined): string {
-  // Only accept #RGB / #RRGGBB / #RRGGBBAA. Anything else (named colors,
-  // CSS functions, attacker-controlled strings) falls back to the default
-  // text color so we never emit unvalidated content into the Typst source.
-  if (
-    typeof hexOrName === 'string' &&
-    /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(hexOrName)
-  ) {
-    return `rgb("${hexOrName}")`;
-  }
-  return 'rgb("#111111")';
-}
-
-function typstAlign(a: TextStyle['align']): string | null {
-  switch (a) {
-    case 'center':
-      return 'center';
-    case 'right':
-      return 'right';
-    case 'left':
-      return 'left';
-    default:
-      return null;
-  }
-}
-
-function typstTextArgs(s: TextStyle): string {
-  const parts: string[] = [];
-  if (s.font) parts.push(`font: ${typstFontList(s.font)}`);
-  if (s.fontSize !== undefined) parts.push(`size: ${s.fontSize}pt`);
-  if (s.weight) parts.push(`weight: "${typstWeight(s.weight)}"`);
-  if (s.style === 'italic') parts.push(`style: "italic"`);
-  if (s.color) parts.push(`fill: ${typstColor(s.color)}`);
-  if (s.transform === 'uppercase') parts.push(`tracking: 0.05em`);
-  return parts.join(', ');
-}
-
-/**
- * Wraps `body` in `#align(...)` and/or `#upper(...)` calls when the text
- * style requests an explicit alignment (other than the document default
- * left/justify) or an uppercase transform. Returns `body` unchanged when
- * neither transform applies. The Typst body argument supplied by the
- * caller must already be a valid expression (e.g. `[#text(...)[#body]]`).
- */
-function wrapAlignTransform(s: TextStyle, body: string): string {
-  let out = body;
-  if (s.transform === 'uppercase') {
-    out = `upper(${out})`;
-  }
-  const align = typstAlign(s.align);
-  if (align && align !== 'left') {
-    // Inside align's content block `out` is markup again, so it needs its
-    // own `#`; without it `upper(...)` printed as literal text.
-    out = `align(${align})[#${out}]`;
-  }
-  return out;
-}
-
-function typstWeight(w: NonNullable<TextStyle['weight']>): string {
-  switch (w) {
-    case 'light':
-      return 'light';
-    case 'medium':
-      return 'medium';
-    case 'semibold':
-      return 'semibold';
-    case 'bold':
-      return 'bold';
-    default:
-      return 'regular';
-  }
+    // The fields stand on the 12 columns of the schema's layout: each cell
+    // holds a field's label above its value and spans the field's columns.
+    `#let wb-fields(..cells) = grid(columns: (1fr,) * 12, column-gutter: 8pt, row-gutter: 7pt, ..cells)`,
+    // A cell is never split, so a label is not parted from its value.
+    `#let wb-cell(label, value) = block(width: 100%, breakable: false, {
+  block(width: 100%, below: 2pt, { ${typstLine(style.fieldLabel, 'label')} })
+  block(width: 100%, { ${typstTextRules(style.fieldValue, { gap: 3 }).join('; ')}; value })
+})`,
+  ];
 }

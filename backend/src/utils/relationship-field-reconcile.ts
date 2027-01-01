@@ -13,6 +13,7 @@
  */
 
 import {
+  joinRows,
   planRelationshipFieldLinks,
   TRASH_MAP_KEY,
   trashedElementIds,
@@ -105,7 +106,7 @@ export function reconcileRelationshipFieldsInDoc(
   return doc.transact(() => {
     const elementIds = elementIdsOf(doc);
     const trashedIds = trashedElementIds(doc.getMap<unknown>(TRASH_MAP_KEY).values());
-    const current = relationshipsArray.toArray();
+    const current = joinRows(relationshipsArray.toArray());
     const results = fields.map((field): RelationshipFieldReconcileResult => {
       const plan = planRelationshipFieldLinks({
         sourceElementId: field.sourceElementId,

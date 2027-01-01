@@ -13,6 +13,7 @@
  */
 
 import { mirrorCanvasToElement } from '@inkweld/canvas';
+import { updateElementRow } from '@inkweld/project-library';
 import * as Y from 'yjs';
 import type { Element } from '../schemas/element.schemas';
 import type { DurableObjectNamespace } from '../types/cloudflare';
@@ -58,7 +59,8 @@ export async function openEditableDocument(
   return {
     doc,
     commit: ({ mirrorCanvas } = {}) => {
-      if (mirrorCanvas) doc.transact(() => mirrorCanvasToElement(doc, mirrorCanvas));
+      if (mirrorCanvas)
+        doc.transact(() => mirrorCanvasToElement(doc, mirrorCanvas, updateElementRow));
       return Promise.resolve();
     },
   };
