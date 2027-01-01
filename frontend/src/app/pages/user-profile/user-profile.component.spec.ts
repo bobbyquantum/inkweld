@@ -2,13 +2,14 @@ import { BreakpointObserver } from '@angular/cdk/layout';
 import { HttpErrorResponse } from '@angular/common/http';
 import { provideZonelessChangeDetection, signal } from '@angular/core';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
-import { ActivatedRoute, Router } from '@angular/router';
+import { ActivatedRoute, provideRouter, Router } from '@angular/router';
 import type { ProfileActivityYear } from '@inkweld/model/profile-activity-year';
 import { ProfileBackgroundPlainKind } from '@inkweld/model/profile-background-plain';
 import {
   ProfileBackgroundPresetKind,
   ProfileBackgroundPresetPresetId,
 } from '@inkweld/model/profile-background-preset';
+import type { ProfileProject } from '@inkweld/model/profile-project';
 import { ProfileVisibility } from '@inkweld/model/profile-visibility';
 import type { UserProfile } from '@inkweld/model/user-profile';
 import { DialogGatewayService } from '@services/core/dialog-gateway.service';
@@ -25,6 +26,18 @@ import { skipTimerWaits } from '../../../testing/skip-timer-waits';
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
 import { UserProfileComponent } from './user-profile.component';
 
+const makeProject = (
+  overrides: Partial<ProfileProject> = {}
+): ProfileProject => ({
+  slug: 'novel',
+  title: 'Novel',
+  description: 'A book',
+  updatedDate: 1,
+  isPublic: false,
+  hasAccess: false,
+  ...overrides,
+});
+
 const makeProfile = (overrides: Partial<UserProfile> = {}): UserProfile => ({
   username: 'alice',
   name: 'Alice',
@@ -36,9 +49,7 @@ const makeProfile = (overrides: Partial<UserProfile> = {}): UserProfile => ({
     hasBanner: false,
   },
   sections: { activity: true, projects: true },
-  projects: [
-    { slug: 'novel', title: 'Novel', description: 'A book', updatedDate: 1 },
-  ],
+  projects: [makeProject()],
   ...overrides,
 });
 
@@ -61,7 +72,6 @@ describe('UserProfileComponent', () => {
   let component: UserProfileComponent;
   let profileService: ReturnType<typeof mockDeep<UserProfileService>>;
   let dialogGateway: ReturnType<typeof mockDeep<DialogGatewayService>>;
-  let router: { navigate: ReturnType<typeof vi.fn> };
   let mode: 'server' | 'local';
   let isAuthenticated: ReturnType<typeof signal<boolean>>;
   let currentUser: ReturnType<typeof signal<Record<string, unknown>>>;
@@ -73,15 +83,21 @@ describe('UserProfileComponent', () => {
       imports: [translocoTestProvider(), UserProfileComponent],
       providers: [
         provideZonelessChangeDetection(),
+        provideRouter([]),
         {
           provide: ActivatedRoute,
           useValue: { paramMap: of({ get: () => username }) },
         },
         { provide: UserProfileService, useValue: profileService },
         { provide: DialogGatewayService, useValue: dialogGateway },
-        { provide: Router, useValue: router },
         { provide: LoggerService, useValue: mockDeep<LoggerService>() },
-        { provide: SetupService, useValue: { getMode: () => mode } },
+        {
+          provide: SetupService,
+          useValue: {
+            getMode: () => mode,
+            getServerUrl: () => 'https://ink.example',
+          },
+        },
         {
           provide: UnifiedUserService,
           useValue: { isAuthenticated, currentUser },
@@ -111,7 +127,6 @@ describe('UserProfileComponent', () => {
     TestBed.resetTestingModule();
     profileService = mockDeep<UserProfileService>();
     dialogGateway = mockDeep<DialogGatewayService>();
-    router = { navigate: vi.fn().mockResolvedValue(true) };
     mode = 'server';
     isAuthenticated = signal(true);
     currentUser = signal({
@@ -316,8 +331,11 @@ describe('UserProfileComponent', () => {
   it('tracks the mobile breakpoint and navigates home', async () => {
     await setup('alice', true);
     expect(component.isMobile()).toBe(true);
+    const navigate = vi
+      .spyOn(TestBed.inject(Router), 'navigate')
+      .mockResolvedValue(true);
     component.navigateHome();
-    expect(router.navigate).toHaveBeenCalledWith(['/']);
+    expect(navigate).toHaveBeenCalledWith(['/']);
   });
 
   it('paints a plain backdrop by default, with no banner', async () => {
@@ -446,5 +464,60 @@ describe('UserProfileComponent', () => {
     await setup();
     component.openEditAvatarDialog();
     expect(dialogGateway.openEditAvatarDialog).toHaveBeenCalled();
+  });
+
+  describe('the projects', () => {
+    const cards = () =>
+      Array.from(
+        (fixture.nativeElement as HTMLElement).querySelectorAll(
+          '[data-testid="profile-project"]'
+        )
+      );
+    const links = () => cards().map(card => card.getAttribute('href'));
+
+    it("link to the project for its owner, the writers' own app", async () => {
+      profileService.getProfile.mockReturnValue(
+        of(
+          makeProfile({
+            isOwner: true,
+            projects: [makeProject({ isPublic: true })],
+          })
+        )
+      );
+      await setup();
+      expect(links()).toEqual(['/alice/novel']);
+    });
+
+    it('link to what the reader may open, and only to that', async () => {
+      profileService.getProfile.mockReturnValue(
+        of(
+          makeProfile({
+            projects: [
+              makeProject({ slug: 'shared', hasAccess: true, isPublic: true }),
+              makeProject({ slug: 'public', isPublic: true }),
+              makeProject({ slug: 'private', title: 'Not out yet' }),
+            ],
+          })
+        )
+      );
+      await setup();
+
+      expect(links()).toEqual([
+        '/alice/shared',
+        `${location.origin}/public/alice/public?server=https%3A%2F%2Fink.example`,
+        null,
+      ]);
+      expect(cards().map(card => card.tagName)).toEqual(['A', 'A', 'DIV']);
+      expect(cards()[2].textContent).toContain('Not out yet');
+    });
+
+    it('have no links into nowhere with an earlier server', async () => {
+      const { isPublic: _p, hasAccess: _a, ...project } = makeProject();
+      profileService.getProfile.mockReturnValue(
+        of(makeProfile({ projects: [project as ProfileProject] }))
+      );
+      await setup();
+      expect(links()).toEqual([null]);
+    });
   });
 });

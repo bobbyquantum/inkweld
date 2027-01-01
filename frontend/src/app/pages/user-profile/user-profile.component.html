@@ -212,16 +212,33 @@
                 } @else {
                   <div class="projects-grid">
                     @for (project of projects(); track project.slug) {
-                      <a
-                        class="project-card"
-                        [routerLink]="projectLink(project.slug)">
+                      <ng-template #details>
                         <h4 class="project-title">{{ project.title }}</h4>
                         @if (project.description) {
                           <p class="project-description">
                             {{ project.description }}
                           </p>
                         }
-                      </a>
+                      </ng-template>
+                      @if (isOwner() || project.hasAccess) {
+                        <a
+                          class="project-card"
+                          data-testid="profile-project"
+                          [routerLink]="projectLink(project.slug)">
+                          <ng-container [ngTemplateOutlet]="details" />
+                        </a>
+                      } @else if (project.isPublic) {
+                        <a
+                          class="project-card"
+                          data-testid="profile-project"
+                          [href]="publicLink(project.slug)">
+                          <ng-container [ngTemplateOutlet]="details" />
+                        </a>
+                      } @else {
+                        <div class="project-card" data-testid="profile-project">
+                          <ng-container [ngTemplateOutlet]="details" />
+                        </div>
+                      }
                     }
                   </div>
                 }

@@ -731,13 +731,23 @@
           "updatedDate": {
             "type": "number",
             "description": "Unix ms"
+          },
+          "isPublic": {
+            "type": "boolean",
+            "description": "Whether everybody can read the project under its public link."
+          },
+          "hasAccess": {
+            "type": "boolean",
+            "description": "Whether the caller owns the project or works in it."
           }
         },
         "required": [
           "slug",
           "title",
           "description",
-          "updatedDate"
+          "updatedDate",
+          "isPublic",
+          "hasAccess"
         ]
       },
       "ProfileActivityYear": {

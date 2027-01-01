@@ -28,7 +28,7 @@ Every user has a profile page at `/<username>` showing their avatar, display nam
 Below that, unless your profile is private, **What is shown on your profile** lets you set a separate level for each section:
 
 - **Writing activity** — the day-by-day grid, streaks and yearly totals
-- **Projects** — titles and descriptions of the projects you own (private by default, since project names can give away unpublished work)
+- **Projects** — titles and descriptions of the projects you own (private by default, since project names can give away unpublished work). A reader can open a project from there when they work in it, or when it has a [public link](../collaboration/sharing#public-project-link)
 
 A section can be _more_ private than your profile but never more public: if your profile is members-only, a "Public" section is still only visible to members. The pickers only offer levels that make sense for your current profile level, and narrowing your profile pulls any wider section down with it.
 

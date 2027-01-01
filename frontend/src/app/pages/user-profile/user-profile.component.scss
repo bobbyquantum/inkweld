@@ -486,7 +486,6 @@
   background-color: var(--profile-tile);
   border-radius: 8px;
   padding: 20px;
-  cursor: pointer;
   text-decoration: none;
   color: inherit;
   transition:
@@ -501,13 +500,14 @@
     transition: none;
   }
 
-  &:hover {
+  // Only a project that the reader may open is a link
+  &:any-link:hover {
     transform: translateY(-4px);
     background-color: var(--profile-tile-hover);
   }
 
   @media (prefers-reduced-motion: reduce) {
-    &:hover {
+    &:any-link:hover {
       transform: none;
     }
   }

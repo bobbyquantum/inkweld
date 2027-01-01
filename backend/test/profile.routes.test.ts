@@ -3,7 +3,7 @@ import { eq } from 'drizzle-orm';
 import * as bcrypt from 'bcryptjs';
 
 import { getDatabase } from '../src/db/index';
-import { users, projects } from '../src/db/schema/index';
+import { users, projects, projectCollaborators } from '../src/db/schema/index';
 import { writingSessions } from '../src/db/schema/writing-sessions';
 import type { ProfileVisibility } from '../src/db/schema/users';
 import {
@@ -23,7 +23,7 @@ interface ProfileDto {
   appearance: { background: { kind: string; presetId?: string }; hasBanner: boolean };
   sections: { activity: boolean; projects: boolean };
   visibility?: { profile: string; activity: string; projects: string };
-  projects?: Array<{ slug: string; title: string }>;
+  projects?: Array<{ slug: string; title: string; isPublic: boolean; hasAccess: boolean }>;
 }
 
 interface ActivityDto {
@@ -256,6 +256,56 @@ describe('Profile Routes', () => {
         await viewerClient.request(`/api/v1/users/${OWNER}/profile`)
       ).json()) as ProfileDto;
       expect(member.sections).toEqual({ activity: true, projects: true });
+    });
+
+    it('says how each project can be opened: under its public link, or as one of its people', async () => {
+      const db = getDatabase();
+      await setVisibility({ profile: 'public', projects: 'public' });
+      const project = (slug: string, isPublic = false) => ({
+        id: crypto.randomUUID(),
+        slug,
+        title: slug,
+        isPublic,
+        userId: ownerId,
+        createdDate: 1,
+        updatedDate: 1,
+      });
+      const added = [project('prof-open', true), project('prof-shared'), project('prof-invited')];
+      await db.insert(projects).values(added);
+      const invitation = { userId: viewerId, role: 'viewer', invitedAt: 1 } as const;
+      await db.insert(projectCollaborators).values([
+        { ...invitation, projectId: added[1].id, status: 'accepted' },
+        { ...invitation, projectId: added[2].id, status: 'pending' },
+      ]);
+
+      const listedFor = async (client: TestClient) => {
+        const { json } = await client.request(`/api/v1/users/${OWNER}/profile`);
+        const listed = ((await json()) as ProfileDto).projects ?? [];
+        return Object.fromEntries(
+          listed.map(({ slug, isPublic, hasAccess }) => [slug, { isPublic, hasAccess }])
+        );
+      };
+      const nobody = { isPublic: false, hasAccess: false };
+      expect(await listedFor(anonClient)).toEqual({
+        'prof-novel': nobody,
+        'prof-open': { isPublic: true, hasAccess: false },
+        'prof-shared': nobody,
+        'prof-invited': nobody,
+      });
+      expect(await listedFor(viewerClient)).toEqual({
+        'prof-novel': nobody,
+        'prof-open': { isPublic: true, hasAccess: false },
+        'prof-shared': { isPublic: false, hasAccess: true },
+        'prof-invited': nobody,
+      });
+      expect(await listedFor(ownerClient)).toEqual({
+        'prof-novel': { isPublic: false, hasAccess: true },
+        'prof-open': { isPublic: true, hasAccess: true },
+        'prof-shared': { isPublic: false, hasAccess: true },
+        'prof-invited': { isPublic: false, hasAccess: true },
+      });
+
+      for (const { id } of added) await db.delete(projects).where(eq(projects.id, id));
     });
   });
 

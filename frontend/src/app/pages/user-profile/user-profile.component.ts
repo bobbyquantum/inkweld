@@ -1,4 +1,5 @@
 import { BreakpointObserver, Breakpoints } from '@angular/cdk/layout';
+import { NgTemplateOutlet } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import {
   ChangeDetectionStrategy,
@@ -34,6 +35,7 @@ import { isLocalOrCloudMode } from '@services/core/storage-context.service';
 import { UnifiedProjectService } from '@services/local/unified-project.service';
 import { UnifiedUserService } from '@services/user/unified-user.service';
 import { UserProfileService } from '@services/user/user-profile.service';
+import { publicProjectUrl } from '@utils/public-project-link';
 import { firstValueFrom, Subject, takeUntil } from 'rxjs';
 import { debounceTime } from 'rxjs/operators';
 
@@ -62,6 +64,7 @@ export type ProfileLoadState =
   selector: 'app-user-profile',
   imports: [
     AnimatedBackdropComponent,
+    NgTemplateOutlet,
     RouterModule,
     MatButtonModule,
     MatIconModule,
@@ -244,6 +247,8 @@ export class UserProfileComponent implements OnInit, OnDestroy {
             title: p.title,
             description: p.description ?? null,
             updatedDate: 0,
+            isPublic: false,
+            hasAccess: true,
           })),
         });
         this.loadState.set('ready');
@@ -315,6 +320,15 @@ export class UserProfileComponent implements OnInit, OnDestroy {
   /** Router link for a project card; only meaningful in server mode. */
   projectLink(slug: string): string[] {
     return ['/', this.profile()?.username ?? '', slug];
+  }
+
+  /** Where everybody reads a public project, whoever they are. */
+  publicLink(slug: string): string {
+    return publicProjectUrl(
+      this.profile()?.username ?? '',
+      slug,
+      this.setupService.getServerUrl() ?? ''
+    );
   }
 
   ngOnDestroy(): void {
