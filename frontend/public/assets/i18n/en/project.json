@@ -405,7 +405,13 @@
       "media": "Syncing media...",
       "worldbuilding": "Syncing worldbuilding...",
       "synced": "Synced!",
-      "failed": "Sync failed"
+      "failed": "Sync failed",
+      "cancelled": "Cancelled",
+      "documentsMissingOne": "1 document not synced",
+      "documentsMissing": "{{count}} documents not synced",
+      "filesMissingOne": "1 file not synced",
+      "filesMissing": "{{count}} files not synced",
+      "filesUnknown": "Files not synced"
     }
   },
   "projectCover": {

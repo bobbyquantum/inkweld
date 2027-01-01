@@ -723,6 +723,40 @@ describe('ProjectService', () => {
     });
   });
 
+  describe('keepProject', () => {
+    const access: ProjectAccess = {
+      isOwner: false,
+      canRead: true,
+      canWrite: true,
+      canAdmin: false,
+      role: ProjectAccessRole.Editor,
+    };
+
+    it('stores a project of somebody else with what the user may do', async () => {
+      cacheHolds(BASE);
+      const shared = { ...BASE[0], id: '9', username: 'bob', access };
+
+      await service.keepProject(shared);
+
+      expect(store.put).toHaveBeenCalledExactlyOnceWith(
+        DB,
+        'projects',
+        shared,
+        'bob/project-1'
+      );
+    });
+
+    it('brings the list of the own projects up to date', async () => {
+      cacheHolds(BASE);
+      const renamed = { ...BASE[1], title: 'Another title' };
+
+      await service.keepProject(renamed);
+
+      expect(cachedList()).toEqual([BASE[0], renamed]);
+      expect(service.projects()).toEqual([BASE[0], renamed]);
+    });
+  });
+
   describe('internal project refresh functionality', () => {
     // Instead of directly testing private methods, we'll test the behavior
     // through the public methods that use the private functionality

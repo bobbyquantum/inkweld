@@ -917,20 +917,37 @@ export class HomeComponent implements OnInit, OnDestroy {
    * Activate a project and immediately sync it.
    */
   private async activateAndSync(project: Project): Promise<void> {
+    const { title } = project;
     const projectKey = `${project.username}/${project.slug}`;
+    const isCloud = this.setupService.getMode() === 'cloud';
+    // Cloud Sync fetches whatever is activated once there is a connection
+    if (!isCloud && !this.network.online()) {
+      this.snackBar.open(
+        this.transloco.translate('home.snackbar.activateOffline', { title }),
+        this.transloco.translate('dismiss'),
+        { duration: 5000 }
+      );
+      return;
+    }
+
+    const isWaiting = this.syncQueueService.isSyncing();
     try {
-      await this.activationService.activate(projectKey, project.id);
-      if (this.setupService.getMode() === 'cloud') {
+      if (isCloud) {
+        await this.activationService.activate(projectKey, project.id);
         // Pulled before resolving, so the lifted cover's "Downloading" lasts
         // until the documents are actually on this device.
         await this.cloudSync.syncProject(projectKey);
       } else {
-        this.syncQueueService.syncAllProjects([project]).catch(() => {});
+        await this.activationService.beginDownload(projectKey, project.id);
+        void this.syncQueueService.syncAllProjects([project]);
       }
       this.snackBar.open(
-        this.transloco.translate('home.snackbar.activatedSyncing', {
-          title: project.title,
-        }),
+        this.transloco.translate(
+          isWaiting
+            ? 'home.snackbar.activatedWaiting'
+            : 'home.snackbar.activatedSyncing',
+          { title }
+        ),
         this.transloco.translate('dismiss'),
         { duration: 3000 }
       );

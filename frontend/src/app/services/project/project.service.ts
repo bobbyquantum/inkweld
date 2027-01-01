@@ -8,7 +8,7 @@ import {
   type ProjectAccess,
   ProjectsService,
 } from '@inkweld/index';
-import { addressOf, isAside } from '@services/local/copy-plan';
+import { addressKey, addressOf, isAside } from '@services/local/copy-plan';
 import {
   projectCacheConfig,
   PROJECTS_LIST_CACHE_KEY,
@@ -532,6 +532,16 @@ export class ProjectService {
     if (refresh < (this.lastAnswered.get(cacheKey) ?? 0)) return false;
     this.lastAnswered.set(cacheKey, refresh);
     return true;
+  }
+  /**
+   * Keep what the server has just said about a project: its title, and what
+   * the user may do in it. Without that, a project that was downloaded but
+   * never opened could only be read once the server can't be asked.
+   */
+  keepProject(project: Project): Promise<void> {
+    return this.queueListMutation(() =>
+      this.storeRefreshedProject(addressKey(project), project)
+    );
   }
 
   /**

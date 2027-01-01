@@ -59,6 +59,8 @@
     "noActivatedToSync": "No activated projects to sync",
     "syncAllOffline": "You're offline, so Sync All can't run. Your changes are saved on this device; try again once you're back online.",
     "activatedSyncing": "\"{{title}}\" activated — syncing now",
+    "activatedWaiting": "\"{{title}}\" activated — syncing once the others are done",
+    "activateOffline": "You're offline, so \"{{title}}\" can't be downloaded now. Try again once you're back online.",
     "activateFailed": "Failed to activate project",
     "deactivated": "\"{{title}}\" deactivated",
     "deactivateFailed": "Failed to deactivate project",

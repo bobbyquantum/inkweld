@@ -272,6 +272,36 @@ export class ProjectActivationService {
   }
 
   /**
+   * Activate a project that has to be downloaded. Until {@link endDownload} the
+   * app goes on with the download at each start and with each new connection.
+   */
+  async beginDownload(projectKey: string, projectId?: string): Promise<void> {
+    if (!this.isActivationRequired()) return;
+    await this.store(projectKey, stored => ({
+      ...(stored ?? this.newRecord(projectKey)),
+      ...(isSharedId(projectId) && { projectId }),
+      isIncomplete: true,
+    }));
+  }
+
+  /**
+   * Nothing of a project is missing here any more, or it isn't to be
+   * downloaded after all. Never rejects: at worst it is checked once more.
+   */
+  async endDownload(projectKey: string): Promise<void> {
+    if (!this.records().get(projectKey)?.isIncomplete) return;
+    try {
+      // Another window may have taken the project off this device
+      await this.store(
+        projectKey,
+        stored => stored && { ...stored, isIncomplete: undefined }
+      );
+    } catch {
+      // Logged there
+    }
+  }
+
+  /**
    * Note that the copy at an address is at another one from now on, as one of
    * the project `projectId`, or set aside there. It may be joined with a copy
    * that is there already. The record of the old address stays until the copy
@@ -284,7 +314,7 @@ export class ProjectActivationService {
     { projectId, aside }: Pick<StoredActivation, 'projectId' | 'aside'>
   ): Promise<void> {
     if (!this.isActivationRequired()) return;
-    const notesEdits = this.records().get(from)?.notesEdits;
+    const { notesEdits, isIncomplete } = this.records().get(from) ?? {};
     await this.store(to, stored => ({
       ...(stored ?? this.newRecord(to)),
       projectId,
@@ -292,6 +322,7 @@ export class ProjectActivationService {
       movedFrom: from,
       isArriving: true,
       notesEdits: stored && !stored.notesEdits ? undefined : notesEdits,
+      isIncomplete: stored?.isIncomplete ?? isIncomplete,
     }));
   }
 
@@ -309,19 +340,24 @@ export class ProjectActivationService {
     return { projectKey, activatedAt, notesEdits: true };
   }
 
+  /** Change the record of a project. Without one afterwards there is no copy. */
   private async store(
     projectKey: string,
-    change: (stored: StoredActivation | undefined) => StoredActivation
+    change: (
+      stored: StoredActivation | undefined
+    ) => StoredActivation | undefined
   ): Promise<void> {
     try {
-      const record = await this.storageService.update<StoredActivation>(
-        await this.ensureDb(),
-        STORE_NAME,
-        projectKey,
-        change
-      );
+      const record = await this.storageService.update<
+        StoredActivation | undefined
+      >(await this.ensureDb(), STORE_NAME, projectKey, change);
 
-      this.records.update(records => new Map(records).set(projectKey, record));
+      this.records.update(records => {
+        const next = new Map(records);
+        if (record) next.set(projectKey, record);
+        else next.delete(projectKey);
+        return next;
+      });
       this.activationVersion.update(v => v + 1);
 
       this.logger.info('ProjectActivation', `Activated project: ${projectKey}`);

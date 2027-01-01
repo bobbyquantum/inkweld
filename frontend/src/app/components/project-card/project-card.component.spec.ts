@@ -13,11 +13,10 @@ import { ProjectCardComponent } from './project-card.component';
 describe('ProjectCardComponent', () => {
   let component: ProjectCardComponent;
   let fixture: ComponentFixture<ProjectCardComponent>;
-  let mockSyncQueueService: {
-    getProjectStatus: ReturnType<typeof vi.fn>;
-    isProjectSyncing: ReturnType<typeof vi.fn>;
-    statusVersion: ReturnType<typeof signal<number>>;
-  };
+  /** What the queue says of each project */
+  const statuses = signal(new Map<string, ProjectSyncStatus>());
+
+  const element = () => fixture.nativeElement as HTMLElement;
 
   const mockProject = {
     id: 'test-id',
@@ -31,16 +30,15 @@ describe('ProjectCardComponent', () => {
   };
 
   beforeEach(async () => {
-    mockSyncQueueService = {
-      getProjectStatus: vi.fn().mockReturnValue(undefined),
-      isProjectSyncing: vi.fn().mockReturnValue(false),
-      statusVersion: signal(0),
-    };
+    statuses.set(new Map());
 
     await TestBed.configureTestingModule({
       imports: [translocoTestProvider(), ProjectCardComponent],
       providers: [
-        { provide: SyncQueueService, useValue: mockSyncQueueService },
+        {
+          provide: SyncQueueService,
+          useValue: { getProjectStatus: (id: string) => statuses().get(id) },
+        },
       ],
     }).compileComponents();
 
@@ -57,106 +55,66 @@ describe('ProjectCardComponent', () => {
   });
 
   describe('sync overlay', () => {
-    it('should not show sync overlay when no sync status', () => {
-      const overlay = fixture.nativeElement.querySelector('.sync-overlay');
-      expect(overlay).toBeNull();
-    });
+    /** Shows the card of a project whose sync is at this point. */
+    function show(status: ProjectSyncStatus): HTMLElement {
+      statuses.set(new Map([['test-id', status]]));
+      fixture.componentRef.setInput('projectId', 'test-id');
+      fixture.detectChanges();
+      return element().querySelector<HTMLElement>('.sync-overlay')!;
+    }
 
-    it('should show sync overlay when project is queued', () => {
-      const statusSignal = signal<ProjectSyncStatus>({
-        projectKey: 'testuser/test-project',
-        projectId: 'test-id',
-        stage: SyncStage.Queued,
-        progress: 0,
-      });
-      mockSyncQueueService.getProjectStatus.mockReturnValue(statusSignal);
-
+    it('is missing while nothing is known of a sync', () => {
       fixture.componentRef.setInput('projectId', 'test-id');
       fixture.detectChanges();
 
-      expect(mockSyncQueueService.getProjectStatus).toHaveBeenCalledWith(
-        'test-id'
+      expect(element().querySelector('.sync-overlay')).toBeNull();
+    });
+
+    it.each<[SyncStage, string, string]>([
+      [SyncStage.Queued, 'queued', 'Waiting...'],
+      [SyncStage.Metadata, 'syncing', 'Syncing metadata...'],
+      [SyncStage.Elements, 'syncing', 'Syncing structure...'],
+      [SyncStage.Documents, 'syncing', 'Syncing documents...'],
+      [SyncStage.Worldbuilding, 'syncing', 'Syncing worldbuilding...'],
+      [SyncStage.Media, 'syncing', 'Syncing media...'],
+      [SyncStage.Completed, 'synced', 'Synced!'],
+      [SyncStage.Failed, 'failed', 'Sync failed'],
+    ])('says for "%s" that it is %s: "%s"', (stage, state, label) => {
+      const overlay = show({ stage });
+
+      expect(overlay.className).toBe(`sync-overlay ${state}`);
+      expect(overlay.querySelector('.sync-label')?.textContent).toBe(label);
+    });
+
+    it('follows the sync', () => {
+      show({ stage: SyncStage.Queued });
+      statuses.set(new Map([['test-id', { stage: SyncStage.Media }]]));
+      fixture.detectChanges();
+
+      expect(element().querySelector('.sync-label')?.textContent).toBe(
+        'Syncing media...'
       );
-      expect(component.isQueued()).toBe(true);
-      expect(component.syncStageLabel()).toBe('Waiting...');
     });
 
-    it('should show syncing state during metadata sync', () => {
-      const statusSignal = signal<ProjectSyncStatus>({
-        projectKey: 'testuser/test-project',
-        projectId: 'test-id',
-        stage: SyncStage.Metadata,
-        progress: 50,
-      });
-      mockSyncQueueService.getProjectStatus.mockReturnValue(statusSignal);
+    it.each<[string, Partial<ProjectSyncStatus>]>([
+      ['Network error', { error: 'Network error' }],
+      ['Cancelled', { isCancelled: true }],
+      ['1 document not synced', { unsynced: { documents: 1, files: 0 } }],
+      ['12 documents not synced', { unsynced: { documents: 12, files: 0 } }],
+      ['1 file not synced', { unsynced: { documents: 0, files: 1 } }],
+      [
+        '2 documents not synced\n3 files not synced',
+        { unsynced: { documents: 2, files: 3 } },
+      ],
+      [
+        '1 document not synced\nFiles not synced',
+        { unsynced: { documents: 1, files: null } },
+      ],
+    ])('says %j when the sync ended with that', (label, outcome) => {
+      const overlay = show({ stage: SyncStage.Failed, ...outcome });
 
-      fixture.componentRef.setInput('projectId', 'test-id');
-      fixture.detectChanges();
-
-      expect(component.isSyncing()).toBe(true);
-      expect(component.syncStageLabel()).toBe('Syncing metadata...');
-    });
-
-    it('should show completed state after sync', () => {
-      const statusSignal = signal<ProjectSyncStatus>({
-        projectKey: 'testuser/test-project',
-        projectId: 'test-id',
-        stage: SyncStage.Completed,
-        progress: 100,
-      });
-      mockSyncQueueService.getProjectStatus.mockReturnValue(statusSignal);
-
-      fixture.componentRef.setInput('projectId', 'test-id');
-      fixture.detectChanges();
-
-      expect(component.isSynced()).toBe(true);
-      expect(component.syncStageLabel()).toBe('Synced!');
-    });
-
-    it('should show failed state with error message', () => {
-      const statusSignal = signal<ProjectSyncStatus>({
-        projectKey: 'testuser/test-project',
-        projectId: 'test-id',
-        stage: SyncStage.Failed,
-        progress: 0,
-        error: 'Network error',
-      });
-      mockSyncQueueService.getProjectStatus.mockReturnValue(statusSignal);
-
-      fixture.componentRef.setInput('projectId', 'test-id');
-      fixture.detectChanges();
-
-      expect(component.hasFailed()).toBe(true);
-      expect(component.syncStageLabel()).toBe('Network error');
-    });
-
-    it('should show correct labels for each sync stage', () => {
-      const stages: [SyncStage, string][] = [
-        [SyncStage.Queued, 'Waiting...'],
-        [SyncStage.Metadata, 'Syncing metadata...'],
-        [SyncStage.Elements, 'Syncing structure...'],
-        [SyncStage.Documents, 'Syncing documents...'],
-        [SyncStage.Media, 'Syncing media...'],
-        [SyncStage.Worldbuilding, 'Syncing worldbuilding...'],
-        [SyncStage.Completed, 'Synced!'],
-      ];
-
-      for (let i = 0; i < stages.length; i++) {
-        const [stage, expectedLabel] = stages[i];
-        const projectId = `test-id-${i}`;
-        const statusSignal = signal<ProjectSyncStatus>({
-          projectKey: 'testuser/test-project',
-          projectId,
-          stage,
-          progress: 50,
-        });
-        mockSyncQueueService.getProjectStatus.mockReturnValue(statusSignal);
-
-        fixture.componentRef.setInput('projectId', projectId);
-        fixture.detectChanges();
-
-        expect(component.syncStageLabel()).toBe(expectedLabel);
-      }
+      expect(overlay.className).toBe('sync-overlay failed');
+      expect(overlay.querySelector('.sync-label')?.textContent).toBe(label);
     });
   });
 

@@ -108,7 +108,6 @@ describe('HomeComponent', () => {
     isSyncing: ReturnType<typeof signal<boolean>>;
     syncAllProjects: ReturnType<typeof vi.fn>;
     cancelSync: ReturnType<typeof vi.fn>;
-    statusVersion: ReturnType<typeof signal<number>>;
     getProjectStatus: ReturnType<typeof vi.fn>;
   };
   let localCopyCheck: { checkProject: ReturnType<typeof vi.fn> };
@@ -121,6 +120,7 @@ describe('HomeComponent', () => {
     isActivated: ReturnType<typeof vi.fn>;
     isActivationRequired: ReturnType<typeof vi.fn>;
     activate: ReturnType<typeof vi.fn>;
+    beginDownload: ReturnType<typeof vi.fn>;
     deactivate: ReturnType<typeof vi.fn>;
     activationVersion: ReturnType<typeof signal<number>>;
   };
@@ -314,7 +314,6 @@ describe('HomeComponent', () => {
       isSyncing: signal(false),
       syncAllProjects: vi.fn().mockResolvedValue(undefined),
       cancelSync: vi.fn(),
-      statusVersion: signal(0),
       getProjectStatus: vi.fn().mockReturnValue(undefined),
     };
 
@@ -334,6 +333,7 @@ describe('HomeComponent', () => {
       isActivated: vi.fn().mockReturnValue(true),
       isActivationRequired: vi.fn().mockReturnValue(false),
       activate: vi.fn().mockResolvedValue(undefined),
+      beginDownload: vi.fn().mockResolvedValue(undefined),
       deactivate: vi.fn().mockResolvedValue(undefined),
       activationVersion: signal(0),
     };
@@ -1457,9 +1457,14 @@ describe('HomeComponent', () => {
 
           await lift().actions.activate();
 
-          expect(mockActivationService.activate).toHaveBeenCalledWith(
+          expect(mockActivationService.beginDownload).toHaveBeenCalledWith(
             'testuser/test-project',
             mockProjects[0].id
+          );
+          expect(snackBar.open).toHaveBeenCalledExactlyOnceWith(
+            '"Test Project" activated — syncing now',
+            'Dismiss',
+            { duration: 3000 }
           );
           expect(matDialog.open).not.toHaveBeenCalled();
           expect(mockSyncQueueService.syncAllProjects).toHaveBeenCalledWith([
@@ -1468,6 +1473,67 @@ describe('HomeComponent', () => {
           expect(
             TestBed.inject(CloudSyncEngineService).syncProject
           ).not.toHaveBeenCalled();
+        });
+
+        it('says that a download waits for others', async () => {
+          mockActivationService.isActivated.mockReturnValue(false);
+          mockSyncQueueService.isSyncing.set(true);
+
+          await lift().actions.activate();
+
+          expect(mockSyncQueueService.syncAllProjects).toHaveBeenCalledWith([
+            mockProjects[0],
+          ]);
+          expect(snackBar.open).toHaveBeenCalledExactlyOnceWith(
+            '"Test Project" activated — syncing once the others are done',
+            'Dismiss',
+            { duration: 3000 }
+          );
+        });
+
+        it('downloads nothing without a connection, and says so', async () => {
+          mockActivationService.isActivated.mockReturnValue(false);
+          networkOnline.set(false);
+
+          await lift().actions.activate();
+
+          expect(mockActivationService.beginDownload).not.toHaveBeenCalled();
+          expect(mockSyncQueueService.syncAllProjects).not.toHaveBeenCalled();
+          expect(snackBar.open).toHaveBeenCalledExactlyOnceWith(
+            `You're offline, so "Test Project" can't be downloaded now. Try again once you're back online.`,
+            'Dismiss',
+            { duration: 5000 }
+          );
+        });
+
+        it('says when a download could not begin', async () => {
+          mockActivationService.beginDownload.mockRejectedValue(
+            new Error('Full')
+          );
+
+          await lift().actions.activate();
+
+          expect(mockSyncQueueService.syncAllProjects).not.toHaveBeenCalled();
+          expect(snackBar.open).toHaveBeenCalledExactlyOnceWith(
+            'Failed to activate project',
+            'Dismiss',
+            { duration: 3000 }
+          );
+        });
+
+        it('leaves a Cloud Sync project to the next connection', async () => {
+          networkOnline.set(false);
+          (setupService.getMode as ReturnType<typeof vi.fn>).mockReturnValue(
+            'cloud'
+          );
+
+          await lift().actions.activate();
+
+          expect(mockActivationService.activate).toHaveBeenCalledWith(
+            'testuser/test-project',
+            mockProjects[0].id
+          );
+          expect(mockActivationService.beginDownload).not.toHaveBeenCalled();
         });
 
         it('downloads a Cloud Sync project from the cloud before finishing', async () => {
@@ -1565,7 +1631,7 @@ describe('HomeComponent', () => {
             expect.any(Object)
           );
           await cover.actions.activate();
-          expect(mockActivationService.activate).toHaveBeenCalledWith(
+          expect(mockActivationService.beginDownload).toHaveBeenCalledWith(
             'testuser/new-address',
             renamed.id
           );
@@ -1712,7 +1778,7 @@ describe('HomeComponent', () => {
         afterClosedCb!(true);
 
         await vi.waitFor(() => {
-          expect(mockActivationService.activate).toHaveBeenCalledWith(
+          expect(mockActivationService.beginDownload).toHaveBeenCalledWith(
             'testuser/test-project',
             mockProjects[0].id
           );
@@ -1957,7 +2023,7 @@ describe('HomeComponent', () => {
 
       it('is downloaded from its new address', async () => {
         await answer('download', [renamed]);
-        expect(mockActivationService.activate).toHaveBeenCalledWith(
+        expect(mockActivationService.beginDownload).toHaveBeenCalledWith(
           'testuser/new-address',
           renamed.id
         );
@@ -1980,7 +2046,7 @@ describe('HomeComponent', () => {
         async question => {
           // Another project may have its address by now.
           await answer(question, [{ ...mockProjects[0], id: 'another' }]);
-          expect(mockActivationService.activate).not.toHaveBeenCalled();
+          expect(mockActivationService.beginDownload).not.toHaveBeenCalled();
           expect(localProjectData.removeContent).not.toHaveBeenCalled();
           expect(projectService.deleteProject).not.toHaveBeenCalled();
           expect(localProjectData.removeDeleted).not.toHaveBeenCalled();

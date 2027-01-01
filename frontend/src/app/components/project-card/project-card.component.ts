@@ -22,7 +22,12 @@ import { RouterModule } from '@angular/router';
 import { TooltipAriaLabelDirective } from '@directives/tooltip-aria-label.directive';
 import { type Project } from '@inkweld/index';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
-import { SyncQueueService, SyncStage } from '@services/sync/sync-queue.service';
+import {
+  type ProjectSyncStatus,
+  SyncQueueService,
+  SyncStage,
+  type UnsyncedParts,
+} from '@services/sync/sync-queue.service';
 
 import { ProjectCoverComponent } from '../project-cover/project-cover.component';
 
@@ -246,12 +251,8 @@ export class ProjectCardComponent implements AfterViewInit, OnDestroy {
 
   /** Current sync status for this project */
   readonly syncStatus = computed(() => {
-    // Read statusVersion to trigger re-evaluation when statuses change
-    this.syncQueueService.statusVersion();
     const id = this.projectId();
-    if (!id) return null;
-    const statusSignal = this.syncQueueService.getProjectStatus(id);
-    return statusSignal?.() ?? null;
+    return (id && this.syncQueueService.getProjectStatus(id)) || null;
   });
 
   /** Whether this project is currently syncing */
@@ -306,12 +307,51 @@ export class ProjectCardComponent implements AfterViewInit, OnDestroy {
       case SyncStage.Completed:
         return this.transloco.translate('project.projectCard.sync.synced');
       case SyncStage.Failed:
-        return (
-          status.error ||
-          this.transloco.translate('project.projectCard.sync.failed')
-        );
+        return this.failureLabel(status);
       default:
         return '';
     }
   });
+
+  private failureLabel({
+    error,
+    isCancelled,
+    unsynced,
+  }: ProjectSyncStatus): string {
+    if (isCancelled) {
+      return this.transloco.translate('project.projectCard.sync.cancelled');
+    }
+    // One line for each, see `.sync-label`
+    if (unsynced) return this.unsyncedLabels(unsynced).join('\n');
+    return error || this.transloco.translate('project.projectCard.sync.failed');
+  }
+
+  private unsyncedLabels({ documents, files }: UnsyncedParts): string[] {
+    const labels: string[] = [];
+    if (documents > 0) {
+      labels.push(
+        this.transloco.translate(
+          documents === 1
+            ? 'project.projectCard.sync.documentsMissingOne'
+            : 'project.projectCard.sync.documentsMissing',
+          { count: documents }
+        )
+      );
+    }
+    if (files === null) {
+      labels.push(
+        this.transloco.translate('project.projectCard.sync.filesUnknown')
+      );
+    } else if (files > 0) {
+      labels.push(
+        this.transloco.translate(
+          files === 1
+            ? 'project.projectCard.sync.filesMissingOne'
+            : 'project.projectCard.sync.filesMissing',
+          { count: files }
+        )
+      );
+    }
+    return labels;
+  }
 }

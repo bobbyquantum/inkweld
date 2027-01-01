@@ -25,8 +25,10 @@ import {
 } from '../core/storage-context.service';
 import { ProjectService } from '../project/project.service';
 import { ProjectUploadService } from '../sync/project-upload.service';
+import { SyncQueueService } from '../sync/sync-queue.service';
 import { UserService } from '../user/user.service';
 import { BackgroundSyncService } from './background-sync.service';
+import { type ProjectCopy } from './copy-plan';
 import { LocalProjectService } from './local-project.service';
 import { ProjectActivationService } from './project-activation.service';
 import { ProjectCopiesService } from './project-copies.service';
@@ -67,8 +69,15 @@ describe('BackgroundSyncService', () => {
 
   const mockUserService = { isAuthenticated: signal(true) };
 
+  const copies = signal<ProjectCopy[]>([]);
   const mockActivationService = {
     activate: vi.fn().mockResolvedValue(undefined),
+    initialize: vi.fn().mockResolvedValue(undefined),
+    copies,
+  };
+
+  const mockSyncQueue = {
+    syncAllProjects: vi.fn<SyncQueueService['syncAllProjects']>(),
   };
 
   const mockProjectCopies = {
@@ -99,6 +108,8 @@ describe('BackgroundSyncService', () => {
     mockProjectCopies.check.mockReset().mockResolvedValue(true);
     mockProjectCopies.isMisplaced.mockReset().mockReturnValue(false);
     mockUserService.isAuthenticated.set(true);
+    copies.set([]);
+    mockSyncQueue.syncAllProjects.mockReset().mockResolvedValue(undefined);
 
     // Mock navigator.onLine
     Object.defineProperty(navigator, 'onLine', {
@@ -120,6 +131,7 @@ describe('BackgroundSyncService', () => {
         { provide: ProjectActivationService, useValue: mockActivationService },
         { provide: ProjectCopiesService, useValue: mockProjectCopies },
         { provide: ProjectUploadService, useValue: mockProjectUpload },
+        { provide: SyncQueueService, useValue: mockSyncQueue },
         { provide: UserService, useValue: mockUserService },
         { provide: LoggerService, useValue: mockLoggerService },
       ],
@@ -738,6 +750,92 @@ describe('BackgroundSyncService', () => {
 
       await service['sendUnfinishedProjects']();
       expect(sent()).toEqual(['ada/the-road']);
+    });
+
+    describe('and downloads that were cut short', () => {
+      const incomplete: ProjectCopy = {
+        projectKey: 'ada/half-here',
+        projectId: 'p1',
+        activatedAt: '2026-12-24T12:00:00.000Z',
+        isIncomplete: true,
+      };
+
+      it('go on once everything that waits here has been sent', async () => {
+        await projectSyncService.setContentPending('ada/half', true);
+        mockSyncQueue.syncAllProjects.mockImplementation(() => {
+          expect(sent()).toEqual(['ada/half']);
+          return Promise.resolve();
+        });
+        copies.set([
+          { ...incomplete, projectKey: 'ada/here', isIncomplete: undefined },
+          incomplete,
+          {
+            ...incomplete,
+            projectKey: 'ada/~p2',
+            projectId: 'p2',
+            aside: {
+              projectKey: 'ada/gone',
+              title: 'Gone',
+              reason: 'deleted',
+            },
+          },
+          { ...incomplete, projectKey: 'ada/unknown', projectId: undefined },
+        ]);
+
+        service.initialize();
+
+        await vi.waitFor(() =>
+          expect(mockSyncQueue.syncAllProjects).toHaveBeenCalledExactlyOnceWith(
+            [{ id: 'p1', username: 'ada', slug: 'half-here' }]
+          )
+        );
+        expect(mockActivationService.initialize).toHaveBeenCalled();
+        expect(mockLoggerService.error).not.toHaveBeenCalled();
+      });
+
+      it('hold up nothing that is written meanwhile', async () => {
+        copies.set([incomplete]);
+        mockSyncQueue.syncAllProjects.mockReturnValue(new Promise(() => {}));
+        service.initialize();
+        await vi.waitFor(() =>
+          expect(mockSyncQueue.syncAllProjects).toHaveBeenCalled()
+        );
+
+        await projectSyncService.setContentPending('ada/written', true);
+        window.dispatchEvent(new Event('online'));
+
+        await vi.waitFor(() => expect(sent()).toEqual(['ada/written']));
+      });
+
+      it('are nothing to do when all of them are complete', async () => {
+        copies.set([{ ...incomplete, isIncomplete: undefined }]);
+        const resume = vi.spyOn(service as any, 'resumeDownloads');
+
+        service.initialize();
+        await vi.waitFor(() => expect(resume).toHaveBeenCalled());
+        await resume.mock.results[0].value;
+
+        expect(mockSyncQueue.syncAllProjects).not.toHaveBeenCalled();
+      });
+
+      it('wait until somebody is signed in', async () => {
+        copies.set([incomplete]);
+        signedIn = false;
+        mockUserService.isAuthenticated.set(false);
+        const resume = vi.spyOn(service as any, 'resumeDownloads');
+        service.initialize();
+        await vi.waitFor(() => expect(resume).toHaveBeenCalled());
+        await resume.mock.results[0].value;
+        expect(mockSyncQueue.syncAllProjects).not.toHaveBeenCalled();
+
+        signedIn = true;
+        mockUserService.isAuthenticated.set(true);
+        TestBed.tick();
+
+        await vi.waitFor(() =>
+          expect(mockSyncQueue.syncAllProjects).toHaveBeenCalledOnce()
+        );
+      });
     });
 
     describe('while nobody is signed in', () => {

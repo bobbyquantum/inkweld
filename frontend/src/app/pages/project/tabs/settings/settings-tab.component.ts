@@ -58,6 +58,7 @@ import {
   MediaQuotaExceededError,
   MediaSyncService,
 } from '@services/local/media-sync.service';
+import { ProjectActivationService } from '@services/local/project-activation.service';
 import { ProjectCopiesService } from '@services/local/project-copies.service';
 import { UnifiedProjectService } from '@services/local/unified-project.service';
 import { AutoSnapshotService } from '@services/project/auto-snapshot.service';
@@ -224,6 +225,7 @@ export class SettingsTabComponent implements OnDestroy {
   private readonly snackBar = inject(MatSnackBar);
   private readonly setupService = inject(SetupService);
   private readonly storageContext = inject(StorageContextService);
+  private readonly activation = inject(ProjectActivationService);
   private readonly localCopyCheck = inject(LocalCopyCheckService);
   private readonly mediaSyncService = inject(MediaSyncService);
   private readonly systemConfigService = inject(SystemConfigService);
@@ -800,6 +802,10 @@ export class SettingsTabComponent implements OnDestroy {
     this.isResettingLocalData.set(true);
 
     try {
+      // Once the page is loaded again, everything is downloaded. Noted first:
+      // without the note only the tree would come back by itself.
+      await this.activation.beginDownload(addressKey(project), project.id);
+
       // Get all IndexedDB databases
       const databases = await this.getProjectDatabases(username, slug);
 

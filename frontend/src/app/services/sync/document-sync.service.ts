@@ -160,8 +160,8 @@ export class DocumentSyncService {
 
     this.syncing.set(false);
 
-    // Not awaited: it takes longer the more the project holds. It does nothing
-    // while another project sync is running.
+    // Not awaited: it takes longer the more the project holds, and it begins
+    // only after the projects that are being synced already.
     if (!isCloud) void this.syncQueueService.syncAllProjects([project]);
   }
 

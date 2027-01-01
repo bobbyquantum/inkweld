@@ -427,6 +427,112 @@ describe('ProjectActivationService', () => {
     });
   });
 
+  describe('a download', () => {
+    const record = () =>
+      service
+        .copies()
+        .find(({ projectKey }) => projectKey === TEST_PROJECT_KEY);
+
+    it('is noted until it has ended, also for the next session', async () => {
+      await service.beginDownload(TEST_PROJECT_KEY, 'project-1');
+      expect(service.isActivated(TEST_PROJECT_KEY)).toBe(true);
+
+      storageService.closeAll();
+      TestBed.resetTestingModule();
+      createService();
+      await service.initialize();
+      expect(record()).toMatchObject({
+        projectId: 'project-1',
+        notesEdits: true,
+        isIncomplete: true,
+      });
+
+      await service.endDownload(TEST_PROJECT_KEY);
+      await service.reload();
+      expect(record()?.isIncomplete).toBeUndefined();
+      expect(record()?.projectId).toBe('project-1');
+    });
+
+    it('can be that of a project which is here already', async () => {
+      await service.activate(TEST_PROJECT_KEY, 'project-1');
+      const before = { ...record() };
+
+      await service.beginDownload(TEST_PROJECT_KEY, 'local-1');
+
+      expect(record()).toEqual({ ...before, isIncomplete: true });
+    });
+
+    it('goes along to another address, where a copy may be already', async () => {
+      const at = (key: string) =>
+        service.copies().find(({ projectKey }) => projectKey === key);
+      await service.beginDownload(TEST_PROJECT_KEY, 'project-1');
+      await service.activate('alice/complete', 'project-1');
+
+      const moved = { projectId: 'project-1' };
+      await service.activateMoved(TEST_PROJECT_KEY, 'alice/new', moved);
+      await service.activateMoved(TEST_PROJECT_KEY, 'alice/complete', moved);
+      expect(at('alice/new')?.isIncomplete).toBe(true);
+      expect(at('alice/complete')?.isIncomplete).toBe(true);
+
+      // What is missing there is still missing when a complete copy joins it
+      await service.endDownload(TEST_PROJECT_KEY);
+      await service.activateMoved(TEST_PROJECT_KEY, 'alice/new', moved);
+      expect(at('alice/new')?.isIncomplete).toBe(true);
+    });
+
+    it('ends without a word when none was noted', async () => {
+      await service.activate(TEST_PROJECT_KEY, 'project-1');
+      const store = vi.spyOn(storageService, 'update');
+
+      await service.endDownload(TEST_PROJECT_KEY);
+      await service.endDownload('alice/nothing-here');
+
+      expect(store).not.toHaveBeenCalled();
+    });
+
+    it('does not bring back what another window took off this device', async () => {
+      await service.beginDownload(TEST_PROJECT_KEY, 'project-1');
+      const db = await storageService.initializeDatabase({
+        dbName: 'srv:test:inkweld-activations',
+        version: 1,
+        stores: { activations: 'projectKey' },
+      });
+      await storageService.delete(db, 'activations', TEST_PROJECT_KEY);
+
+      await service.endDownload(TEST_PROJECT_KEY);
+
+      expect(service.isActivated(TEST_PROJECT_KEY)).toBe(false);
+      await service.reload();
+      expect(service.copies()).toEqual([]);
+    });
+
+    it('is checked once more when its end cannot be stored', async () => {
+      await service.beginDownload(TEST_PROJECT_KEY, 'project-1');
+      vi.spyOn(storageService, 'update').mockRejectedValue(new Error('Full'));
+
+      await expect(
+        service.endDownload(TEST_PROJECT_KEY)
+      ).resolves.toBeUndefined();
+      expect(record()?.isIncomplete).toBe(true);
+    });
+
+    it('cannot begin when that cannot be noted', async () => {
+      vi.spyOn(storageService, 'update').mockRejectedValue(new Error('Full'));
+
+      await expect(service.beginDownload(TEST_PROJECT_KEY)).rejects.toThrow(
+        'Full'
+      );
+    });
+
+    it('is nothing to note where each device has everything', async () => {
+      mockSetupService.getMode.mockReturnValue('local');
+
+      await service.beginDownload(TEST_PROJECT_KEY, 'project-1');
+
+      expect(service.copies()).toEqual([]);
+    });
+  });
+
   describe('isActivatedInConfig', () => {
     const ACTIVATIONS = { version: 1, stores: { activations: 'projectKey' } };
 

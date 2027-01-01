@@ -1,66 +1,106 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { computed, inject, Injectable, signal } from '@angular/core';
+import {
+  computed,
+  inject,
+  Injectable,
+  signal,
+  type WritableSignal,
+} from '@angular/core';
+import { chunk, forEachSequential } from '@inkweld/async';
 import {
   type Element,
   ElementType,
   type Project,
   ProjectsService,
 } from '@inkweld/index';
-import { elementsWithDocuments } from '@models/trash';
+import { elementsIncludingTrash, elementsWithDocuments } from '@models/trash';
 import { firstValueFrom } from 'rxjs';
 import * as Y from 'yjs';
 
 import { LoggerService } from '../core/logger.service';
 import { SetupService } from '../core/setup.service';
 import { StorageContextService } from '../core/storage-context.service';
-import { addressKey } from '../local/copy-plan';
+import { addressKey, addressOf, type ProjectCopy } from '../local/copy-plan';
 import { DocumentStorageService } from '../local/document-storage.service';
+import { LocalProjectDataService } from '../local/local-project-data.service';
 import { MediaSyncService } from '../local/media-sync.service';
 import {
   isSharedId,
   ProjectActivationService,
 } from '../local/project-activation.service';
 import { DocumentService } from '../project/document.service';
+import { ProjectService } from '../project/project.service';
 import { DocumentSyncPlannerService } from './document-sync-planner.service';
 import { initialConnectDenialReason } from './reconnect-scheduler';
 
 /**
- * Sync stage for a project
+ * Documents that are synced at once. Before the next ones it is looked whether
+ * the project is still to be synced.
+ */
+const DOCUMENT_CONCURRENCY = 3;
+
+/**
+ * Sync stage for a project. The texts come before the files, which can take
+ * much longer.
  */
 export enum SyncStage {
   Queued = 'queued',
   Metadata = 'metadata',
   Elements = 'elements',
   Documents = 'documents',
-  Media = 'media',
   Worldbuilding = 'worldbuilding',
+  Media = 'media',
   Completed = 'completed',
   Failed = 'failed',
+}
+
+/** What a project lacks after a sync that otherwise went through. */
+export interface UnsyncedParts {
+  /** Chapters, characters, places and the like */
+  documents: number;
+  /** Files that are only on the server; null if it couldn't be asked for them */
+  files: number | null;
 }
 
 /**
  * Sync status for a single project
  */
 export interface ProjectSyncStatus {
-  projectKey: string;
-  projectId: string;
   stage: SyncStage;
-  progress: number; // 0-100 for current stage
   /** What went wrong, when there is something to say beyond "it failed" */
   error?: string;
-  startedAt?: string;
-  completedAt?: string;
+  /** Set if the sync went on without some of the project */
+  unsynced?: UnsyncedParts;
+  isCancelled?: true;
 }
 
-/**
- * Overall sync queue state
- */
-export interface SyncQueueState {
-  isActive: boolean;
-  totalProjects: number;
-  completedProjects: number;
-  failedProjects: number;
-  currentProjectKey: string | null;
+/** What has to be known of a project to sync it. */
+export type QueuedProject = Pick<Project, 'id' | 'username' | 'slug'>;
+
+interface QueueEntry {
+  readonly project: QueuedProject;
+  readonly status: WritableSignal<ProjectSyncStatus>;
+  /** When the copy that is synced was made here, if the browser can tell */
+  copyMadeAt?: string;
+  /** It lacked something at the end of an earlier sync, and still does */
+  readonly isLeftOver?: true;
+}
+
+/** Ends the sync of a project that isn't to be synced any more. */
+class SyncStopped extends Error {}
+
+function hasEnded({ stage }: ProjectSyncStatus): boolean {
+  return stage === SyncStage.Completed || stage === SyncStage.Failed;
+}
+
+/** Those that go on saying what they lack while other projects are synced. */
+function leftOver(entries: readonly QueueEntry[]): QueueEntry[] {
+  return entries
+    .filter(({ status }) => {
+      const { stage, isCancelled } = status();
+      return stage === SyncStage.Failed && !isCancelled;
+    })
+    .map(entry => ({ ...entry, isLeftOver: true }));
 }
 
 /**
@@ -79,13 +119,11 @@ function failureReason(err: unknown): string | undefined {
 }
 
 /**
- * Service for managing project synchronization queue.
+ * Brings projects up to date with the server, one after the other: their tree,
+ * chapters, worldbuilding entries and files. Only in a server profile.
  *
- * This service:
- * - Maintains a queue of projects to sync
- * - Syncs each project methodically (metadata, elements, documents, media, worldbuilding)
- * - Provides reactive state for UI progress indicators
- * - Works only in server mode when online
+ * A project that lacks something at the end has failed, and its status says
+ * what. The rest of it is synced all the same.
  */
 @Injectable({
   providedIn: 'root',
@@ -99,487 +137,436 @@ export class SyncQueueService {
   private readonly documentService = inject(DocumentService);
   private readonly storageContext = inject(StorageContextService);
   private readonly documentStorage = inject(DocumentStorageService);
+  private readonly localProjectData = inject(LocalProjectDataService);
+  private readonly projectService = inject(ProjectService);
   private readonly syncPlanner = inject(DocumentSyncPlannerService);
 
-  /** Projects waiting to be synced */
-  private queue: Project[] = [];
+  /**
+   * What was asked for since the last time that nothing was left to sync, and
+   * earlier ones that still lack something. Each project once.
+   */
+  private readonly entries = signal<readonly QueueEntry[]>([]);
+
+  /** Without projects that were taken off this device since. */
+  private readonly current = computed(() =>
+    this.entries().filter(entry => this.isCurrent(entry))
+  );
 
   /**
-   * The sync status of each project by its id. Its address may change, and then
+   * The last status of each project by its id. Its address may change, and then
    * belong to another project.
    */
-  private readonly projectStatuses = new Map<
-    string,
-    ReturnType<typeof signal<ProjectSyncStatus>>
-  >();
+  private readonly statuses = computed(
+    () =>
+      new Map(this.current().map(({ project, status }) => [project.id, status]))
+  );
 
-  /**
-   * Version counter that increments whenever the projectStatuses map changes.
-   * Used to trigger reactivity in components that depend on status lookups.
-   */
-  readonly statusVersion = signal(0);
-
-  /** Overall queue state */
-  readonly queueState = signal<SyncQueueState>({
-    isActive: false,
-    totalProjects: 0,
-    completedProjects: 0,
-    failedProjects: 0,
-    currentProjectKey: null,
-  });
+  /** Works through the entries. Set as long as it does. */
+  private running: Promise<void> | null = null;
 
   /** Whether a sync operation is in progress */
-  readonly isSyncing = computed(() => this.queueState().isActive);
+  readonly isSyncing = computed(() =>
+    this.current().some(({ status }) => !hasEnded(status()))
+  );
 
-  /** Overall progress across all projects (0-100) */
+  /** Overall progress across all projects that were asked for (0-100) */
   readonly overallProgress = computed(() => {
-    const state = this.queueState();
-    if (state.totalProjects === 0) return 0;
-    return Math.round(
-      ((state.completedProjects + state.failedProjects) / state.totalProjects) *
-        100
-    );
+    const entries = this.current().filter(({ isLeftOver }) => !isLeftOver);
+    if (entries.length === 0) return 0;
+    const ended = entries.filter(({ status }) => hasEnded(status()));
+    return Math.round((ended.length / entries.length) * 100);
   });
 
-  /**
-   * Get the sync status signal for a specific project
-   */
-  getProjectStatus(
-    projectId: string
-  ): ReturnType<typeof signal<ProjectSyncStatus>> | undefined {
-    return this.projectStatuses.get(projectId);
+  /** How far the last sync of a project is, or how it ended */
+  getProjectStatus(projectId: string): ProjectSyncStatus | undefined {
+    return this.statuses().get(projectId)?.();
   }
 
   /**
-   * Check if a project is currently being synced
-   */
-  isProjectSyncing(projectId: string): boolean {
-    const status = this.projectStatuses.get(projectId);
-    if (!status) return false;
-    const stage = status().stage;
-    return (
-      stage !== SyncStage.Queued &&
-      stage !== SyncStage.Completed &&
-      stage !== SyncStage.Failed
-    );
-  }
-
-  /**
-   * Check if a project is in the queue (including currently syncing)
-   */
-  isProjectInQueue(projectId: string): boolean {
-    return this.projectStatuses.has(projectId);
-  }
-
-  /**
-   * Start syncing all provided projects.
-   * Clears any existing queue and starts fresh.
+   * Sync these projects, after those that wait already. One that waits, or is
+   * being synced, isn't added a second time.
    *
-   * @param projects - Array of projects to sync
+   * @returns Resolves once no project waits any more
    */
-  async syncAllProjects(projects: Project[]): Promise<void> {
-    if (this.queueState().isActive) {
-      this.logger.warn('SyncQueueService', 'Sync already in progress');
-      return;
-    }
-
-    // Check if we're in server mode and online
+  syncAllProjects(projects: readonly QueuedProject[]): Promise<void> {
     if (this.setupService.getMode() !== 'server') {
       this.logger.warn(
         'SyncQueueService',
         'Sync only available in server mode'
       );
-      return;
+      return Promise.resolve();
     }
 
     if (!navigator.onLine) {
       this.logger.warn('SyncQueueService', 'Cannot sync while offline');
-      return;
+      return Promise.resolve();
     }
 
-    if (projects.length === 0) {
+    const unfinished = this.current().filter(
+      ({ status }) => !hasEnded(status())
+    );
+    const known = new Set(unfinished.map(({ project }) => project.id));
+    const added = projects
+      .filter(({ id }) => !known.has(id))
+      .map(project => this.newEntry(project));
+    if (added.length === 0) {
       this.logger.info('SyncQueueService', 'No projects to sync');
-      return;
+      return this.running ?? Promise.resolve();
     }
 
     this.logger.info(
       'SyncQueueService',
-      `Starting sync of ${projects.length} projects`
+      `Starting sync of ${added.length} projects`
     );
-
-    // Clear previous state
-    this.projectStatuses.clear();
-    this.queue = [...projects];
-
-    for (const project of projects) {
-      const statusSignal = signal<ProjectSyncStatus>({
-        projectKey: `${project.username}/${project.slug}`,
-        projectId: project.id,
-        stage: SyncStage.Queued,
-        progress: 0,
-      });
-      this.projectStatuses.set(project.id, statusSignal);
-    }
-
-    // Notify subscribers that statuses have changed
-    this.statusVersion.update(v => v + 1);
-
-    // Update queue state
-    this.queueState.set({
-      isActive: true,
-      totalProjects: projects.length,
-      completedProjects: 0,
-      failedProjects: 0,
-      currentProjectKey: null,
-    });
-
-    // Process the queue
-    await this.processQueue();
+    const asked = new Set(added.map(({ project }) => project.id));
+    const earlier = this.current().filter(
+      ({ project }) => !asked.has(project.id)
+    );
+    // What became of earlier ones is shown until something new begins
+    this.entries.set([
+      ...(unfinished.length > 0 ? earlier : leftOver(earlier)),
+      ...added,
+    ]);
+    this.running ??= Promise.resolve().then(() => this.processQueue());
+    return this.running;
   }
 
   /**
-   * Cancel the current sync operation
+   * Cancel the current sync operation. What is being synced right now stops
+   * after the documents that are on their way.
    */
   cancelSync(): void {
-    if (!this.queueState().isActive) return;
+    const unfinished = this.current().filter(
+      ({ status }) => !hasEnded(status())
+    );
+    if (unfinished.length === 0) return;
 
     this.logger.info('SyncQueueService', 'Cancelling sync');
-
-    // Mark remaining queued projects as cancelled
-    for (const { id } of this.queue) {
-      const status = this.projectStatuses.get(id);
-      if (status?.().stage === SyncStage.Queued) {
-        status.update(s => ({
-          ...s,
-          stage: SyncStage.Failed,
-          error: 'Cancelled',
-        }));
-      }
+    for (const { project, status } of unfinished) {
+      status.set({ stage: SyncStage.Failed, isCancelled: true });
+      // Or the app would go on with it at its next start
+      void this.activation.endDownload(this.addressOf(project));
     }
-
-    this.queue = [];
-    this.queueState.update(s => ({
-      ...s,
-      isActive: false,
-      currentProjectKey: null,
-    }));
   }
 
-  /**
-   * Process the sync queue one project at a time
-   */
-  private async processQueue(): Promise<void> {
-    // The queue can grow or be cancelled while a project syncs, so it is
-    // re-checked before each project; projects are strictly one at a time.
-    const processNext = async (): Promise<void> => {
-      if (this.queue.length === 0 || !this.queueState().isActive) return;
-      const next = this.queue.shift()!;
-      const projectKey = this.currentAddress(next);
-
-      this.queueState.update(s => ({
-        ...s,
-        currentProjectKey: projectKey,
-      }));
-
-      await this.syncProject(next.id, projectKey);
-
-      // Small delay between projects to avoid overwhelming the server
-      await new Promise(resolve => setTimeout(resolve, 100));
-      return processNext();
+  private newEntry(project: QueuedProject): QueueEntry {
+    return {
+      project,
+      status: signal<ProjectSyncStatus>({ stage: SyncStage.Queued }),
+      copyMadeAt: this.copyOf(project)?.activatedAt,
     };
-    await processNext();
+  }
 
-    // Queue complete
-    this.queueState.update(s => ({
-      ...s,
-      isActive: false,
-      currentProjectKey: null,
-    }));
-
-    const finalState = this.queueState();
-    this.logger.info(
-      'SyncQueueService',
-      `Sync complete: ${finalState.completedProjects} succeeded, ${finalState.failedProjects} failed`
+  /** The copy of a project on this device, where it is by now. */
+  private copyOf(project: QueuedProject): ProjectCopy | undefined {
+    const copies = this.activation.copies().filter(({ aside }) => !aside);
+    return (
+      copies.find(({ projectId }) => projectId === project.id) ??
+      copies.find(
+        ({ projectId, projectKey }) =>
+          !projectId && projectKey === addressKey(project)
+      )
     );
   }
 
-  /** Where a project is by now: its copy may have moved since it was queued. */
-  private currentAddress(project: Project): string {
-    const copy = this.activation
-      .copies()
-      .find(({ projectId, aside }) => projectId === project.id && !aside);
-    return copy?.projectKey ?? addressKey(project);
+  private addressOf(project: QueuedProject): string {
+    return this.copyOf(project)?.projectKey ?? addressKey(project);
   }
 
   /**
-   * Sync a single project through all stages
+   * Whether an entry is about what this device has of a project now. Somebody
+   * can take it off the device while it waits or is synced, and download it
+   * again. While it waits it may also move to another address.
    */
-  private async syncProject(id: string, projectKey: string): Promise<void> {
-    const statusSignal = this.projectStatuses.get(id);
-    if (!statusSignal) return;
+  private isCurrent({ project, status, copyMadeAt }: QueueEntry): boolean {
+    if (!copyMadeAt) return true;
+    const copy = this.copyOf(project);
+    return status().stage === SyncStage.Queued
+      ? copy !== undefined
+      : copy?.activatedAt === copyMadeAt;
+  }
 
-    const updateStatus = (
-      stage: SyncStage,
-      progress: number,
-      error?: string
-    ) => {
-      statusSignal.update(s => ({
-        ...s,
-        stage,
-        progress,
-        error,
-        ...(stage !== SyncStage.Queued && !s.startedAt
-          ? { startedAt: new Date().toISOString() }
-          : {}),
-        ...(stage === SyncStage.Completed || stage === SyncStage.Failed
-          ? { completedAt: new Date().toISOString() }
-          : {}),
-      }));
-    };
+  private isWanted(entry: QueueEntry): boolean {
+    return !entry.status().isCancelled && this.isCurrent(entry);
+  }
 
+  /**
+   * Sync one project after the other, and those too that are added meanwhile.
+   */
+  private async processQueue(): Promise<void> {
+    const next = this.current().find(
+      ({ status }) => status().stage === SyncStage.Queued
+    );
+    if (!next) {
+      // At once, so that whatever is added from now on starts it again
+      this.running = null;
+      return;
+    }
+
+    await this.syncProject(next);
+    // Small delay between projects to avoid overwhelming the server
+    await new Promise(resolve => setTimeout(resolve, 100));
+    return this.processQueue();
+  }
+
+  /** Sync a single project through all stages. Never rejects. */
+  private async syncProject(entry: QueueEntry): Promise<void> {
+    const { project, status } = entry;
+    const projectKey = this.addressOf(project);
+    entry.copyMadeAt = this.copyOf(project)?.activatedAt;
+
+    let outcome: ProjectSyncStatus;
     try {
-      // Stage 1: Metadata
-      updateStatus(SyncStage.Metadata, 0);
-      const project = await this.syncMetadata(projectKey);
-      if (isSharedId(id) && project.id !== id) {
-        this.logger.warn(
+      outcome = await this.syncParts(entry, projectKey);
+    } catch (error: unknown) {
+      outcome = { stage: SyncStage.Failed, error: failureReason(error) };
+      if (this.isWanted(entry)) {
+        this.logger.error(
           'SyncQueueService',
-          `Another project is at ${projectKey} by now`
+          `Failed to sync project: ${projectKey}`,
+          error
         );
-        updateStatus(SyncStage.Failed, 0);
-        this.queueState.update(s => ({
-          ...s,
-          failedProjects: s.failedProjects + 1,
-        }));
-        return;
       }
-      updateStatus(SyncStage.Metadata, 100);
+    }
 
-      // Stage 2: Elements (project structure)
-      updateStatus(SyncStage.Elements, 0);
-      await this.syncElements(projectKey);
-      updateStatus(SyncStage.Elements, 100);
-
-      // Stage 3: Documents
-      updateStatus(SyncStage.Documents, 0);
-      await this.syncDocuments(projectKey, project.id);
-      updateStatus(SyncStage.Documents, 100);
-
-      // Stage 4: Media
-      updateStatus(SyncStage.Media, 0);
-      await this.syncMedia(projectKey);
-      updateStatus(SyncStage.Media, 100);
-
-      // Stage 5: Worldbuilding
-      updateStatus(SyncStage.Worldbuilding, 0);
-      await this.syncWorldbuilding(projectKey);
-      updateStatus(SyncStage.Worldbuilding, 100);
-
-      // Complete
-      updateStatus(SyncStage.Completed, 100);
-
-      this.queueState.update(s => ({
-        ...s,
-        completedProjects: s.completedProjects + 1,
-      }));
-
-      this.logger.info('SyncQueueService', `Synced project: ${projectKey}`);
-    } catch (err: unknown) {
-      updateStatus(SyncStage.Failed, 0, failureReason(err));
-
-      this.queueState.update(s => ({
-        ...s,
-        failedProjects: s.failedProjects + 1,
-      }));
-
-      this.logger.error(
-        'SyncQueueService',
-        `Failed to sync project: ${projectKey}`,
-        err
-      );
+    if (this.isWanted(entry)) {
+      if (outcome.stage === SyncStage.Completed) {
+        await this.activation.endDownload(projectKey);
+      }
+      status.set(outcome);
+    } else if (this.copyOf(project)) {
+      // It went to another address, or was taken off and downloaded again
+      if (!status().isCancelled) void this.syncAllProjects([project]);
+    } else if (entry.copyMadeAt) {
+      await this.removeLeftovers(projectKey);
     }
   }
 
   /**
-   * Sync project metadata (title, description, settings)
+   * Somebody took a project off this device while it was synced. What was on
+   * its way then was stored after all the rest had been removed.
    */
-  private async syncMetadata(projectKey: string): Promise<Project> {
-    const [username, slug] = projectKey.split('/');
+  private async removeLeftovers(projectKey: string): Promise<void> {
+    // By now it may be the address of another project, or that of a copy which
+    // is being moved from there
+    if (
+      this.activation.isActivated(projectKey) ||
+      this.activation.isBeingLeft(projectKey)
+    ) {
+      return;
+    }
+    const { username, slug } = addressOf(projectKey);
+    await this.localProjectData.removeContent(username, slug);
+  }
 
-    // Fetch latest project from server to ensure we have up-to-date data
+  /** The next stage of a project, unless it isn't to be synced any more. */
+  private enter(entry: QueueEntry, stage: SyncStage): void {
+    if (!this.isWanted(entry)) throw new SyncStopped();
+    entry.status.set({ stage });
+  }
+
+  /** Resolves to how it ended. Rejects if it couldn't go on after a stage. */
+  private async syncParts(
+    entry: QueueEntry,
+    projectKey: string
+  ): Promise<ProjectSyncStatus> {
+    const { username, slug } = addressOf(projectKey);
+    const { id } = entry.project;
+
+    this.enter(entry, SyncStage.Metadata);
     const project = await firstValueFrom(
       this.projectsApi.getProject(username, slug)
     );
+    if (isSharedId(id) && project.id !== id) {
+      this.logger.warn(
+        'SyncQueueService',
+        `Another project is at ${projectKey} by now`
+      );
+      return { stage: SyncStage.Failed };
+    }
+    await this.projectService.keepProject(project);
 
-    this.logger.debug('SyncQueueService', `[${projectKey}] Metadata synced`);
-    return project;
-  }
-
-  /**
-   * Sync project elements (structure/tree)
-   * Opens a headless WebSocket connection to push/pull the elements Yjs document.
-   */
-  private async syncElements(projectKey: string): Promise<void> {
-    const [username, slug] = projectKey.split('/');
+    this.enter(entry, SyncStage.Elements);
     await this.documentService.syncElementsToServer(username, slug);
-    this.logger.debug('SyncQueueService', `[${projectKey}] Elements synced`);
+    const elements = await this.loadElementsFromIndexedDB(project, projectKey);
+
+    this.enter(entry, SyncStage.Documents);
+    const chapters = await this.syncDocuments(
+      entry,
+      projectKey,
+      project.id,
+      elements
+    );
+
+    this.enter(entry, SyncStage.Worldbuilding);
+    const sheets = await this.syncWorldbuilding(entry, projectKey, elements);
+
+    this.enter(entry, SyncStage.Media);
+    const files = await this.syncMedia(entry, projectKey);
+
+    const unsynced = { documents: chapters + sheets, files };
+    if (unsynced.documents === 0 && unsynced.files === 0) {
+      this.logger.info('SyncQueueService', `Synced project: ${projectKey}`);
+      return { stage: SyncStage.Completed };
+    }
+    this.logger.warn(
+      'SyncQueueService',
+      `Synced only some of ${projectKey}`,
+      unsynced
+    );
+    return { stage: SyncStage.Failed, unsynced };
   }
 
   /**
    * Sync all documents in the project.
-   * Discovers ITEM elements from the local elements Yjs doc, then syncs each prose document.
+   *
+   * @returns How many couldn't be synced
    */
   private async syncDocuments(
+    entry: QueueEntry,
     projectKey: string,
-    projectId: string
-  ): Promise<void> {
-    const [username, slug] = projectKey.split('/');
-    const elements = await this.loadElementsFromIndexedDB(username, slug);
-
+    projectId: string,
+    elements: Element[]
+  ): Promise<number> {
+    const { username, slug } = addressOf(projectKey);
     const documentIds = elements
       .filter(el => el.type === ElementType.Item)
       .map(el => `${username}:${slug}:${el.id}`);
-
-    if (documentIds.length === 0) {
-      this.logger.debug(
-        'SyncQueueService',
-        `[${projectKey}] No documents to sync`
-      );
-      return;
-    }
+    if (documentIds.length === 0) return 0;
 
     // Skip documents whose server revision and local state vector are both
     // unchanged since this device last synced them.
     const plan = await this.syncPlanner.plan(username, slug, documentIds);
-
     if (plan.toSync.length === 0) {
       this.logger.info(
         'SyncQueueService',
         `[${projectKey}] All ${documentIds.length} documents already synced, skipping WebSockets`
       );
-      return;
+      return 0;
     }
 
-    const result = await this.documentService.syncDocumentsToServer(
-      plan.toSync
+    const digests = await this.syncWhileWanted(entry, plan.toSync, ids =>
+      this.documentService.syncDocumentsToServer(ids, DOCUMENT_CONCURRENCY)
     );
 
     // Checkpoint successful documents so the next sync can skip them. Only
     // revisions that stayed stable across the run are recorded (see planner).
-    await this.syncPlanner.record(
-      username,
-      slug,
-      plan,
-      result.digests,
-      projectId
-    );
-
-    this.logger.debug(
-      'SyncQueueService',
-      `[${projectKey}] Documents synced: ${result.success.length} ok, ` +
-        `${result.failed.length} failed, ${plan.skipped.length} skipped`
-    );
-  }
-
-  /**
-   * Sync media files (cover image, media library)
-   * Downloads any media that exists on server but not locally
-   */
-  private async syncMedia(projectKey: string): Promise<void> {
-    try {
-      // Check what needs to be synced
-      const syncState = await this.mediaSyncService.checkSyncStatus(projectKey);
-
-      if (syncState.needsDownload > 0) {
-        this.logger.debug(
-          'SyncQueueService',
-          `[${projectKey}] Downloading ${syncState.needsDownload} media files`
-        );
-
-        // Download all missing media from server
-        await this.mediaSyncService.downloadAllFromServer(projectKey);
-
-        this.logger.debug(
-          'SyncQueueService',
-          `[${projectKey}] Media synced (${syncState.needsDownload} downloaded)`
-        );
-      } else {
-        this.logger.debug(
-          'SyncQueueService',
-          `[${projectKey}] Media already synced`
-        );
-      }
-    } catch (error) {
-      // Log the actual error for debugging, but don't fail the sync
-      const message = error instanceof Error ? error.message : 'Unknown error';
-      this.logger.warn(
-        'SyncQueueService',
-        `[${projectKey}] Media sync failed: ${message}`
-      );
+    if (this.isCurrent(entry)) {
+      await this.syncPlanner.record(username, slug, plan, digests, projectId);
     }
+    return plan.toSync.length - digests.size;
   }
 
   /**
    * Sync worldbuilding schemas and data.
-   * Discovers WORLDBUILDING elements from the local elements Yjs doc, then syncs each.
+   *
+   * @returns How many entries couldn't be synced
    */
-  private async syncWorldbuilding(projectKey: string): Promise<void> {
-    const [username, slug] = projectKey.split('/');
-    const elements = await this.loadElementsFromIndexedDB(username, slug);
-
+  private async syncWorldbuilding(
+    entry: QueueEntry,
+    projectKey: string,
+    elements: Element[]
+  ): Promise<number> {
+    const { username, slug } = addressOf(projectKey);
     const rowNames = new Map(
       elements
         .filter(el => el.type === ElementType.Worldbuilding)
         .map(el => [`worldbuilding:${username}:${slug}:${el.id}`, el.name])
     );
-
-    if (rowNames.size === 0) {
-      this.logger.debug(
-        'SyncQueueService',
-        `[${projectKey}] No worldbuilding elements to sync`
-      );
-      return;
-    }
-
-    const result = await this.documentService.syncWorldbuildingToServerBatch(
+    const digests = await this.syncWhileWanted(
+      entry,
       [...rowNames.keys()],
-      undefined,
-      undefined,
-      undefined,
-      rowNames
+      ids =>
+        this.documentService.syncWorldbuildingToServerBatch(
+          ids,
+          DOCUMENT_CONCURRENCY,
+          undefined,
+          undefined,
+          rowNames
+        )
     );
-    this.logger.debug(
-      'SyncQueueService',
-      `[${projectKey}] Worldbuilding synced: ${result.success.length} ok, ${result.failed.length} failed`
-    );
-  }
-
-  /** Load the elements array from IndexedDB for a project. */
-  private loadElementsFromIndexedDB(
-    username: string,
-    slug: string
-  ): Promise<Element[]> {
-    const serverDocId = `${username}:${slug}:elements`;
-    const localDocId = `${this.storageContext.getPrefix()}${serverDocId}`;
-
-    return this.documentStorage.use(localDocId, new Y.Doc(), ({ doc }) =>
-      elementsWithDocuments(doc)
-    );
+    return rowNames.size - digests.size;
   }
 
   /**
-   * Reset sync state (clear all statuses)
+   * Sync documents, a few at once, until somebody cancels it or the connection
+   * is lost: each one left would only wait for an answer in vain.
+   *
+   * @returns The digests of those that were synced, by document
    */
-  reset(): void {
-    this.queue = [];
-    this.projectStatuses.clear();
-    this.statusVersion.update(v => v + 1);
-    this.queueState.set({
-      isActive: false,
-      totalProjects: 0,
-      completedProjects: 0,
-      failedProjects: 0,
-      currentProjectKey: null,
-    });
+  private async syncWhileWanted(
+    entry: QueueEntry,
+    documentIds: string[],
+    sync: (
+      ids: string[]
+    ) => ReturnType<DocumentService['syncDocumentsToServer']>
+  ): Promise<Map<string, string>> {
+    const synced = new Map<string, string>();
+    // Sequential batches: each one runs concurrently, the next starts after.
+    await forEachSequential(
+      chunk(documentIds, DOCUMENT_CONCURRENCY),
+      async ids => {
+        if (!navigator.onLine || !this.isWanted(entry)) return;
+        const { digests } = await sync(ids);
+        for (const [id, digest] of digests) synced.set(id, digest);
+      }
+    );
+    return synced;
+  }
+
+  /**
+   * Download the files that are only on the server.
+   *
+   * @returns How many of them aren't here now, or null if nobody knows
+   */
+  private async syncMedia(
+    entry: QueueEntry,
+    projectKey: string
+  ): Promise<number | null> {
+    try {
+      const { needsDownload } =
+        await this.mediaSyncService.checkSyncStatus(projectKey);
+      if (needsDownload === 0) return 0;
+    } catch (error) {
+      this.logger.warn(
+        'SyncQueueService',
+        `[${projectKey}] Could not list the files`,
+        error
+      );
+      return null;
+    }
+
+    try {
+      await this.mediaSyncService.downloadAllFromServer(projectKey, () =>
+        this.isWanted(entry)
+      );
+      return 0;
+    } catch (error) {
+      this.logger.warn(
+        'SyncQueueService',
+        `[${projectKey}] Could not download all files`,
+        error
+      );
+      const { items } = this.mediaSyncService.getSyncState(projectKey)();
+      return items.filter(({ status }) => status === 'server-only').length;
+    }
+  }
+
+  /**
+   * The elements that this device has of a project, whose documents are to be
+   * synced. Whoever can restore something from the Trash gets that too.
+   */
+  private loadElementsFromIndexedDB(
+    { access }: Project,
+    projectKey: string
+  ): Promise<Element[]> {
+    const { username, slug } = addressOf(projectKey);
+    const localDocId = `${this.storageContext.getPrefix()}${username}:${slug}:elements`;
+
+    return this.documentStorage.use(localDocId, new Y.Doc(), ({ doc }) =>
+      access?.canWrite === false
+        ? elementsWithDocuments(doc)
+        : elementsIncludingTrash(doc)
+    );
   }
 }

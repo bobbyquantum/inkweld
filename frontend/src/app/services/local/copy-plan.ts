@@ -27,6 +27,11 @@ export interface ProjectCopy {
    * was cut short and has to be finished.
    */
   isArriving?: true;
+  /**
+   * The project was to be downloaded, and some of it isn't here yet: the
+   * download is going on, or it was cut short and has to be finished.
+   */
+  isIncomplete?: true;
 }
 
 /** A copy of a project that isn't on the server any more. */
