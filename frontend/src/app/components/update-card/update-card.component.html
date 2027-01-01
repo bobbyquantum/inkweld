@@ -1,0 +1,37 @@
+@if (card(); as update) {
+  <div class="update-card" data-testid="update-card">
+    <output class="update-card-text">
+      <span class="update-card-title">
+        {{ titleKey() | transloco: { version: update.version } }}
+      </span>
+      @if (download()) {
+        <span class="update-card-hint">
+          {{ 'app.updateCard.hint' | transloco }}
+        </span>
+      }
+    </output>
+    @if (!download()) {
+      <button
+        mat-button
+        type="button"
+        data-testid="update-card-update"
+        (click)="install()">
+        {{ 'app.updateCard.update' | transloco }}
+      </button>
+    }
+    <button
+      mat-icon-button
+      type="button"
+      data-testid="update-card-hide"
+      [attr.aria-label]="'app.updateCard.hide' | transloco"
+      (click)="hide()">
+      <mat-icon aria-hidden="true">close</mat-icon>
+    </button>
+    @if (download()) {
+      <mat-progress-bar
+        [mode]="percent() === null ? 'indeterminate' : 'determinate'"
+        [value]="percent() ?? 0"
+        [attr.aria-label]="'app.updateCard.downloading' | transloco" />
+    }
+  </div>
+}

@@ -44,6 +44,6 @@
 
 <app-tutorial-overlay />
 <app-project-cover-open />
-@defer (when updateService.download()) {
-  <app-update-progress />
+@defer (when updateService.download() || updateService.ready()) {
+  <app-update-card />
 }

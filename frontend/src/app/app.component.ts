@@ -15,7 +15,7 @@ import { Router, RouterOutlet } from '@angular/router';
 import { NotSavedBarComponent } from '@components/not-saved-bar/not-saved-bar.component';
 import { ProjectCoverOpenComponent } from '@components/project-cover-open/project-cover-open.component';
 import { TutorialOverlayComponent } from '@components/tutorial-overlay/tutorial-overlay.component';
-import { UpdateProgressComponent } from '@components/update-progress/update-progress.component';
+import { UpdateCardComponent } from '@components/update-card/update-card.component';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import {
   isCloudConfigId,
@@ -59,7 +59,7 @@ import { WebMcpService } from './services/webmcp/webmcp.service';
     TranslocoModule,
     TutorialOverlayComponent,
     ProjectCoverOpenComponent,
-    UpdateProgressComponent,
+    UpdateCardComponent,
     NotSavedBarComponent,
   ],
   templateUrl: './app.component.html',
