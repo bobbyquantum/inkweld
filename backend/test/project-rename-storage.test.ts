@@ -204,6 +204,26 @@ describe('Project rename moves stored files', () => {
       expect((await chapterOf(loser)).toJSON()).toBe(`The chapter of ${loser}`);
     });
 
+    it('gives a project one of two names wanted for it at the same moment', async () => {
+      await create('fs-first');
+
+      const names = ['fs-second', wanted];
+      const answers = await Promise.all(names.map((name) => rename('fs-first', name)));
+      // Either of them may come first
+      const won = answers.findIndex(({ status }) => status === 200);
+      expect(answers.map(({ status }) => status)).toEqual(won === 0 ? [200, 404] : [404, 200]);
+      const rows = await getDatabase()
+        .select({ slug: projects.slug })
+        .from(projects)
+        .where(eq(projects.userId, userId));
+      expect(rows).toEqual([{ slug: names[won] }]);
+      expect([await filesOf(names[won]), await filesOf(names[1 - won])]).toEqual([
+        ['fs-first.png'],
+        [],
+      ]);
+      expect((await chapterOf(names[won])).toJSON()).toBe('The chapter of fs-first');
+    });
+
     it('keeps the files of a project when a new one takes the name meanwhile', async () => {
       await create('fs-first');
       const update = projectService.update.bind(projectService);
@@ -285,6 +305,38 @@ describe('Project rename moves stored files', () => {
       ]);
     });
 
+    it('empties no directory that may be the one of another account', async () => {
+      await create('fs-first');
+      // Both as old versions allowed them
+      const db = getDatabase();
+      const [other] = await db
+        .insert(users)
+        .values({
+          id: crypto.randomUUID(),
+          username: username.toUpperCase(),
+          email: `capitals-${username}@example.com`,
+          password: null,
+        })
+        .returning();
+      const now = Date.now();
+      await db.insert(projects).values({
+        slug: 'FS-Wanted',
+        title: 'In capitals',
+        userId: other.id,
+        createdDate: now,
+        updatedDate: now,
+      });
+      await fileStorageService.saveProjectFile(username, wanted, 'old.png', coverPng);
+
+      const { status } = await rename('fs-first', wanted);
+      await db.delete(users).where(eq(users.id, other.id));
+      expect(status).toBe(500);
+      expect([await filesOf(wanted), await filesOf('fs-first')]).toEqual([
+        ['old.png'],
+        ['fs-first.png'],
+      ]);
+    });
+
     it('empties no directory that may be the one of the project itself', async () => {
       // As old versions allowed it. To some file systems both are one name.
       await create('fs-first');
@@ -294,9 +346,11 @@ describe('Project rename moves stored files', () => {
         .where(eq(projects.userId, userId));
       await fileStorageService.deleteProjectDirectory(username, 'fs-first');
       await fileStorageService.saveProjectFile(username, 'FS-First', 'old.png', coverPng);
+      // There the move refuses it, as the directory exists already
+      const isOneName = (await filesOf('fs-first')).length > 0;
       const empty = spyOn(FileStorageService.prototype, 'deleteProjectDirectory');
 
-      expect((await rename('FS-First', 'fs-first')).status).toBe(200);
+      expect((await rename('FS-First', 'fs-first')).status).toBe(isOneName ? 500 : 200);
       expect(empty).not.toHaveBeenCalled();
       expect(await filesOf('fs-first')).toEqual(['old.png']);
       empty.mockRestore();

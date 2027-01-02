@@ -344,10 +344,11 @@ const updateProjectRoute = createRoute({
 /** Give a project its new slug, and save its updates in the database. */
 async function renameProject(
   c: Context<AppContext>,
-  { userId, username, slug }: { userId: string; username: string; slug: string },
+  project: { id: string; userId: string; username: string; slug: string },
   newSlug: string,
   saveUpdates: () => Promise<void>
 ): Promise<void> {
+  const { userId, username } = project;
   // Check if new slug already exists for this user
   const existing = await projectService.findByUsernameAndSlug(c.get('db'), username, newSlug);
   if (existing || (await sharesProjectDirectory(c, userId, username, newSlug))) {
@@ -357,9 +358,9 @@ async function renameProject(
   // Documents and files are stored under the slug, so they move first and
   // the database is updated last; a failure leaves the project unrenamed.
   try {
-    await moveProjectData(c, username, slug, newSlug, saveUpdates);
+    await moveProjectData(c, project, newSlug, saveUpdates);
   } catch (error) {
-    if (error instanceof SlugTakenError) throw error;
+    if (error instanceof SlugTakenError || error instanceof NotFoundError) throw error;
     throw new InternalError('Failed to rename project');
   }
 }
@@ -422,7 +423,8 @@ projectRoutes.openapi(updateProjectRoute, async (c) => {
   };
 
   if (newSlug) {
-    await renameProject(c, { userId: project.userId, username, slug }, newSlug, saveUpdates);
+    const { id, userId: ownerId } = project;
+    await renameProject(c, { id, userId: ownerId, username, slug }, newSlug, saveUpdates);
   } else {
     await saveUpdates();
   }

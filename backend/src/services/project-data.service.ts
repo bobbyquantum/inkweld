@@ -18,7 +18,7 @@
 
 import type { Context } from 'hono';
 import { forEachSequential } from '@inkweld/async';
-import { SlugTakenError } from '../errors';
+import { NotFoundError, SlugTakenError } from '../errors';
 import type { AppContext } from '../types/context';
 import {
   destroyProjectDurableObject,
@@ -148,27 +148,39 @@ export async function sharesProjectDirectory(
 async function clearFreeSlug(
   c: Context<AppContext>,
   username: string,
-  fromSlug: string,
   toSlug: string
 ): Promise<void> {
   if (await projectService.findByUsernameAndSlug(c.get('db'), username, toSlug)) {
     throw new SlugTakenError();
   }
   // To some file systems this is the directory of the project itself, or of
-  // another one with a slug in capitals, as old versions allowed it. Then the
-  // move decides: it refuses a directory that exists.
-  const key = directoryNameKey(toSlug);
-  const project = await projectService.findByUsernameAndSlug(c.get('db'), username, fromSlug);
-  const own = project ? await projectService.findByUserId(c.get('db'), project.userId) : [];
-  if ([fromSlug, ...own.map(({ slug }) => slug)].some((s) => directoryNameKey(s) === key)) return;
+  // another one whose username or slug only differs in capitals, as old
+  // versions allowed it. Then the move decides: it refuses a directory that
+  // exists.
+  const account = directoryNameKey(username);
+  const directory = directoryNameKey(toSlug);
+  const addresses = await projectService.findAddresses(c.get('db'));
+  const mayBeUsed = addresses.some(
+    (other) =>
+      directoryNameKey(other.slug) === directory && directoryNameKey(other.username) === account
+  );
+  if (mayBeUsed) return;
   await yjsService.destroyProject(username, toSlug);
   await getStorageService().deleteProjectDirectory(username, toSlug);
 }
 
+/** A project at the address that it was found at. */
+interface ProjectAddress {
+  id: string;
+  username: string;
+  slug: string;
+}
+
 /**
- * Move `username/fromSlug`'s documents and files to `toSlug`, then run
- * `commit` (the database update). Throws the first failure after undoing the
- * completed steps. No project may have `toSlug`.
+ * Move the project's documents and files to `toSlug`, then run `commit` (the
+ * database update). Throws the first failure after undoing the completed
+ * steps. No project may have `toSlug`, and nothing is moved once the project
+ * has left its address: another rename or its deletion may have come first.
  *
  * On Workers the Durable Object is copied first: that locks the old object,
  * so no edit can land there while the rest moves. The old object is wiped
@@ -176,22 +188,22 @@ async function clearFreeSlug(
  */
 export function moveProjectData(
   c: Context<AppContext>,
-  username: string,
-  fromSlug: string,
+  project: ProjectAddress,
   toSlug: string,
   commit: () => Promise<void>
 ): Promise<void> {
-  return afterOthers(c, username, () => moveNow(c, username, fromSlug, toSlug, commit));
+  return afterOthers(c, project.username, () => moveNow(c, project, toSlug, commit));
 }
 
 async function moveNow(
   c: Context<AppContext>,
-  username: string,
-  fromSlug: string,
+  { id, username, slug: fromSlug }: ProjectAddress,
   toSlug: string,
   commit: () => Promise<void>
 ): Promise<void> {
   const db = c.get('db');
+  const found = await projectService.findByUsernameAndSlug(db, username, fromSlug);
+  if (found?.id !== id) throw new NotFoundError('Project not found');
   const storage = getStorageService(c.get('storage'));
   const durableObject = prepareProjectDurableObjectMove(c, username, fromSlug, toSlug);
 
@@ -212,7 +224,7 @@ async function moveNow(
     : [
         {
           name: 'new slug',
-          run: () => clearFreeSlug(c, username, fromSlug, toSlug),
+          run: () => clearFreeSlug(c, username, toSlug),
           undo: nothingToUndo,
         },
         {
@@ -240,22 +252,19 @@ async function moveNow(
             }),
         },
       ];
-  const project = await projectService.findByUsernameAndSlug(db, username, fromSlug);
-  if (project) {
-    steps.push(
-      {
-        name: 'comments',
-        run: () => commentService.moveThreads(db, { id: project.id, username }, fromSlug, toSlug),
-        undo: () => commentService.moveThreads(db, { id: project.id, username }, toSlug, fromSlug),
-      },
-      {
-        name: 'seen comments',
-        run: () => commentService.moveReadStatus(db, username, fromSlug, toSlug),
-        undo: () => commentService.moveReadStatus(db, username, toSlug, fromSlug),
-      }
-    );
-  }
-  steps.push({ name: 'database', run: commit, undo: nothingToUndo });
+  steps.push(
+    {
+      name: 'comments',
+      run: () => commentService.moveThreads(db, { id, username }, fromSlug, toSlug),
+      undo: () => commentService.moveThreads(db, { id, username }, toSlug, fromSlug),
+    },
+    {
+      name: 'seen comments',
+      run: () => commentService.moveReadStatus(db, username, fromSlug, toSlug),
+      undo: () => commentService.moveReadStatus(db, username, toSlug, fromSlug),
+    },
+    { name: 'database', run: commit, undo: nothingToUndo }
+  );
 
   const done: RenameStep[] = [];
   try {

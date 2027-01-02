@@ -211,6 +211,8 @@ describe('Project data on Workers', () => {
     }
   });
 
+  const project = { id: 'project-1', username: 'alice', slug: 'old' };
+
   function context(): Context<AppContext> {
     return {
       env: { YJS_PROJECTS: objects.namespace },
@@ -246,7 +248,7 @@ describe('Project data on Workers', () => {
       slugInDatabase = 'new';
     });
 
-    await moveProjectData(context(), 'alice', 'old', 'new', commit);
+    await moveProjectData(context(), project, 'new', commit);
 
     expect(commit).toHaveBeenCalledTimes(1);
     expect([...objects.storage('alice:new').data.keys()].sort()).toEqual([
@@ -265,7 +267,7 @@ describe('Project data on Workers', () => {
   it('replaces whatever a previous project left in the new object', async () => {
     objects.storage('alice:new').data.set('doc:alice:new:stale:snapshot', new Uint8Array([1]));
 
-    await moveProjectData(context(), 'alice', 'old', 'new', async () => {
+    await moveProjectData(context(), project, 'new', async () => {
       slugInDatabase = 'new';
     });
 
@@ -299,7 +301,7 @@ describe('Project data on Workers', () => {
     const before = new Map(objects.storage('alice:old').data);
 
     await expect(
-      moveProjectData(context(), 'alice', 'old', 'new', async () => {
+      moveProjectData(context(), project, 'new', async () => {
         throw new Error('database down');
       })
     ).rejects.toThrow('database down');
@@ -319,7 +321,7 @@ describe('Project data on Workers', () => {
     files.options.failPutAfter = 0;
 
     await expect(
-      moveProjectData(context(), 'alice', 'old', 'new', async () => {
+      moveProjectData(context(), project, 'new', async () => {
         slugInDatabase = 'new';
       })
     ).rejects.toThrow('Too many subrequests');
