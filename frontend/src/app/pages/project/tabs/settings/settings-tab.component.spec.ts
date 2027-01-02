@@ -37,6 +37,7 @@ import { SetupService } from '@services/core/setup.service';
 import { SystemConfigService } from '@services/core/system-config.service';
 import { LocalProjectDataService } from '@services/local/local-project-data.service';
 import { MediaSyncService } from '@services/local/media-sync.service';
+import { ProjectActivationService } from '@services/local/project-activation.service';
 import { ProjectCopiesService } from '@services/local/project-copies.service';
 import { UnifiedProjectService } from '@services/local/unified-project.service';
 import { AutoSnapshotService } from '@services/project/auto-snapshot.service';
@@ -110,6 +111,9 @@ describe('SettingsTabComponent', () => {
   let mediaSyncService: Partial<MediaSyncService>;
   let dialogGateway: Partial<DialogGatewayService>;
   const localCopyCheck = { checkProject: vi.fn() };
+  const activation = {
+    beginDownload: vi.fn<ProjectActivationService['beginDownload']>(),
+  };
   let projectService: Partial<UnifiedProjectService>;
   let exportService: Partial<ProjectExportService>;
   let mediaSyncStateSignal: ReturnType<typeof signal<any>>;
@@ -320,6 +324,7 @@ describe('SettingsTabComponent', () => {
         { provide: MatSnackBar, useValue: snackBar },
         { provide: DialogGatewayService, useValue: dialogGateway },
         { provide: LocalCopyCheckService, useValue: localCopyCheck },
+        { provide: ProjectActivationService, useValue: activation },
         { provide: SetupService, useValue: setupService },
         { provide: SystemConfigService, useValue: systemConfigService },
         { provide: MediaSyncService, useValue: mediaSyncService },
@@ -1614,11 +1619,24 @@ describe('SettingsTabComponent', () => {
     it('should reset local data and schedule a reload', async () => {
       vi.useFakeTimers();
       vi.mocked(dialogGateway.openConfirmationDialog!).mockResolvedValue(true);
+      const steps: string[] = [];
+      activation.beginDownload.mockImplementation((...project) => {
+        steps.push(project.join(' '));
+        return Promise.resolve();
+      });
       vi.spyOn(component as any, 'getProjectDatabases').mockResolvedValue([
         'db-one',
         'db-two',
       ]);
-      vi.spyOn(component as any, 'deleteDatabase').mockResolvedValue(undefined);
+      vi.spyOn(
+        component as unknown as {
+          deleteDatabase(name: string): Promise<void>;
+        },
+        'deleteDatabase'
+      ).mockImplementation(name => {
+        steps.push(name);
+        return Promise.resolve();
+      });
 
       const reloadSpy = vi.fn();
       vi.stubGlobal('location', { reload: reloadSpy });
@@ -1626,7 +1644,9 @@ describe('SettingsTabComponent', () => {
       await component.resetLocalData();
       vi.advanceTimersByTime(1000);
 
-      expect((component as any).deleteDatabase).toHaveBeenCalledTimes(2);
+      // All of it is fetched anew after the reload, not only what is opened
+      const download = 'testuser/test-project 123';
+      expect(steps).toEqual([download, 'db-one', 'db-two', download]);
       expect(snackBar.open).toHaveBeenCalledWith(
         'Local data cleared. Reloading project...',
         'Close',
@@ -1635,6 +1655,21 @@ describe('SettingsTabComponent', () => {
       expect(reloadSpy).toHaveBeenCalled();
       vi.unstubAllGlobals();
       vi.useRealTimers();
+    });
+
+    it('clears nothing when it cannot be noted that all has to be fetched', async () => {
+      vi.mocked(dialogGateway.openConfirmationDialog!).mockResolvedValue(true);
+      activation.beginDownload.mockRejectedValue(new Error('Full'));
+      const databases = vi.spyOn(component as any, 'getProjectDatabases');
+
+      await component.resetLocalData();
+
+      expect(databases).not.toHaveBeenCalled();
+      expect(snackBar.open).toHaveBeenCalledExactlyOnceWith(
+        'Failed to reset local data',
+        'Close',
+        { duration: 5000 }
+      );
     });
 
     it('should handle local data reset failures', async () => {

@@ -121,9 +121,11 @@
 }
 
 .error-state {
-  .error-icon,
-  h2 {
-    color: #f44336;
+  &:not(.offline) {
+    .error-icon,
+    h2 {
+      color: #f44336;
+    }
   }
 
   button {
@@ -672,6 +674,13 @@
     width: 20px;
     opacity: 0.8;
   }
+}
+
+.own-projects-missing {
+  box-sizing: border-box;
+  width: calc(100% - 48px);
+  max-width: 1600px;
+  margin: 16px auto 0;
 }
 
 .invitations-section,

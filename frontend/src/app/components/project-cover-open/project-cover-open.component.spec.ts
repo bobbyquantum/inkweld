@@ -327,6 +327,47 @@ describe('ProjectCoverOpenComponent', () => {
     expect(service.finish).toHaveBeenCalled();
   });
 
+  describe('asked while the cover still lies on its card', () => {
+    beforeEach(() => {
+      request.set(makeRequest());
+      fixture.detectChanges();
+      expect(overlay()!.classList.contains('cover-open--lifted')).toBe(false);
+    });
+
+    it('goes in at the second click of a double click', async () => {
+      let arrive = (): void => {};
+      service.pageReady = new Promise<void>(resolve => {
+        arrive = resolve;
+      });
+
+      overlay()!.click();
+      expect(service.open).toHaveBeenCalledOnce();
+      // It has to leave its card first
+      fixture.detectChanges();
+      expect(overlay()!.classList.contains('cover-open--turning')).toBe(false);
+      await settle();
+      expect(overlay()!.classList.contains('cover-open--turning')).toBe(true);
+
+      arrive();
+      await settle();
+      expect(service.finish).toHaveBeenCalledOnce();
+      expect(overlay()).toBeNull();
+    });
+
+    it('puts it back on Escape', async () => {
+      // It would wait for the page if it opened
+      service.pageReady = new Promise<void>(() => {});
+      overlay()!.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })
+      );
+      expect(service.dismiss).toHaveBeenCalledOnce();
+
+      await settle();
+      expect(service.finish).toHaveBeenCalledOnce();
+      expect(overlay()).toBeNull();
+    });
+  });
+
   it('puts the cover back on its card when dismissed', async () => {
     request.set(makeRequest());
     fixture.detectChanges();

@@ -61,9 +61,17 @@ Each project cover has a **⋮** menu (**Project options**):
 - **Download to this device** / **Deactivate on this device** (server and Cloud Sync profiles) — projects that live on a server or in your cloud storage appear as covers first and are downloaded in full only when you open them or choose Download. Deactivating removes the local copy from this device only; you can download it again at any time. Before it asks, Inkweld sends whatever only this device has. If something can't be sent, the question lists it, and you have to type `DELETE` to go on.
 - **Delete project** (projects you own) — asks you to type the project's URL name (its slug) to confirm.
 
+With a Server profile you can start several downloads one after the other: Inkweld fetches them in turn, and each cover shows how far its project is. If a download is cut short, because you close Inkweld or lose the connection, Inkweld goes on with it once it is open and online again.
+
+### Without a Connection
+
+The bookshelf shows the projects that this device knows, your own and those that others share with you. You can open and edit the ones you have downloaded; the rest stay greyed out until you are back online.
+
+If Inkweld knows only the shared ones, a line above them says that your own projects couldn't be loaded. Click **Retry** there to ask for them again.
+
 ### Sync All
 
-With a Server profile, **Sync All** updates every project you have downloaded to this device. It first asks the server which documents have changed, so projects with nothing new are quick. While it runs the button shows a progress percentage; click it to cancel. It also refreshes the project list, so projects you created on another device appear. If you are offline or have no downloaded projects, a message says so. The button is not shown with a Browser or Cloud Sync profile.
+With a Server profile, **Sync All** updates every project you have downloaded to this device. It first asks the server which documents have changed, so projects with nothing new are quick. While it runs the button shows a progress percentage; click it to cancel. If some of a project can't be synced, the rest of it is synced all the same, and its cover says what is missing, for example **2 documents not synced**. Click **Sync All** again later to fetch it. Sync All also refreshes the project list, so projects you created on another device appear. If you are offline or have no downloaded projects, a message says so. The button is not shown with a Browser or Cloud Sync profile.
 
 ### Projects Deleted on Another Device
 

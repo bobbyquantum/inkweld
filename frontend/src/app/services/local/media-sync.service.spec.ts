@@ -581,6 +581,35 @@ describe('MediaSyncService', () => {
       expect(service.mediaSyncVersion()).toBe(initialVersion + 1);
     });
 
+    it('should fetch no further file once they are not wanted any more', async () => {
+      const state = service.getSyncState(TEST_PROJECT_KEY);
+      state.update(s => ({
+        ...s,
+        needsDownload: 9,
+        items: Array.from({ length: 9 }, (_, index) => ({
+          mediaId: `file-${index}`,
+          filename: `file-${index}.png`,
+          size: 100,
+          status: 'server-only' as const,
+        })),
+      }));
+      let isWanted = true;
+      httpMock.get.mockImplementation(() => {
+        isWanted = false;
+        return of(new Blob(['x'], { type: 'image/png' }));
+      });
+
+      await service.downloadAllFromServer(TEST_PROJECT_KEY, () => isWanted);
+
+      // The one that was on its way has arrived
+      expect(httpMock.get).toHaveBeenCalledOnce();
+      expect(localStorageMock.saveMedia).toHaveBeenCalledOnce();
+      expect(state().isSyncing).toBe(false);
+      expect(
+        state().items.filter(({ status }) => status === 'server-only')
+      ).toHaveLength(8);
+    });
+
     it('should skip items without filename', async () => {
       const blob = new Blob(['test'], { type: 'image/jpeg' });
       httpMock.get.mockReturnValue(of(blob));

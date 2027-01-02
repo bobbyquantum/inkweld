@@ -1,12 +1,12 @@
 import { inject } from '@angular/core';
 import type { Project } from '@inkweld/index';
-import { SyncQueueService } from '@services/sync/sync-queue.service';
+import { SyncQueueService, SyncStage } from '@services/sync/sync-queue.service';
 import {
   componentWrapperDecorator,
   type Meta,
   type StoryObj,
 } from '@storybook/angular-vite';
-import { expect, screen, userEvent, waitFor } from 'storybook/test';
+import { expect, screen, spyOn, userEvent, waitFor } from 'storybook/test';
 
 import {
   API_PENDING,
@@ -120,6 +120,40 @@ export const Syncing: Story = { decorators: [syncing(API_PENDING)] };
 /** The sync failed. */
 export const SyncFailed: Story = {
   decorators: [syncing(apiError(503))],
+  play: async ({ canvas }) => {
+    await expect(await canvas.findByTestId('sync-overlay')).toHaveClass(
+      'failed'
+    );
+  },
+};
+
+/** Some of it is missing on this device still. */
+export const SyncIncomplete: Story = {
+  decorators: [
+    onServer({}, () => {
+      // Documents come over a WebSocket, which a story can't answer
+      spyOn(inject(SyncQueueService), 'getProjectStatus').mockReturnValue({
+        stage: SyncStage.Failed,
+        unsynced: { documents: 12, files: 3 },
+      });
+    }),
+  ],
+  play: async ({ canvas }) => {
+    await expect(await canvas.findByTestId('sync-overlay')).toHaveTextContent(
+      '12 documents not synced 3 files not synced'
+    );
+  },
+};
+
+/** Cancelled by the user. */
+export const SyncCancelled: Story = {
+  decorators: [
+    onServer({}, () => {
+      const queue = inject(SyncQueueService);
+      void queue.syncAllProjects([project]);
+      queue.cancelSync();
+    }),
+  ],
   play: async ({ canvas }) => {
     await expect(await canvas.findByTestId('sync-overlay')).toHaveClass(
       'failed'

@@ -8,7 +8,7 @@ import {
   type ProjectAccess,
   ProjectsService,
 } from '@inkweld/index';
-import { addressOf, isAside } from '@services/local/copy-plan';
+import { addressKey, addressOf, isAside } from '@services/local/copy-plan';
 import {
   projectCacheConfig,
   PROJECTS_LIST_CACHE_KEY,
@@ -53,27 +53,12 @@ import {
 } from './project-service-error';
 
 /**
- * Determines if an HTTP error is recoverable using cached data.
- * Auth errors (401/403) should NOT use cache - user needs to re-authenticate.
- * Network/server errors CAN use cache for offline resilience.
+ * Whether what stands in front of the server had no answer from it: 502 to
+ * 504, and 520 to 530 at Cloudflare. As without a connection, what this device
+ * knows is used then, and what was to be sent waits.
  */
-function isRecoverableWithCache(error: unknown): boolean {
-  if (error instanceof HttpErrorResponse) {
-    // Network failures (status 0) or server unavailable errors - use cache
-    if (
-      error.status === 0 ||
-      error.status === 502 ||
-      error.status === 503 ||
-      error.status === 504
-    ) {
-      return true;
-    }
-    // Auth errors - do NOT use cache, let interceptor handle redirect
-    if (error.status === 401 || error.status === 403) {
-      return false;
-    }
-  }
-  return false;
+function isOutage({ status }: HttpErrorResponse): boolean {
+  return (status >= 502 && status <= 504) || (status >= 520 && status <= 530);
 }
 
 /** What the server says the current user may do in a project. */
@@ -220,7 +205,12 @@ export class ProjectService {
     );
   }
 
-  async loadAllProjects(): Promise<void> {
+  /**
+   * Show the list that this device knows, then ask the server for its own.
+   * Resolves to whether that is shown now: if the server gives none, what this
+   * device knows stays. Rejects if it knows nothing, and if the server refuses.
+   */
+  async loadAllProjects(): Promise<boolean> {
     if (!this.initialized()) {
       this.initialized.set(true);
     }
@@ -229,21 +219,8 @@ export class ProjectService {
     this.error.set(undefined);
 
     try {
-      let cachedProjects: Project[] | undefined;
-
-      // Get cached projects if available to display immediately
-      if (this.storage.isAvailable()) {
-        cachedProjects = await this.withWaitingProjects(
-          (await this.getCachedProjects()) ?? []
-        );
-        if (cachedProjects.length > 0) {
-          this.projects.set(cachedProjects);
-          this.listLoaded = true;
-          // Don't return - continue to fetch fresh data
-        }
-      }
-
-      await this.fetchAndCacheProjects(cachedProjects);
+      const isKnown = await this.showCachedProjects();
+      return await this.fetchProjects(isKnown);
     } catch (err) {
       const error =
         err instanceof ProjectServiceError
@@ -261,53 +238,44 @@ export class ProjectService {
   }
 
   /**
-   * Fetch projects from the API and fall back to cache on recoverable errors.
+   * Show the projects that this device knows. Resolves to whether it knows a
+   * list, which can be an empty one.
    */
-  private async fetchAndCacheProjects(
-    cachedProjects: Project[] | undefined
-  ): Promise<void> {
+  private async showCachedProjects(): Promise<boolean> {
+    if (!this.storage.isAvailable()) return false;
+    const cached = await this.getCachedProjects();
+    const projects = await this.withWaitingProjects(cached ?? []);
+    if (projects.length === 0) return cached !== undefined;
+    this.projects.set(projects);
+    this.listLoaded = true;
+    return true;
+  }
+
+  /**
+   * Replace the list by that of the server. With `isKnown`, one is shown
+   * already, and stays if the server gives none: whether it is away, can't
+   * answer at the moment, or something in front of it answers in its place.
+   */
+  private async fetchProjects(isKnown: boolean): Promise<boolean> {
+    const asking = this.projectCopies.asking();
+    let projects: Project[];
     try {
-      const asking = this.projectCopies.asking();
-      const projects = await firstValueFrom(
-        this.projectApi.listUserProjects().pipe(
-          retry(MAX_RETRIES),
-          catchError((error: unknown) => {
-            if (
-              isRecoverableWithCache(error) &&
-              cachedProjects &&
-              cachedProjects.length > 0
-            ) {
-              console.warn(
-                'Network/server error, using cached projects:',
-                error instanceof HttpErrorResponse ? `${error.status}` : error
-              );
-              return throwError(() => new Error('Refresh failed, using cache'));
-            }
-
-            const projectError = this.formatError(error);
-            this.error.set(projectError);
-            return throwError(() => projectError);
-          })
-        )
+      projects = await firstValueFrom(
+        this.projectApi.listUserProjects().pipe(retry(MAX_RETRIES))
       );
-
-      if (projects) {
-        // Before the list is shown: it tells which projects are here
-        await this.projectCopies.follow({ projects, ...asking });
-        await this.queueListMutation(async () =>
-          this.setProjects(await this.withWaitingProjects(projects))
-        );
-      }
-    } catch (err) {
-      const canRecover =
-        err instanceof Error && err.message === 'Refresh failed, using cache';
-
-      if (canRecover && cachedProjects && cachedProjects.length > 0) {
-        console.info('Using cached projects due to network/server error');
-      } else if (!canRecover) {
-        throw err;
-      }
+    } catch (error) {
+      const projectError = this.formatError(error);
+      const isSignedOut = projectError.code === 'SESSION_EXPIRED';
+      if (!isKnown || isSignedOut || isRefusal(error)) throw projectError;
+      console.warn('No project list; showing the one of this device:', error);
+      return false;
     }
+    // Before the list is shown: it tells which projects are here
+    await this.projectCopies.follow({ projects, ...asking });
+    await this.queueListMutation(async () =>
+      this.setProjects(await this.withWaitingProjects(projects))
+    );
+    return true;
   }
 
   /**
@@ -532,6 +500,17 @@ export class ProjectService {
     if (refresh < (this.lastAnswered.get(cacheKey) ?? 0)) return false;
     this.lastAnswered.set(cacheKey, refresh);
     return true;
+  }
+
+  /**
+   * Keep what the server has just said about a project: its title, and what
+   * the user may do in it. Without that, a project that was downloaded but
+   * never opened could only be read once the server can't be asked.
+   */
+  keepProject(project: Project): Promise<void> {
+    return this.queueListMutation(() =>
+      this.storeRefreshedProject(addressKey(project), project)
+    );
   }
 
   /**
@@ -1446,8 +1425,6 @@ export class ProjectService {
 
   private formatError(error: unknown): ProjectServiceError {
     if (error instanceof HttpErrorResponse) {
-      const canUseCache = isRecoverableWithCache(error);
-
       const newAddress = readNewAddress(error);
       if (newAddress) {
         return new ProjectServiceError(
@@ -1464,7 +1441,14 @@ export class ProjectService {
         return new ProjectServiceError(
           'NETWORK_ERROR',
           'Server unavailable',
-          canUseCache
+          true
+        );
+      }
+      if (isOutage(error)) {
+        return new ProjectServiceError(
+          'SERVER_ERROR',
+          'Server temporarily unavailable',
+          true
         );
       }
       if (error.status === 401) {
@@ -1479,18 +1463,6 @@ export class ProjectService {
           'PROJECT_NOT_FOUND',
           'Project not found',
           false
-        );
-      }
-      // 502, 503, 504 - server errors that can use cache
-      if (
-        error.status === 502 ||
-        error.status === 503 ||
-        error.status === 504
-      ) {
-        return new ProjectServiceError(
-          'SERVER_ERROR',
-          'Server temporarily unavailable',
-          canUseCache
         );
       }
     }

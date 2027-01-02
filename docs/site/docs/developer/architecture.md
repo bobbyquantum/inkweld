@@ -77,6 +77,7 @@ export class MyComponent {
 - **DocumentService** - Yjs document lifecycle
 - **WorldbuildingService** - Template/schema system
 - **UserService** (`services/user/`) - Current user, sign-in state and account actions; passkey, recovery, password-reset and policy-acceptance helpers live in `services/auth/`
+- **SyncQueueService** (`services/sync/`) - Brings whole projects to this device and up to date, one after the other (see [Bringing Projects to a Device](#bringing-projects-to-a-device))
 - **DocumentSyncPlannerService** (`services/sync/`) - Decides which documents "Sync All" can skip (see [Bulk Sync Fast Path](#bulk-sync-fast-path))
 - **ProjectUploadService** (`services/sync/`) - Sends a whole project to the server and names what is missing there (see [Sending a Whole Project](#sending-a-whole-project))
 - **UnsentEditsService** (`services/sync/`) - Notes what is edited in an open project, so that it is sent later if it couldn't go out at once (see [What Couldn't Be Sent at Once](#what-couldnt-be-sent-at-once))
@@ -496,6 +497,30 @@ never a missed edit.
 A document that is opened before it has reached this device doesn't wait for a
 bulk sync: `DocumentSyncService` fetches it alone, and starts the bulk sync
 once it is on screen.
+
+### Bringing Projects to a Device
+
+A download, "Sync All" and a reset of the local data all go through
+`SyncQueueService` (`services/sync/`). It takes one project after the other, and
+of each one the details, the tree, the chapters, the worldbuilding entries and
+the files. What is asked for meanwhile waits its turn.
+
+- One chapter or file that fails doesn't stop the rest. A project that lacks
+  something in the end has failed, and its status says how many documents and
+  files are missing. The cover on the bookshelf shows that.
+- `ProjectActivationService.beginDownload()` marks a copy as incomplete before
+  the first request. Only a complete sync takes the mark away, or Cancel.
+  `BackgroundSyncService` goes on with the marked copies when the app starts,
+  when the connection returns and after signing in.
+- Before every few documents and before every file the queue looks whether the
+  project is still wanted. **Cancel** ends it there. So does taking the project
+  off the device; what arrives after that is removed again.
+
+The bookshelf itself is made of two lists: `ProjectService` has the person's own
+projects, `SharedProjectsService` those that others share with them. Both are
+kept in the project cache of the profile and shown until the server has
+answered. An answer that doesn't come from the server, such as the error page of
+a proxy in front of it, never replaces a list that is known.
 
 ### Sending a Whole Project
 

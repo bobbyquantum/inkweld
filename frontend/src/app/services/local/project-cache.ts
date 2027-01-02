@@ -7,12 +7,16 @@ import { type StorageService } from './storage.service';
 /** What the server last said about the projects, by profile. */
 const PROJECT_CACHE_DB_BASE_NAME = 'projectCache';
 
-/** The key of the list in the `projectsList` store. */
+/** The key of the user's own projects in the `projectsList` store. */
 export const PROJECTS_LIST_CACHE_KEY = 'allProjects';
+
+/** The key of those that others share, in the same store. */
+export const SHARED_PROJECTS_CACHE_KEY = 'sharedProjects';
 
 /**
  * The active profile's cache of projects: `projects` has each by its address,
- * `projectsList` the list of the signed-in user's own.
+ * `projectsList` the list of the signed-in user's own and that of the projects
+ * that others share with them.
  */
 export function projectCacheConfig(storageContext: StorageContextService) {
   return {

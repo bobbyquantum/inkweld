@@ -109,7 +109,9 @@ If you make changes while offline:
 
 ### Sync All on the Bookshelf
 
-With a Server profile, the Bookshelf header has a **Sync All** button. It syncs every project you have downloaded to this device (an "activated" project) with the server, in one go. While it runs, the button shows a percentage; click it to cancel.
+With a Server profile, the Bookshelf header has a **Sync All** button. It syncs every project you have downloaded to this device (an "activated" project) with the server, one after the other. While it runs, the button shows a percentage; click it to cancel.
+
+If some of a project can't be synced, for example because the connection drops for a moment, its cover says how many documents or files are missing. Everything else in the project is up to date. Click **Sync All** again later to fetch the rest.
 
 Sync All is quick even for large projects because Inkweld first asks the server which documents have changed since last time. A document is skipped only when it hasn't changed on the server **and** you haven't edited it on this device since the last sync. Anything that changed on either side is synced, and when Inkweld can't tell, it syncs the document to be safe. So a Sync All can only ever do extra work, never skip an edit.
 
@@ -307,7 +309,7 @@ While Inkweld's local-first design protects against connection issues, you shoul
 
 If you'll be working without internet:
 
-1. Download the project to this device if you haven't (**⋮ → Download to this device** on the Bookshelf) and wait until its cover stops showing the download progress. Being connected doesn't mean every document has arrived yet
+1. Download the project to this device if you haven't (**⋮ → Download to this device** on the Bookshelf) and wait until its cover stops showing the download progress. Being connected doesn't mean every document has arrived yet. If the cover then says that something is not synced, click **Sync All** to fetch it
 2. Check that no **Offline** or **Connection Failed** bar is showing at the bottom of the project tree
 3. If you need every image on a server project, click **Refresh Status** under [Media Sync](#media-sync) and check that **Needs Download** is zero. With Cloud Sync, let a sync finish instead: it brings the images too. A Browser profile already has everything on this device
 4. You're ready to work offline

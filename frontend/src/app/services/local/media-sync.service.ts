@@ -514,9 +514,13 @@ export class MediaSyncService {
   }
 
   /**
-   * Download all missing media from the server
+   * Download all missing media from the server, as long as they are wanted.
+   * What is on its way when they no longer are still arrives.
    */
-  async downloadAllFromServer(projectKey: string): Promise<void> {
+  async downloadAllFromServer(
+    projectKey: string,
+    isWanted: () => boolean = () => true
+  ): Promise<void> {
     const state = this.getSyncState(projectKey);
     state.update(s => ({
       ...s,
@@ -545,6 +549,7 @@ export class MediaSyncService {
       let settled = 0;
       const errors: unknown[] = [];
       await forEachConcurrent(toDownload, DOWNLOAD_CONCURRENCY, async item => {
+        if (!isWanted()) return;
         try {
           await this.downloadFromServer(projectKey, item.filename);
           downloaded++;

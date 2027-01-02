@@ -371,7 +371,7 @@ describe('ProjectImportService', () => {
       serverProjects.set([mockCreatedProject]);
       projectService.loadAllProjects.mockImplementation(() => {
         serverProjects.set([{ ...mockCreatedProject, slug: 'salt-roads' }]);
-        return Promise.resolve();
+        return Promise.resolve(true);
       });
 
       await service.loadTakenSlugs();

@@ -13,6 +13,7 @@ import { StorageContextService } from '../core/storage-context.service';
 import { ProjectService } from '../project/project.service';
 import { type ProjectUploadService } from '../sync/project-upload.service';
 import { UserService } from '../user/user.service';
+import { addressOf } from './copy-plan';
 import { LocalProjectService } from './local-project.service';
 import { ProjectActivationService } from './project-activation.service';
 import { ProjectCopiesService } from './project-copies.service';
@@ -36,6 +37,7 @@ type ServerDeletions = Map<string, string>;
  * - Syncs pending metadata updates
  * - Syncs pending media uploads
  * - Sends projects whose content never reached the server completely
+ * - Goes on with downloads that were cut short
  *
  * The service only activates in 'server' mode and automatically
  * retries sync operations when network connectivity is restored.
@@ -129,9 +131,10 @@ export class BackgroundSyncService implements OnDestroy {
   }
 
   /**
-   * Send what is queued, then what is left of unfinished projects. One pass
-   * runs at a time, or each would send the same files. No more than one waits:
-   * it sees everything that is there when its turn comes.
+   * Send what is queued, then what is left of unfinished projects, and only
+   * then fetch what is missing here. One pass runs at a time, or each would
+   * send the same files. No more than one waits: it sees everything that is
+   * there when its turn comes.
    */
   private syncEverything(): void {
     if (this.isPassWaiting) return;
@@ -141,6 +144,7 @@ export class BackgroundSyncService implements OnDestroy {
       try {
         await this.syncPendingItems();
         await this.sendUnfinishedProjects();
+        await this.resumeDownloads();
       } catch (error) {
         this.logger.error('BackgroundSync', 'Failed to finish projects', error);
       }
@@ -176,6 +180,29 @@ export class BackgroundSyncService implements OnDestroy {
     await forEachSequential(projectKeys, async projectKey => {
       await upload.send(projectKey);
     });
+  }
+
+  /**
+   * Go on with downloads that were cut short, such as by a closed window. Only
+   * starts them: they can take long, and what is written meanwhile must not
+   * wait for them.
+   */
+  private async resumeDownloads(): Promise<void> {
+    if (!this.canSend()) return;
+    // Another window may have cancelled or finished some of them
+    await this.activationService.reload();
+    const projects = this.activationService
+      .copies()
+      .flatMap(({ projectKey, projectId, aside, incompleteSince }) =>
+        incompleteSince && projectId && !aside
+          ? [{ id: projectId, ...addressOf(projectKey) }]
+          : []
+      );
+    if (projects.length === 0) return;
+
+    // Loaded only when it's needed, like the upload below
+    const { SyncQueueService } = await import('../sync/sync-queue.service');
+    void this.injector.get(SyncQueueService).syncAllProjects(projects);
   }
 
   /** Loaded only when it's needed: it brings the whole editor into the page. */

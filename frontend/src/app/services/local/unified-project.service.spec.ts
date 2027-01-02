@@ -86,7 +86,7 @@ describe('UnifiedProjectService', () => {
       isLoading: isLoadingSignal,
       initialized: initializedSignal,
       error: errorSignal,
-      loadAllProjects: vi.fn().mockResolvedValue(undefined),
+      loadAllProjects: vi.fn().mockResolvedValue(true),
       getProjectByUsernameAndSlug: vi.fn().mockResolvedValue(mockProject1),
       createProject: vi.fn().mockResolvedValue(mockProject1),
       createLocalProject: vi.fn().mockResolvedValue(mockProject1),
@@ -226,15 +226,19 @@ describe('UnifiedProjectService', () => {
       expect(service.hasProjects()).toBe(true);
     });
 
-    it('should load projects from server', async () => {
-      await service.loadProjects();
-      expect(projectService.loadAllProjects).toHaveBeenCalled();
-    });
+    it.each([true, false])(
+      'should load projects from server, and say whether they are its own (%s)',
+      async isCurrent => {
+        projectService.loadAllProjects.mockResolvedValue(isCurrent);
 
-    it('should refetch from the server on reload', async () => {
-      await service.reloadProjects();
-      expect(projectService.loadAllProjects).toHaveBeenCalled();
-    });
+        await expect(service.loadProjects()).resolves.toBe(isCurrent);
+        expect(projectService.loadAllProjects).toHaveBeenCalledOnce();
+
+        // It asks the server each time
+        await expect(service.reloadProjects()).resolves.toBe(isCurrent);
+        expect(projectService.loadAllProjects).toHaveBeenCalledTimes(2);
+      }
+    );
 
     it('should get project from server', async () => {
       const project = await service.getProject('testuser', 'test-project-1');
@@ -367,12 +371,12 @@ describe('UnifiedProjectService', () => {
     });
 
     it('should load projects from offline service', async () => {
-      await service.loadProjects();
+      await expect(service.loadProjects()).resolves.toBe(true);
       expect(localProjectService.loadProjects).toHaveBeenCalled();
     });
 
     it('should force a re-read of storage on reload', async () => {
-      await service.reloadProjects();
+      await expect(service.reloadProjects()).resolves.toBe(true);
       // Not loadProjects(): that no-ops once initialized, so a refresh wired
       // to it would never pick up projects added in another tab.
       expect(localProjectService.reloadProjects).toHaveBeenCalled();

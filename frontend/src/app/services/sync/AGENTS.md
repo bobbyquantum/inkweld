@@ -205,8 +205,27 @@ never a missed edit. Keep it that way.
 `DocumentSyncService` fetches that one document and shows it; the rest of the
 project follows in the background. Never make the page wait for
 `SyncQueueService.syncAllProjects()`: it opens a socket for every worldbuilding
-entry, so the wait grows with the project, and it does nothing at all while
-another project sync is running.
+entry, so the wait grows with the project, and it ends only once every project
+that waits is done.
+
+## Bringing whole projects to this device
+
+Design: `docs/site/docs/developer/architecture.md` → "Bringing Projects to a
+Device". `SyncQueueService` does it, one project after the other.
+
+- **A stage must not lose a failure.** Whatever could not be synced counts in
+  `ProjectSyncStatus.unsynced`, and a project is `Completed` only when nothing
+  is missing. Whoever calls `syncDocumentsToServer()` or
+  `syncWorldbuildingToServerBatch()` compares what came back with what was asked
+  for; neither of them rejects.
+- A new stage begins with `enter()`, and work that takes long asks `isWanted()`
+  in between: somebody may have cancelled the sync, or taken the project off
+  this device and downloaded it again.
+- A download is marked with `ProjectActivationService.beginDownload()` **before**
+  anything of it is asked for, also when the local copy is only replaced
+  (`resetLocalData`). A mark that stays is why the app goes on with it later, so
+  only a complete sync or Cancel calls `endDownload()`, and only for the download
+  that it began with: a reset meanwhile asks for a new one.
 
 ## Before a book or an archive is made
 

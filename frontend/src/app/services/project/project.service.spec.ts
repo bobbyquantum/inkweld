@@ -723,6 +723,40 @@ describe('ProjectService', () => {
     });
   });
 
+  describe('keepProject', () => {
+    const access: ProjectAccess = {
+      isOwner: false,
+      canRead: true,
+      canWrite: true,
+      canAdmin: false,
+      role: ProjectAccessRole.Editor,
+    };
+
+    it('stores a project of somebody else with what the user may do', async () => {
+      cacheHolds(BASE);
+      const shared = { ...BASE[0], id: '9', username: 'bob', access };
+
+      await service.keepProject(shared);
+
+      expect(store.put).toHaveBeenCalledExactlyOnceWith(
+        DB,
+        'projects',
+        shared,
+        'bob/project-1'
+      );
+    });
+
+    it('brings the list of the own projects up to date', async () => {
+      cacheHolds(BASE);
+      const renamed = { ...BASE[1], title: 'Another title' };
+
+      await service.keepProject(renamed);
+
+      expect(cachedList()).toEqual([BASE[0], renamed]);
+      expect(service.projects()).toEqual([BASE[0], renamed]);
+    });
+  });
+
   describe('internal project refresh functionality', () => {
     // Instead of directly testing private methods, we'll test the behavior
     // through the public methods that use the private functionality
@@ -1044,84 +1078,94 @@ describe('ProjectService', () => {
       service.projects.set([]);
     });
 
-    it('handles network errors gracefully when cache is available', async () => {
-      // Mock cached projects
-      store.get.mockImplementation((db, storeName, key) => {
-        if (storeName === 'projectsList' && key === 'allProjects') {
-          return Promise.resolve(BASE as any);
-        }
-        return Promise.resolve(undefined);
-      });
+    it('resolves to true once the list is that of the server', async () => {
+      cacheHolds([BASE[1]]);
+      const answer = new Subject<Project[]>();
+      api.listUserProjects.mockReturnValue(answer as never);
 
-      // Mock network error (status 0) - this is recoverable with cache
+      const loading = service.loadAllProjects();
+      await vi.waitFor(() => expect(answer.observed).toBe(true));
+      expect(service.projects()).toEqual([BASE[1]]);
+      expect(service.isLoading()).toBe(true);
+
+      answer.next(BASE);
+      answer.complete();
+      await expect(loading).resolves.toBe(true);
+      expect(service.projects()).toEqual(BASE);
+      expect(service.isLoading()).toBe(false);
+    });
+
+    it.each([
+      ['without a connection', { status: 0 }],
+      ['while the server is away', { status: 503 }],
+      ['while Cloudflare reaches no server', { status: 522 }],
+      ['behind a tunnel that is switched off', { status: 530, error: '1033' }],
+      ['behind a proxy that knows no server', { status: 404, error: '404 -' }],
+      ['after an error of the server', { status: 500, error: { error: '-' } }],
+      ['after too many requests', { status: 429, error: { error: '-' } }],
+    ])('keeps the list of this device %s', async (_case, answer) => {
+      cacheHolds(BASE);
+      api.listUserProjects.mockReturnValue(
+        apiErr(new HttpErrorResponse(answer))
+      );
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+      await expect(service.loadAllProjects()).resolves.toBe(false);
+
+      expect(service.projects()).toEqual(BASE);
+      expect(service.error()).toBeUndefined();
+      expect(cachedList()).toBeUndefined();
+    });
+
+    it('keeps a list without any project just the same', async () => {
+      cacheHolds([]);
       api.listUserProjects.mockReturnValue(
         apiErr(new HttpErrorResponse({ status: 0 }))
       );
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
 
-      await service.loadAllProjects();
+      await expect(service.loadAllProjects()).resolves.toBe(false);
 
-      // Should still set projects from cache
-      expect(service.projects()).toEqual(BASE);
-    });
-
-    it('handles server unavailable errors gracefully when cache is available', async () => {
-      // Mock cached projects
-      store.get.mockImplementation((db, storeName, key) => {
-        if (storeName === 'projectsList' && key === 'allProjects') {
-          return Promise.resolve(BASE as any);
-        }
-        return Promise.resolve(undefined);
-      });
-
-      // Mock 503 Service Unavailable - this is recoverable with cache
-      api.listUserProjects.mockReturnValue(
-        apiErr(new HttpErrorResponse({ status: 503 }))
-      );
-
-      await service.loadAllProjects();
-
-      // Should still set projects from cache
-      expect(service.projects()).toEqual(BASE);
-    });
-
-    it('does not use cache for non-recoverable errors like 500', async () => {
-      // Mock cached projects
-      store.get.mockImplementation((db, storeName, key) => {
-        if (storeName === 'projectsList' && key === 'allProjects') {
-          return Promise.resolve(BASE as any);
-        }
-        return Promise.resolve(undefined);
-      });
-
-      // Mock 500 Internal Server Error - NOT recoverable with cache
-      api.listUserProjects.mockReturnValue(
-        apiErr(new HttpErrorResponse({ status: 500 }))
-      );
-
-      await expect(service.loadAllProjects()).rejects.toThrow();
-
-      // Error should be set
-      expect(service.error()).toBeDefined();
-      expect(service.error()?.code).toBe('SERVER_ERROR');
-    });
-
-    it('handles API errors when no cache is available', async () => {
-      // Mock cache miss
-      store.get.mockResolvedValue(undefined);
-
-      // Mock API error
-      api.listUserProjects.mockReturnValue(
-        apiErr(new HttpErrorResponse({ status: 0 }))
-      );
-
-      await expect(service.loadAllProjects()).rejects.toThrow();
-
-      // Error should be set
-      expect(service.error()).toBeDefined();
-      expect(service.error()?.code).toBe('NETWORK_ERROR');
-
-      // Projects signal should remain empty
       expect(service.projects()).toEqual([]);
+      expect(service.error()).toBeUndefined();
+    });
+
+    it.each([
+      [{ status: 0 }, 'NETWORK_ERROR'],
+      [{ status: 530, error: '1033' }, 'SERVER_ERROR'],
+      [{ status: 500, error: { error: '-' } }, 'SERVER_ERROR'],
+    ])(
+      'rejects where this device knows no list either (%o)',
+      async (answer, code) => {
+        store.get.mockResolvedValue(undefined);
+        api.listUserProjects.mockReturnValue(
+          apiErr(new HttpErrorResponse(answer))
+        );
+
+        await expect(service.loadAllProjects()).rejects.toMatchObject({ code });
+
+        expect(service.error()?.code).toBe(code);
+        expect(service.projects()).toEqual([]);
+        expect(service.isLoading()).toBe(false);
+      }
+    );
+
+    it.each([
+      ['a session that has ended', { status: 401 }, 'SESSION_EXPIRED'],
+      [
+        'a refusal of the server itself',
+        { status: 403, error: { error: 'Forbidden' } },
+        'SERVER_ERROR',
+      ],
+    ])('rejects after %s', async (_case, answer, code) => {
+      cacheHolds(BASE);
+      api.listUserProjects.mockReturnValue(
+        apiErr(new HttpErrorResponse(answer))
+      );
+
+      await expect(service.loadAllProjects()).rejects.toMatchObject({ code });
+
+      expect(service.error()?.code).toBe(code);
     });
   });
 
@@ -1285,6 +1329,11 @@ describe('ProjectService', () => {
 
     it.each([
       ['a server that is away', { status: 502 }, 'SERVER_ERROR', true],
+      ['a server that does not answer', { status: 504 }, 'SERVER_ERROR', true],
+      ['one that Cloudflare cannot use', { status: 520 }, 'SERVER_ERROR', true],
+      ['a tunnel that is switched off', { status: 530 }, 'SERVER_ERROR', true],
+      ['a fault in the server', { status: 500 }, 'SERVER_ERROR', false],
+      ['an answer with another reason', { status: 505 }, 'SERVER_ERROR', false],
       [
         'a taken address',
         { status: 400, error: { error: 'Bad Request', code: 'SLUG_TAKEN' } },

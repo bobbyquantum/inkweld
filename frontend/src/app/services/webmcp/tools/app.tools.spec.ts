@@ -81,7 +81,7 @@ describe('app tools', () => {
         {
           provide: UnifiedProjectService,
           useValue: {
-            loadProjects: vi.fn().mockResolvedValue(undefined),
+            loadProjects: vi.fn().mockResolvedValue(true),
             projects: () => [TEST_PROJECT],
             createProject,
           },

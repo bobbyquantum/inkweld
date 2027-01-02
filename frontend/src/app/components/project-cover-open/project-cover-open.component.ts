@@ -284,10 +284,8 @@ export class ProjectCoverOpenComponent implements OnDestroy {
         }
         if (stage === 'selecting' && this.phase() === 'closed') {
           this.play(this.lift(request));
-        } else if (stage === 'opening' && this.phase() === 'selected') {
-          this.play(this.turn());
-        } else if (stage === 'returning' && this.phase() === 'selected') {
-          this.play(this.returnToCard());
+        } else {
+          this.goOn();
         }
       });
     });
@@ -435,10 +433,22 @@ export class ProjectCoverOpenComponent implements OnDestroy {
     await this.nextFrame();
     if (run !== this.run) return;
     this.phase.set('selected');
+    this.goOn();
 
     await this.wait(this.riseMs);
     if (run !== this.run) return;
     this.beginButton()?.nativeElement.focus({ preventScroll: true });
+  }
+
+  /**
+   * Open the cover, or put it back, once it is lifted and the reader has asked
+   * for that: with the second click of a double click, or Escape, they can do
+   * so before it is.
+   */
+  private goOn(): void {
+    const stage = this.coverOpen.stage();
+    if (this.phase() !== 'selected' || stage === 'selecting') return;
+    this.play(stage === 'opening' ? this.turn() : this.returnToCard());
   }
 
   /** Swing the cover open, uncovering the project page behind it. */
