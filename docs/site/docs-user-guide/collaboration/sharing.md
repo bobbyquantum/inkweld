@@ -47,7 +47,7 @@ The Collaboration section lists everyone invited, with a count of those who have
 If you make someone a Viewer while they are writing without a connection, the project doesn't take those changes any more. Nothing is lost: what they wrote stays on their device. When they are back online, a bar at the top of the page tells them that it is only there, and **Show** lists the documents.
 
 - If you want their text, make them an Editor again. It is added while they have the project open on that device.
-- If they don't need it, they can choose **Discard my changes** in the list. They then see the project as everyone else does.
+- If they don't need it, they can choose **Discard my changes** in the list. Other windows with the project should be closed first, as an open one brings the changes back. They then see the project as everyone else does.
 
 ### Connected apps
 
