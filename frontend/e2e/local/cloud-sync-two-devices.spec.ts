@@ -83,10 +83,13 @@ test.describe('A project in Cloud Sync on two devices', () => {
     await expectSent(first, cloud, PROLOGUE);
 
     cloud.bringBack(second.context());
-    await syncNow(second);
+    const moved = second.waitForURL(`**/${WRITER}/new-book-2/**`);
+    // It also syncs by itself some seconds after the last change. When that
+    // comes first, the page moves and takes the menu with the button along.
+    await Promise.race([syncNow(second), moved]);
 
     await test.step('and goes on at a free one, also while it is open', async () => {
-      await second.waitForURL(`**/${WRITER}/new-book-2/**`);
+      await moved;
       await expect(chapter(second)).toContainText(caravan);
       await expect.poll(() => cloud.holds(caravan)).toBe(true);
     });
