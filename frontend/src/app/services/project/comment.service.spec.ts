@@ -1,10 +1,12 @@
 import {
   HttpClientTestingModule,
   HttpTestingController,
+  type TestRequest,
 } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
+import { MatSnackBar } from '@angular/material/snack-bar';
 import { Schema } from 'prosemirror-model';
-import { EditorState } from 'prosemirror-state';
+import { EditorState, TextSelection } from 'prosemirror-state';
 import { EditorView } from 'prosemirror-view';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -63,12 +65,14 @@ function createSchema() {
   });
 }
 
+/** An editor in which "Hello" is selected. */
 function createView(
   schema: Schema,
   content = 'Hello World'
 ): { view: EditorView; container: HTMLElement } {
   const doc = schema.node('doc', null, [schema.text(content)]);
-  const state = EditorState.create({ doc, schema });
+  const selection = TextSelection.create(doc, 0, 5);
+  const state = EditorState.create({ doc, schema, selection });
   const container = document.createElement('div');
   document.body.appendChild(container);
   const view = new EditorView(container, { state });
@@ -85,8 +89,10 @@ describe('CommentService', () => {
     error: ReturnType<typeof vi.fn>;
   };
   let container: HTMLElement | null = null;
+  const snackBar = { open: vi.fn<MatSnackBar['open']>() };
 
   beforeEach(() => {
+    vi.resetAllMocks();
     mockSetupService = { getServerUrl: vi.fn().mockReturnValue('') };
     mockUserService = {
       currentUser: vi
@@ -102,6 +108,7 @@ describe('CommentService', () => {
         { provide: SetupService, useValue: mockSetupService },
         { provide: UnifiedUserService, useValue: mockUserService },
         { provide: LoggerService, useValue: mockLogger },
+        { provide: MatSnackBar, useValue: snackBar },
       ],
     });
 
@@ -114,6 +121,22 @@ describe('CommentService', () => {
     container?.remove();
     container = null;
   });
+
+  /** Opens an editor in which "Hello" is selected. */
+  function open(): { view: EditorView } {
+    const result = createView(createSchema());
+    container = result.container;
+    return result;
+  }
+
+  /** The selected words are deleted, which leaves the cursor in their place. */
+  function clearSelection(view: EditorView): void {
+    view.dispatch(view.state.tr.deleteSelection());
+  }
+
+  /** What the person was told, in order. */
+  const messages = (): string[] =>
+    snackBar.open.mock.calls.map(([message]) => message);
 
   // ─────────────────────────────────────────────────────────────────────────
   // Basic
@@ -137,14 +160,15 @@ describe('CommentService', () => {
   // ─────────────────────────────────────────────────────────────────────────
 
   describe('addComment (local-only)', () => {
-    it('should return null for empty selection', async () => {
-      const schema = createSchema();
-      const result = createView(schema);
-      container = result.container;
+    it('adds nothing when no words are selected', async () => {
+      const { view } = open();
+      clearSelection(view);
 
-      const id = await service.addComment(result.view, 'Test', 'user', 'slug');
-      expect(id).toBeNull();
-      expect(mockLogger.warn).toHaveBeenCalled();
+      await expect(
+        service.addComment(view, 'Test', 'user', 'slug')
+      ).resolves.toBe('gone');
+
+      expect(service.getCommentMarks(view)).toEqual([]);
     });
 
     it('should add a local comment mark when basePath is empty', async () => {
@@ -152,16 +176,14 @@ describe('CommentService', () => {
       const result = createView(schema);
       container = result.container;
 
-      const commentId = await service.addComment(
+      const outcome = await service.addComment(
         result.view,
         'Nice paragraph',
         'user',
-        'slug',
-        0,
-        5
+        'slug'
       );
 
-      expect(commentId).toBeTruthy();
+      expect(outcome).toBe('added');
 
       // Verify the mark was applied
       const marks = service.getCommentMarks(result.view);
@@ -175,7 +197,7 @@ describe('CommentService', () => {
       const result = createView(schema);
       container = result.container;
 
-      await service.addComment(result.view, 'My comment', 'user', 'slug', 0, 5);
+      await service.addComment(result.view, 'My comment', 'user', 'slug');
 
       const marks = service.getCommentMarks(result.view);
       expect(marks[0].messages).toBeTruthy();
@@ -189,14 +211,14 @@ describe('CommentService', () => {
       container = result.container;
 
       const longText = 'x'.repeat(200);
-      await service.addComment(result.view, longText, 'user', 'slug', 0, 5);
+      await service.addComment(result.view, longText, 'user', 'slug');
 
       const marks = service.getCommentMarks(result.view);
       expect(marks[0].preview.length).toBeLessThanOrEqual(101);
       expect(marks[0].preview).toContain('…');
     });
 
-    it('should return null if comment mark type is missing from schema', async () => {
+    it('fails when the document knows no comments', async () => {
       const noCommentSchema = new Schema({
         nodes: { doc: { content: 'text*' }, text: { inline: true } },
       });
@@ -208,8 +230,8 @@ describe('CommentService', () => {
       document.body.appendChild(container);
       const view = new EditorView(container, { state });
 
-      const id = await service.addComment(view, 'Test', 'u', 's', 0, 5);
-      expect(id).toBeNull();
+      const outcome = await service.addComment(view, 'Test', 'u', 's');
+      expect(outcome).toBe('failed');
       expect(mockLogger.error).toHaveBeenCalled();
     });
   });
@@ -219,34 +241,29 @@ describe('CommentService', () => {
   // ─────────────────────────────────────────────────────────────────────────
 
   describe('addComment (server mode)', () => {
+    const PROJECT_URL = 'http://localhost:8333/api/v1/comments/alice/my-story';
+
     beforeEach(() => {
       mockSetupService.getServerUrl.mockReturnValue('http://localhost:8333');
       service.setActiveDocumentId('doc-1');
     });
 
-    it('should create a thread via HTTP and apply the mark', async () => {
-      const schema = createSchema();
-      const result = createView(schema);
-      container = result.container;
-
-      const addPromise = service.addComment(
-        result.view,
+    /** Comments on the selected "Hello"; the server hasn't answered yet. */
+    function comment(view: EditorView, cancelled?: AbortSignal) {
+      const outcome = service.addComment(
+        view,
         'Server comment',
         'alice',
         'my-story',
-        0,
-        5
+        cancelled
       );
+      return { outcome, request: httpMock.expectOne(PROJECT_URL) };
+    }
 
-      const req = httpMock.expectOne(
-        r => r.url === 'http://localhost:8333/api/v1/comments/alice/my-story'
-      );
-      expect(req.request.method).toBe('POST');
-      expect(req.request.body.text).toBe('Server comment');
-      expect(req.request.body.documentId).toBe('doc-1');
-
-      req.flush({
-        id: req.request.body.id,
+    /** The server has made the thread. */
+    function answer(request: TestRequest): void {
+      request.flush({
+        id: request.request.body.id,
         documentId: 'doc-1',
         projectId: 'proj-1',
         authorId: 'alice-id',
@@ -258,16 +275,163 @@ describe('CommentService', () => {
         updatedAt: '2026-01-01T00:00:00Z',
         messages: [],
       });
+    }
 
-      const id = await addPromise;
-      expect(id).toBeTruthy();
+    it('makes a thread on the server and marks the words', async () => {
+      const { view } = open();
 
-      const marks = service.getCommentMarks(result.view);
-      expect(marks).toHaveLength(1);
-      expect(marks[0].localOnly).toBe(false);
-      // Public readers receive marks even when comments are hidden from them
-      expect(marks[0].authorName).toBe('');
-      expect(marks[0].preview).toBe('');
+      const { outcome, request } = comment(view);
+      expect(request.request.method).toBe('POST');
+      expect(request.request.body).toMatchObject({
+        text: 'Server comment',
+        documentId: 'doc-1',
+      });
+      answer(request);
+
+      await expect(outcome).resolves.toBe('added');
+      expect(service.getCommentMarks(view)).toEqual([
+        {
+          commentId: request.request.body.id,
+          // Public readers receive marks even when comments are hidden from them
+          authorName: '',
+          preview: '',
+          messageCount: 1,
+          resolved: false,
+          createdAt: Date.parse('2026-01-01T00:00:00Z'),
+          localOnly: false,
+          messages: null,
+        },
+      ]);
+    });
+
+    it('marks the same words when somebody else writes meanwhile', async () => {
+      const { view } = open();
+
+      const { outcome, request } = comment(view);
+      view.dispatch(view.state.tr.insertText('Oh! ', 0, 0));
+      answer(request);
+
+      await expect(outcome).resolves.toBe('added');
+      expect(service.getCommentMarksWithPositions(view)).toEqual([
+        expect.objectContaining({ from: 4 }),
+      ]);
+      expect(view.dom.querySelector('.comment-highlight')?.textContent).toBe(
+        'Hello'
+      );
+    });
+
+    it.each<[string, (view: EditorView, cancel: AbortController) => void]>([
+      ['somebody has deleted the words', view => clearSelection(view)],
+      ['the window was closed', (_, cancel) => cancel.abort()],
+      ['the chapter was closed', view => view.destroy()],
+    ])('leaves no thread behind when %s meanwhile', async (_, act) => {
+      const { view } = open();
+      const cancel = new AbortController();
+
+      const { outcome, request } = comment(view, cancel.signal);
+      act(view, cancel);
+      answer(request);
+
+      await expect(outcome).resolves.toBe('gone');
+      expect(service.getCommentMarks(view)).toEqual([]);
+      const dropped = httpMock.expectOne(
+        `${PROJECT_URL}/threads/${request.request.body.id}`
+      );
+      expect(dropped.request.method).toBe('DELETE');
+      // Nobody asked for this, so nobody is told either
+      dropped.error(new ProgressEvent('error'));
+      await new Promise(resolve => setTimeout(resolve));
+      expect(messages()).toEqual([]);
+    });
+
+    /** The thread that may have been made in spite of the error is deleted. */
+    function expectRemoval({ request }: TestRequest): TestRequest {
+      const removal = httpMock.expectOne(
+        `${PROJECT_URL}/threads/${request.body.id}`
+      );
+      expect(removal.request.method).toBe('DELETE');
+      return removal;
+    }
+
+    it('leaves nothing to delete when the server refuses it', async () => {
+      const { view } = open();
+      const { outcome, request } = comment(view);
+      request.flush('No', { status: 403, statusText: 'Forbidden' });
+
+      await expect(outcome).resolves.toBe('failed');
+    });
+
+    it('deletes what a try left on the server with the next one', async () => {
+      const { view } = open();
+      const first = comment(view);
+      first.request.error(new ProgressEvent('error'));
+      await expect(first.outcome).resolves.toBe('failed');
+      // The line is still broken
+      expectRemoval(first.request).error(new ProgressEvent('error'));
+
+      const second = comment(view);
+      answer(second.request);
+      await expect(second.outcome).resolves.toBe('added');
+      // It breaks again just then
+      expectRemoval(first.request).error(new ProgressEvent('error'));
+
+      const third = comment(view);
+      answer(third.request);
+      await expect(third.outcome).resolves.toBe('added');
+      expectRemoval(first.request).flush({});
+
+      const fourth = comment(view);
+      answer(fourth.request);
+      await expect(fourth.outcome).resolves.toBe('added');
+    });
+
+    it.each([
+      [
+        'the server has a fault',
+        (request: TestRequest) =>
+          request.flush('No', { status: 500, statusText: 'Server Error' }),
+      ],
+      [
+        'the server is out of reach',
+        (request: TestRequest) => request.error(new ProgressEvent('error')),
+      ],
+    ])('fails when %s, which its window says', async (_, act) => {
+      const { view } = open();
+
+      const { outcome, request } = comment(view);
+      act(request);
+
+      await expect(outcome).resolves.toBe('failed');
+      expectRemoval(request).flush({});
+      expect(service.getCommentMarks(view)).toEqual([]);
+      expect(messages()).toEqual([]);
+    });
+
+    it('fails when the server is silent for a while', async () => {
+      vi.useFakeTimers();
+      try {
+        const { view } = open();
+        const { outcome, request } = comment(view);
+
+        await vi.advanceTimersByTimeAsync(19_000);
+        expect(request.cancelled).toBe(false);
+        await vi.advanceTimersByTimeAsync(1000);
+
+        await expect(outcome).resolves.toBe('failed');
+        expect(request.cancelled).toBe(true);
+        expectRemoval(request).flush({});
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('fails when no document is open', async () => {
+      service.setActiveDocumentId(null);
+      const { view } = open();
+
+      await expect(
+        service.addComment(view, 'Test', 'alice', 'my-story')
+      ).resolves.toBe('failed');
     });
 
     it('clears an author and preview left by an older version when a mark is updated', () => {
@@ -290,50 +454,6 @@ describe('CommentService', () => {
         preview: '',
       });
     });
-
-    it('should return null when activeDocumentId is not set', async () => {
-      service.setActiveDocumentId(null);
-      const schema = createSchema();
-      const result = createView(schema);
-      container = result.container;
-
-      const id = await service.addComment(
-        result.view,
-        'Test',
-        'alice',
-        'slug',
-        0,
-        5
-      );
-      expect(id).toBeNull();
-    });
-
-    it('should return null on HTTP error', async () => {
-      const schema = createSchema();
-      const result = createView(schema);
-      container = result.container;
-
-      const addPromise = service.addComment(
-        result.view,
-        'Fail',
-        'alice',
-        'slug',
-        0,
-        5
-      );
-
-      const req = httpMock.expectOne(
-        r => r.url === 'http://localhost:8333/api/v1/comments/alice/slug'
-      );
-      req.flush('Internal Server Error', {
-        status: 500,
-        statusText: 'Server Error',
-      });
-
-      const id = await addPromise;
-      expect(id).toBeNull();
-      expect(mockLogger.error).toHaveBeenCalled();
-    });
   });
 
   // ─────────────────────────────────────────────────────────────────────────
@@ -346,7 +466,7 @@ describe('CommentService', () => {
       const result = createView(schema);
       container = result.container;
 
-      await service.addComment(result.view, 'Will remove', 'u', 's', 0, 5);
+      await service.addComment(result.view, 'Will remove', 'u', 's');
       const marks = service.getCommentMarks(result.view);
       expect(marks).toHaveLength(1);
 
@@ -359,7 +479,7 @@ describe('CommentService', () => {
       const result = createView(schema);
       container = result.container;
 
-      await service.addComment(result.view, 'Keep', 'u', 's', 0, 5);
+      await service.addComment(result.view, 'Keep', 'u', 's');
 
       service.removeCommentMark(result.view, 'nonexistent');
       expect(service.getCommentMarks(result.view)).toHaveLength(1);
@@ -376,7 +496,7 @@ describe('CommentService', () => {
       const result = createView(schema);
       container = result.container;
 
-      await service.addComment(result.view, 'Update me', 'u', 's', 0, 5);
+      await service.addComment(result.view, 'Update me', 'u', 's');
       const marks = service.getCommentMarks(result.view);
       const id = marks[0].commentId;
 
@@ -392,7 +512,10 @@ describe('CommentService', () => {
 
     it('leaves Undo to what the writer has written', async () => {
       const view = OpenChapter.with(paragraph('The ferry left.')).openEditor();
-      await service.addComment(view, 'When?', 'u', 's', 5, 10);
+      view.dispatch(
+        view.state.tr.setSelection(TextSelection.create(view.state.doc, 5, 10))
+      );
+      await service.addComment(view, 'When?', 'u', 's');
       clickAfter(view, 'left');
       type(view, ' late');
 
@@ -455,7 +578,7 @@ describe('CommentService', () => {
       const result = createView(schema, 'Hello World');
       container = result.container;
 
-      await service.addComment(result.view, 'First', 'u', 's', 0, 5);
+      await service.addComment(result.view, 'First', 'u', 's');
 
       const marksWithPos = service.getCommentMarksWithPositions(result.view);
       expect(marksWithPos).toHaveLength(1);
@@ -474,7 +597,7 @@ describe('CommentService', () => {
       const result = createView(schema);
       container = result.container;
 
-      await service.addComment(result.view, 'Original', 'u', 's', 0, 5);
+      await service.addComment(result.view, 'Original', 'u', 's');
       const id = service.getCommentMarks(result.view)[0].commentId;
       service.addLocalReply(result.view, id, 'Duplicate');
       const [, duplicate] = JSON.parse(
@@ -495,7 +618,7 @@ describe('CommentService', () => {
       const result = createView(schema);
       container = result.container;
 
-      await service.addComment(result.view, 'Only', 'u', 's', 0, 5);
+      await service.addComment(result.view, 'Only', 'u', 's');
       const [mark] = service.getCommentMarks(result.view);
       const [only] = JSON.parse(mark.messages!) as { id: string }[];
 
@@ -509,7 +632,7 @@ describe('CommentService', () => {
       const result = createView(schema);
       container = result.container;
 
-      await service.addComment(result.view, 'Only', 'u', 's', 0, 5);
+      await service.addComment(result.view, 'Only', 'u', 's');
       const [before] = service.getCommentMarks(result.view);
       service.deleteLocalMessage(result.view, before.commentId, 'nope');
       service.deleteLocalMessage(result.view, 'nope', 'nope');
@@ -535,7 +658,7 @@ describe('CommentService', () => {
       const result = createView(schema);
       container = result.container;
 
-      await service.addComment(result.view, 'Original', 'u', 's', 0, 5);
+      await service.addComment(result.view, 'Original', 'u', 's');
       const marks = service.getCommentMarks(result.view);
       const id = marks[0].commentId;
 
@@ -624,7 +747,7 @@ describe('CommentService', () => {
       const result = createView(schema);
       container = result.container;
 
-      await service.addComment(result.view, 'Resolve me', 'u', 's', 0, 5);
+      await service.addComment(result.view, 'Resolve me', 'u', 's');
       const marks = service.getCommentMarks(result.view);
 
       service.resolveLocalComment(result.view, marks[0].commentId);
@@ -726,6 +849,78 @@ describe('CommentService', () => {
       req.flush({ message: 'ok', threadDeleted: false });
       const result = await promise;
       expect(result.threadDeleted).toBe(false);
+    });
+
+    describe('when it does not work', () => {
+      const CHANGE_FAILED =
+        'The comment could not be changed. Try again when the server can be reached.';
+      const REPLY_FAILED =
+        'Your reply could not be sent. It stays in the field, so you can try again later.';
+      const REFUSED =
+        'The comment was not changed: it belongs to someone else, or it was deleted in the meantime.';
+
+      const anyRequest = () => httpMock.expectOne(() => true);
+
+      it.each<[string, string, () => Promise<unknown>]>([
+        [
+          'a reply',
+          REPLY_FAILED,
+          () => service.addMessage('alice', 'story', THREAD_ID, 'Hello'),
+        ],
+        [
+          'resolving',
+          CHANGE_FAILED,
+          () => service.resolveThread('alice', 'story', THREAD_ID),
+        ],
+        [
+          'reopening',
+          CHANGE_FAILED,
+          () => service.unresolveThread('alice', 'story', THREAD_ID),
+        ],
+        [
+          'deleting the thread',
+          CHANGE_FAILED,
+          () => service.deleteThread('alice', 'story', THREAD_ID),
+        ],
+        [
+          'deleting a message',
+          CHANGE_FAILED,
+          () => service.deleteMessage('alice', 'story', THREAD_ID, MESSAGE_ID),
+        ],
+      ])('says so for %s', async (_, message, change) => {
+        let done = change();
+        anyRequest().error(new ProgressEvent('error'));
+        await expect(done).rejects.toThrow();
+        expect(messages()).toEqual([message]);
+
+        done = change();
+        anyRequest().flush('No', { status: 403, statusText: 'Forbidden' });
+        await expect(done).rejects.toThrow();
+        expect(messages()).toEqual([message, REFUSED]);
+
+        done = change();
+        anyRequest().flush('No', { status: 404, statusText: 'Not Found' });
+        await expect(done).rejects.toThrow();
+        expect(messages()).toEqual([message, REFUSED, REFUSED]);
+      });
+
+      it.each<[string, () => Promise<unknown>]>([
+        ['a thread', () => service.getThread('alice', 'story', THREAD_ID)],
+        [
+          'those of a chapter',
+          () => service.listDocumentComments('alice', 'story', 'ch1'),
+        ],
+        [
+          'those of a project',
+          () => service.listProjectComments('alice', 'story'),
+        ],
+      ])('leaves it to the page when it only reads %s', async (_, read) => {
+        const done = read();
+        anyRequest().error(new ProgressEvent('error'));
+
+        await expect(done).rejects.toThrow();
+        expect(messages()).toEqual([]);
+      });
     });
 
     it('fetchUnreadCounts should update the unreadCounts signal', async () => {

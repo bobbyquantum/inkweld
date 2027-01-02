@@ -1,4 +1,5 @@
 import { BreakpointObserver, type BreakpointState } from '@angular/cdk/layout';
+import { Location } from '@angular/common';
 import { provideHttpClient, withXhr } from '@angular/common/http';
 import {
   ChangeDetectionStrategy,
@@ -18,7 +19,12 @@ import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { MatDialog } from '@angular/material/dialog';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { ActivatedRoute, NavigationEnd, Router } from '@angular/router';
-import { type Element, ElementType, type Project } from '@inkweld/index';
+import {
+  type Element,
+  ElementType,
+  type Project,
+  type ProjectAccess,
+} from '@inkweld/index';
 import { type CoverSource } from '@models/cover-source';
 import { CloudSyncEngineService } from '@services/cloud-sync/cloud-sync-engine.service';
 import { type SyncFailures } from '@services/cloud-sync/cloud-sync-failures';
@@ -145,6 +151,7 @@ describe('ProjectComponent', () => {
   let recentFilesService: Partial<RecentFilesService>;
   let breakpointObserver: Partial<BreakpointObserver>;
   let snackBar: Partial<MatSnackBar>;
+  let accessChange$: Subject<ProjectAccess>;
   let router: Partial<Router>;
   let projectService: Partial<UnifiedProjectService>;
   let dialogGateway: Partial<DialogGatewayService>;
@@ -213,6 +220,7 @@ describe('ProjectComponent', () => {
   const finishMoves = vi.fn<ProjectCopiesService['finishMoves']>();
   const isArriving = vi.fn<ProjectActivationService['isArriving']>();
   const isSetAside = vi.fn<ProjectCopiesService['isSetAside']>();
+  const addressNow = vi.fn<ProjectCopiesService['addressNow']>();
 
   beforeEach(async () => {
     // Reset signals
@@ -238,6 +246,7 @@ describe('ProjectComponent', () => {
     finishMoves.mockReset().mockResolvedValue(new Map());
     isArriving.mockReset().mockReturnValue(false);
     isSetAside.mockReset().mockReturnValue(false);
+    addressNow.mockReset().mockImplementation(key => key);
     sessionStorage.clear();
 
     paramsSubject = new BehaviorSubject<Record<string, string>>({
@@ -245,7 +254,9 @@ describe('ProjectComponent', () => {
       slug: 'test-project',
     });
 
+    accessChange$ = new Subject();
     projectStateService = {
+      accessChange$,
       project: projectSignal,
       canWrite: signal(true),
       isOwner: isOwnerSignal,
@@ -417,7 +428,13 @@ describe('ProjectComponent', () => {
         },
         {
           provide: ProjectCopiesService,
-          useValue: { finishMoves, locate, isSetAside, moves$: copyMoves$ },
+          useValue: {
+            addressNow,
+            finishMoves,
+            locate,
+            isSetAside,
+            moves$: copyMoves$,
+          },
         },
       ],
       schemas: [NO_ERRORS_SCHEMA],
@@ -1657,6 +1674,26 @@ describe('ProjectComponent', () => {
     });
   });
 
+  describe('when somebody changes the role of the user', () => {
+    const access = (canRead: boolean, canWrite: boolean) =>
+      ({ canRead, canWrite }) as ProjectAccess;
+
+    it.each([
+      ['You can only view this project now.', access(true, false)],
+      ['You can edit this project now', access(true, true)],
+      ['You no longer have access to this project.', access(false, false)],
+    ])('says "%s"', (text, change) => {
+      fixture.detectChanges();
+      accessChange$.next(change);
+
+      expect(snackBar.open).toHaveBeenCalledExactlyOnceWith(
+        expect.stringContaining(text),
+        'Close',
+        { duration: 10_000 }
+      );
+    });
+  });
+
   describe('a project whose copy is at another address', () => {
     const shown = (selector: string) =>
       (fixture.nativeElement as HTMLElement).querySelector(selector);
@@ -1724,6 +1761,78 @@ describe('ProjectComponent', () => {
         'Close',
         { duration: 6000 }
       );
+    });
+
+    describe('and that was chosen on the bookshelf just before it moved', () => {
+      /** Somebody presses its card, which has the old address still. */
+      function choose(): void {
+        const url = '/testuser/old-address';
+        TestBed.inject(Location).replaceState(url, '', { projectId: 'p1' });
+        open(url);
+      }
+
+      it.each([
+        ['nothing', false],
+        ['another project', true],
+      ])(
+        'is opened where it is now, when %s is at the old address',
+        async (_, isActivated) => {
+          addressNow.mockReturnValue('testuser/new-address');
+
+          choose();
+          vi.mocked(
+            TestBed.inject(ProjectActivationService).isActivated
+          ).mockReturnValue(isActivated);
+
+          await vi.waitFor(() =>
+            expect(router.navigateByUrl).toHaveBeenCalledExactlyOnceWith(
+              '/testuser/new-address',
+              { replaceUrl: true }
+            )
+          );
+          expect(addressNow).toHaveBeenCalledWith('testuser/old-address', 'p1');
+          expect(locate).not.toHaveBeenCalled();
+          expect(projectStateService.loadProject).not.toHaveBeenCalled();
+          expect(router.navigate).not.toHaveBeenCalledWith(['/']);
+          // The page there says so
+          expect(sessionStorage.getItem('inkweld-new-address')).toBe(
+            'testuser/new-address'
+          );
+        }
+      );
+
+      it.each([
+        ['is not on this device', undefined],
+        ['was set aside', 'testuser/~p1'],
+      ])('is looked for at its address when it %s', async (_, address) => {
+        addressNow.mockReturnValue(address);
+
+        choose();
+
+        await vi.waitFor(() =>
+          expect(locate).toHaveBeenCalledExactlyOnceWith('testuser/old-address')
+        );
+        expect(router.navigateByUrl).not.toHaveBeenCalled();
+      });
+
+      it('is left alone when somebody has gone on to another one', async () => {
+        addressNow.mockReturnValue('testuser/new-address');
+        vi.mocked(
+          TestBed.inject(ProjectActivationService).initialize
+        ).mockImplementationOnce(() => {
+          routerUrl = '/testuser/other';
+          return Promise.resolve();
+        });
+
+        choose();
+        await vi.waitFor(() => expect(locate).toHaveBeenCalled());
+
+        expect(addressNow).not.toHaveBeenCalledWith(
+          'testuser/old-address',
+          'p1'
+        );
+        expect(router.navigateByUrl).not.toHaveBeenCalled();
+      });
     });
 
     it('is opened once the rest of a move that was cut short is here', async () => {

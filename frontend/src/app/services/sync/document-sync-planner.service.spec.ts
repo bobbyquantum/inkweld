@@ -479,6 +479,23 @@ describe('DocumentSyncPlannerService', () => {
       ).resolves.toEqual([]);
     });
 
+    it('knows what was edited here since', async () => {
+      const editedAt = '2026-12-31T10:00:00.000Z';
+      syncState.getMany.mockResolvedValue(
+        new Map([
+          ['u:p:a', { ...record('u:p:a', 'r1', 'd1'), editedAt }],
+          ['u:p:b', record('u:p:b', 'r1', 'd1')],
+        ])
+      );
+
+      await expect(
+        service.findEdited(['u:p:a', 'u:p:b', 'u:p:c'])
+      ).resolves.toEqual(['u:p:a']);
+
+      syncState.getMany.mockRejectedValueOnce(new Error('unreadable'));
+      await expect(service.findEdited(['u:p:a'])).rejects.toThrow('unreadable');
+    });
+
     it("doesn't trust a record made without asking the server", async () => {
       syncState.getMany.mockResolvedValue(
         new Map([['u:p:a', record('u:p:a', 'r1', 'd1')]])

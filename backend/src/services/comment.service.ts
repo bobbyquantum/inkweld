@@ -1,4 +1,5 @@
 import { eq, and, desc, sql, inArray } from 'drizzle-orm';
+import type { SQLiteColumn } from 'drizzle-orm/sqlite-core';
 import type { DatabaseInstance } from '../types/context';
 import type { D1DatabaseInstance } from '../db/d1';
 import { commentThreads, type CommentThread } from '../db/schema/comment-threads';
@@ -32,6 +33,17 @@ export interface UnreadCount {
   documentId: string;
   count: number;
 }
+
+/** The start of the ids of all documents of a project. */
+const addressOf = (username: string, slug: string) => `${username}:${slug}:`;
+
+/** The id of a document whose address becomes `to` instead of `from`. */
+const movedTo = (to: string, from: string, documentId: SQLiteColumn) =>
+  sql<string>`${to} || substr(${documentId}, ${from.length + 1})`;
+
+/** Finds the rows whose document has an id that starts with `address`. */
+const isAt = (documentId: SQLiteColumn, address: string) =>
+  sql`substr(${documentId}, 1, ${address.length}) = ${address}`;
 
 class CommentService {
   /**
@@ -315,6 +327,44 @@ class CommentService {
       .where(eq(commentThreads.id, threadId));
 
     return { threadDeleted: false };
+  }
+
+  /**
+   * Give a project's threads the address that the project gets. Lists of
+   * comments go by the whole id of the document, which has the slug in it.
+   */
+  async moveThreads(
+    db: DatabaseInstance,
+    project: { id: string; username: string },
+    slug: string,
+    newSlug: string
+  ): Promise<void> {
+    const from = addressOf(project.username, slug);
+    const to = addressOf(project.username, newSlug);
+    await db
+      .update(commentThreads)
+      .set({ documentId: movedTo(to, from, commentThreads.documentId) })
+      .where(and(eq(commentThreads.projectId, project.id), isAt(commentThreads.documentId, from)));
+  }
+
+  /**
+   * The same for what people have seen of them. Apart from
+   * {@link moveThreads}, so that either can be undone when the other fails.
+   */
+  async moveReadStatus(
+    db: DatabaseInstance,
+    username: string,
+    slug: string,
+    newSlug: string
+  ): Promise<void> {
+    const from = addressOf(username, slug);
+    const to = addressOf(username, newSlug);
+    // No project has the new address, so what is noted there is left over
+    await db.delete(commentReadStatus).where(isAt(commentReadStatus.documentId, to));
+    await db
+      .update(commentReadStatus)
+      .set({ documentId: movedTo(to, from, commentReadStatus.documentId) })
+      .where(isAt(commentReadStatus.documentId, from));
   }
 
   /**

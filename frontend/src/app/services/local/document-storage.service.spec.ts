@@ -182,6 +182,18 @@ describe('DocumentStorageService', () => {
     expect(names).not.toContain(CHAPTER);
   });
 
+  it('goes on with a chapter whose id begins like that of a removed one', async () => {
+    const [removed, kept] = [await open(), await open(`${CHAPTER}0`)];
+
+    storageContext.databaseRemoval$.next({ name: CHAPTER });
+    write(removed.doc, 'one');
+    write(kept.doc, 'ten');
+    await service.storeAll();
+
+    expect(await storedText()).toBe('');
+    expect(await storedText(`${CHAPTER}0`)).toBe('ten');
+  });
+
   describe('when a project gets a new address', () => {
     const RENAMED = 'local:alice:renamed:';
     const MOVED_CHAPTER = `${RENAMED}chapter-1`;

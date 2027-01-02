@@ -39,7 +39,7 @@ import {
   DocumentSyncPlannerService,
   type ServerProject,
 } from './document-sync-planner.service';
-import { areUnrelated } from './server-copy';
+import { areUnrelated, NotKeptError } from './server-copy';
 
 /** How long the server may take to say whether it has a project. */
 const SERVER_TIMEOUT_MS = 15_000;
@@ -89,6 +89,21 @@ export interface ProjectUploadResult {
   reached: boolean;
   /** What the server doesn't have, in the writer's words. */
   missing: string[];
+}
+
+/** Something of a project in which this device has more than the server. */
+export interface RefusedDocument {
+  documentId: string;
+  /** The name of the chapter or entry, or what the tree is called */
+  name: string;
+}
+
+/** What came out when a project was compared with the server's. */
+export interface SendOutcome {
+  /** What the server refuses, as the user may only read the project by now */
+  refused: RefusedDocument[];
+  /** Ids of edited documents that the server could not be asked about */
+  unknown: string[];
 }
 
 /**
@@ -149,26 +164,109 @@ export class ProjectUploadService {
    * only when it's opened here again. Snapshots that couldn't be sent when
    * they were made go too. The tree and what is on screen have connections of
    * their own. Never rejects.
+   *
+   * Resolves to null when nothing could be found out.
    */
-  sendChanges(projectKey: string): Promise<void> {
+  sendChanges(projectKey: string): Promise<SendOutcome | null> {
     return this.whenFree(projectKey, async () => {
       try {
         const project = await this.findOnServer(projectKey);
-        if (!project || project.access?.canWrite === false) return;
+        if (!project) return null;
         const copyOf = await this.findCopyOf(projectKey);
-        if (copyOf && copyOf !== project.id) return;
+        if (copyOf && copyOf !== project.id) return null;
+        if (project.access?.canWrite === false) {
+          return await this.findRefused(projectKey, project.id);
+        }
         await this.sendDoubtful(projectKey, project.id);
         if (project.access?.isOwner !== false) {
           await this.snapshots.sendPendingSnapshots(projectKey);
         }
+        return { refused: [], unknown: [] };
       } catch (error) {
         this.logger.warn(
           'ProjectUpload',
           `Could not compare ${projectKey} with the server`,
           error
         );
+        return null;
       }
     });
+  }
+
+  /**
+   * What was written here before the user could only read the project. The
+   * server drops such changes without a word, so it is asked for its copy of
+   * everything that was edited here since it last had all of it.
+   */
+  private async findRefused(
+    projectKey: string,
+    projectId: string
+  ): Promise<SendOutcome> {
+    const names = await this.storedDocuments(projectKey);
+    const edited = new Set(await this.planner.findEdited([...names.keys()]));
+    const state = await this.projectSync.getLoadedSyncState(projectKey);
+    // Edits of the tree are only noted for the project as a whole
+    const [tree] = names.keys();
+    if (tree && state().contentPending) edited.add(tree);
+    if (edited.size === 0) return { refused: [], unknown: [] };
+
+    const askedAt = new Date().toISOString();
+    const held = new Map<string, string>();
+    const refused = new Set<string>();
+    const unknown: string[] = [];
+    // Sequential batches: a few documents at a time
+    await forEachSequential(
+      chunk([...edited], UPLOAD_CONCURRENCY),
+      async batch => {
+        const answers = await Promise.allSettled(
+          batch.map(id => this.compare(id, names.get(id)!))
+        );
+        answers.forEach((answer, index) => {
+          const id = batch[index];
+          if (answer.status === 'fulfilled') {
+            // Without a connection or sign-in there is no answer
+            if (answer.value) held.set(id, answer.value);
+            else unknown.push(id);
+          } else if (answer.reason instanceof NotKeptError) {
+            refused.add(id);
+          } else {
+            unknown.push(id);
+            this.logger.warn(
+              'ProjectUpload',
+              `Could not compare ${id}`,
+              answer.reason
+            );
+          }
+        });
+      }
+    );
+    const manifest = await this.readManifest(projectKey);
+    await this.planner.confirm({ projectId, manifest }, held, askedAt);
+    return {
+      refused: [...names]
+        .filter(([id]) => refused.has(id))
+        .map(([documentId, name]) => ({ documentId, name })),
+      unknown,
+    };
+  }
+
+  /** Rejects with a {@link NotKeptError} when the server lacks something. */
+  private compare(documentId: string, name: string): Promise<string | null> {
+    return documentId.startsWith('worldbuilding:')
+      ? this.documents.syncWorldbuildingToServer(
+          documentId,
+          undefined,
+          undefined,
+          undefined,
+          name
+        )
+      : this.documents.syncDocumentToServer(
+          documentId,
+          undefined,
+          undefined,
+          undefined,
+          true
+        );
   }
 
   private async sendDoubtful(

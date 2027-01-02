@@ -36,9 +36,12 @@ services that keep things in IndexedDB expect that, so go through them:
 - **Records** (`StorageService`): ask `initializeDatabase()` for the connection
   before each use and never keep it in a field. The service keeps it, and opens
   the database again after the browser has closed it. What it writes is stored
-  when the call resolves. In a transaction of your own, wait for
-  `whenComplete()` (`utils/indexed-db.ts`): a request can succeed and be undone
-  after that, because there is no room.
+  when the call resolves. In a transaction of your own, wait for `commit()`
+  (`utils/indexed-db.ts`): a request can succeed and be undone after that,
+  because there is no room. Without it the browser also stores nothing when the
+  window is closed before the page has seen the answer, so call
+  `transaction.commit()` after the last request where that one follows from an
+  answer, and wait for `whenComplete()`.
 - **Yjs documents** (`DocumentStorageService`): `open()` stores a document for
   as long as it is open and tries again after a refusal. Use `use()` to read or
   change one that isn't open, then `flush()` to know that a change is stored,
@@ -139,7 +142,9 @@ also knows the id of its project, and **only `ProjectCopiesService`
   names the project itself (`services/sync/AGENTS.md`).
 - **Whoever holds a project while something is open** (a question, a lifted
   cover, a menu) looks it up again by its id before acting on it. A page that
-  shows a project listens to `moves$` and goes along.
+  shows a project listens to `moves$` and goes along. Whoever opens a project
+  hands its id to that page (`ProjectPageState` in `utils/tab-route.ts`), so
+  that it finds a copy that moves at the same moment.
 - `StorageContextService.moveProjectInContext()` moves what is stored under the
   address: the Yjs databases, media, snapshots, saved tabs, caches, the entry in
   the project list. `ProjectCopiesService` moves what services have noted about

@@ -1,15 +1,22 @@
 import { signal } from '@angular/core';
 import { DocumentStorageService } from '@services/local/document-storage.service';
 import { ProjectStateService } from '@services/project/project-state.service';
+import { UnsentEditsService } from '@services/sync/unsent-edits.service';
 import { type Meta, type StoryObj } from '@storybook/angular-vite';
 import { applicationConfig } from '@storybook/angular-vite';
+import { expect, screen, waitFor } from 'storybook/test';
 
 import { storyApp } from '../../../testing/stories/story-app';
 import { DocumentSyncState } from '../../models/document-sync-state';
 import { NotSavedBarComponent } from './not-saved-bar.component';
 
 /** What the browser does with the open project. The bar comes after 2 s. */
-const storage = (state: { isRefusing?: boolean; isRemoved?: boolean }) =>
+const storage = (state: {
+  isRefusing?: boolean;
+  isRemoved?: boolean;
+  /** Chapters whose changes the server refuses from a viewer */
+  refused?: string[];
+}) =>
   applicationConfig({
     providers: [
       {
@@ -24,7 +31,18 @@ const storage = (state: { isRefusing?: boolean; isRemoved?: boolean }) =>
         provide: ProjectStateService,
         useValue: {
           openProjectKey: signal('alice/novel'),
-          getSyncState: signal(DocumentSyncState.Local),
+          getSyncState: signal(
+            state.refused ? DocumentSyncState.Synced : DocumentSyncState.Local
+          ),
+        },
+      },
+      {
+        provide: UnsentEditsService,
+        useValue: {
+          refused: signal(
+            (state.refused ?? []).map(name => ({ documentId: name, name }))
+          ),
+          discardRefused: () => Promise.resolve(false),
         },
       },
     ],
@@ -58,4 +76,23 @@ export const OfflineWithServer: Story = {
 /** Another window deleted, renamed or cleared the project. */
 export const ProjectRemoved: Story = {
   decorators: [storyApp(), storage({ isRemoved: true })],
+};
+
+/** The user wrote offline, and may only view the project by now. */
+export const MadeAViewer: Story = {
+  decorators: [
+    storyApp({ mode: 'server' }),
+    storage({ refused: ['Chapter One', 'Mira Vance'] }),
+  ],
+  play: async ({ canvas, userEvent }) => {
+    // The bar comes after two seconds
+    const details = await canvas.findByTestId(
+      'not-saved-details',
+      {},
+      { timeout: 5_000 }
+    );
+    await userEvent.click(details);
+    const dialog = await screen.findByTestId('confirmation-dialog');
+    await waitFor(() => expect(dialog).toHaveTextContent('Mira Vance'));
+  },
 };

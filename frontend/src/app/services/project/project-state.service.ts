@@ -9,7 +9,12 @@ import {
   untracked,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { type Element, ElementType, type Project } from '@inkweld/index';
+import {
+  type Element,
+  ElementType,
+  type Project,
+  type ProjectAccess,
+} from '@inkweld/index';
 import { trashedElementIds, trashedElements } from '@inkweld/project-library';
 import {
   type CanvasFrame,
@@ -45,6 +50,7 @@ import {
   firstValueFrom,
   type Observable,
   pairwise,
+  Subject,
   type Subscription,
   switchMap,
 } from 'rxjs';
@@ -73,7 +79,6 @@ import {
 import { StoragePersistenceService } from '../core/storage-persistence.service';
 import { BackgroundSyncService } from '../local/background-sync.service';
 import { UnreadableDocumentError } from '../local/document-persistence';
-import { DocumentStorageService } from '../local/document-storage.service';
 import { LocalProjectElementsService } from '../local/local-project-elements.service';
 import { ProjectCopiesService } from '../local/project-copies.service';
 import { ProjectSyncService } from '../local/project-sync.service';
@@ -93,6 +98,7 @@ import {
   ElementTreeService,
   type ValidDropLevels,
 } from './element-tree.service';
+import { LiveDocumentRegistryService } from './live-document-registry.service';
 import { type ProjectAccessUpdate, ProjectService } from './project.service';
 import { RecentFilesService } from './recent-files.service';
 import { type AppTab, TabManagerService } from './tab-manager.service';
@@ -159,7 +165,7 @@ export class ProjectStateService implements OnDestroy {
   private readonly recentFilesService = inject(RecentFilesService);
   private readonly storageService = inject(StorageService);
   private readonly storageContext = inject(StorageContextService);
-  private readonly documentStorage = inject(DocumentStorageService);
+  private readonly liveDocs = inject(LiveDocumentRegistryService);
   private readonly storagePersistence = inject(StoragePersistenceService);
   private readonly logger = inject(LoggerService);
   private readonly popout = inject(PopoutService);
@@ -175,6 +181,14 @@ export class ProjectStateService implements OnDestroy {
   private readonly backgroundSyncService = inject(BackgroundSyncService);
   private readonly unsentEdits = inject(UnsentEditsService);
   private readonly projectService = inject(ProjectService);
+
+  private readonly accessChanges = new Subject<ProjectAccess>();
+
+  /**
+   * What the user may do in the open project from now on. Only when that is
+   * something else than they could do before, here or when it was last open.
+   */
+  readonly accessChange$ = this.accessChanges.asObservable();
 
   // Current sync provider (set when project is loaded)
   private syncProviderValue: IElementSyncProvider | null = null;
@@ -528,6 +542,13 @@ export class ProjectStateService implements OnDestroy {
     // Owners keep their own project even when the server has lost it.
     if (!access.isOwner && this.isCurrentUserProjectOwner()) return;
     this.project.set({ ...current, access });
+    const before = current.access;
+    if (
+      before &&
+      (before.canWrite !== access.canWrite || before.canRead !== access.canRead)
+    ) {
+      this.accessChanges.next(access);
+    }
   }
 
   // ─────────────────────────────────────────────────────────────────────────────
@@ -828,6 +849,7 @@ export class ProjectStateService implements OnDestroy {
     // Clean up any existing subscriptions
     this.cleanupProviderSubscriptions();
 
+    let sharedDescription: string | undefined;
     this.providerSubscriptions.push(
       // Elements changes - wrap in NgZone for proper change detection
       this.syncProvider.elements$.subscribe(elements => {
@@ -889,6 +911,9 @@ export class ProjectStateService implements OnDestroy {
       // Project metadata changes (name, description, cover)
       // This receives updates from Yjs (both local and remote changes)
       this.syncProvider.projectMeta$.subscribe(meta => {
+        const isEmptied = !!sharedDescription && meta?.description === '';
+        sharedDescription = meta?.description;
+
         // Skip if we're the source of this change (prevents feedback loop)
         // We already updated signals directly in updateProject()
         if (this.isUpdatingMeta) {
@@ -915,13 +940,14 @@ export class ProjectStateService implements OnDestroy {
               // Merge Yjs metadata (name/description) into the project model only
               // when the API project is already loaded, and only when the values
               // are non-empty (avoids blanking the title in local mode where the
-              // Y.Map may not have a name yet).
+              // Y.Map may not have a name yet). An empty description only says
+              // something when there was one a moment ago.
               const current = this.project();
               if (current) {
                 this.project.set({
                   ...current,
                   ...(meta.name ? { title: meta.name } : {}),
-                  ...(meta.description
+                  ...(meta.description || isEmptied
                     ? { description: meta.description }
                     : {}),
                 });
@@ -1963,28 +1989,18 @@ export class ProjectStateService implements OnDestroy {
       this.coverSource.set(undefined);
     }
 
-    // Sync metadata changes to Yjs if provider is connected
-    if (this.syncProvider?.isConnected()) {
-      // Only update Yjs if metadata actually changed
-      const metaChanged =
-        previousProject?.title !== project.title ||
-        previousProject?.description !== project.description ||
-        coverChanged;
-
-      if (metaChanged) {
-        const meta: Partial<ProjectMeta> = {
-          name: project.title,
-          description: project.description || '',
-        };
-        if (coverMediaId !== undefined) {
-          meta.coverMediaId = coverMediaId;
-        }
-        if (unlinkSource) {
-          meta.coverSource = undefined;
-        }
-        this.writeProjectMeta(meta);
-      }
-    }
+    // Only what has changed: the rest may be newer in the shared data. Without
+    // a connection, too, or the old values there would come back.
+    const description = project.description ?? '';
+    const meta: Partial<ProjectMeta> = {
+      ...(previousProject?.title !== project.title && { name: project.title }),
+      ...((previousProject?.description ?? '') !== description && {
+        description,
+      }),
+      ...(coverChanged && { coverMediaId }),
+      ...(unlinkSource && { coverSource: undefined }),
+    };
+    if (Object.keys(meta).length > 0) this.writeProjectMeta(meta);
     return true;
   }
 
@@ -1995,7 +2011,6 @@ export class ProjectStateService implements OnDestroy {
    */
   setCoverSource(source: CoverSource | undefined): void {
     this.coverSource.set(source);
-    if (!this.syncProvider?.isConnected()) return;
     this.writeProjectMeta({ coverSource: source });
   }
 
@@ -2011,7 +2026,6 @@ export class ProjectStateService implements OnDestroy {
   ): void {
     this.coverMediaId.set(coverMediaId);
     this.coverSource.set(source);
-    if (!this.syncProvider?.isConnected()) return;
     this.writeProjectMeta({ coverMediaId, coverSource: source });
   }
 
@@ -2081,6 +2095,9 @@ export class ProjectStateService implements OnDestroy {
    * Check if a document should show an unavailable warning.
    * Returns true if the document is a remote element that hasn't been synced yet
    * (i.e. it's in server mode, wasn't created locally, and has no IndexedDB data).
+   * A database without a record has none: a download that was cut off, by closing
+   * the browser for example, leaves one behind. DocumentService doesn't open such
+   * a chapter either.
    * A worldbuilding element is also checked in cloud mode, and by its content: a
    * look at its form must not turn it into a blank one.
    *
@@ -2113,14 +2130,9 @@ export class ProjectStateService implements OnDestroy {
       ));
     }
 
-    // Check if the document has content in IndexedDB, where it is stored under
-    // a profile-scoped name
-    const dbName = this.storageContext.prefixDocumentId(
-      `${username}:${slug}:${elementId}`
-    );
-    // The editor says so when a document is here but can't be read
-    const isHere = await this.documentStorage
-      .isStored(dbName)
+    const isHere = await this.liveDocs
+      .hasLocalContent(`${username}:${slug}:${elementId}`, 'reject')
+      // The editor says so when a document is here but can't be read
       .catch(() => true);
     return !isHere;
   }

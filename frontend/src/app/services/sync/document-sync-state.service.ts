@@ -138,11 +138,14 @@ export class DocumentSyncStateService {
     const db = await this.ensureDb();
     const transaction = db.transaction(STORE_NAME, 'readwrite');
     const store = transaction.objectStore(STORE_NAME);
+    let waiting = documentIds.length;
     for (const documentId of documentIds) {
       const request = store.get(documentId);
       request.onsuccess = () => {
         const stored = request.result as DocumentSyncRecord | undefined;
         store.put(change(documentId, stored));
+        waiting--;
+        if (waiting === 0) transaction.commit();
       };
     }
     await whenComplete(transaction);

@@ -968,6 +968,60 @@ describe('ProjectExportService', () => {
       expect(snapshots[0].documentId).toBe('elem-2');
     });
 
+    it('leaves out the snapshots of what is in the Trash or was deleted', async () => {
+      openProject.getSchemas.mockReturnValue([
+        { id: 'character-v1', name: 'Character' },
+      ] as never);
+      syncFactory.isLocalMode.mockReturnValue(false);
+      // An imported id that looks like the address of another element
+      const imported = 'from:an:archive';
+      projectState.elements.mockReturnValue([
+        ...mockElements,
+        { ...mockElements[1], id: imported },
+      ]);
+      const importedInTrash = 'from:an:elem-2';
+      projectState.trashedElementIds.mockReturnValue(
+        new Set([importedInTrash])
+      );
+      const snapshotOf = (documentId: string) => ({
+        id: `testuser/test-project:${documentId}:uuid`,
+        projectKey: 'testuser/test-project',
+        documentId,
+        name: `Version of ${documentId}`,
+        xmlContent: `<doc><p>${documentId}</p></doc>`,
+        createdAt: '2026-01-01T00:00:00.000Z',
+        synced: false,
+      });
+      // The app files its own snapshots under the whole address
+      localSnapshots.getSnapshotsForExport.mockResolvedValue([
+        snapshotOf('deleted'),
+        snapshotOf('testuser:test-project:deleted'),
+        snapshotOf('elem-2'),
+        snapshotOf('testuser:test-project:elem-3'),
+        snapshotOf(imported),
+        snapshotOf(importedInTrash),
+        snapshotOf('template:character-v1'),
+        snapshotOf('template:deleted'),
+      ]);
+      snapshotsApi.listProjectSnapshots.mockReturnValue(
+        of([
+          { ...snapshotOf('testuser:test-project:deleted'), id: 'srv-1' },
+        ]) as never
+      );
+
+      await service.exportProject();
+
+      expect(snapshotsApi.getProjectSnapshot).not.toHaveBeenCalled();
+      const snapshots =
+        await readJsonFromZip<{ documentId: string }[]>('snapshots.json');
+      expect(snapshots.map(s => s.documentId)).toEqual([
+        'elem-2',
+        'testuser:test-project:elem-3',
+        imported,
+        'template:character-v1',
+      ]);
+    });
+
     it('should not include snapshots.json when no snapshots exist', async () => {
       localSnapshots.getSnapshotsForExport.mockResolvedValue([]);
 

@@ -376,7 +376,10 @@
     "commentLabel": "Comment",
     "commentAria": "Comment",
     "placeholder": "Write your comment...",
-    "comment": "Comment"
+    "comment": "Comment",
+    "sending": "Sending the comment",
+    "failed": "The comment could not be sent. What you wrote stays here, so you can try again when the server can be reached.",
+    "gone": "The words you selected were deleted in the meantime. Copy your text if you still need it."
   },
   "addMedia": {
     "title": "Add Media",

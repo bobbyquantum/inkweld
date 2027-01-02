@@ -774,14 +774,21 @@ async function holdsRecords(prefix: string): Promise<boolean> {
   return counts.some(count => count > 0);
 }
 
-function deleteDatabase(name: string): Promise<void> {
-  return new Promise(resolve => {
+async function deleteDatabase(name: string): Promise<void> {
+  try {
+    await requireDeletion(name);
+  } catch {
+    console.warn(`[StorageContext] Failed to delete database ${name}`);
+  }
+}
+
+/** Rejects when the browser doesn't delete the database. */
+function requireDeletion(name: string): Promise<void> {
+  return new Promise((resolve, reject) => {
     const request = indexedDB.deleteDatabase(name);
     request.onsuccess = () => resolve();
-    request.onerror = () => {
-      console.warn(`[StorageContext] Failed to delete database ${name}`);
-      resolve();
-    };
+    request.onerror = () =>
+      reject(request.error ?? new Error(`Could not delete ${name}`));
     request.onblocked = () => {
       // Another tab holds it open; the delete completes once it closes
       console.warn(`[StorageContext] Delete of ${name} blocked by an open tab`);
@@ -803,12 +810,17 @@ function documentPrefixes(
 }
 
 /** Databases that go, or move to other names */
-export interface DatabaseRemoval {
-  /** What the names of all of them begin with */
-  prefix: string;
-  /** What takes its place, when they move */
-  newPrefix?: string;
-}
+export type DatabaseRemoval =
+  | {
+      /** The only one that goes */
+      name: string;
+    }
+  | {
+      /** What the names of all of them begin with */
+      prefix: string;
+      /** What takes its place, when they move */
+      newPrefix?: string;
+    };
 
 /** Databases with files and snapshots of all of a profile's projects */
 const PROJECT_CONTENT_DATABASES = ['inkweld-media', 'inkweld-snapshots'];
@@ -2187,6 +2199,16 @@ export class StorageContextService implements OnDestroy {
       this.databaseRemoval$.next({ prefix });
     }
     await Promise.all(names.map(name => deleteDatabase(name)));
+  }
+
+  /**
+   * Delete the databases of some chapters, entries or trees of this profile.
+   * Rejects when the browser keeps one of them.
+   */
+  async deleteDocumentDatabases(documentIds: string[]): Promise<void> {
+    const names = documentIds.map(id => this.prefixDocumentId(id));
+    for (const name of names) this.databaseRemoval$.next({ name });
+    await Promise.all(names.map(name => requireDeletion(name)));
   }
 
   /**

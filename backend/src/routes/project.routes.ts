@@ -1,4 +1,5 @@
 import { OpenAPIHono, createRoute, z } from '@hono/zod-openapi';
+import type { Context } from 'hono';
 import { projectService } from '../services/project.service';
 import { userService } from '../services/user.service';
 import { collaborationService } from '../services/collaboration.service';
@@ -21,7 +22,7 @@ import {
   InternalError,
   SlugTakenError,
 } from '../errors';
-import type { AppContext } from '../types/context';
+import type { AppContext, DatabaseInstance } from '../types/context';
 import {
   ProjectSchema,
   CreateProjectRequestSchema,
@@ -340,6 +341,45 @@ const updateProjectRoute = createRoute({
   },
 });
 
+/** Give a project its new slug, and save its updates in the database. */
+async function renameProject(
+  c: Context<AppContext>,
+  project: { id: string; userId: string; username: string; slug: string },
+  newSlug: string,
+  saveUpdates: () => Promise<void>
+): Promise<void> {
+  const { userId, username } = project;
+  // Check if new slug already exists for this user
+  const existing = await projectService.findByUsernameAndSlug(c.get('db'), username, newSlug);
+  if (existing || (await sharesProjectDirectory(c, userId, username, newSlug))) {
+    throw new SlugTakenError();
+  }
+
+  // Documents and files are stored under the slug, so they move first and
+  // the database is updated last; a failure leaves the project unrenamed.
+  try {
+    await moveProjectData(c, project, newSlug, saveUpdates);
+  } catch (error) {
+    if (error instanceof SlugTakenError || error instanceof NotFoundError) throw error;
+    throw new InternalError('Failed to rename project');
+  }
+}
+
+/** Lead the slug that a project had, and the ones before it, to its new one. */
+async function linkOldSlug(
+  db: DatabaseInstance,
+  project: { userId: string; slug: string },
+  newSlug: string
+): Promise<void> {
+  try {
+    await projectService.createSlugAlias(db, project.userId, project.slug, newSlug);
+    await projectService.updateAliasChain(db, project.userId, project.slug, newSlug);
+  } catch (error) {
+    // The project has its new slug by now, so its files must not move back
+    projectLog.error(`No link leads from ${project.slug} to ${newSlug}`, error);
+  }
+}
+
 projectRoutes.openapi(updateProjectRoute, async (c) => {
   const db = c.get('db');
   const username = c.req.param('username');
@@ -375,34 +415,16 @@ projectRoutes.openapi(updateProjectRoute, async (c) => {
 
   const newSlug = updates.slug && updates.slug !== slug ? updates.slug : null;
   const saveUpdates = async () => {
-    if (newSlug) {
-      // Create alias for the old slug
-      await projectService.createSlugAlias(db, project.userId, slug, newSlug);
-
-      // Update any existing aliases pointing to the old slug
-      await projectService.updateAliasChain(db, project.userId, slug, newSlug);
-    }
     await projectService.update(db, project.id, updates);
+    if (newSlug) await linkOldSlug(db, project, newSlug);
     if (project.isPublic && updates.isPublic === false) {
       await revokeCollaboratorSockets(c, username, slug, PUBLIC_VIEWER_ID, 'removed');
     }
   };
 
-  // Handle slug change (project rename)
   if (newSlug) {
-    // Check if new slug already exists for this user
-    const existing = await projectService.findByUsernameAndSlug(db, username, newSlug);
-    if (existing || (await sharesProjectDirectory(c, project.userId, username, newSlug))) {
-      throw new SlugTakenError();
-    }
-
-    // Documents and files are stored under the slug, so they move first and
-    // the database is updated last; a failure leaves the project unrenamed.
-    try {
-      await moveProjectData(c, username, slug, newSlug, saveUpdates);
-    } catch {
-      throw new InternalError('Failed to rename project');
-    }
+    const { id, userId: ownerId } = project;
+    await renameProject(c, { id, userId: ownerId, username, slug }, newSlug, saveUpdates);
   } else {
     await saveUpdates();
   }

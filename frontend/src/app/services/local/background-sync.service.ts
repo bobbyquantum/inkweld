@@ -11,7 +11,10 @@ import { PublicProjectContextService } from '../core/public-project-context.serv
 import { SetupService } from '../core/setup.service';
 import { StorageContextService } from '../core/storage-context.service';
 import { ProjectService } from '../project/project.service';
-import { type ProjectUploadService } from '../sync/project-upload.service';
+import {
+  type ProjectUploadService,
+  type SendOutcome,
+} from '../sync/project-upload.service';
 import { UserService } from '../user/user.service';
 import { LocalProjectService } from './local-project.service';
 import { ProjectActivationService } from './project-activation.service';
@@ -148,13 +151,14 @@ export class BackgroundSyncService implements OnDestroy {
   }
 
   /** See {@link ProjectUploadService.sendChanges}. Never rejects. */
-  async sendChanges(projectKey: string): Promise<void> {
-    if (!this.canSend()) return;
+  async sendChanges(projectKey: string): Promise<SendOutcome | null> {
+    if (!this.canSend()) return null;
     try {
       const upload = await this.loadProjectUpload();
-      await upload.sendChanges(projectKey);
+      return await upload.sendChanges(projectKey);
     } catch (error) {
       this.logger.warn('BackgroundSync', 'Could not load the upload', error);
+      return null;
     }
   }
 

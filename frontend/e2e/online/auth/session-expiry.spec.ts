@@ -1,6 +1,16 @@
 import { TEST_PASSWORDS } from '../../common/test-credentials';
 import {
+  ARRIVAL,
+  chapter,
+  downloadFromGrid,
+  ON_THE_TRAIN,
+  TITLE,
+  writeAtEnd,
+  writeChapter,
+} from '../../common/two-devices';
+import {
   authenticateUser,
+  controlServer,
   createProject,
   expect,
   generateUniqueUsername,
@@ -68,6 +78,38 @@ test.describe('After an expired session', () => {
     await page.goto('/messages');
     await signIn(page, ana);
     await expect(page).toHaveURL('/messages');
+  });
+
+  test('a chapter in another tab is offline until somebody signs in again', async ({
+    anonymousPage: page,
+    authenticatedPage: device,
+  }) => {
+    const { username } = device.testCredentials;
+    await createProject(device, TITLE, 'two-tabs');
+    await writeChapter(device, 'Arrival', ARRIVAL);
+
+    await page.goto('/');
+    await signIn(page, username);
+    await downloadFromGrid(page, TITLE);
+    await page.getByTestId('element-Arrival').click();
+    await expect(chapter(page)).toContainText(ARRIVAL);
+    const tab = await page.context().newPage();
+    const server = await controlServer(tab);
+    await tab.goto(page.url());
+    const status = tab.getByTestId('document-sync-status');
+    await expect(status).toContainText('Document synced');
+
+    await page.goto('/');
+    await page.getByTestId('user-menu-button').click();
+    await page.getByTestId('logout-menu-item').click();
+    await expect(page.getByTestId('welcome-login-button')).toBeVisible();
+    await server.breakConnections();
+    await expect(status).toContainText('Offline');
+    await writeAtEnd(tab, ON_THE_TRAIN);
+
+    await signIn(page, username);
+    await expect(chapter(device)).toContainText(ON_THE_TRAIN);
+    await expect(status).toContainText('Document synced');
   });
 
   test('a used sign-in code says so and leaves the next sign-in alone', async ({

@@ -16,7 +16,7 @@ Inkweld uses **Conflict-free Replicated Data Types (CRDTs)** through the Yjs lib
 - Changes merge automatically—no manual conflict resolution
 - Everyone's edits are preserved
 - Timelines, canvases, templates and publish plans are merged piece by piece, see [How merging works](../organizing/local-first-design#how-merging-works)
-- Edits sync when reconnected after working offline
+- Edits sync when reconnected after working offline, as long as you can [still edit the project](./sharing#when-someone-wrote-offline-and-is-a-viewer-now)
 - Updates appear in milliseconds
 
 ## Presence Indicator

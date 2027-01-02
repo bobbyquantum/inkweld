@@ -206,9 +206,14 @@ export class DocumentStorageService implements DocumentKeeper {
   }
 
   /** This window deletes databases, or moves them to other names. */
-  private followRemoval({ prefix, newPrefix }: DatabaseRemoval): void {
-    if (newPrefix === undefined) this.abandon(prefix);
-    else this.carryOver(prefix, newPrefix);
+  private followRemoval(removal: DatabaseRemoval): void {
+    if ('name' in removal) {
+      this.abandon(name => name === removal.name);
+    } else if (removal.newPrefix === undefined) {
+      this.abandon(name => name.startsWith(removal.prefix));
+    } else {
+      this.carryOver(removal.prefix, removal.newPrefix);
+    }
   }
 
   /**
@@ -217,7 +222,7 @@ export class DocumentStorageService implements DocumentKeeper {
    * have moved the databases themselves already.
    */
   carryOver(prefix: string, newPrefix: string): void {
-    const { inUse, held } = this.abandon(prefix);
+    const { inUse, held } = this.abandon(name => name.startsWith(prefix));
     const newName = (name: string) => newPrefix + name.slice(prefix.length);
     // Before the documents are opened, which take what is held for them
     for (const [name, text] of held) this.hold(newName(name), text);
@@ -226,15 +231,15 @@ export class DocumentStorageService implements DocumentKeeper {
     }
   }
 
-  /** Store nothing under `prefix` any more. Returns what was open and held. */
-  private abandon(prefix: string) {
-    const inUse = this.opened().filter(
-      document => document.name.startsWith(prefix) && document.isInUse()
-    );
-    const held = [...this.held()].filter(([name]) => name.startsWith(prefix));
-    for (const document of this.opened()) {
-      if (document.name.startsWith(prefix)) document.abandon();
-    }
+  /**
+   * Store nothing any more in the databases that are meant. Returns what was
+   * open and held.
+   */
+  private abandon(isMeant: (name: string) => boolean) {
+    const open = this.opened().filter(document => isMeant(document.name));
+    const inUse = open.filter(document => document.isInUse());
+    const held = [...this.held()].filter(([name]) => isMeant(name));
+    for (const document of open) document.abandon();
     for (const [name] of held) this.forget(name);
     return { inUse, held };
   }

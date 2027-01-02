@@ -552,6 +552,8 @@ describe('HomeComponent', () => {
       onSameUrlNavigation: 'reload',
       skipLocationChange: false,
       replaceUrl: false,
+      // Its address may change before its page is there
+      state: { projectId: '123' },
     });
   });
 

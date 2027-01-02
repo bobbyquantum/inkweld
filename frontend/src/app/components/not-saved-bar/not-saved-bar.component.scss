@@ -9,7 +9,8 @@
 
   background: var(--sys-error-container);
 
-  a {
+  a,
+  button {
     flex-shrink: 0;
     margin-left: 8px;
 

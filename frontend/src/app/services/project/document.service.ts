@@ -102,7 +102,7 @@ import {
   ReconnectScheduler,
   retryAfterInitialConnectFailure,
 } from '../sync/reconnect-scheduler';
-import { serverHoldsDocument } from '../sync/server-copy';
+import { NotKeptError, serverHoldsDocument } from '../sync/server-copy';
 import { SyncAddressService } from '../sync/sync-address.service';
 import { UnifiedUserService } from '../user/unified-user.service';
 import { AppearanceService } from '../worldbuilding/appearance.service';
@@ -2864,7 +2864,7 @@ export class DocumentService {
    * @param timeoutMs - Maximum time to wait for sync (default 30s)
    * @param sourceDocumentId - Optional source document ID for local data (if different from target, e.g., during migration)
    * @param sourceConfigId - Source config ID for storage prefix (e.g., 'local' for local mode migration)
-   * @param confirm - Reject unless the server holds all this device had (see {@link serverHoldsDocument})
+   * @param confirm - Reject with a {@link NotKeptError} unless the server holds all this device had (see {@link serverHoldsDocument})
    * @returns Promise that resolves when sync is complete or rejects on error/timeout
    */
   async syncDocumentToServer(
@@ -3428,7 +3428,7 @@ export class DocumentService {
         ydoc.store.clients.size > 0 &&
         !(await serverHoldsDocument(provider, params.timeoutMs))
       ) {
-        throw new Error(`The server did not keep ${params.description}`);
+        throw new NotKeptError(`The server did not keep ${params.description}`);
       }
     });
 

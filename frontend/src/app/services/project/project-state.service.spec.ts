@@ -27,6 +27,7 @@ import {
 } from '@models/trash';
 import { BehaviorSubject, EMPTY, of, Subject, Subscription } from 'rxjs';
 import { type Mock, type MockedObject, vi } from 'vitest';
+import * as Y from 'yjs';
 
 import { seedDatabase } from '../../../testing/document-database';
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
@@ -60,6 +61,7 @@ import {
 import { UnsentEditsService } from '../sync/unsent-edits.service';
 import { UnifiedUserService } from '../user/unified-user.service';
 import { WorldbuildingService } from '../worldbuilding/worldbuilding.service';
+import { LiveDocumentRegistryService } from './live-document-registry.service';
 import { type ProjectAccessUpdate, ProjectService } from './project.service';
 import { ProjectStateService } from './project-state.service';
 import { RecentFilesService } from './recent-files.service';
@@ -568,6 +570,37 @@ describe('ProjectStateService', () => {
 
       report(viewer);
       expect(service.canWrite()).toBe(false);
+    });
+
+    it('announces what the user may do from now on, only when that changes', async () => {
+      const announced: ProjectAccess[] = [];
+      service.accessChange$.subscribe(access => announced.push(access));
+      mockUnifiedProjectService.getProject.mockResolvedValue({
+        ...shared,
+        access: editor,
+      });
+      await service.loadProject('alice', shared.slug);
+
+      report({ ...editor });
+      report({ ...editor, canAdmin: true, role: ProjectAccessRole.Admin });
+      expect(announced).toEqual([]);
+
+      report(viewer);
+      const removed = { ...viewer, canRead: false, role: null };
+      report(removed);
+      expect(announced).toEqual([viewer, removed]);
+    });
+
+    it('announces nothing for a project whose access was not known', () => {
+      const announced = vi.fn();
+      service.accessChange$.subscribe(announced);
+      const { access: _, ...unknown } = shared;
+      service.project.set(unknown);
+
+      report(viewer);
+
+      expect(service.canWrite()).toBe(false);
+      expect(announced).not.toHaveBeenCalled();
     });
 
     it('takes only the access, keeping newer local details', () => {
@@ -1780,6 +1813,21 @@ describe('ProjectStateService', () => {
       expect(await service.isDocumentUnavailable('shell')).toBe(true);
     });
 
+    it('should return true for a chapter whose download was cut off', async () => {
+      await seedDatabase(databaseOf('cut-off'), 0);
+
+      expect(await service.isDocumentUnavailable('cut-off')).toBe(true);
+    });
+
+    it('should return false for a chapter that is open', async () => {
+      TestBed.inject(LiveDocumentRegistryService).register(
+        'testuser:test-project:open',
+        new Y.Doc()
+      );
+
+      expect(await service.isDocumentUnavailable('open')).toBe(false);
+    });
+
     it('should return false for a chapter that is on this device', async () => {
       await seedDatabase(databaseOf('synced-element'), 1);
 
@@ -2239,6 +2287,26 @@ describe('ProjectStateService', () => {
       expect(mockSyncProvider.updateProjectMeta).not.toHaveBeenCalled();
     });
 
+    it('writes only what has changed, also without a connection', async () => {
+      await service.loadProject('testuser', 'test-project');
+      mockSyncProvider.isConnected.mockReturnValue(false);
+      const write = vi.mocked(mockSyncProvider.updateProjectMeta);
+      const change = (changes: Partial<Project>, cover?: string) => {
+        write.mockClear();
+        service.updateProject({ ...service.project()!, ...changes }, cover);
+        return write.mock.calls;
+      };
+
+      expect(change({ title: 'High Tide' })).toEqual([[{ name: 'High Tide' }]]);
+      expect(change({ description: 'A novel' })).toEqual([
+        [{ description: 'A novel' }],
+      ]);
+      expect(change({ description: '' })).toEqual([[{ description: '' }]]);
+      expect(change({ description: undefined })).toEqual([]);
+      expect(change({}, 'cover-1')).toEqual([[{ coverMediaId: 'cover-1' }]]);
+      expect(change({}, 'cover-1')).toEqual([]);
+    });
+
     it('should not sync to Yjs if metadata unchanged', async () => {
       await service.loadProject('testuser', 'test-project');
       const originalProject = service.project();
@@ -2302,6 +2370,7 @@ describe('ProjectStateService', () => {
 
     it('setCoverSource writes the link and can clear it', async () => {
       await service.loadProject('testuser', 'test-project');
+      mockSyncProvider.isConnected.mockReturnValue(false);
 
       service.setCoverSource(source);
       expect(service.coverSource()).toEqual(source);
@@ -2321,6 +2390,7 @@ describe('ProjectStateService', () => {
 
     it('setRenderedCover writes the raster id and hash together', async () => {
       await service.loadProject('testuser', 'test-project');
+      mockSyncProvider.isConnected.mockReturnValue(false);
       const rendered = { ...source, renderedHash: 'abc' };
 
       service.setRenderedCover('cover-9', rendered);
@@ -2606,6 +2676,49 @@ describe('ProjectStateService', () => {
     it('returns undefined without a project', () => {
       service.project.set(undefined);
       expect(service.createElement(ElementType.Item, 'Lost')).toBeUndefined();
+    });
+  });
+
+  describe('description from projectMeta$', () => {
+    const receive = async (description: string) => {
+      mockSyncProvider._projectMetaSubject.next({
+        name: 'Test Project',
+        description,
+        updatedAt: new Date().toISOString(),
+      });
+      await Promise.resolve();
+      return service.project()?.description;
+    };
+
+    beforeEach(async () => {
+      mockUnifiedProjectService.getProject.mockResolvedValue({
+        ...mockProject,
+        description: 'From the server',
+      });
+      await service.loadProject('testuser', 'test-project');
+    });
+
+    it('stays while the shared data has none', async () => {
+      expect(await receive('')).toBe('From the server');
+      expect(await receive('')).toBe('From the server');
+    });
+
+    it('goes when somebody else removes it', async () => {
+      expect(await receive('A novel')).toBe('A novel');
+      expect(await receive('')).toBe('');
+    });
+
+    it('goes when somebody else removes what was written here', async () => {
+      service.updateProject({ ...service.project()!, description: 'Mine' });
+      await receive('Mine');
+      expect(await receive('')).toBe('');
+    });
+
+    it('stays away when it was removed here', async () => {
+      await receive('A novel');
+      service.updateProject({ ...service.project()!, description: '' });
+      await Promise.resolve();
+      expect(await receive('')).toBe('');
     });
   });
 

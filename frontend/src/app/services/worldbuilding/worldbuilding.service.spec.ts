@@ -2102,6 +2102,7 @@ describe('WorldbuildingService', () => {
       );
       emitStatus('disconnected');
       emitStatus('connected');
+      await Promise.resolve();
 
       expect(getTokenForUrl).toHaveBeenLastCalledWith(socketUrl);
       expect(ws.send).not.toHaveBeenCalled();

@@ -17,6 +17,7 @@
     "snapshots": "Document snapshots",
     "snapshotsLabel": "Snapshots",
     "syncSynced": "Document synced",
+    "syncRefused": "Not in the project: you can only view it now",
     "syncSyncing": "Syncing…",
     "syncLocal": "Offline - changes saved locally",
     "syncUnavailable": "Unable to connect to server",

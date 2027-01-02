@@ -79,6 +79,7 @@
     "snapshots": "Document snapshots",
     "snapshotsLabel": "Snapshots",
     "syncSynced": "Document synced",
+    "syncRefused": "Not in the project: you can only view it now",
     "syncSyncing": "Syncing…",
     "syncLocal": "Offline - changes saved locally",
     "syncUnavailable": "Unable to connect to server",
@@ -155,7 +156,10 @@
     "closePopover": "Close comment popover",
     "noMessages": "No messages",
     "unknownAuthor": "Unknown",
-    "unavailable": "This comment could not be loaded."
+    "unavailable": "This comment could not be loaded.",
+    "replyFailed": "Your reply could not be sent. It stays in the field, so you can try again later.",
+    "changeFailed": "The comment could not be changed. Try again when the server can be reached.",
+    "changeRefused": "The comment was not changed: it belongs to someone else, or it was deleted in the meantime."
   },
   "elementRef": {
     "tooltip": {

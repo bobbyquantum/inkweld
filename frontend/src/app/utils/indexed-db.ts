@@ -30,3 +30,16 @@ export function whenComplete(transaction: IDBTransaction): Promise<void> {
       reject(transaction.error ?? new Error('The transaction was aborted'));
   });
 }
+
+/**
+ * Has the browser store at once what a transaction was asked to write, and
+ * resolves like `whenComplete()`. By itself the browser first waits until the
+ * page has seen the answers. If the window is closed or loaded anew meanwhile,
+ * it stores nothing: the last letters that were typed would be missing.
+ *
+ * The transaction takes no more requests after this.
+ */
+export function commit(transaction: IDBTransaction): Promise<void> {
+  transaction.commit();
+  return whenComplete(transaction);
+}

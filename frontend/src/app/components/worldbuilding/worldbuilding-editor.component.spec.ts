@@ -25,6 +25,7 @@ import { DocumentStorageService } from '../../services/local/document-storage.se
 import { ProjectStateService } from '../../services/project/project-state.service';
 import { RelationshipFieldService } from '../../services/relationship/relationship-field.service';
 import { ElementSyncProviderFactory } from '../../services/sync/element-sync-provider.factory';
+import { UnsentEditsService } from '../../services/sync/unsent-edits.service';
 import { WorldbuildingService } from '../../services/worldbuilding/worldbuilding.service';
 import { WorldbuildingEditorComponent } from './worldbuilding-editor.component';
 
@@ -53,6 +54,7 @@ describe('WorldbuildingEditorComponent', () => {
     renameNode: ReturnType<typeof vi.fn>;
   };
   let syncStateSubject: BehaviorSubject<DocumentSyncState>;
+  const refusedIds = signal<string[]>([]);
 
   const mockCharacterSchema: ElementTypeSchema = {
     id: 'character',
@@ -271,8 +273,13 @@ describe('WorldbuildingEditorComponent', () => {
         { provide: DialogGatewayService, useValue: dialogGatewayMock },
         { provide: MatDialog, useValue: matDialogMock },
         { provide: ElementSyncProviderFactory, useValue: syncFactoryMock },
+        {
+          provide: UnsentEditsService,
+          useValue: { isRefused: (id: string) => refusedIds().includes(id) },
+        },
       ],
     }).compileComponents();
+    refusedIds.set([]);
 
     fixture = TestBed.createComponent(WorldbuildingEditorComponent);
     component = fixture.componentInstance;
@@ -335,6 +342,24 @@ describe('WorldbuildingEditorComponent', () => {
     it('should return unavailable tooltip for unavailable state', () => {
       syncStateSubject.next(DocumentSyncState.Unavailable);
       expect(component.syncTooltip()).toBe('Unable to connect to server');
+    });
+
+    it('does not call an entry synced whose edits the server refuses', () => {
+      const dot = () =>
+        (fixture.nativeElement as HTMLElement).querySelector(
+          '[data-testid="worldbuilding-sync-dot"]'
+        )!.classList;
+      fixture.detectChanges();
+      expect(dot()).toContain('synced');
+
+      const id = `${component.username()}:${component.slug()}:${component.elementId()}`;
+      refusedIds.set([`worldbuilding:${id}`]);
+      fixture.detectChanges();
+
+      expect(component.syncTooltip()).toBe(
+        'Not in the project: you can only view it now'
+      );
+      expect(dot()).toContain('unavailable');
     });
   });
 

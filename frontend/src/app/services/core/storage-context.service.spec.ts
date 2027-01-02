@@ -1686,6 +1686,49 @@ describe('StorageContextService', () => {
       expect(removals).toEqual([{ prefix: 'local:' }]);
     });
 
+    it('deletes single documents of the active profile, and says so first', async () => {
+      const removals: DatabaseRemoval[] = [];
+      service.databaseRemoval$.subscribe(removal => removals.push(removal));
+      service.addLocalConfig({ name: 'A', username: 'a' });
+      service.switchToConfig(LOCAL_CONFIG_ID);
+      const [one, two, entry] = [
+        'a:novel:one',
+        'a:novel:two',
+        'worldbuilding:a:novel:x',
+      ];
+      const databases = await Promise.all(
+        [one, two, entry].map(id =>
+          open(`local:${id}`, db => {
+            db.createObjectStore('updates');
+          })
+        )
+      );
+      for (const database of databases) database.close();
+
+      await service.deleteDocumentDatabases([one, entry]);
+
+      expect(removals).toEqual([
+        { name: 'local:a:novel:one' },
+        { name: 'local:worldbuilding:a:novel:x' },
+      ]);
+      await expect(dbExists(`local:${one}`)).resolves.toBe(false);
+      await expect(dbExists(`local:${two}`)).resolves.toBe(true);
+      await expect(dbExists(`local:${entry}`)).resolves.toBe(false);
+      await drop(`local:${two}`);
+    });
+
+    it('tells when the browser keeps the database of a chapter', async () => {
+      const request = {} as IDBOpenDBRequest;
+      vi.spyOn(indexedDB, 'deleteDatabase').mockImplementationOnce(() => {
+        queueMicrotask(() => request.onerror?.(new Event('error')));
+        return request;
+      });
+
+      await expect(
+        service.deleteDocumentDatabases(['a:novel:one'])
+      ).rejects.toThrow('Could not delete local:a:novel:one');
+    });
+
     it('moves databases, composite records and the list entry to the new address', async () => {
       service.addLocalConfig({ name: 'A', username: 'a' });
       mockStorage['local:inkweld-local-projects'] = JSON.stringify([

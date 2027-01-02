@@ -85,6 +85,10 @@ let removeProjectData: typeof import('../src/services/project-data.service').rem
 let projectService: { findByUsernameAndSlug: (...args: unknown[]) => Promise<unknown> };
 let collaborationService: { checkAccess: (...args: unknown[]) => Promise<unknown> };
 let userService: { findById: (...args: unknown[]) => Promise<unknown> };
+let commentService: {
+  moveThreads: (...args: unknown[]) => Promise<void>;
+  moveReadStatus: (...args: unknown[]) => Promise<void>;
+};
 let closeCodes: typeof import('../src/utils/ws-close-codes');
 
 /** A namespace that creates one real Durable Object per name, on demand. */
@@ -144,12 +148,15 @@ describe('Project data on Workers', () => {
   let slugInDatabase: string;
   let objects: ReturnType<typeof durableObjects>;
   let files: ReturnType<typeof createObjectBucket>;
+  /** The slugs between which the comments were moved. */
+  let commentMoves: string[];
 
   beforeAll(async () => {
     closeCodes = await import('../src/utils/ws-close-codes');
     ({ projectService } = await import('../src/services/project.service'));
     ({ collaborationService } = await import('../src/services/collaboration.service'));
     ({ userService } = await import('../src/services/user.service'));
+    ({ commentService } = await import('../src/services/comment.service'));
     ({ moveProjectData, removeProjectData } = await import('../src/services/project-data.service'));
     ({ YjsProject } = (await import('../src/durable-objects/yjs-project.do')) as unknown as {
       YjsProject: typeof YjsProject;
@@ -173,6 +180,13 @@ describe('Project data on Workers', () => {
       approved: true,
       sessionsValidFrom: null,
     }));
+    spyOn(commentService, 'moveThreads').mockImplementation(
+      async (_db: unknown, _project: unknown, slug: unknown, newSlug: unknown) => {
+        commentMoves.push(`${slug} to ${newSlug}`);
+      }
+    );
+    spyOn(commentService, 'moveReadStatus').mockResolvedValue(undefined);
+    commentMoves = [];
 
     objects = durableObjects();
     const old = objects.storage('alice:old');
@@ -188,12 +202,16 @@ describe('Project data on Workers', () => {
   afterEach(() => {
     (projectService.findByUsernameAndSlug as ReturnType<typeof spyOn>).mockRestore?.();
     (userService.findById as ReturnType<typeof spyOn>).mockRestore?.();
+    (commentService.moveThreads as ReturnType<typeof spyOn>).mockRestore?.();
+    (commentService.moveReadStatus as ReturnType<typeof spyOn>).mockRestore?.();
     try {
       (collaborationService.checkAccess as ReturnType<typeof spyOn>).mockRestore?.();
     } catch {
       // Not spied in every test.
     }
   });
+
+  const project = { id: 'project-1', username: 'alice', slug: 'old' };
 
   function context(): Context<AppContext> {
     return {
@@ -230,7 +248,7 @@ describe('Project data on Workers', () => {
       slugInDatabase = 'new';
     });
 
-    await moveProjectData(context(), 'alice', 'old', 'new', commit);
+    await moveProjectData(context(), project, 'new', commit);
 
     expect(commit).toHaveBeenCalledTimes(1);
     expect([...objects.storage('alice:new').data.keys()].sort()).toEqual([
@@ -249,7 +267,7 @@ describe('Project data on Workers', () => {
   it('replaces whatever a previous project left in the new object', async () => {
     objects.storage('alice:new').data.set('doc:alice:new:stale:snapshot', new Uint8Array([1]));
 
-    await moveProjectData(context(), 'alice', 'old', 'new', async () => {
+    await moveProjectData(context(), project, 'new', async () => {
       slugInDatabase = 'new';
     });
 
@@ -283,7 +301,7 @@ describe('Project data on Workers', () => {
     const before = new Map(objects.storage('alice:old').data);
 
     await expect(
-      moveProjectData(context(), 'alice', 'old', 'new', async () => {
+      moveProjectData(context(), project, 'new', async () => {
         throw new Error('database down');
       })
     ).rejects.toThrow('database down');
@@ -294,6 +312,7 @@ describe('Project data on Workers', () => {
       'alice/old/cover.jpg',
       'alice/old/media/pic.png',
     ]);
+    expect(commentMoves).toEqual(['old to new', 'new to old']);
     // Unlocked: the project serves its documents again.
     expect(await documentXml('old')).toContain('Hello from the server, twice');
   });
@@ -302,7 +321,7 @@ describe('Project data on Workers', () => {
     files.options.failPutAfter = 0;
 
     await expect(
-      moveProjectData(context(), 'alice', 'old', 'new', async () => {
+      moveProjectData(context(), project, 'new', async () => {
         slugInDatabase = 'new';
       })
     ).rejects.toThrow('Too many subrequests');

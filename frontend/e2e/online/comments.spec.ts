@@ -7,6 +7,7 @@
  * Covers:
  * - Empty comment panel state
  * - Adding a comment (creates server thread + mark), after zen mode too
+ * - A comment that is written while the server is out of reach
  * - Clicking highlight opens popover with server data
  * - Closing popover does not remove highlight
  * - Comment panel lists server threads
@@ -18,7 +19,7 @@
 import { expect, type Page } from '@playwright/test';
 
 import { pressShortcut } from '../common/test-helpers';
-import { test } from './fixtures';
+import { controlServer, test } from './fixtures';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -245,5 +246,31 @@ test.describe('Comments — Online Mode', () => {
     await expect(page.getByTestId('comment-popover')).toContainText(
       'Back from zen mode'
     );
+  });
+
+  test('a comment that cannot be sent stays in its window until it can', async ({
+    authenticatedPage: page,
+  }) => {
+    const server = await controlServer(page);
+    await createProjectAndOpenEditor(page, `comments-offline-${Date.now()}`);
+    await server.takeDown();
+
+    await addCommentToFirstParagraph(page, 'Is this still his coat?');
+    await expect(page.getByTestId('add-comment-problem')).toContainText(
+      'could not be sent'
+    );
+    await expect(page.getByTestId('comment-text-input')).toHaveValue(
+      'Is this still his coat?'
+    );
+    await expect(page.getByTestId('comment-highlight')).toHaveCount(0);
+
+    await server.bringUp();
+    await page.getByTestId('submit-comment-btn').click();
+
+    await page.getByTestId('comment-highlight').first().click();
+    await expect(page.getByTestId('comment-popover')).toContainText(
+      'Is this still his coat?'
+    );
+    await expect(page.getByTestId('comment-highlight')).toHaveCount(1);
   });
 });

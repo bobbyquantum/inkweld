@@ -1089,6 +1089,22 @@ describe('LocalProjectElementsService', () => {
       });
     });
 
+    it('empties the description, but not the name', async () => {
+      await service.loadElements(TEST_USERNAME, TEST_SLUG);
+      await service.saveProjectMeta(TEST_USERNAME, TEST_SLUG, {
+        name: 'My Project',
+        description: 'A novel',
+      });
+      await service.saveProjectMeta(TEST_USERNAME, TEST_SLUG, {
+        name: '',
+        description: '',
+      });
+      expect(service.projectMeta()).toMatchObject({
+        name: 'My Project',
+        description: '',
+      });
+    });
+
     it('deletes the cover source when the key is present but undefined', async () => {
       await service.loadElements(TEST_USERNAME, TEST_SLUG);
       await service.saveProjectMeta(TEST_USERNAME, TEST_SLUG, {

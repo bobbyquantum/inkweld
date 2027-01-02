@@ -7,20 +7,25 @@
  * prefix on Workers) holds its media, covers and published files, and its Yjs
  * documents live in a LevelDB store inside that directory on Bun/Node, or in
  * a Durable Object named `username:slug` on Workers, under keys that carry the
- * slug too. A rename moves all of them and then commits the new slug to the
- * database. If any step fails before the commit lands, the steps already
- * taken are undone, newest first, so the project stays whole under its old
- * slug.
+ * slug too. In the database, comments name their document by such a key. A
+ * rename moves all of them and then commits the new slug to the database. If
+ * any step fails before the commit lands, the steps already taken are undone,
+ * newest first, so the project stays whole under its old slug.
+ *
+ * What still lies under a slug that no project has is removed before another
+ * project gets it: older versions deleted only the row in the database.
  */
 
 import type { Context } from 'hono';
 import { forEachSequential } from '@inkweld/async';
+import { NotFoundError, SlugTakenError } from '../errors';
 import type { AppContext } from '../types/context';
 import {
   destroyProjectDurableObject,
   prepareProjectDurableObjectMove,
 } from '../utils/project-durable-object';
 import { isStorageSegment } from '../utils/storage-segment';
+import { commentService } from './comment.service';
 import { logger } from './logger.service';
 import { projectService } from './project.service';
 import { getStorageService } from './storage.service';
@@ -38,6 +43,33 @@ interface RenameStep {
 
 const nothingToUndo = (): Promise<void> => Promise.resolve();
 
+/** The last removal or move that was begun, by account. */
+const begun = new Map<string, Promise<void>>();
+
+/**
+ * Runs `work` once no other removal or move of the account's projects is under
+ * way: a rename that waited looks again whether its new slug is still free, and
+ * never empties a directory that another one has just filled. Only for a server
+ * that keeps the files on its own disk. On Workers a request can't wait for
+ * another one.
+ */
+async function afterOthers(
+  c: Context<AppContext>,
+  username: string,
+  work: () => Promise<void>
+): Promise<void> {
+  if (c.get('storage')) return work();
+  const account = directoryNameKey(username);
+  const mine = (begun.get(account) ?? Promise.resolve()).then(work);
+  const settled = mine.catch(() => undefined);
+  begun.set(account, settled);
+  try {
+    await mine;
+  } finally {
+    if (begun.get(account) === settled) begun.delete(account);
+  }
+}
+
 /**
  * Remove everything stored for `username/slug` outside the database: its Yjs
  * documents, its project directory (or R2 prefix) and, on Workers, its
@@ -54,11 +86,20 @@ const nothingToUndo = (): Promise<void> => Promise.resolve();
  * Order matters on Bun/Node: the LevelDB handle must be closed before the
  * directory that contains it is removed.
  */
-export async function removeProjectData(
+export function removeProjectData(
   c: Context<AppContext>,
   username: string,
   slug: string,
   options: { skipUnstorableFiles?: boolean } = {}
+): Promise<void> {
+  return afterOthers(c, username, () => removeNow(c, username, slug, options));
+}
+
+async function removeNow(
+  c: Context<AppContext>,
+  username: string,
+  slug: string,
+  options: { skipUnstorableFiles?: boolean }
 ): Promise<void> {
   await yjsService.destroyProject(username, slug);
   if (options.skipUnstorableFiles && !(isStorageSegment(username) && isStorageSegment(slug))) {
@@ -70,13 +111,13 @@ export async function removeProjectData(
 }
 
 /**
- * A username as a case-insensitive file system may compare it (the macOS and
- * Windows defaults): Unicode compatibility form, then letter case. It may
- * treat more names as one than a given file system does, which only refuses
+ * The name of a directory as a case-insensitive file system may compare it (the
+ * macOS and Windows defaults): Unicode compatibility form, then letter case. It
+ * may treat more names as one than a given file system does, which only refuses
  * more.
  */
-function directoryNameKey(username: string): string {
-  return username.normalize('NFKC').toUpperCase().toLowerCase();
+function directoryNameKey(name: string): string {
+  return name.normalize('NFKC').toUpperCase().toLowerCase();
 }
 
 /**
@@ -100,21 +141,69 @@ export async function sharesProjectDirectory(
 }
 
 /**
- * Move `username/fromSlug`'s documents and files to `toSlug`, then run
- * `commit` (the database update). Throws the first failure after undoing the
- * completed steps.
+ * Removes what lies on disk under `toSlug`, which no project has. The move
+ * refuses a directory that exists, and a store that was opened there meanwhile
+ * couldn't be used any more.
+ */
+async function clearFreeSlug(
+  c: Context<AppContext>,
+  username: string,
+  toSlug: string
+): Promise<void> {
+  if (await projectService.findByUsernameAndSlug(c.get('db'), username, toSlug)) {
+    throw new SlugTakenError();
+  }
+  // To some file systems this is the directory of the project itself, or of
+  // another one whose username or slug only differs in capitals, as old
+  // versions allowed it. Then the move decides: it refuses a directory that
+  // exists.
+  const account = directoryNameKey(username);
+  const directory = directoryNameKey(toSlug);
+  const addresses = await projectService.findAddresses(c.get('db'));
+  const mayBeUsed = addresses.some(
+    (other) =>
+      directoryNameKey(other.slug) === directory && directoryNameKey(other.username) === account
+  );
+  if (mayBeUsed) return;
+  await yjsService.destroyProject(username, toSlug);
+  await getStorageService().deleteProjectDirectory(username, toSlug);
+}
+
+/** A project at the address that it was found at. */
+interface ProjectAddress {
+  id: string;
+  username: string;
+  slug: string;
+}
+
+/**
+ * Move the project's documents and files to `toSlug`, then run `commit` (the
+ * database update). Throws the first failure after undoing the completed
+ * steps. No project may have `toSlug`, and nothing is moved once the project
+ * has left its address: another rename or its deletion may have come first.
  *
  * On Workers the Durable Object is copied first: that locks the old object,
  * so no edit can land there while the rest moves. The old object is wiped
  * only after the commit; until then it is what an undo falls back to.
  */
-export async function moveProjectData(
+export function moveProjectData(
   c: Context<AppContext>,
-  username: string,
-  fromSlug: string,
+  project: ProjectAddress,
   toSlug: string,
   commit: () => Promise<void>
 ): Promise<void> {
+  return afterOthers(c, project.username, () => moveNow(c, project, toSlug, commit));
+}
+
+async function moveNow(
+  c: Context<AppContext>,
+  { id, username, slug: fromSlug }: ProjectAddress,
+  toSlug: string,
+  commit: () => Promise<void>
+): Promise<void> {
+  const db = c.get('db');
+  const found = await projectService.findByUsernameAndSlug(db, username, fromSlug);
+  if (found?.id !== id) throw new NotFoundError('Project not found');
   const storage = getStorageService(c.get('storage'));
   const durableObject = prepareProjectDurableObjectMove(c, username, fromSlug, toSlug);
 
@@ -133,6 +222,11 @@ export async function moveProjectData(
         files,
       ]
     : [
+        {
+          name: 'new slug',
+          run: () => clearFreeSlug(c, username, toSlug),
+          undo: nothingToUndo,
+        },
         {
           // Closes the LevelDB store so its directory can move.
           name: 'open documents',
@@ -158,7 +252,19 @@ export async function moveProjectData(
             }),
         },
       ];
-  steps.push({ name: 'database', run: commit, undo: nothingToUndo });
+  steps.push(
+    {
+      name: 'comments',
+      run: () => commentService.moveThreads(db, { id, username }, fromSlug, toSlug),
+      undo: () => commentService.moveThreads(db, { id, username }, toSlug, fromSlug),
+    },
+    {
+      name: 'seen comments',
+      run: () => commentService.moveReadStatus(db, username, fromSlug, toSlug),
+      undo: () => commentService.moveReadStatus(db, username, toSlug, fromSlug),
+    },
+    { name: 'database', run: commit, undo: nothingToUndo }
+  );
 
   const done: RenameStep[] = [];
   try {

@@ -2,15 +2,13 @@ import { describe, it, expect } from 'bun:test';
 import { drizzle } from 'drizzle-orm/bun-sqlite';
 import { migrate } from 'drizzle-orm/bun-sqlite/migrator';
 import { Database as BunDatabase } from 'bun:sqlite';
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { rmSync } from 'node:fs';
 import { eq } from 'drizzle-orm';
 import * as schema from '../src/db/schema';
 import { users } from '../src/db/schema';
 import { userService } from '../src/services/user.service';
+import { MIGRATIONS, migrationsBefore } from './migrations-helper';
 
-const MIGRATIONS = join(__dirname, '../drizzle');
 const MIGRATION_TAG = '0002_user_rejected_at';
 
 interface ColumnInfo {
@@ -20,27 +18,11 @@ interface ColumnInfo {
   dflt_value: string | null;
 }
 
-interface Journal {
-  entries: { tag: string }[];
-}
-
-/** A copy of the migrations folder that stops before the rejectedAt migration. */
-function migrationsBeforeRejectedAt(): string {
-  const dir = mkdtempSync(join(tmpdir(), 'inkweld-migrations-'));
-  cpSync(MIGRATIONS, dir, { recursive: true });
-  const journalPath = join(dir, 'meta', '_journal.json');
-  const journal = JSON.parse(readFileSync(journalPath, 'utf8')) as Journal;
-  const index = journal.entries.findIndex((e) => e.tag === MIGRATION_TAG);
-  journal.entries = journal.entries.slice(0, index);
-  writeFileSync(journalPath, JSON.stringify(journal));
-  return dir;
-}
-
 describe(`migration ${MIGRATION_TAG}`, () => {
   it('adds rejectedAt to an existing database and keeps its users pending', async () => {
     const sqlite = new BunDatabase(':memory:');
     const db = drizzle(sqlite, { schema });
-    const before = migrationsBeforeRejectedAt();
+    const before = migrationsBefore(MIGRATION_TAG);
     try {
       migrate(db, { migrationsFolder: before });
       sqlite.run(

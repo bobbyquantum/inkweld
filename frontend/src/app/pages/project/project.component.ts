@@ -1,5 +1,5 @@
 import { BreakpointObserver } from '@angular/cdk/layout';
-import { NgTemplateOutlet } from '@angular/common';
+import { Location, NgTemplateOutlet } from '@angular/common';
 import {
   type AfterViewInit,
   ChangeDetectionStrategy,
@@ -39,7 +39,7 @@ import { ProjectTreeComponent } from '@components/project-tree/project-tree.comp
 import { UnreadableNoticeComponent } from '@components/unreadable-notice/unreadable-notice.component';
 import { UserMenuComponent } from '@components/user-menu/user-menu.component';
 import { TooltipAriaLabelDirective } from '@directives/tooltip-aria-label.directive';
-import { type Element, ElementType } from '@inkweld/index';
+import { type Element, ElementType, type ProjectAccess } from '@inkweld/index';
 import { TranslocoModule, TranslocoService } from '@jsverse/transloco';
 import { LoggerService } from '@services/core/logger.service';
 import { PopoutService } from '@services/core/popout.service';
@@ -63,6 +63,7 @@ import { ZenModeService } from '@services/project/zen-mode.service';
 import { appUrl } from '@utils/app-base';
 import {
   isUrlOfProject,
+  type ProjectPageState,
   projectRouteCommands,
   projectUrlSegments,
   tabRouteCommands,
@@ -151,6 +152,7 @@ export class ProjectComponent implements OnInit, OnDestroy, AfterViewInit {
   protected readonly snackBar = inject(MatSnackBar);
   protected readonly route = inject(ActivatedRoute);
   protected readonly router = inject(Router);
+  private readonly location = inject(Location);
   protected readonly projectService = inject(UnifiedProjectService);
   private readonly dialogGateway = inject(DialogGatewayService);
   private readonly transloco = inject(TranslocoService);
@@ -558,6 +560,11 @@ export class ProjectComponent implements OnInit, OnDestroy, AfterViewInit {
     }
     const projectKey = `${username}/${slug}`;
     const isHere = await this.isOnThisDevice(projectKey);
+    const address = this.addressOfChosen(projectKey);
+    if (address !== projectKey) {
+      this.goOnAt(address);
+      return;
+    }
     const isReady = isHere
       ? await this.finishMove(projectKey)
       : await this.bringHere(projectKey);
@@ -635,6 +642,28 @@ export class ProjectComponent implements OnInit, OnDestroy, AfterViewInit {
   }
 
   /**
+   * Where the project is by now that somebody has chosen on the bookshelf. Its
+   * card has the old address until the copy has moved to a new one, and by then
+   * another project can be at the old one.
+   */
+  private addressOfChosen(projectKey: string): string {
+    // Somebody may have gone on to another project meanwhile
+    if (!isUrlOfProject(this.router.url, addressOf(projectKey))) {
+      return projectKey;
+    }
+    const state = this.location.getState() as ProjectPageState | null;
+    const address = this.projectCopies.addressNow(projectKey, state?.projectId);
+    return address && !isAside(address) ? address : projectKey;
+  }
+
+  /** Show the same page of the project at the address that it has by now. */
+  private goOnAt(address: string): void {
+    sessionStorage.setItem(NEW_ADDRESS_KEY, address);
+    const url = urlAtAddress(this.router.url, addressOf(address));
+    void this.router.navigateByUrl(url, { replaceUrl: true });
+  }
+
+  /**
    * The project isn't on this device under its address. That can be an old
    * address, or a new one, of a project that is. Resolves to whether this page
    * can show it now, and leaves it otherwise.
@@ -647,9 +676,7 @@ export class ProjectComponent implements OnInit, OnDestroy, AfterViewInit {
     if (!isUrlOfProject(this.router.url, addressOf(projectKey))) return false;
     if (address === projectKey) return true;
     if (address) {
-      sessionStorage.setItem(NEW_ADDRESS_KEY, address);
-      const url = urlAtAddress(this.router.url, addressOf(address));
-      void this.router.navigateByUrl(url, { replaceUrl: true });
+      this.goOnAt(address);
       return false;
     }
     // Tell the user WHY they were bounced — a silent redirect here reads
@@ -704,6 +731,18 @@ export class ProjectComponent implements OnInit, OnDestroy, AfterViewInit {
     sessionStorage.setItem(NEW_ADDRESS_KEY, to);
     const url = urlAtAddress(this.router.url, addressOf(to));
     globalThis.location.replace(appUrl(url));
+  }
+
+  /** Say so when somebody changed the user's role. */
+  private sayNewAccess({ canRead, canWrite }: ProjectAccess): void {
+    let text = 'project.snackbar.viewOnly';
+    if (canWrite) text = 'project.snackbar.canEdit';
+    else if (!canRead) text = 'project.snackbar.accessLost';
+    this.snackBar.open(
+      this.transloco.translate(text),
+      this.transloco.translate('close'),
+      { duration: 10_000 }
+    );
   }
 
   /** Say why the address isn't the one that was opened. */
@@ -765,6 +804,10 @@ export class ProjectComponent implements OnInit, OnDestroy, AfterViewInit {
         buildProjectCommands(this.createCommandHost())
       )
     );
+
+    this.projectState.accessChange$
+      .pipe(takeUntil(this.destroy$))
+      .subscribe(access => this.sayNewAccess(access));
 
     this.projectCopies.moves$
       .pipe(takeUntil(this.destroy$))

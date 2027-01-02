@@ -104,6 +104,18 @@ class ProjectService {
   }
 
   /**
+   * Username and slug of every project on the server. Reads every project row,
+   * so it is only for the rare paths that need it.
+   */
+  async findAddresses(db: DatabaseInstance): Promise<{ username: string; slug: string }[]> {
+    const rows = await (db as D1DatabaseInstance)
+      .select({ username: users.username, slug: projects.slug })
+      .from(projects)
+      .innerJoin(users, eq(projects.userId, users.id));
+    return rows.flatMap(({ username, slug }) => (username === null ? [] : [{ username, slug }]));
+  }
+
+  /**
    * Usernames of the accounts other than `userId` that own a project called
    * `slug`. Reads every project row (slugs alone are not indexed), so it is
    * only for the rare paths that need it.

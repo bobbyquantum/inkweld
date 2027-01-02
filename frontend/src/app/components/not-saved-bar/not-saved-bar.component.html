@@ -4,6 +4,14 @@
     <a mat-button routerLink="/" data-testid="not-saved-bookshelf">{{
       'app.notSaved.bookshelf' | transloco
     }}</a>
+  } @else if (reason === 'viewer') {
+    <button
+      mat-button
+      type="button"
+      data-testid="not-saved-details"
+      (click)="showRefused()">
+      {{ 'app.notSaved.details' | transloco }}
+    </button>
   } @else {
     <a
       mat-button

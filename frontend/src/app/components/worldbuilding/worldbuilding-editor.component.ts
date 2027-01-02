@@ -89,6 +89,7 @@ import { DialogGatewayService } from '../../services/core/dialog-gateway.service
 import { DocumentStorageService } from '../../services/local/document-storage.service';
 import { ProjectStateService } from '../../services/project/project-state.service';
 import { ElementSyncProviderFactory } from '../../services/sync/element-sync-provider.factory';
+import { UnsentEditsService } from '../../services/sync/unsent-edits.service';
 import { TagService } from '../../services/tag/tag.service';
 import { AppearanceEditorComponent } from './appearance-panel/appearance-editor/appearance-editor.component';
 import { AppearancePanelComponent } from './appearance-panel/appearance-panel.component';
@@ -314,6 +315,7 @@ export class WorldbuildingEditorComponent implements OnDestroy {
   private readonly relationshipFieldService = inject(RelationshipFieldService);
   private readonly schemaEditService = inject(SchemaEditService);
   private readonly documentStorage = inject(DocumentStorageService);
+  private readonly unsentEdits = inject(UnsentEditsService);
   private readonly injector = inject(Injector);
 
   /**
@@ -397,10 +399,25 @@ export class WorldbuildingEditorComponent implements OnDestroy {
     { initialValue: this.syncProviderFactory.getProvider().getSyncState() }
   );
 
+  /** The user may only read this by now, and the server lacks their edits. */
+  private readonly isRefused = computed(() =>
+    this.unsentEdits.isRefused(
+      `worldbuilding:${this.username()}:${this.slug()}:${this.elementId()}`
+    )
+  );
+
+  /** What the dot shows: as if there was no connection for refused edits. */
+  protected readonly dotState = computed(() =>
+    this.isRefused() ? DocumentSyncState.Unavailable : this.syncState()
+  );
+
   /** Sync status tooltip text derived from the current sync state */
   readonly syncTooltip = computed(() => {
     // Track active language so the tooltip recomputes on language change.
     void this.transloco.activeLang();
+    if (this.isRefused()) {
+      return this.transloco.translate('worldbuilding.editor.syncRefused');
+    }
     switch (this.syncState()) {
       case DocumentSyncState.Synced:
         return this.transloco.translate('worldbuilding.editor.syncSynced');

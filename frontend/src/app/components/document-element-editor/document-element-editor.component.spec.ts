@@ -9,7 +9,10 @@ import {
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { MatDialog, type MatDialogRef } from '@angular/material/dialog';
 import { type Editor } from '@bobbyquantum/ngx-editor';
-import { AddCommentDialogComponent } from '@dialogs/add-comment-dialog/add-comment-dialog.component';
+import {
+  AddCommentDialogComponent,
+  type AddCommentDialogData,
+} from '@dialogs/add-comment-dialog/add-comment-dialog.component';
 import { type InsertLinkDialogResult } from '@dialogs/insert-link-dialog/insert-link-dialog.component';
 import { type Element, type Project } from '@inkweld/index';
 import { proseTabDocumentId } from '@inkweld/project-library';
@@ -34,6 +37,7 @@ import { DocumentService } from '@services/project/document.service';
 import { ProjectStateService } from '@services/project/project-state.service';
 import { ZenModeService } from '@services/project/zen-mode.service';
 import { RelationshipService } from '@services/relationship';
+import { UnsentEditsService } from '@services/sync/unsent-edits.service';
 import { TagService } from '@services/tag/tag.service';
 import { type Node } from 'prosemirror-model';
 import {
@@ -70,6 +74,8 @@ describe('DocumentElementEditorComponent', () => {
   let settingsServiceMock: Partial<SettingsService>;
   let dialogGatewayMock: Partial<DialogGatewayService>;
   let wordCountSignal: ReturnType<typeof signal<number>>;
+  /** The documents whose edits the server refuses */
+  const refusedIds = signal<string[]>([]);
   let syncStatusSignal: ReturnType<typeof signal<DocumentSyncState>>;
   let canWriteSignal: ReturnType<typeof signal<boolean>>;
   let showCommentsSignal: ReturnType<typeof signal<boolean>>;
@@ -142,9 +148,14 @@ describe('DocumentElementEditorComponent', () => {
         { provide: ProjectStateService, useValue: projectStateServiceMock },
         { provide: SettingsService, useValue: settingsServiceMock },
         { provide: DialogGatewayService, useValue: dialogGatewayMock },
+        {
+          provide: UnsentEditsService,
+          useValue: { isRefused: (id: string) => refusedIds().includes(id) },
+        },
         page.provider,
       ],
     }).compileComponents();
+    refusedIds.set([]);
 
     fixture = TestBed.createComponent(DocumentElementEditorComponent);
     component = fixture.componentInstance;
@@ -553,6 +564,20 @@ describe('DocumentElementEditorComponent', () => {
       fixture.detectChanges();
 
       expect(component.syncTooltip()).toBe('Document synced');
+    });
+
+    it('does not call a chapter synced whose edits the server refuses', () => {
+      component.documentId = 'testuser:test-project:doc-1';
+      refusedIds.set(['testuser:test-project:doc-1']);
+      fixture.detectChanges();
+
+      expect(component.syncTooltip()).toBe(
+        'Not in the project: you can only view it now'
+      );
+      const dot = (fixture.nativeElement as HTMLElement).querySelector(
+        '[data-testid="document-sync-dot"]'
+      )!;
+      expect(dot.classList).toContain('unavailable');
     });
 
     it('should return syncing tooltip when syncing', () => {
@@ -1084,6 +1109,42 @@ describe('DocumentElementEditorComponent', () => {
         AddCommentDialogComponent,
         expect.objectContaining({ disableClose: true })
       );
+      expect(view.hasFocus()).toBe(true);
+    });
+
+    it('adds the comment while its window is still open', async () => {
+      const openWindow = vi
+        .spyOn(TestBed.inject(MatDialog), 'open')
+        .mockReturnValue(closedDialog() as MatDialogRef<unknown>);
+      const addComment = vi
+        .spyOn(TestBed.inject(CommentService), 'addComment')
+        .mockResolvedValue('failed');
+      const { view } = tab.editor;
+      view.dispatch(
+        view.state.tr.setSelection(TextSelection.create(view.state.doc, 1, 4))
+      );
+      await tab.addComment();
+      const [, config] = openWindow.mock.calls[0];
+      const { add } = config!.data as AddCommentDialogData;
+      const { signal } = new AbortController();
+
+      await expect(add('Which harbour?', signal)).resolves.toBe('failed');
+
+      expect(addComment).toHaveBeenCalledExactlyOnceWith(
+        view,
+        'Which harbour?',
+        'testuser',
+        'test-project',
+        signal
+      );
+    });
+
+    it('asks for no comment when nothing is selected', async () => {
+      const openWindow = vi.spyOn(TestBed.inject(MatDialog), 'open');
+
+      await tab.addComment();
+
+      expect(openWindow).not.toHaveBeenCalled();
     });
 
     it('leaves the cursor of the tab alone when it closes before it was ready', () => {

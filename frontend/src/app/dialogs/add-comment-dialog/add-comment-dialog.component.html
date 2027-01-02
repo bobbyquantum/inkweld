@@ -15,6 +15,18 @@
       (keydown.meta.enter)="onSubmit()"
       (keydown.control.enter)="onSubmit()"></textarea>
   </mat-form-field>
+  <div class="progress">
+    @if (isSending()) {
+      <mat-progress-bar
+        mode="indeterminate"
+        [attr.aria-label]="'dialogs.addComment.sending' | transloco" />
+    }
+  </div>
+  @if (problem(); as problem) {
+    <p class="problem" role="alert" data-testid="add-comment-problem">
+      {{ 'dialogs.addComment.' + problem | transloco }}
+    </p>
+  }
 </mat-dialog-content>
 
 <mat-dialog-actions align="end">

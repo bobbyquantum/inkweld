@@ -568,24 +568,31 @@ describe('authenticated-websocket-provider', () => {
       expect(onAuthError).not.toHaveBeenCalled();
     });
 
-    it('should call onAuthError when no token available', () => {
-      const getAuthToken = vi.fn().mockReturnValue(null);
+    it('gives a connection up when nobody is signed in any more, as the last thing everybody hears', async () => {
       const onAuthError = vi.fn();
-
       const mockProvider = new MockWebsocketProvider();
-
+      mockProvider.disconnect.mockImplementation(() =>
+        mockProvider._emitStatus('disconnected')
+      );
       setupReauthentication(
         mockProvider as unknown as Parameters<typeof setupReauthentication>[0],
-        getAuthToken,
+        () => null,
         onAuthError
+      );
+      // The status that a chapter shows is set by whoever listens after it
+      const heard: unknown[] = [];
+      mockProvider.on('status', event =>
+        heard.push((event as { status: string }).status)
       );
 
       mockProvider.connect();
       mockProvider._emitStatus('disconnected');
       mockProvider._emitStatus('connected');
+      await Promise.resolve();
 
       expect(onAuthError).toHaveBeenCalledWith('No auth token available');
-      expect(mockProvider.disconnect).toHaveBeenCalled();
+      expect(mockProvider.ws?.send).not.toHaveBeenCalled();
+      expect(heard).toEqual(['disconnected', 'connected', 'disconnected']);
     });
 
     it('reports a version-mismatch denial on reconnect', async () => {

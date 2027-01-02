@@ -51,7 +51,16 @@ or 404 from Inkweld itself makes a collaborator's copy read-only (never the
 owner's); a proxy's 404 for a stopped server is an outage. It runs after
 every open from the cache and on the elements provider's `recheckAccess$`: when
 a dropped socket has synced again (the server drops a user's sockets when their
-role changes) and when the server refuses the user.
+role changes) and when the server refuses the user. `accessChange$` of
+`ProjectStateService` lets the project's page say so.
+
+The server drops what a viewer sends without a word, so a chapter that was
+written offline would look synced for ever. Each time the open project has
+synced, `ProjectUploadService.sendChanges` therefore asks for the server's copy
+of everything that has noted edits, and `UnsentEditsService.refused` names what
+the server lacks. The bar above the page (`components/not-saved-bar`, reason
+`viewer`) and the sync dot of a chapter or entry read it. `discardRefused()`
+deletes only those copies.
 
 ## Version gate
 

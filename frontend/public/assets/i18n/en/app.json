@@ -40,6 +40,14 @@
     "removed": "Another window renamed or removed this project. This window no longer saves it.",
     "status": "This browser isn't saving your changes",
     "image": "This browser couldn't store the image, so it wasn't added.",
+    "viewer": "You can only view this project now. Some of what you wrote in it is only on this device.",
+    "details": "Show",
+    "viewerDetails": {
+      "title": "Only on this device",
+      "message": "You wrote in these before you could only view the project. The project doesn't have your changes, so nobody else sees them. If you're allowed to write again, they are added when you open the project on this device. Until then you can open them here and copy your text. Discarding your changes can't be undone.",
+      "keep": "Keep",
+      "discard": "Discard my changes"
+    },
     "help": "Help",
     "bookshelf": "Bookshelf"
   },

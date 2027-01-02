@@ -98,6 +98,20 @@ describe('DocumentPersistence', () => {
     expect(first.hasUnsavedText()).toBe(false);
   });
 
+  it('has each change stored before the page has seen an answer', async () => {
+    const { doc, whenSynced } = open();
+    await whenSynced;
+    write(doc, 'Once upon ');
+    await idle();
+    const commit = vi.spyOn(IDBTransaction.prototype, 'commit');
+
+    // The window may be closed in the next moment
+    write(doc, 'a ');
+    expect(commit).toHaveBeenCalledTimes(1);
+    write(doc, 'time');
+    expect(commit).toHaveBeenCalledTimes(2);
+  });
+
   it('stores what is written while the database is still being opened', async () => {
     const first = open();
     write(first.doc, 'early');
