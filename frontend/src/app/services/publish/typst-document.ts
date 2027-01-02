@@ -4,19 +4,26 @@ import { distantTarget } from '@utils/web-addresses';
 
 import { isolatedTypst } from './direction-markup';
 import {
+  type Alignment,
+  alignmentOf,
+  headingLevel,
+  INDENT_STEP_EM,
+  indentOf,
+  listStartOf,
+  MAX_HEADING,
+} from './document-layout';
+import {
   blocksOf,
   type DocumentMark,
   type DocumentNode,
+  isBlank,
+  isInline,
   mergeTextRuns,
 } from './document-node';
+import { type PlacedCell, placeTable } from './document-table';
 import { type PdfImageAsset } from './pdf-image-assets';
 import { canonicalMarkName, styledTypst } from './publish-marks-helper';
-import {
-  fitsInLine,
-  type PictureSide,
-  typstLinePicture,
-  typstPicture,
-} from './typst-picture';
+import { fitsInLine, typstLinePicture, typstPicture } from './typst-picture';
 import { escapeTypst, typstString } from './typst-text';
 
 /** The picture of an address, once Typst has it. */
@@ -31,29 +38,6 @@ interface Surroundings {
   /** The direction of the block. */
   direction: TextDirection;
 }
-
-type Alignment = PictureSide | 'justify';
-
-/** The indent of one step, as on a web page. */
-const INDENT_STEP_EM = 2;
-const MAX_INDENT = 8;
-
-const MAX_HEADING = 6;
-
-/** Merges beyond this many columns or rows are a broken document. */
-const MAX_SPAN = 64;
-
-/**
- * How a paragraph is set apart from the style of the book. `start`, which
- * pasted paragraphs may have, is the book's own.
- */
-const ALIGNMENTS = new Map<unknown, Alignment>([
-  ['left', 'left'],
-  ['center', 'center'],
-  ['right', 'right'],
-  ['end', 'right'],
-  ['justify', 'justify'],
-]);
 
 /** The styles that a book prints. Colours and comments are left out. */
 const PRINTED_STYLES = new Set([
@@ -165,15 +149,6 @@ function block(node: DocumentNode, around: Surroundings): string {
     : blocks(content, around);
 }
 
-function indentOf(node: DocumentNode): number {
-  const indent = Math.trunc(Number(node.attrs?.['indent']));
-  return indent > 0 ? Math.min(indent, MAX_INDENT) : 0;
-}
-
-function alignmentOf(node: DocumentNode): Alignment | undefined {
-  return ALIGNMENTS.get(node.attrs?.['align']);
-}
-
 // ── Paragraphs and headings ──────────────────────────────────────────────
 
 /**
@@ -245,25 +220,7 @@ function heading(node: DocumentNode, around: Surroundings): string {
   ].join('\n\n');
 }
 
-function headingLevel(level: unknown): number {
-  return Math.min(MAX_HEADING, Math.max(1, Math.trunc(Number(level)) || 1));
-}
-
 // ── What stands in a line ────────────────────────────────────────────────
-
-function isInline(node: DocumentNode): boolean {
-  return (
-    node.type === 'text' ||
-    node.type === 'hard_break' ||
-    node.type === 'image' ||
-    node.type === ELEMENT_REF_NODE_NAME
-  );
-}
-
-/** A no-break space is no blank: a line that holds one keeps its height. */
-function isBlank(node: DocumentNode): boolean {
-  return node.type === 'text' && /^[ \t\r\n]*$/.test(node.text ?? '');
-}
 
 function isGap(node: DocumentNode): boolean {
   return node.type === 'hard_break' || isBlank(node);
@@ -401,9 +358,11 @@ function bulletList(node: DocumentNode, around: Surroundings): string {
 }
 
 function orderedList(node: DocumentNode, around: Surroundings): string {
-  const order = Math.trunc(Number(node.attrs?.['order'] ?? 1));
-  const start = order >= 0 && order !== 1 ? [`start: ${order}`] : [];
-  return `#enum(${[...start, ...listItems(node, around)].join(', ')})`;
+  const start = listStartOf(node);
+  return `#enum(${[
+    ...(start === undefined ? [] : [`start: ${start}`]),
+    ...listItems(node, around),
+  ].join(', ')})`;
 }
 
 function listItems(node: DocumentNode, around: Surroundings): string[] {
@@ -422,99 +381,22 @@ function codeBlock(node: DocumentNode): string {
  * free place, so a row that is too short gets empty cells at its end.
  */
 function table(node: DocumentNode, around: Surroundings): string {
-  const { columns, rows } = placeCells(
-    (node.content ?? []).map(row => row.content ?? [])
-  );
+  const { columns, rows, headRows } = placeTable(node);
   if (columns === 0) return '';
   const cells = rows.map(({ cells: placed, used }) => [
     ...placed.map(cell => cellMarkup(cell, { ...around, inTable: true })),
     ...Array.from({ length: columns - used }, () => '[]'),
   ]);
-  const split = headRows(rows);
   // The comma after each makes a list of a single one.
   const head = cells
-    .slice(0, split)
+    .slice(0, headRows)
     .flat()
     .map(cell => `${cell},`);
   return `#doc-table(\n  ${[
     `${columns}`,
-    ...(split > 0 ? [`head: (\n    ${head.join('\n    ')}\n  )`] : []),
-    ...cells.slice(split).flat(),
+    ...(headRows > 0 ? [`head: (\n    ${head.join('\n    ')}\n  )`] : []),
+    ...cells.slice(headRows).flat(),
   ].join(',\n  ')},\n)`;
-}
-
-/**
- * How many rows make the head of a table: those at the top that hold nothing
- * but header cells, unless one of these reaches into the rows below. A table
- * with no other rows has no head.
- */
-function headRows(rows: readonly TableRow[]): number {
-  const isHeader = ({ node }: PlacedCell) => node.type === 'table_header';
-  let count = rows.findIndex(
-    ({ cells, used }) => used === 0 || !cells.every(isHeader)
-  );
-  const isCutOff = (head: number) =>
-    rows
-      .slice(0, head)
-      .some(({ cells }, row) =>
-        cells.some(({ rowspan }) => row + rowspan > head)
-      );
-  while (count > 0 && isCutOff(count)) count--;
-  return Math.max(count, 0);
-}
-
-interface PlacedCell {
-  node: DocumentNode;
-  colspan: number;
-  rowspan: number;
-}
-
-interface TableRow {
-  cells: PlacedCell[];
-  /** Columns that its cells take, and those of the rows above it. */
-  used: number;
-}
-
-/**
- * Give every cell the room that is free where it stands: two cells in one
- * place, or one below the last row, would stop the whole book.
- */
-function placeCells(rows: readonly DocumentNode[][]): {
-  columns: number;
-  rows: TableRow[];
-} {
-  const placed = rows.map((): TableRow => ({ cells: [], used: 0 }));
-  // The first row, for every column, that no cell above it reaches into.
-  const freeFrom: number[] = [];
-  const isFree = (column: number, row: number) =>
-    (freeFrom[column] ?? 0) <= row;
-
-  for (const [row, cells] of rows.entries()) {
-    let column = 0;
-    for (const node of cells) {
-      while (!isFree(column, row)) column++;
-      const wanted = spanOf(node, 'colspan');
-      let colspan = 1;
-      while (colspan < wanted && isFree(column + colspan, row)) colspan++;
-      const rowspan = Math.min(spanOf(node, 'rowspan'), rows.length - row);
-      placed[row].cells.push({ node, colspan, rowspan });
-      for (const below of placed.slice(row, row + rowspan)) {
-        below.used += colspan;
-      }
-      freeFrom.splice(
-        column,
-        colspan,
-        ...Array.from({ length: colspan }, () => row + rowspan)
-      );
-      column += colspan;
-    }
-  }
-  return { columns: freeFrom.length, rows: placed };
-}
-
-function spanOf(cell: DocumentNode, name: 'colspan' | 'rowspan'): number {
-  const span = Math.trunc(Number(cell.attrs?.[name]));
-  return span > 1 ? Math.min(span, MAX_SPAN) : 1;
 }
 
 function cellMarkup(

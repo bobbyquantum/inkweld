@@ -5,11 +5,8 @@
  * Kept free of Angular dependencies so they can be tested directly.
  */
 
-import { type TextDirection } from '@utils/text-direction';
 import { formatUuid } from '@utils/web-crypto';
 import { digest as sha256 } from 'lib0/hash/sha256';
-
-import { dirAttribute, ownDirection } from './direction-markup';
 
 /**
  * Characters that are not allowed anywhere in an XML 1.0 document. A single
@@ -145,24 +142,6 @@ export function dataUrlToBlob(src: string): Blob | null {
   } catch {
     return null;
   }
-}
-
-/**
- * Turn plain text typed into a publish-plan field (dedication, custom
- * frontmatter/backmatter) into escaped XHTML paragraphs. Blank lines separate
- * paragraphs; single newlines become line breaks.
- */
-export function textToParagraphs(text: string, book: TextDirection): string {
-  return text
-    .replaceAll('\r\n', '\n')
-    .split(/\n\s*\n/)
-    .map(p => p.trim())
-    .filter(Boolean)
-    .map(p => {
-      const dir = dirAttribute(ownDirection(p, book));
-      return `<p${dir}>${p.split('\n').map(escapeXml).join('<br />')}</p>`;
-    })
-    .join('\n');
 }
 
 /** A flat navigation entry, in reading order. */

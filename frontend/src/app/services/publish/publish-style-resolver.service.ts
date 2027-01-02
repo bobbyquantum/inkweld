@@ -97,6 +97,11 @@ export class PublishStyleResolverService {
     return NODE_KEY_ALIASES[normalized] ?? null;
   }
 
+  /** The style of the book's text, on which every other one is built. */
+  resolveBaseText(styles: PublishStyles | undefined | null): TextStyle {
+    return mergeText(DEFAULT_BASE_TEXT, styles?.baseText);
+  }
+
   /**
    * Returns the resolved style for a node, merging base text + default
    * node style + plan override.
@@ -105,7 +110,7 @@ export class PublishStyleResolverService {
     styles: PublishStyles | undefined | null,
     key: DocNodeKey
   ): ResolvedNodeStyle {
-    const base = mergeText(DEFAULT_BASE_TEXT, styles?.baseText);
+    const base = this.resolveBaseText(styles);
     const defaultNode = DEFAULT_DOC_NODE_STYLES[key] ?? {};
     const overrideNode = styles?.nodes?.[key] ?? {};
     return {
@@ -146,7 +151,7 @@ export class PublishStyleResolverService {
    * Resolved chapter title style (text + box + numberPrefix + pageBreak flag).
    */
   resolveChapterTitle(styles: PublishStyles | undefined | null) {
-    const base = mergeText(DEFAULT_BASE_TEXT, styles?.baseText);
+    const base = this.resolveBaseText(styles);
     const defaults = DEFAULT_STRUCTURE_STYLES.chapterTitle;
     const override = styles?.structure?.chapterTitle ?? defaults;
     return {
@@ -161,7 +166,7 @@ export class PublishStyleResolverService {
   }
 
   resolveSceneBreak(styles: PublishStyles | undefined | null) {
-    const base = mergeText(DEFAULT_BASE_TEXT, styles?.baseText);
+    const base = this.resolveBaseText(styles);
     const defaults = DEFAULT_STRUCTURE_STYLES.sceneBreak;
     const override = styles?.structure?.sceneBreak ?? defaults;
     return {
@@ -171,7 +176,7 @@ export class PublishStyleResolverService {
   }
 
   resolveToc(styles: PublishStyles | undefined | null) {
-    const base = mergeText(DEFAULT_BASE_TEXT, styles?.baseText);
+    const base = this.resolveBaseText(styles);
     const defaults = DEFAULT_STRUCTURE_STYLES.toc;
     const override = styles?.structure?.toc ?? defaults;
     return {
@@ -193,7 +198,7 @@ export class PublishStyleResolverService {
     styles: PublishStyles | undefined | null,
     which: 'frontmatter' | 'backmatter'
   ) {
-    const base = mergeText(DEFAULT_BASE_TEXT, styles?.baseText);
+    const base = this.resolveBaseText(styles);
     const defaults = DEFAULT_STRUCTURE_STYLES[which];
     const override = styles?.structure?.[which] ?? defaults;
     return {
@@ -213,7 +218,7 @@ export class PublishStyleResolverService {
     schemaId: string | undefined,
     requestedLayout?: WorldbuildingLayout
   ): ResolvedWorldbuildingEntryStyle {
-    const base = mergeText(DEFAULT_BASE_TEXT, styles?.baseText);
+    const base = this.resolveBaseText(styles);
     const defaults = DEFAULT_WORLDBUILDING_STYLES;
     const wb: WorldbuildingStyles = {
       ...defaults,

@@ -15,7 +15,6 @@ import {
 import { isPublishableByDefault } from '@models/scene-metadata';
 import { trimHyphens } from '@utils/string-utils';
 import { type TextDirection } from '@utils/text-direction';
-import { linkTarget } from '@utils/web-addresses';
 import { isWorldbuildingType } from '@utils/worldbuilding.utils';
 import { BehaviorSubject, type Observable, Subject } from 'rxjs';
 
@@ -44,24 +43,21 @@ import {
   headingOver,
   withChapterHeading,
 } from './chapter-heading';
-import { dirAttribute, isolatedHtml, ownDirection } from './direction-markup';
+import { cssColor, cssGradient } from './css-values';
+import { dirAttribute, ownDirection } from './direction-markup';
+import { type DocumentNode, pictureSourcesOf } from './document-node';
 import { DocumentTextService } from './document-text.service';
-import { keepEmptyLines } from './empty-lines';
+import { escapeXml } from './epub-utils';
+import { type HtmlBook, htmlDocument } from './html-document';
+import { cssSafe, fieldsHtml } from './html-entry';
+import { copyrightHtml, matterHtml, titlePageHtml } from './html-matter';
+import { textHtml } from './html-text';
 import { IconSvgService } from './icon-svg.service';
-import {
-  copyrightLines,
-  emptyMatterWarning,
-  matterContent,
-} from './matter-content';
+import { emptyMatterWarning, matterContent } from './matter-content';
 import { TAB_HEADING_LEVEL } from './nested-headings';
 import { PublishCssEmitterService } from './publish-css-emitter.service';
-import {
-  packFieldRows,
-  printBackground,
-  splitLongText,
-} from './publish-entry-format';
+import { printBackground } from './publish-entry-format';
 import { dataUrlForEmbedding, imageForEmbedding } from './publish-image';
-import { styledHtml } from './publish-marks-helper';
 import { PublishStyleResolverService } from './publish-style-resolver.service';
 import { countHtmlWords } from './publish-word-count';
 import {
@@ -72,16 +68,9 @@ import {
 } from './typography';
 import {
   type RenderedWorldbuildingEntry,
-  type RenderedWorldbuildingField,
   type RenderedWorldbuildingTab,
   WorldbuildingPublishRendererService,
 } from './worldbuilding-publish-renderer.service';
-
-function clampLevel(n: number): 1 | 2 | 3 | 4 | 5 | 6 {
-  if (!Number.isFinite(n)) return 1;
-  const v = Math.max(1, Math.min(6, Math.round(n)));
-  return v as 1 | 2 | 3 | 4 | 5 | 6;
-}
 
 export interface HtmlProgress {
   phase: HtmlPhase;
@@ -107,44 +96,6 @@ export interface HtmlResult {
   error?: string;
 }
 
-type ProseMirrorNode =
-  { [key: string]: unknown } | ProseMirrorNode[] | null | undefined;
-
-/**
- * Map a table cell's `align` attribute to a CSS class.
- *
- * Alignment becomes a class rather than an inline `style` attribute so that
- * attacker-controlled document JSON can never inject arbitrary CSS; only the
- * three known values produce a class at all.
- */
-function alignClass(node: ProseMirrorNode): string | null {
-  if (typeof node !== 'object' || !node || !('attrs' in node)) return null;
-  const attrs = node['attrs'] as Record<string, unknown> | null;
-  const align = attrs?.['align'];
-  if (align === 'left' || align === 'center' || align === 'right') {
-    return `ink-doc-align-${align}`;
-  }
-  return null;
-}
-
-/** Maximum indent level honoured from paragraph/heading `indent` attrs. */
-const MAX_INDENT = 8;
-
-/**
- * Validate a CSS colour value coming from a text_color /
- * text_background_color mark. Only hex, rgb()/rgba(), hsl()/hsla() and
- * plain named colours are accepted; anything else (url(), expressions,
- * semicolons) is rejected so document JSON can never inject arbitrary CSS.
- */
-export function sanitizeCssColor(value: unknown): string | null {
-  if (typeof value !== 'string') return null;
-  const v = value.trim();
-  if (/^#[0-9a-f]{3,8}$/i.test(v)) return v;
-  if (/^(?:rgb|hsl)a?\([\d.%\s,/-]+\)$/i.test(v)) return v;
-  if (/^[a-z]{3,20}$/i.test(v)) return v.toLowerCase();
-  return null;
-}
-
 /**
  * Extract the media id from either media URL scheme used in project data:
  * `media:<id>` (inline document images) or `media://<id>.<ext>` (worldbuilding
@@ -168,21 +119,6 @@ function isPassthroughImageSrc(src: string): boolean {
   if (/^data:image\/[a-z0-9.+-]+;base64,/i.test(trimmed)) return true;
   // Scheme-less (relative or root-relative) path.
   return !/^[a-z][a-z0-9+.-]*:/i.test(trimmed) && !trimmed.startsWith('//');
-}
-
-/**
- * Validate a CSS gradient value from element appearance. Accepts the three
- * gradient functions with a restricted character set (no quotes, semicolons,
- * or nested `url(`), so it can be emitted inside a `style` attribute safely.
- */
-export function sanitizeCssGradient(value: unknown): string | null {
-  if (typeof value !== 'string') return null;
-  const v = value.trim();
-  if (!/^(?:repeating-)?(?:linear|radial|conic)-gradient\(/i.test(v)) {
-    return null;
-  }
-  if (!/^[\w\s,.%#()/-]+$/.test(v) || /url\s*\(/i.test(v)) return null;
-  return v;
 }
 
 /** A heading emitted during document rendering, for page outlines. */
@@ -255,6 +191,14 @@ export class HtmlGeneratorService {
 
   /** Non-fatal issues noticed while rendering (missing images, etc.). */
   private pendingWarnings: string[] = [];
+
+  /** What a document asks while it is written. */
+  private readonly book: HtmlBook = {
+    kind: 'web',
+    picture: src => this.resolvedHref(src),
+    element: id => this.elementRefHref?.(id),
+    anchor: (level, text) => this.addHeading(level, text),
+  };
 
   private readonly progressSubject = new BehaviorSubject<HtmlProgress>({
     phase: HtmlPhase.Idle,
@@ -531,41 +475,8 @@ export class HtmlGeneratorService {
       this.pendingWarnings.push(emptyMatterWarning(item, this.transloco));
       return null;
     }
-    const part =
-      item.type === PublishPlanItemType.Frontmatter
-        ? 'ink-frontmatter'
-        : 'ink-backmatter';
-    const kind = this.cssSafe(item.contentType);
-    // Front matter keeps its short class: style presets and custom CSS use it.
-    const className =
-      part === 'ink-frontmatter'
-        ? `${kind} ${part}`
-        : `${part} ${part}-${kind}`;
-    const html = [
-      `<section class="${className}">`,
-      ...(content.heading
-        ? [`<h2 class="${part}-title">${this.textHtml(content.heading)}</h2>`]
-        : []),
-      ...this.plainParagraphs(content.text),
-      '</section>',
-    ].join('\n');
+    const html = matterHtml(item, content, this.direction);
     return { title: content.title, html };
-  }
-
-  /** Typed text as escaped paragraphs; single line breaks are kept. */
-  private plainParagraphs(text: string): string[] {
-    return text
-      .replaceAll('\r\n', '\n')
-      .split(/\n\s*\n/)
-      .map(paragraph => paragraph.trim())
-      .filter(Boolean)
-      .map(
-        paragraph =>
-          `<p${this.ownDir(paragraph)}>${paragraph
-            .split('\n')
-            .map(line => this.escapeHtml(line))
-            .join('<br>')}</p>`
-      );
   }
 
   /**
@@ -654,11 +565,11 @@ export class HtmlGeneratorService {
     if (!background) return null;
     switch (background.type) {
       case 'color': {
-        const color = sanitizeCssColor(background.color);
+        const color = cssColor(background.color);
         return color ? { css: color, isImage: false } : null;
       }
       case 'gradient': {
-        const gradient = sanitizeCssGradient(background.css);
+        const gradient = cssGradient(background.css);
         return gradient ? { css: gradient, isImage: false } : null;
       }
       case 'image': {
@@ -681,7 +592,7 @@ export class HtmlGeneratorService {
       `ink-wb-layout-${safeWorldbuildingLayout(entry.layout)}`,
     ];
     if (entry.schemaId) {
-      classes.push(`ink-wb-schema-${this.cssSafe(entry.schemaId)}`);
+      classes.push(`ink-wb-schema-${cssSafe(entry.schemaId)}`);
     }
     if (background) {
       classes.push('ink-wb-has-bg');
@@ -692,8 +603,7 @@ export class HtmlGeneratorService {
       : '';
 
     // Entry and tab anchors feed page outlines and in-page links.
-    const anchor = this.uniqueHeadingId(entry.title);
-    this.renderedHeadings.push({ level: 2, id: anchor, text: entry.title });
+    const anchor = this.addHeading(2, entry.title);
 
     const parts: string[] = [];
     parts.push(
@@ -732,7 +642,7 @@ export class HtmlGeneratorService {
       const tabId = this.uniqueHeadingId(`${entry.title} ${tab.label}`);
       this.renderedHeadings.push({ level: 3, id: tabId, text: tab.label });
       parts.push(
-        `<section class="ink-wb-tab" id="${tabId}" data-tab="${this.cssSafe(tab.key)}">`,
+        `<section class="ink-wb-tab" id="${tabId}" data-tab="${cssSafe(tab.key)}">`,
         `<h4 class="ink-wb-tab-heading">${this.renderIcon(tab.icon)}${this.textHtml(tab.label)}</h4>`,
         await this.renderWorldbuildingTabBody(entry, tab),
         '</section>'
@@ -762,88 +672,10 @@ export class HtmlGeneratorService {
         ? `<img class="ink-wb-canvas" src="${this.escapeHtml(href)}" alt="${alt}" loading="lazy" />`
         : '';
     }
-    const parts = ['<dl class="ink-wb-fields">'];
-    const spans = tab.fields.map(f => fieldSpanOf(f));
-    const starts = packFieldRows(spans);
-    tab.fields.forEach((f, index) => {
-      // A full-width field starts its own row in CSS anyway.
-      const rowStart = starts[index] > 0 && spans[index] < 12;
-      parts.push(this.renderWorldbuildingField(f, rowStart));
+    return fieldsHtml(tab.fields, {
+      direction: this.direction,
+      element: this.book.element,
     });
-    parts.push('</dl>');
-    return parts.join('\n');
-  }
-
-  /**
-   * One field as a `<div>`-wrapped dt/dd pair so it can occupy a grid cell
-   * sized by the schema's layout span. Relationship values link to the
-   * target's page when the current export has one.
-   */
-  private renderWorldbuildingField(
-    f: RenderedWorldbuildingField,
-    rowStart = false
-  ): string {
-    const esc = (v: string): string => this.escapeHtml(v);
-    const span = Number(f.span);
-    const spanClass =
-      Number.isInteger(span) && span >= 1 && span <= 12
-        ? ` ink-wb-span-${span}`
-        : '';
-    const typeClass = ` ink-wb-field-type-${this.cssSafe(String(f.type))}`;
-
-    let value: string;
-    if (f.links && f.links.length > 0) {
-      value = f.links
-        .map(link => {
-          const href = this.elementRefHref?.(link.id);
-          const name = this.textHtml(link.name);
-          return href
-            ? `<a class="ink-mark-link ink-element-ref" href="${esc(href)}">${name}</a>`
-            : name;
-        })
-        .join(', ');
-    } else {
-      value = this.longTextHtml(f) ?? this.textHtml(f.displayValue);
-    }
-    // Starts a new grid row even though it would fit on this one, so a run
-    // of same-width fields (ability scores) stays together.
-    const rowClass = rowStart ? ' ink-wb-row-start' : '';
-
-    return [
-      `<div class="ink-wb-field${typeClass}${spanClass}${rowClass}">`,
-      `<dt class="ink-wb-field-label">${this.textHtml(f.label)}</dt>`,
-      `<dd class="ink-wb-field-value">${value}</dd>`,
-      '</div>',
-    ].join('');
-  }
-
-  /**
-   * A multi-line long-text value as paragraphs and bullets, with stat-block
-   * lead-ins ("Gaff Hook.") in bold italic; null for any other value.
-   */
-  private longTextHtml(f: RenderedWorldbuildingField): string | null {
-    const lines = f.type === 'textarea' ? splitLongText(f.displayValue) : null;
-    if (!lines) return null;
-    const esc = (v: string): string => this.escapeHtml(v);
-    const out: string[] = [];
-    let inList = false;
-    for (const line of lines) {
-      if (line.kind === 'bullet') {
-        if (!inList) out.push('<ul>');
-        inList = true;
-        out.push(`<li>${this.textHtml(line.text)}</li>`);
-        continue;
-      }
-      if (inList) out.push('</ul>');
-      inList = false;
-      const lead = line.lead
-        ? `<strong><em>${esc(line.lead)}</em></strong> `
-        : '';
-      const dir = this.ownDir(`${line.lead ?? ''} ${line.text}`);
-      out.push(`<p${dir}>${lead}${esc(line.text)}</p>`);
-    }
-    if (inList) out.push('</ul>');
-    return `<div class="ink-wb-long">${out.join('')}</div>`;
   }
 
   /**
@@ -873,11 +705,6 @@ export class HtmlGeneratorService {
     const svg = name ? this.resolvedIcons.get(name) : null;
     if (!svg) return '';
     return `<span class="ink-wb-icon" aria-hidden="true">${svg}</span>`;
-  }
-
-  /** Shared with {@link HtmlSiteGeneratorService}. */
-  cssSafe(s: string): string {
-    return s.replaceAll(/[^a-zA-Z0-9_-]/g, '-');
   }
 
   private async processElement(
@@ -923,11 +750,7 @@ export class HtmlGeneratorService {
    */
   private async renderAnchoredWbHtml(element: Element): Promise<string> {
     const html = await this.renderInlineWbHtml(element);
-    return html ? `<a id="${this.inlineWbAnchor(element)}"></a>\n${html}` : '';
-  }
-
-  private inlineWbAnchor(element: Element): string {
-    return `entry-${this.cssSafe(element.id)}`;
+    return html ? `<a id="${anchorOf(element)}"></a>\n${html}` : '';
   }
 
   private async renderItemSection(
@@ -938,9 +761,8 @@ export class HtmlGeneratorService {
   ): Promise<string> {
     // The user's document supplies its own heading unless the plan picks a
     // `chapterHeadingStyle`. We wrap it in a <section> so chapter-level
-    // styling (page breaks, margins) can still target it. The id matches the
-    // anchor produced by buildTOC so TOC links resolve to a real target in
-    // the rendered document.
+    // styling (page breaks, margins) can still target it, and the contents
+    // can link to it.
     const elemTitle = item.titleOverride || element.name;
     const isChapter = item.isChapter ?? false;
     const html = await this.documentHtml(element.id, elemTitle);
@@ -955,15 +777,8 @@ export class HtmlGeneratorService {
       isChapter ? headingOver(html, heading, elemTitle) : heading,
       text => this.textHtml(text)
     );
-    const formattedTitle = this.formatChapterTitle(
-      elemTitle,
-      chapterNumber,
-      isChapter,
-      plan.options
-    );
-    const anchor = this.cssSafe(formattedTitle);
     return [
-      `<section class="ink-chapter" id="${anchor}">`,
+      `<section class="ink-chapter" id="${anchorOf(element)}">`,
       content,
       `</section>`,
     ].join('\n');
@@ -983,8 +798,7 @@ export class HtmlGeneratorService {
       children.length > 0 &&
       children.every(child => isWorldbuildingType(child.type))
     ) {
-      const anchor = this.uniqueHeadingId(element.name);
-      this.renderedHeadings.push({ level: 1, id: anchor, text: element.name });
+      const anchor = this.addHeading(1, element.name);
       parts.push(
         `<h2 class="ink-wb-section-title" id="${anchor}">${this.textHtml(element.name)}</h2>`
       );
@@ -1002,9 +816,8 @@ export class HtmlGeneratorService {
           this.chapterHeading(child.name, 0, false, options),
           text => this.textHtml(text)
         );
-        const childAnchor = this.cssSafe(child.name);
         parts.push(
-          `<section class="ink-section" id="${childAnchor}">`,
+          `<section class="ink-section" id="${anchorOf(child)}">`,
           content,
           `</section>`
         );
@@ -1039,9 +852,11 @@ export class HtmlGeneratorService {
   ): string {
     switch (item.contentType) {
       case FrontmatterType.TitlePage:
-        return this.generateTitlePage(metadata, coverFullBleed);
+        return titlePageHtml(metadata, this.direction, {
+          cover: coverFullBleed ? null : this.coverImageData,
+        });
       case FrontmatterType.Copyright:
-        return this.generateCopyrightPage(metadata);
+        return copyrightHtml(metadata, this.direction);
       default:
         return this.renderMatter(item, metadata)?.html ?? '';
     }
@@ -1050,41 +865,6 @@ export class HtmlGeneratorService {
   /** The cover as a full-width page of its own, opening the document. */
   private generateFullBleedCover(): string {
     return `<section class="cover-page"><img src="${this.coverImageData}" alt="Cover" class="cover-image-full" /></section>`;
-  }
-
-  private generateTitlePage(
-    metadata: PublishMetadata,
-    fullBleed = false
-  ): string {
-    const parts: string[] = ['<section class="title-page">'];
-
-    if (this.coverImageData && !fullBleed) {
-      parts.push(
-        `<img src="${this.coverImageData}" alt="Cover" class="cover-image" />`
-      );
-    }
-
-    parts.push(`<h1 class="title">${this.textHtml(metadata.title)}</h1>`);
-
-    if (metadata.subtitle) {
-      parts.push(`<p class="subtitle">${this.textHtml(metadata.subtitle)}</p>`);
-    }
-
-    parts.push(
-      `<p class="author">${this.textHtml(metadata.author)}</p>`,
-      '</section>'
-    );
-
-    return parts.join('\n');
-  }
-
-  /** Shared with {@link HtmlSiteGeneratorService}. */
-  generateCopyrightPage(metadata: PublishMetadata): string {
-    return [
-      '<section class="copyright">',
-      ...copyrightLines(metadata).map(line => `<p>${this.textHtml(line)}</p>`),
-      '</section>',
-    ].join('\n');
   }
 
   /** Shared with {@link HtmlSiteGeneratorService}. */
@@ -1122,7 +902,7 @@ export class HtmlGeneratorService {
       },
       async content => {
         await this.resolveDocumentImages(content);
-        return this.prosemirrorToHtml(content);
+        return htmlDocument(content, this.book);
       }
     );
   }
@@ -1132,11 +912,9 @@ export class HtmlGeneratorService {
    * synchronous render pass. Results are cached per run so an image
    * referenced from several documents is only loaded once.
    */
-  private async resolveDocumentImages(content: unknown): Promise<void> {
-    const sources = new Set<string>();
-    this.collectImageSources(content as ProseMirrorNode, sources);
+  private async resolveDocumentImages(content: DocumentNode[]): Promise<void> {
     // Sequential: images are loaded one at a time into the per-run cache.
-    await forEachSequential(sources, async src => {
+    await forEachSequential(pictureSourcesOf(content), async src => {
       await this.resolveImageHref(src);
     });
   }
@@ -1157,21 +935,6 @@ export class HtmlGeneratorService {
     this.resolvedImages.set(id, href);
   }
 
-  private collectImageSources(node: ProseMirrorNode, out: Set<string>): void {
-    if (!node || typeof node !== 'object') return;
-    if (Array.isArray(node)) {
-      for (const n of node) this.collectImageSources(n, out);
-      return;
-    }
-    if (this.getNodeTypeName(node).toLowerCase() === 'image') {
-      const src = this.nodeAttrs(node)?.['src'];
-      if (typeof src === 'string') out.add(src);
-    }
-    for (const child of this.getChildren(node)) {
-      this.collectImageSources(child, out);
-    }
-  }
-
   /** Default image resolution: local media blob → base64 data URL. */
   private async mediaToDataUrl(mediaId: string): Promise<string | null> {
     const project = this.projectStateService.project();
@@ -1184,127 +947,11 @@ export class HtmlGeneratorService {
     return await this.blobToBase64(await imageForEmbedding(blob));
   }
 
-  private nodeAttrs(node: ProseMirrorNode): Record<string, unknown> | null {
-    if (typeof node !== 'object' || !node || Array.isArray(node)) return null;
-    const attrs = node['attrs'];
-    return attrs && typeof attrs === 'object'
-      ? (attrs as Record<string, unknown>)
-      : null;
-  }
-
-  /**
-   * Convert ProseMirror document structure to HTML
-   */
-  private prosemirrorToHtml(document: unknown): string {
-    const data = keepEmptyLines(document);
-    if (!data) return '';
-    if (Array.isArray(data)) {
-      return data
-        .map(node => this.nodeToHtml(node as ProseMirrorNode))
-        .join('');
-    }
-    if (typeof data === 'object') {
-      return this.nodeToHtml(data as ProseMirrorNode);
-    }
-    return '';
-  }
-
-  private nodeToHtml(node: ProseMirrorNode): string {
-    if (!node) return '';
-    if (Array.isArray(node)) return node.map(n => this.nodeToHtml(n)).join('');
-
-    // Handle ProseMirror text nodes (objects with 'text' property)
-    if (
-      typeof node === 'object' &&
-      'text' in node &&
-      typeof node['text'] === 'string'
-    ) {
-      const text = this.escapeHtml(node['text']);
-      return this.applyMarks(text, node);
-    }
-
-    // Handle elementRef nodes
-    const elementRefHtml = this.renderElementRef(node);
-    if (elementRefHtml !== null) return elementRefHtml;
-
-    const typeName = this.getNodeTypeName(node).toLowerCase();
-    if (typeName === 'image') return this.renderImage(node);
-
-    const { tagName, classNames } = this.getTagAndClass(node);
-    const children = this.getChildren(node);
-    let childHtml = children.map(c => this.nodeToHtml(c)).join('');
-
-    if (['br', 'hr'].includes(tagName)) return `<${tagName} />`;
-
-    const extraAttrs = this.blockExtraAttrs(tagName, node);
-    if (tagName === 'pre') {
-      childHtml = `<code>${childHtml}</code>`;
-    }
-
-    const classAttr = classNames.length
-      ? ` class="${classNames.join(' ')}"`
-      : '';
-    const attributes =
-      classAttr + extraAttrs.join('') + dirAttribute(node['dir']);
-    const inner = isolatedHtml(childHtml, node['textDir']);
-    return `<${tagName}${attributes}>${inner}</${tagName}>`;
-  }
-
-  /**
-   * Tag-specific attributes for a block: a unique anchor id on headings
-   * (also recorded for page outlines) and `start` on ordered lists that
-   * don't begin at one.
-   */
-  private blockExtraAttrs(tagName: string, node: ProseMirrorNode): string[] {
-    if (tagName.length === 2 && tagName.startsWith('h')) {
-      const level = Number(tagName[1]);
-      const text = this.plainText(node);
-      const id = this.uniqueHeadingId(text);
-      this.renderedHeadings.push({ level, id, text });
-      return [` id="${id}"`];
-    }
-    if (tagName === 'ol') {
-      const order = Number(this.nodeAttrs(node)?.['order']);
-      if (Number.isInteger(order) && order > 1) return [` start="${order}"`];
-    }
-    return [];
-  }
-
-  /**
-   * Render an inline image, whose source {@link resolveDocumentImages} has
-   * resolved. A missing image renders as a visible placeholder so the gap is
-   * obvious in the output.
-   */
-  private renderImage(node: ProseMirrorNode): string {
-    const attrs = this.nodeAttrs(node);
-    const rawSrc = attrs?.['src'];
-    const alt = typeof attrs?.['alt'] === 'string' ? attrs['alt'] : '';
-    const title = typeof attrs?.['title'] === 'string' ? attrs['title'] : '';
-
-    const src = typeof rawSrc === 'string' ? this.resolvedHref(rawSrc) : null;
-    if (!src) {
-      const label = alt ? `Image unavailable: ${alt}` : 'Image unavailable';
-      return `<span class="ink-doc-image-missing" role="img" aria-label="${this.escapeHtml(label)}">[${this.escapeHtml(label)}]</span>`;
-    }
-
-    const width = Number(attrs?.['width']);
-    const widthAttr =
-      Number.isFinite(width) && width > 0
-        ? ` width="${Math.round(width)}"`
-        : '';
-    const titleAttr = title ? ` title="${this.escapeHtml(title)}"` : '';
-    return `<img class="ink-doc-image" src="${this.escapeHtml(src)}" alt="${this.escapeHtml(alt)}"${titleAttr}${widthAttr} loading="lazy" />`;
-  }
-
-  /** Concatenated text content of a node subtree (no markup). */
-  private plainText(node: ProseMirrorNode): string {
-    if (!node) return '';
-    if (Array.isArray(node)) return node.map(n => this.plainText(n)).join('');
-    if ('text' in node && typeof node['text'] === 'string') return node['text'];
-    if (this.getNodeTypeName(node).toLowerCase() === 'hard_break') return ' ';
-    return this.getChildren(node)
-      .map(c => this.plainText(c))
-      .join('');
+  /** Note a heading for the page's outline and give it its anchor. */
+  private addHeading(level: number, text: string): string {
+    const id = this.uniqueHeadingId(text);
+    if (text) this.renderedHeadings.push({ level, id, text });
+    return id;
   }
 
   /**
@@ -1328,207 +975,6 @@ export class HtmlGeneratorService {
     }
     this.usedHeadingIds.add(id);
     return id;
-  }
-
-  private renderElementRef(node: ProseMirrorNode): string | null {
-    if (typeof node !== 'object' || !node || Array.isArray(node)) return null;
-    if (node['type'] !== 'elementRef') return null;
-
-    const attrs =
-      'attrs' in node ? (node['attrs'] as Record<string, unknown>) : null;
-    const displayText = attrs?.['displayText'] as string | undefined;
-    if (!displayText) return '';
-    const safeText = this.escapeHtml(displayText);
-
-    const elementId = attrs?.['elementId'];
-    const href =
-      this.elementRefHref && typeof elementId === 'string'
-        ? this.elementRefHref(elementId)
-        : undefined;
-    if (!href) return safeText;
-    return `<a class="ink-mark-link ink-element-ref" href="${this.escapeHtml(href)}">${safeText}</a>`;
-  }
-
-  private static readonly NODE_TAG_MAP: Record<
-    string,
-    { tag: string; cls: string }
-  > = {
-    paragraph: { tag: 'p', cls: 'ink-doc-paragraph' },
-    blockquote: { tag: 'blockquote', cls: 'ink-doc-blockquote' },
-    bullet_list: { tag: 'ul', cls: 'ink-doc-bullet-list' },
-    bulletlist: { tag: 'ul', cls: 'ink-doc-bullet-list' },
-    ordered_list: { tag: 'ol', cls: 'ink-doc-ordered-list' },
-    orderedlist: { tag: 'ol', cls: 'ink-doc-ordered-list' },
-    list_item: { tag: 'li', cls: 'ink-doc-list-item' },
-    listitem: { tag: 'li', cls: 'ink-doc-list-item' },
-    hard_break: { tag: 'br', cls: '' },
-    horizontal_rule: { tag: 'hr', cls: 'ink-doc-horizontal-rule' },
-    code_block: { tag: 'pre', cls: 'ink-doc-code-block' },
-    codeblock: { tag: 'pre', cls: 'ink-doc-code-block' },
-    image: { tag: 'img', cls: 'ink-doc-image' },
-    figure: { tag: 'figure', cls: 'ink-doc-figure' },
-    caption: { tag: 'figcaption', cls: 'ink-doc-caption' },
-    table: { tag: 'table', cls: 'ink-doc-table' },
-    table_row: { tag: 'tr', cls: 'ink-doc-table-row' },
-    tablerow: { tag: 'tr', cls: 'ink-doc-table-row' },
-    table_cell: { tag: 'td', cls: 'ink-doc-table-cell' },
-    tablecell: { tag: 'td', cls: 'ink-doc-table-cell' },
-    table_header: { tag: 'th', cls: 'ink-doc-table-header' },
-    tableheader: { tag: 'th', cls: 'ink-doc-table-header' },
-  };
-
-  /** Cell node names that carry GFM column alignment. */
-  private static readonly TABLE_CELL_NAMES = new Set([
-    'table_cell',
-    'tablecell',
-    'table_header',
-    'tableheader',
-  ]);
-
-  private getTagAndClass(node: ProseMirrorNode): {
-    tagName: string;
-    classNames: string[];
-  } {
-    if (typeof node !== 'object' || !node) {
-      return { tagName: 'span', classNames: [] };
-    }
-    const lower = this.getNodeTypeName(node).toLowerCase();
-    if (lower === 'heading') {
-      const attrs =
-        'attrs' in node ? (node['attrs'] as Record<string, unknown>) : null;
-      const level = clampLevel(Number(attrs?.['level'] ?? 1));
-      return {
-        tagName: `h${level}`,
-        classNames: [
-          `ink-doc-heading-${level}`,
-          ...this.blockLayoutClasses(node),
-        ],
-      };
-    }
-    const mapped = HtmlGeneratorService.NODE_TAG_MAP[lower];
-    if (mapped) {
-      const classNames = mapped.cls ? [mapped.cls] : [];
-      // Column alignment travels as a class rather than a style attribute:
-      // node attributes come from document JSON and are never emitted
-      // verbatim (see the note on unknown node types below).
-      if (HtmlGeneratorService.TABLE_CELL_NAMES.has(lower)) {
-        const align = alignClass(node);
-        if (align) classNames.push(align);
-      }
-      if (lower === 'paragraph' || lower === 'blockquote') {
-        classNames.push(...this.blockLayoutClasses(node));
-      }
-      return { tagName: mapped.tag, classNames };
-    }
-    // Unknown node types render as a neutral container so a malicious
-    // document JSON cannot smuggle in attacker-controlled tags like
-    // <script>, <iframe>, or <object>.
-    return { tagName: 'div', classNames: [] };
-  }
-
-  /**
-   * Alignment and indent classes for block nodes that carry ngx-editor's
-   * `align` / `indent` attributes. Values are whitelisted; indent is capped.
-   */
-  private blockLayoutClasses(node: ProseMirrorNode): string[] {
-    const out: string[] = [];
-    const align = alignClass(node);
-    if (align) out.push(align);
-    const indent = Number(this.nodeAttrs(node)?.['indent']);
-    if (Number.isInteger(indent) && indent > 0) {
-      out.push(`ink-doc-indent-${Math.min(indent, MAX_INDENT)}`);
-    }
-    return out;
-  }
-
-  private getNodeTypeName(node: ProseMirrorNode): string {
-    if (typeof node !== 'object' || !node) return '';
-    if ('type' in node) {
-      const v = node['type'];
-      return typeof v === 'string' ? v : '';
-    }
-    return '';
-  }
-
-  private getChildren(node: ProseMirrorNode): ProseMirrorNode[] {
-    if (typeof node !== 'object' || !node) return [];
-    if ('content' in node && Array.isArray(node['content']))
-      return node['content'] as ProseMirrorNode[];
-    return [];
-  }
-
-  private applyMarks(text: string, node: ProseMirrorNode): string {
-    const markObjs = this.getMarksWithAttrs(node);
-    let result = text;
-    for (const m of markObjs) {
-      result = this.applySingleMark(result, m);
-    }
-    return result;
-  }
-
-  private applySingleMark(
-    text: string,
-    m: { type: string; attrs?: Record<string, unknown> }
-  ): string {
-    const name = m.type;
-    if (name === 'link') return this.applyLinkMark(text, m.attrs);
-    if (name === 'text_color') {
-      const color = sanitizeCssColor(m.attrs?.['color']);
-      return color
-        ? `<span class="ink-mark-color" style="color: ${color};">${text}</span>`
-        : text;
-    }
-    if (name === 'text_background_color') {
-      const color = sanitizeCssColor(m.attrs?.['backgroundColor']);
-      return color
-        ? `<span class="ink-mark-highlight" style="background-color: ${color};">${text}</span>`
-        : text;
-    }
-    // Comments and unknown marks are not printed.
-    return styledHtml(text, name);
-  }
-
-  private applyLinkMark(
-    text: string,
-    attrs: Record<string, unknown> | undefined
-  ): string {
-    const safeHref = linkTarget(attrs?.['href']);
-    if (!safeHref) {
-      // Empty/disallowed href: drop the link wrapper but keep the text.
-      return text;
-    }
-    // External http(s) links open in a new tab; we always strip
-    // window.opener access for safety.
-    const isExternal = /^https?:/i.test(safeHref);
-    const relAttr = isExternal
-      ? ' rel="noopener noreferrer" target="_blank"'
-      : '';
-    return `<a class="ink-mark-link" href="${this.escapeHtml(safeHref)}"${relAttr}>${text}</a>`;
-  }
-
-  private getMarksWithAttrs(
-    node: ProseMirrorNode
-  ): { type: string; attrs?: Record<string, unknown> }[] {
-    if (typeof node !== 'object' || !node) return [];
-    const marks = (node as Record<string, unknown>)['marks'];
-    if (!Array.isArray(marks)) return [];
-    return marks
-      .map(m => {
-        if (typeof m === 'string') return { type: m };
-        if (typeof m === 'object' && m && 'type' in m) {
-          const obj = m as Record<string, unknown>;
-          return {
-            type: String(obj['type']),
-            attrs: (obj['attrs'] as Record<string, unknown>) ?? undefined,
-          };
-        }
-        return { type: '' };
-      })
-      .filter(m => Boolean(m.type));
-  }
-
-  private getMarks(node: ProseMirrorNode): string[] {
-    return this.getMarksWithAttrs(node).map(m => m.type);
   }
 
   private wrapInHtmlDocument(
@@ -1609,9 +1055,6 @@ ${body}
       plan.options
     );
     const safe = this.textHtml(formattedTitle);
-    const anchor = isWorldbuildingType(element.type)
-      ? this.inlineWbAnchor(element)
-      : this.cssSafe(formattedTitle);
 
     if (element.type === ElementType.Folder && item.includeChildren) {
       lines.push(`<li class="ink-toc-folder"><strong>${safe}</strong>`);
@@ -1619,7 +1062,7 @@ ${body}
       lines.push(`</li>`);
     } else {
       lines.push(
-        `<li class="ink-toc-entry"><a href="#${anchor}">${safe}</a></li>`
+        `<li class="ink-toc-entry"><a href="#${anchorOf(element)}">${safe}</a></li>`
       );
     }
   }
@@ -1638,11 +1081,8 @@ ${body}
     if (!children.length) return;
     lines.push(`<ul class="ink-toc-list">`);
     for (const child of children) {
-      const anchor = isWorldbuildingType(child.type)
-        ? this.inlineWbAnchor(child)
-        : this.cssSafe(child.name);
       lines.push(
-        `<li class="ink-toc-entry"><a href="#${anchor}">${this.textHtml(child.name)}</a></li>`
+        `<li class="ink-toc-entry"><a href="#${anchorOf(child)}">${this.textHtml(child.name)}</a></li>`
       );
     }
     lines.push(`</ul>`);
@@ -1747,10 +1187,7 @@ ${body}
    * Shared with {@link HtmlSiteGeneratorService}.
    */
   textHtml(text: string): string {
-    return isolatedHtml(
-      this.escapeHtml(text),
-      ownDirection(text, this.direction)
-    );
+    return textHtml(text, this.direction);
   }
 
   /** The attribute of a paragraph that differs from the book. */
@@ -1768,11 +1205,7 @@ ${body}
 
   /** Shared with {@link HtmlSiteGeneratorService}. */
   escapeHtml(str: string): string {
-    return str
-      .replaceAll('&', '&amp;')
-      .replaceAll('<', '&lt;')
-      .replaceAll('>', '&gt;')
-      .replaceAll('"', '&quot;');
+    return escapeXml(str);
   }
 
   private generateFilename(title: string): string {
@@ -1783,10 +1216,12 @@ ${body}
   }
 }
 
-/** Columns (of 12) a field spans: its schema span, or the full width. */
-function fieldSpanOf(f: RenderedWorldbuildingField): number {
-  const n = Number(f.span);
-  return Number.isInteger(n) && n >= 1 && n <= 12 ? n : 12;
+/**
+ * The target of an element's entry in the contents. Its name would not do: two
+ * chapters may have the same one, and it may be written in any script.
+ */
+function anchorOf({ id }: Element): string {
+  return `entry-${cssSafe(id)}`;
 }
 
 const WORLDBUILDING_LAYOUTS: ReadonlySet<string> = new Set<WorldbuildingLayout>(

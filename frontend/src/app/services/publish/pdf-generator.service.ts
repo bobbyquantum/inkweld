@@ -29,7 +29,11 @@ import { ProjectStateService } from '../project/project-state.service';
 import { BookCoverService } from './book-cover.service';
 import { chapterHeadingFor, headingOver } from './chapter-heading';
 import { isolatedTypst, ownDirection } from './direction-markup';
-import { type DocumentNode, plainTextOf } from './document-node';
+import {
+  type DocumentNode,
+  pictureSourcesOf,
+  plainTextOf,
+} from './document-node';
 import { DocumentTextService } from './document-text.service';
 import { keepEmptyLines } from './empty-lines';
 import {
@@ -38,11 +42,7 @@ import {
   matterContent,
 } from './matter-content';
 import { TAB_HEADING_LEVEL } from './nested-headings';
-import {
-  collectImageSources,
-  type PdfImageAsset,
-  PdfImageAssets,
-} from './pdf-image-assets';
+import { type PdfImageAsset, PdfImageAssets } from './pdf-image-assets';
 import {
   packFieldRows,
   printBackground,
@@ -943,7 +943,7 @@ export class PdfGeneratorService {
     ctx: PdfContext,
     outlineShift?: number
   ): Promise<string> {
-    await this.registerImages(collectImageSources(content), ctx);
+    await this.registerImages([...pictureSourcesOf(content)], ctx);
     return typstDocument(
       keepEmptyLines(content),
       src => ctx.resolvedImages.get(src),

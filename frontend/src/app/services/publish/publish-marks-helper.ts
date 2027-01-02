@@ -11,7 +11,14 @@ const NAMES = new Map([
   ['sup', 'superscript'],
 ]);
 
-/** The element of each style, in a web page and an e-book. */
+/** An element that stands around a text in a line. */
+export interface InlineElement {
+  name: string;
+  /** As they stand in its tag, with the space before each. */
+  attributes: string;
+}
+
+/** The element of each style, on a web page and in an e-book. */
 const ELEMENTS = new Map([
   ['bold', 'strong'],
   ['italic', 'em'],
@@ -41,15 +48,15 @@ export function canonicalMarkName(name: string): string {
 }
 
 /**
- * HTML in the style of a mark. A mark that has no style of its own, such as a
- * comment, leaves it as it is.
+ * The element that shows the style of a mark, on a web page and in an e-book. A
+ * mark that has no style of its own, such as a comment, has none.
  */
-export function styledHtml(html: string, mark: string): string {
+export function htmlElementOf(mark: string): InlineElement | undefined {
   const name = canonicalMarkName(mark);
   const element = ELEMENTS.get(name);
   return element
-    ? `<${element} class="ink-mark-${name}">${html}</${element}>`
-    : html;
+    ? { name: element, attributes: ` class="ink-mark-${name}"` }
+    : undefined;
 }
 
 /**

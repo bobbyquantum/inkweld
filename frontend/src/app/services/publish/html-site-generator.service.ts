@@ -29,6 +29,7 @@ import {
   HtmlGeneratorService,
   type RenderedHeading,
 } from './html-generator.service';
+import { copyrightHtml, titlePageHtml } from './html-matter';
 import { PublishCssEmitterService } from './publish-css-emitter.service';
 import { imageForReaders } from './publish-image';
 import { countHtmlWords } from './publish-word-count';
@@ -543,7 +544,7 @@ export class HtmlSiteGeneratorService {
           title: 'Copyright',
           kind: 'frontmatter',
           render: () =>
-            Promise.resolve(this.html.generateCopyrightPage(metadata)),
+            Promise.resolve(copyrightHtml(metadata, this.html.direction)),
         });
         return;
       default:
@@ -669,23 +670,13 @@ export class HtmlSiteGeneratorService {
     pages: SitePage[],
     coverPath: string | undefined
   ): string {
-    const esc = (s: string): string => this.html.escapeHtml(s);
-    const text = (s: string): string => this.html.textHtml(s);
-    const m = plan.metadata;
-    const parts: string[] = ['<section class="title-page ink-site-hero">'];
-    if (coverPath) {
-      parts.push(
-        `<img src="${esc(coverPath)}" alt="Cover" class="cover-image" />`
-      );
-    }
-    parts.push(`<h1 class="title">${text(m.title)}</h1>`);
-    if (m.subtitle) parts.push(`<p class="subtitle">${text(m.subtitle)}</p>`);
-    if (m.author) parts.push(`<p class="author">${text(m.author)}</p>`);
-    if (m.description) {
-      parts.push(`<p class="ink-site-description">${text(m.description)}</p>`);
-    }
-    parts.push('</section>');
-
+    const { metadata } = plan;
+    const parts = [
+      titlePageHtml(metadata, this.html.direction, {
+        cover: coverPath,
+        description: metadata.description,
+      }),
+    ];
     if (pages.length > 0) {
       parts.push(
         '<nav class="ink-toc">',
@@ -1010,7 +1001,9 @@ body.ink-site {
 }
 .ink-site-nav-home {
   display: block;
-  margin-bottom: 0.75rem;
+  margin-bottom: 0.5rem;
+  padding: 0.25rem 0.5rem;
+  border-radius: 4px;
   font-weight: 600;
   text-decoration: none;
   color: inherit;
@@ -1044,13 +1037,8 @@ body.ink-site {
   margin: 0 auto;
   padding: 2rem;
 }
-.ink-site-hero { text-align: center; }
-.ink-site-hero .cover-image { max-height: 60vh; margin-bottom: 1.5rem; }
-.ink-site-description { max-width: 40em; margin: 1rem auto 0; }
-.ink-toc-list { list-style: none; padding: 0; }
-.ink-toc-list .ink-toc-list { padding-inline-start: 1.25rem; }
-.ink-toc-entry a { text-decoration: none; color: inherit; }
-.ink-toc-entry a:hover { text-decoration: underline; }
+.ink-site .title-page { margin: 0; }
+.ink-site .title-page .cover-image { max-height: 60vh; }
 .ink-element-ref { border-bottom: 1px dotted currentColor; }
 .ink-pager {
   display: flex;

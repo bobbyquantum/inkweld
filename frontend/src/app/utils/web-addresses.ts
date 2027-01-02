@@ -100,8 +100,37 @@ export function linkTarget(href: unknown): string | null {
   return ELSEWHERE.test(target) || NEARBY.test(target) ? target : null;
 }
 
-/** The same for a text that has left its page or website, as in an e-book. */
+/** The same for a text that has left its page or website, as in a PDF. */
 export function distantTarget(href: unknown): string | null {
   const target = linkTarget(href);
   return target && ELSEWHERE.test(target) ? target : null;
+}
+
+/** What may not stand in an address as it is. */
+const FOREIGN_SIGNS = /[\s"<>[\\\]^`{|}]|%(?![\da-f]{2})/gi;
+
+/** Whom an address calls. */
+const CALLED = /^(?:https?:\/\/[^/?#\\]*|mailto:|tel:)/i;
+
+/**
+ * The same for an e-book. Browsers open "a.org/100%" and "a.org/?q=[1]" all the
+ * same, but a shop refuses a whole book for one address with a sign that isn't
+ * allowed in it. So such signs are written as their codes, and an address that
+ * no browser can open isn't a link.
+ */
+export function strictTarget(href: unknown): string | null {
+  const target = distantTarget(href);
+  if (!target || !URL.canParse(target)) return null;
+  const called = CALLED.exec(target)?.[0] ?? '';
+  // What it asks there, and a place on that page
+  const [asked, ...place] = target.slice(called.length).split('#');
+  const isWebsite = called.includes('/');
+  if (!isWebsite && !asked) return null;
+  // The spaces between the groups of a phone number are for its readers.
+  const isPhone = /^tel:/i.test(called);
+  const path = isPhone ? asked.replaceAll(/\s+/g, '-') : asked;
+  const fragment = place.length > 0 ? `#${place.join('%23')}` : '';
+  return (
+    called + `${path}${fragment}`.replaceAll(FOREIGN_SIGNS, encodeURIComponent)
+  );
 }

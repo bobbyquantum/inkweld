@@ -140,22 +140,34 @@ describe('HtmlSiteGeneratorService', () => {
       {
         type: 'heading',
         attrs: { level: 1 },
-        content: [{ text: 'Reference' }],
+        content: [{ type: 'text', text: 'Reference' }],
       },
-      { type: 'heading', attrs: { level: 2 }, content: [{ text: 'Install' }] },
+      {
+        type: 'heading',
+        attrs: { level: 2 },
+        content: [{ type: 'text', text: 'Install' }],
+      },
       {
         type: 'paragraph',
         content: [
           { type: 'image', attrs: { src: 'media:img-1', alt: 'Diagram' } },
         ],
       },
-      { type: 'heading', attrs: { level: 3 }, content: [{ text: 'Linux' }] },
-      { type: 'heading', attrs: { level: 2 }, content: [{ text: 'Usage' }] },
+      {
+        type: 'heading',
+        attrs: { level: 3 },
+        content: [{ type: 'text', text: 'Linux' }],
+      },
+      {
+        type: 'heading',
+        attrs: { level: 2 },
+        content: [{ type: 'text', text: 'Usage' }],
+      },
       {
         type: 'paragraph',
         content: [
           { type: 'image', attrs: { src: 'media:img-1', alt: 'Again' } },
-          { text: 'Use it <carefully>.' },
+          { type: 'text', text: 'Use it <carefully>.' },
         ],
       },
     ],
@@ -356,6 +368,9 @@ describe('HtmlSiteGeneratorService', () => {
       expect(index).toContain('<h1 class="title">My Handbook</h1>');
       expect(index).toContain('<p class="subtitle">A Guide</p>');
       expect(index).toContain('<p class="author">Jane Writer</p>');
+      expect(index).toContain(
+        '<div class="description"><p class="ink-doc-paragraph">All about things.</p></div>'
+      );
       expect(index).toContain('name="description" content="All about things."');
       expect(index).toContain('<h2 class="ink-toc-title">Contents</h2>');
       expect(index).toContain('href="introduction.html"');
@@ -783,11 +798,11 @@ describe('HtmlSiteGeneratorService', () => {
       });
       documentServiceMock.getDocumentContent.mockResolvedValue([
         heading(
-          { text: 'Book One' },
+          { type: 'text', text: 'Book One' },
           { type: 'hard_break' },
-          { text: 'The Beginning' }
+          { type: 'text', text: 'The Beginning' }
         ),
-        heading({ text: 'Book Two' }),
+        heading({ type: 'text', text: 'Book Two' }),
       ]);
 
       const result = await service.generateSite(
@@ -925,7 +940,7 @@ describe('HtmlSiteGeneratorService', () => {
       expect(names).toContain('about-the-author.html');
       expect(names).not.toContain('glossary.html');
       const about = await read('about-the-author.html');
-      expect(about).toContain('<p>Jane Writer</p>');
+      expect(about).toContain('<p class="ink-doc-paragraph">Jane Writer</p>');
       expect(about).toContain('rel="prev" href="introduction.html"');
       expect(result.warnings).toContain(
         '“Glossary” has no text, so it was left out'

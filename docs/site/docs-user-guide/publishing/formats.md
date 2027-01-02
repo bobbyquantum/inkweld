@@ -23,6 +23,8 @@ Inkweld can export your writing in five formats: EPUB, PDF, HTML, Website, and M
 
 The industry-standard e-book format. Compatible with most e-readers (Kindle via conversion, Kobo, Apple Books, Google Play Books). Includes table of contents, cover, and metadata.
 
+Readers choose the size of the type in their e-reader or app, and often a dark page. The titles, indents and spaces of the book grow with their choice, and black or dark grey text takes the colour that the app gives it. See [Styles in an EPUB](./customization#styles-in-an-epub).
+
 ### PDF
 
 Print-ready document typeset with Typst, running in your browser. Suitable for printing or digital reading.
@@ -83,20 +85,15 @@ After publishing, Inkweld names the documents in which it found no text, and any
 
 ### Tables
 
-Tables export to every format. Merged cells are the one thing that does not
-survive everywhere:
+Tables export to every format, with their header row and the alignment of their columns. Merged cells stay merged, except in **Markdown**, which has no such thing: there the text stays in the first cell, and the columns it spanned are left empty.
 
-- **EPUB** and **PDF** keep merges across columns and rows
-- **Markdown** cannot merge cells, so the text stays in the first cell and the columns it spanned are left empty
-- **HTML and Website** do not write the merge out, so a merged cell takes up a single column
+On a web page or website, a table that is wider than the screen can be moved sideways. An e-reader can't do that, so keep the tables of an EPUB narrow: two or three columns are easy to read on a phone.
 
-Column alignment is kept in every format.
+### Images
 
-### Images in a PDF
+An image that you have resized in the document keeps that size in every format but Markdown. It is never wider than the text. An image in a paragraph of its own stands in the middle.
 
-An image that you have resized in the document is printed at that size, with 96 pixels to the inch. Any other image is printed at its own size, but never wider than the text. Square and upright images get less than the whole width, so that they fit on a page.
-
-A small image, such as an ornament, stays in its line of text. A larger one stands on its own, between the text before it and the text after it.
+In a PDF, 96 pixels make an inch. An image that you haven't resized is printed at its own size. Square and upright ones get less than the whole width, so that they fit on a page. A small image, such as an ornament, stays in its line of text. A larger one stands on its own, between the text before it and the text after it.
 
 ## Client-Side Generation
 

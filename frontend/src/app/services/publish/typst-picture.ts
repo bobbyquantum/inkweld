@@ -1,7 +1,8 @@
+import { type Alignment, chosenWidth } from './document-layout';
 import { type PdfImageAsset } from './pdf-image-assets';
 import { escapeTypst, typstString } from './typst-text';
 
-export type PictureSide = 'left' | 'center' | 'right';
+type PictureSide = Exclude<Alignment, 'justify'>;
 
 /** What a document notes about a picture. */
 export interface PictureAttributes {
@@ -28,7 +29,8 @@ export function typstPicture(
   const args = [typstString(asset.path)];
   const width = printedWidth(asset, attrs);
   if (width) args.push(`width: ${width}pt`);
-  if (!chosenWidth(attrs)) args.push(`most: ${share ?? columnShare(asset)}`);
+  if (!chosenWidth(attrs.width))
+    args.push(`most: ${share ?? columnShare(asset)}`);
   if (side && side !== 'center') args.push(`side: ${side}`);
   args.push(...altArgument(attrs));
   if (hasText(attrs.title)) {
@@ -76,13 +78,8 @@ function printedWidth(
   asset: PdfImageAsset,
   attrs: PictureAttributes
 ): number | undefined {
-  const pixels = chosenWidth(attrs) ?? asset.width;
+  const pixels = chosenWidth(attrs.width) ?? asset.width;
   return pixels ? Number((pixels * POINTS_PER_PIXEL).toFixed(2)) : undefined;
-}
-
-function chosenWidth({ width }: PictureAttributes): number | undefined {
-  const match = /^\s*(\d+(?:\.\d+)?)(?:px)?\s*$/.exec(String(width));
-  return Number(match?.[1]) || undefined;
 }
 
 function altArgument({ alt }: PictureAttributes): string[] {
