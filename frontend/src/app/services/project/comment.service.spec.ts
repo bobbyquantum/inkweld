@@ -372,11 +372,17 @@ describe('CommentService', () => {
       const second = comment(view);
       answer(second.request);
       await expect(second.outcome).resolves.toBe('added');
-      expectRemoval(first.request).flush({});
+      // It breaks again just then
+      expectRemoval(first.request).error(new ProgressEvent('error'));
 
       const third = comment(view);
       answer(third.request);
       await expect(third.outcome).resolves.toBe('added');
+      expectRemoval(first.request).flush({});
+
+      const fourth = comment(view);
+      answer(fourth.request);
+      await expect(fourth.outcome).resolves.toBe('added');
     });
 
     it.each([

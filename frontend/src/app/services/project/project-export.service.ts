@@ -234,7 +234,7 @@ export class ProjectExportService {
       const { snapshots, isComplete: hasAllSnapshots } =
         await this.getSnapshots(
           project,
-          exportedIds,
+          { exportedIds, trashed },
           lists.schemas,
           fetched.isReached
         );
@@ -786,7 +786,10 @@ export class ProjectExportService {
    */
   private async getSnapshots(
     { username, slug }: Project,
-    exportedIds: ReadonlySet<string>,
+    {
+      exportedIds,
+      trashed,
+    }: { exportedIds: ReadonlySet<string>; trashed: ReadonlySet<string> },
     schemas: ProjectArchive['schemas'],
     isServerReached: boolean
   ): Promise<{ snapshots: ArchiveSnapshot[]; isComplete: boolean }> {
@@ -794,11 +797,13 @@ export class ProjectExportService {
       schemas.map(({ id }) => templateSnapshotDocumentId(id))
     );
     // A snapshot holds the whole text, also of a chapter that is in the Trash
-    // or was deleted for good. Whoever is given the file could read it.
+    // or was deleted for good. Whoever is given the file could read it. An
+    // imported id can look like the address of another element.
     const isExported = ({ documentId }: { documentId: string }) =>
       exportedIds.has(documentId) ||
       templateIds.has(documentId) ||
-      exportedIds.has(snapshotElementId(documentId));
+      (!trashed.has(documentId) &&
+        exportedIds.has(snapshotElementId(documentId)));
     const storedSnapshots = (
       await this.localSnapshots.getSnapshotsForExport(`${username}/${slug}`)
     ).filter(isExported);

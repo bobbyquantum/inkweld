@@ -261,9 +261,8 @@ export class CommentService {
         text,
       });
       // The server answers again, so what an earlier try left there can go
-      const left = [...this.strayThreads];
-      this.strayThreads.clear();
-      for (const url of left) void this.deleteQuietly(url);
+      // The server answers again
+      for (const url of this.strayThreads) this.deleteStray(url);
       // The mark holds no author or text (see updateCommentMarkCache)
       return {
         commentId: id,
@@ -315,6 +314,11 @@ export class CommentService {
   private dropThread(username: string, slug: string, threadId: string): void {
     const url = this.threadUrl(username, slug, threadId);
     this.strayThreads.add(url);
+    this.deleteStray(url);
+  }
+
+  /** Forgets a stray thread once the server has deleted it. */
+  private deleteStray(url: string): void {
     void this.deleteQuietly(url).then(isDeleted => {
       if (isDeleted) this.strayThreads.delete(url);
     });

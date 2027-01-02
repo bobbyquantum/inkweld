@@ -979,6 +979,10 @@ describe('ProjectExportService', () => {
         ...mockElements,
         { ...mockElements[1], id: imported },
       ]);
+      const importedInTrash = 'from:an:elem-2';
+      projectState.trashedElementIds.mockReturnValue(
+        new Set([importedInTrash])
+      );
       const snapshotOf = (documentId: string) => ({
         id: `testuser/test-project:${documentId}:uuid`,
         projectKey: 'testuser/test-project',
@@ -995,6 +999,7 @@ describe('ProjectExportService', () => {
         snapshotOf('elem-2'),
         snapshotOf('testuser:test-project:elem-3'),
         snapshotOf(imported),
+        snapshotOf(importedInTrash),
         snapshotOf('template:character-v1'),
         snapshotOf('template:deleted'),
       ]);
