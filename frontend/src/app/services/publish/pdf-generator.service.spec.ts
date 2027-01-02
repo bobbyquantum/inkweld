@@ -2,22 +2,11 @@ import { provideZonelessChangeDetection, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { type Element, ElementType, type Project } from '@inkweld/index';
 import { createDefaultPublishStyles } from '@models/publish-style';
-// Import $typst from BOTH the bare module and the snippet sub-path.
-// The production code (`pdf-generator.service.ts`) imports from
-// `@myriaddreamin/typst.ts/contrib/snippet`, while older specs imported
-// from the bare `@myriaddreamin/typst.ts`. setup-vitest.ts mocks both
-// to share the same `mockTypstGlobal` object — created once per worker on
-// `globalThis`, because the setup file re-runs before every spec file and the
-// service module keeps whichever object it imported first. Patching both
-// surfaces is kept as a belt-and-braces guard.
-// Do NOT re-mock these modules here — duplicate vi.mock creates a separate
-// object that diverges from the one the service captures.
-import { $typst } from '@myriaddreamin/typst.ts';
-import { $typst as $typstSnippet } from '@myriaddreamin/typst.ts/contrib/snippet';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 
 import { createCoverSourceMock } from '../../../testing/cover-source.mock';
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
+import { createTypstMock } from '../../../testing/typst.mock';
 import {
   BackmatterType,
   ChapterHeadingStyle,
@@ -38,13 +27,20 @@ import { MediaSyncService } from '../local/media-sync.service';
 import { CoverSourceService } from '../project/cover-source.service';
 import { DocumentService } from '../project/document.service';
 import { ProjectStateService } from '../project/project-state.service';
-import { BUNDLED_TYPST_FONT_URLS } from './pdf-generator.service';
 import {
   PdfGeneratorService,
   PdfPhase,
   type PdfProgress,
   type PdfResult,
 } from './pdf-generator.service';
+import { TypstService } from './typst.service';
+import {
+  type TypesetBook,
+  TypesettingError,
+  type TypesettingFailure,
+  type TypstBook,
+  type TypstFormat,
+} from './typst-typesetter';
 import type {
   RenderedWorldbuildingEntry,
   WorldbuildingPublishRendererService,
@@ -59,7 +55,7 @@ describe('PdfGeneratorService', () => {
     error: ReturnType<typeof vi.fn>;
   };
   let documentServiceMock: {
-    getDocumentContent: ReturnType<typeof vi.fn>;
+    getDocumentContent: Mock<DocumentService['getDocumentContent']>;
   };
   let projectStateMock: {
     project: ReturnType<typeof signal<Project | null>>;
@@ -69,6 +65,7 @@ describe('PdfGeneratorService', () => {
   let localStorageMock: {
     getMedia: ReturnType<typeof vi.fn>;
   };
+  let typst: ReturnType<typeof createTypstMock>;
 
   const mockProject: Project = {
     id: 'proj-1',
@@ -150,36 +147,7 @@ describe('PdfGeneratorService', () => {
       getMedia: vi.fn().mockResolvedValue(null),
     };
 
-    // Replace $typst methods with fresh mocks each test.
-    // With isolate: false the global vi.mock from setup-vitest.ts may not
-    // have applied, so vi.mocked() could return the real (non-mock) function.
-    // Assigning vi.fn() directly is resilient regardless. We patch BOTH
-    // the bare-module export and the /contrib/snippet export — the service
-    // imports from the latter, so if for any reason the two refs diverge
-    // we still cover the surface the production code actually calls.
-    const setupCompiler = vi.fn().mockReturnValue(undefined);
-    const setupRenderer = vi.fn().mockReturnValue(undefined);
-    const pdfFn = vi.fn().mockResolvedValue(new Uint8Array([1, 2, 3]));
-    const mapShadowFn = vi.fn().mockResolvedValue(undefined);
-    const svgFn = vi.fn().mockResolvedValue('<svg></svg>');
-    for (const target of [$typst, $typstSnippet] as any[]) {
-      target.setCompilerInitOptions = setupCompiler;
-      target.setRendererInitOptions = setupRenderer;
-      target.pdf = pdfFn;
-      target.mapShadow = mapShadowFn;
-      target.svg = svgFn;
-    }
-
-    // Stub fetch so WASM/data-URL fetches in the service succeed
-    vi.stubGlobal(
-      'fetch',
-      vi.fn().mockImplementation(() =>
-        Promise.resolve({
-          ok: true,
-          arrayBuffer: () => Promise.resolve(new ArrayBuffer(0)),
-        })
-      )
-    );
+    typst = createTypstMock();
 
     TestBed.configureTestingModule({
       imports: [translocoTestProvider()],
@@ -193,21 +161,17 @@ describe('PdfGeneratorService', () => {
         { provide: LocalStorageService, useValue: localStorageMock },
         { provide: SetupService, useValue: { getMode: () => 'local' } },
         { provide: MediaSyncService, useValue: {} },
+        { provide: TypstService, useValue: typst },
       ],
     });
 
     service = TestBed.inject(PdfGeneratorService);
   });
 
-  afterEach(() => {
-    vi.unstubAllGlobals();
-  });
-
-  /** Generate a PDF for the plan and return the Typst markup it compiled. */
   /** What a plan prints, without the rules that come before it. */
   async function printed(plan: PublishPlan): Promise<string> {
-    const rules = await compiledMarkup({ ...plan, items: [] });
-    return (await compiledMarkup(plan)).slice(rules.length).trim();
+    await compiledMarkup(plan);
+    return typst.book().text.trim();
   }
 
   const chapter = (changes: Partial<ElementItem> = {}): ElementItem => ({
@@ -219,19 +183,12 @@ describe('PdfGeneratorService', () => {
     ...changes,
   });
 
+  /** Makes a PDF of the plan, and gives the markup that it is made from. */
   async function compiledMarkup(plan: PublishPlan): Promise<string> {
     const result = await service.generatePdf(plan);
     expect(result.success).toBe(true);
-    const prefix = 'Compiling Typst markup:\n';
-    const logged = (loggerMock.debug.mock.calls as unknown[][])
-      .map(args => args[1])
-      .filter(
-        (msg): msg is string =>
-          typeof msg === 'string' && msg.startsWith(prefix)
-      )
-      .at(-1);
-    expect(logged).toBeDefined();
-    return logged!.slice(prefix.length);
+    const { rules, text } = typst.book();
+    return rules + text;
   }
 
   describe('cancel', () => {
@@ -284,6 +241,8 @@ describe('PdfGeneratorService', () => {
     });
 
     it('should handle cancellation during generation', async () => {
+      const phases: PdfPhase[] = [];
+      service.progress$.subscribe(({ phase }) => phases.push(phase));
       // Start generation
       const generatePromise = service.generatePdf(mockPlan);
 
@@ -295,6 +254,9 @@ describe('PdfGeneratorService', () => {
       expect(result.success).toBe(false);
       expect(result.error).toBe('Generation cancelled');
       expect(result.file).toBeUndefined();
+      expect(typst.typeset).not.toHaveBeenCalled();
+      // What was under way reports nothing any more.
+      expect(phases.at(-1)).toBe(PdfPhase.Idle);
     });
 
     it('should load cover image when includeCover is true', async () => {
@@ -743,15 +705,17 @@ ISBN: 978\-3`
     });
 
     it('tells the writer which chapter has no text, and which could not be read', async () => {
-      documentServiceMock.getDocumentContent
-        .mockResolvedValueOnce(null)
-        .mockRejectedValueOnce(new Error('Content error'));
+      documentServiceMock.getDocumentContent.mockImplementation((id: string) =>
+        id.endsWith('doc-1')
+          ? Promise.resolve(null)
+          : Promise.reject(new Error('Content error'))
+      );
 
       const result = await service.generatePdf({
         ...mockPlan,
         items: [
           chapter({ titleOverride: 'Part One' }),
-          chapter({ titleOverride: 'Part Two' }),
+          chapter({ titleOverride: 'Part Two', elementId: 'doc-2' }),
         ],
       });
 
@@ -857,21 +821,10 @@ ISBN: 978\-3`
   });
 
   describe('worldbuilding section titles', () => {
-    async function twoColumnMarkup(plan: PublishPlan): Promise<string> {
+    function twoColumnMarkup(plan: PublishPlan): Promise<string> {
       const styles = createDefaultPublishStyles();
       styles.page.columns = 2;
-      const result = await service.generatePdf({ ...plan, styles });
-      expect(result.success).toBe(true);
-      const prefix = 'Compiling Typst markup:\n';
-      const logged = (loggerMock.debug.mock.calls as unknown[][])
-        .map(args => args[1])
-        .filter(
-          (msg): msg is string =>
-            typeof msg === 'string' && msg.startsWith(prefix)
-        )
-        .at(-1);
-      expect(logged).toBeDefined();
-      return logged!.slice(prefix.length);
+      return compiledMarkup({ ...plan, styles });
     }
 
     function mockEntries(title: string): void {
@@ -1033,122 +986,146 @@ ISBN: 978\-3`
     });
   });
 
-  it('fails instead of publishing blank pages when no font arrives', async () => {
-    const fetchFont = (): Promise<Response> =>
-      service['fetchFont']('https://cdn.example/font.ttf');
-    const respond = (response: Response): void => {
-      vi.mocked(fetch).mockResolvedValueOnce(response);
-    };
-
-    vi.mocked(fetch).mockRejectedValueOnce(new TypeError('Failed to fetch'));
-    expect((await (await fetchFont()).arrayBuffer()).byteLength).toBe(0);
-    respond(
-      new Response('<html>', { headers: { 'content-type': 'text/html' } })
-    );
-    expect((await (await fetchFont()).arrayBuffer()).byteLength).toBe(0);
-    respond(
-      new Response(
-        new ReadableStream({
-          pull: controller => controller.error(new TypeError('reset')),
-        })
-      )
-    );
-    expect((await (await fetchFont()).arrayBuffer()).byteLength).toBe(0);
-    const blank = await service.generatePdf(mockPlan);
-    expect(blank.success).toBe(false);
-    expect(blank.error).toContain('No fonts could be loaded');
-
-    respond(new Response(new Uint8Array([1])));
-    await fetchFont();
-    expect((await service.generatePdf(mockPlan)).success).toBe(true);
-  });
-
-  describe('on a slow connection', () => {
-    /** Serve a font in pieces, and give up on it like a browser would. */
-    const serve = (send: (add: (byte: number | null) => void) => void) =>
-      vi.mocked(fetch).mockImplementationOnce((_, init) =>
-        Promise.resolve(
-          new Response(
-            new ReadableStream<Uint8Array>({
-              start: controller => {
-                init?.signal?.addEventListener('abort', () =>
-                  controller.error(new DOMException('Aborted', 'AbortError'))
-                );
-                send(byte =>
-                  byte === null
-                    ? controller.close()
-                    : controller.enqueue(new Uint8Array([byte]))
-                );
-              },
-            })
-          )
-        )
-      );
-    const fetchFont = async (): Promise<number> => {
-      const response = await service['fetchFont']('https://cdn.example/a.ttf');
-      return (await response.arrayBuffer()).byteLength;
-    };
-
-    beforeEach(() => vi.useFakeTimers());
-    afterEach(() => vi.useRealTimers());
-
-    it('waits for fonts as long as any of them makes progress', async () => {
-      serve(add => {
-        for (const second of [8, 16, 24]) {
-          setTimeout(() => add(second), second * 1000);
-        }
-        setTimeout(() => add(null), 25_000);
-      });
-      // This one gets its turn when the first is done
-      serve(add => {
-        setTimeout(() => add(1), 30_000);
-        setTimeout(() => add(null), 31_000);
-      });
-      const sizes = Promise.all([fetchFont(), fetchFont()]);
-      await vi.advanceTimersByTimeAsync(40_000);
-
-      expect(await sizes).toEqual([3, 1]);
-    });
-
-    it('goes on without a font once nothing arrives any more', async () => {
-      serve(add => add(1));
-      const size = fetchFont();
-      await vi.advanceTimersByTimeAsync(12_000);
-
-      expect(await size).toBe(0);
-    });
-  });
-
-  it.each([
-    ['Dvo\u0159\u00e1k', 1],
-    ['Garc\u00eda \u0153uvre T\u014dky\u014d', 0],
-  ])(
-    'warns about letters that need a missing font (%s)',
-    async (customContent, warnings) => {
-      vi.mocked(fetch).mockRejectedValueOnce(new TypeError('Failed to fetch'));
-      await service['fetchFont']('https://cdn.example/font.ttf');
-      vi.mocked(fetch).mockResolvedValueOnce(new Response(new Uint8Array([1])));
-      await service['fetchFont']('assets/fonts/a.ttf');
-
-      const result = await service.generatePdf({
+  describe('the typesetting', () => {
+    it('gets the rules of the book, its text and its language apart', async () => {
+      await service.generatePdf({
         ...mockPlan,
-        items: [
-          ...mockPlan.items,
-          {
-            id: 'bm-1',
-            type: PublishPlanItemType.Backmatter,
-            contentType: BackmatterType.Acknowledgments,
-            customContent,
-          },
-        ],
+        metadata: { ...mockPlan.metadata, language: 'cs' },
       });
 
-      expect(result.success).toBe(true);
-      expect(
-        result.warnings.filter(text => text.includes('fonts could not'))
-      ).toHaveLength(warnings);
-    }
-  );
+      const { rules, text, language } = typst.book();
+      expect(rules).toContain('#set text(font: fonts("');
+      expect(rules).not.toContain('Sample document');
+      expect(text).toContain('Sample document text content.');
+      expect(language).toBe('cs');
+      expect(typst.typeset.mock.lastCall![1]).toBe('pdf');
+    });
+
+    it.each([
+      [
+        ['Lato', 'Carlito'],
+        [],
+        "Some fonts couldn't be loaded, so letters may look different or be " +
+          'shown as boxes: Lato, Carlito. Check your connection and publish again.',
+      ],
+      [
+        [],
+        ['⎺', '𒀀'],
+        'No font has these characters, so boxes stand in their place: ⎺ 𒀀',
+      ],
+      [
+        [],
+        Array.from('⎺⎻⎼⎽⎾⎿⏀⏁⏂⏃⏄'),
+        'No font has these characters, so boxes stand in their place: ' +
+          '⎺ ⎻ ⎼ ⎽ ⎾ ⎿ ⏀ ⏁ ⏂ ⏃ …',
+      ],
+    ])(
+      'warns about fonts and signs that are missing (%s %s)',
+      async (missingFonts, missingSigns, warning) => {
+        const content = new Uint8Array([1]);
+        typst.typeset.mockResolvedValueOnce({
+          content,
+          missingFonts,
+          missingSigns,
+        });
+
+        const { success, warnings } = await service.generatePdf(mockPlan);
+
+        expect(success).toBe(true);
+        expect(warnings).toEqual([warning]);
+      }
+    );
+
+    it.each<[TypesettingFailure, string]>([
+      ['engine', "makes PDFs couldn't be loaded"],
+      ['fonts', 'No font could be loaded'],
+      ['pages', 'This book has 2100 pages, more than one PDF can hold'],
+      ['size', 'This book is too large for one PDF'],
+      ['markup', "couldn't be laid out: unknown variable"],
+    ])('says why there is no file (%s)', async (failure, reason) => {
+      typst.typeset.mockRejectedValueOnce(
+        new TypesettingError(failure, 'unknown variable', 2100)
+      );
+
+      const result = await service.generatePdf(mockPlan);
+
+      expect(result).toMatchObject({
+        success: false,
+        error: expect.stringContaining(reason) as string,
+      });
+      expect(result.file).toBeUndefined();
+    });
+
+    it('is stopped by "Cancel"', async () => {
+      const phases: PdfPhase[] = [];
+      service.progress$.subscribe(({ phase }) => phases.push(phase));
+      typst.typeset.mockImplementationOnce(untilStopped);
+      const file = service.generatePdf(mockPlan);
+      await vi.waitFor(() => expect(typst.typeset).toHaveBeenCalled());
+
+      service.cancel();
+
+      expect(await file).toMatchObject({
+        success: false,
+        error: 'Generation cancelled',
+      });
+      expect(phases.at(-1)).toBe(PdfPhase.Idle);
+      expect(await service.generatePdf(mockPlan)).toMatchObject({
+        success: true,
+      });
+    });
+  });
+
+  describe('the preview', () => {
+    const preview = (signal = new AbortController().signal) =>
+      service.openPreview(mockPlan, signal);
+
+    it('shows the same book, and leaves the progress alone', async () => {
+      const file = await service.generatePdf(mockPlan);
+      const book = typst.book();
+      const progress = vi.fn();
+      service.progress$.subscribe(progress);
+
+      expect((await preview()).sizes).toHaveLength(1);
+
+      expect(file.success).toBe(true);
+      expect(typst.book()).toEqual(book);
+      expect(progress).toHaveBeenCalledOnce();
+    });
+
+    it('can be opened while a file is made', async () => {
+      typst.typeset.mockImplementationOnce(untilStopped);
+      const file = service.generatePdf(mockPlan);
+      await vi.waitFor(() => expect(typst.typeset).toHaveBeenCalled());
+      const [, , signal] = typst.typeset.mock.lastCall!;
+
+      await preview();
+
+      expect(signal.aborted).toBe(false);
+      service.cancel();
+      expect((await file).success).toBe(false);
+    });
+
+    it('says why there is none', async () => {
+      typst.typeset.mockRejectedValueOnce(
+        new TypesettingError('engine', 'offline')
+      );
+
+      await expect(preview()).rejects.toThrow("couldn't be loaded");
+    });
+
+    it('ends with the reason of whoever stops it', async () => {
+      const controller = new AbortController();
+      typst.typeset.mockImplementationOnce(untilStopped);
+      const book = preview(controller.signal);
+      await vi.waitFor(() => expect(typst.typeset).toHaveBeenCalled());
+      const reason = new Error('Closed');
+
+      controller.abort(reason);
+
+      await expect(book).rejects.toBe(reason);
+    });
+  });
 
   it('prints typed front and back matter and leaves empty pages out', async () => {
     const result = await service.generatePdf({
@@ -1175,12 +1152,7 @@ ISBN: 978\-3`
       ],
     });
 
-    const markup = (loggerMock.debug.mock.calls as unknown[][])
-      .map(args => args[1])
-      .find(
-        (msg): msg is string =>
-          typeof msg === 'string' && msg.startsWith('Compiling Typst markup:')
-      );
+    const markup = typst.book().text;
     expect(markup).toContain('All happy families');
     expect(markup).toContain(
       '#backmatter-title[Acknowledgments]\n\nThanks, Ann.'
@@ -1217,25 +1189,18 @@ ISBN: 978\-3`
         ],
       });
 
-      const prefix = 'Compiling Typst markup:\n';
-      const markup = (loggerMock.debug.mock.calls as unknown[][])
-        .map(args => args[1])
-        .filter(
-          (msg): msg is string =>
-            typeof msg === 'string' && msg.startsWith(prefix)
-        )
-        .at(-1);
+      const markup = typst.book().text;
       expect(markup).toContain('#image("/cover", width: 60%)');
     });
 
     it.each([
-      ['a PDF', () => service.generatePdf(planWithCover()), 'pdf' as const],
+      ['a PDF', () => service.generatePdf(planWithCover())],
       [
         'the preview',
-        () => service.renderSvgPreview(planWithCover()),
-        'svg' as const,
+        () =>
+          service.openPreview(planWithCover(), new AbortController().signal),
       ],
-    ])('hands the cover to Typst as it is for %s', async (_, run, output) => {
+    ])('hands the cover to Typst as it is for %s', async (_, run) => {
       // The project window stores a PNG. Under a path ending in ".jpg" Typst
       // reads it as a JPEG, and makes nothing at all.
       const png = new Uint8Array([137, 80, 78, 71]);
@@ -1243,11 +1208,7 @@ ISBN: 978\-3`
 
       await run();
 
-      const mapShadow = vi.mocked($typstSnippet.mapShadow);
-      expect(mapShadow.mock.calls).toEqual([['/cover', png]]);
-      expect(mapShadow).toHaveBeenCalledBefore(
-        vi.mocked($typstSnippet[output])
-      );
+      expect(typst.book().pictures).toEqual(new Map([['/cover', png]]));
     });
 
     it('sets the cover edge to edge on the first page when asked, with no title page needed', async () => {
@@ -1265,14 +1226,7 @@ ISBN: 978\-3`
         items: [...mockPlan.items],
       });
 
-      const prefix = 'Compiling Typst markup:\n';
-      const markup = (loggerMock.debug.mock.calls as unknown[][])
-        .map(args => args[1])
-        .filter(
-          (msg): msg is string =>
-            typeof msg === 'string' && msg.startsWith(prefix)
-        )
-        .at(-1);
+      const markup = typst.book().text;
       expect(markup).toContain(
         '#page(margin: 0pt, columns: 1, header: none, footer: none)[#image("/cover", width: 100%, height: 100%, fit: "cover")]'
       );
@@ -1388,6 +1342,83 @@ ISBN: 978\-3`
 
       expect(markup).toContain(
         '#wb-fields(grid.cell(colspan: 2)[#wb-cell([STR], [8])], grid.cell(colspan: 10)[], grid.cell(colspan: 12)[#wb-cell([Notes], [Quick hands])], grid.cell(colspan: 12)[#wb-cell([Odd], [1])])'
+      );
+    });
+
+    describe('a word that may be too wide for its field', () => {
+      const keeper = 'Lighthouse keeper';
+      const station = 'Lighthousekeepersstation';
+
+      /** What the markup says about the only field of a sheet. */
+      async function cellOf(
+        label: string,
+        displayValue: string,
+        span: number,
+        columns: 1 | 2
+      ): Promise<string | undefined> {
+        const renderer = (
+          service as unknown as {
+            worldbuildingRenderer: WorldbuildingPublishRendererService;
+          }
+        ).worldbuildingRenderer;
+        const field = { key: 'x', label, displayValue, type: 'text', span };
+        vi.spyOn(renderer, 'renderItem').mockResolvedValue([
+          {
+            elementId: 'pc-1',
+            title: 'Mara',
+            layout: 'card',
+            tabs: [
+              {
+                key: 'work',
+                label: 'Work',
+                fields: [{ ...field, rawValue: displayValue }],
+              },
+            ],
+          },
+        ]);
+        const styles = createDefaultPublishStyles();
+        styles.page.columns = columns;
+        const markup = await compiledMarkup({
+          ...mockPlan,
+          styles,
+          items: [
+            {
+              id: 'wb-1',
+              type: PublishPlanItemType.Worldbuilding,
+              categories: [],
+              format: 'inline',
+              title: '',
+            },
+          ],
+        });
+        return /\[#wb-cell\(.*\)\]/.exec(markup)?.[0];
+      }
+
+      it.each([
+        ['its value in a quarter of the page', 'Job', keeper, 3, 1],
+        ['its label', 'Responsibilities', 'None', 3, 1],
+        ['seven letters, as they can be wide ones', 'Job', 'WARDENS', 3, 1],
+        ['one that has only a column of the page', 'Job', station, 12, 2],
+      ] as const)(
+        'is split: %s',
+        async (_case, label, value, span, columns) => {
+          expect(await cellOf(label, value, span, columns)).toBe(
+            `[#wb-cell([${label}], [${value}], split: true)]`
+          );
+        }
+      );
+
+      it.each([
+        ['words that are short enough', 'Job', 'Runs the inn', 3, 1],
+        ['the same word in half of the page', 'Job', keeper, 6, 1],
+        ['a long word with the whole page', 'Job', station, 12, 1],
+      ] as const)(
+        'is not looked for, which takes time: %s',
+        async (_case, label, value, span, columns) => {
+          expect(await cellOf(label, value, span, columns)).toBe(
+            `[#wb-cell([${label}], [${value}])]`
+          );
+        }
       );
     });
 
@@ -1568,46 +1599,13 @@ ISBN: 978\-3`
   });
 });
 
-describe('BUNDLED_TYPST_FONT_URLS', () => {
-  // Bundled families that ship as TTF in /assets/fonts/ (downloaded by
-  // frontend/scripts/fetch-publish-fonts.mjs during `bun install`). MUST
-  // match BUNDLED_FAMILIES in publish-style.spec.ts and the @font-face
-  // declarations in src/themes/_bundled-fonts.scss. The Typst WASM
-  // compiler requires TTF/OTF — woff/woff2 are silently rejected by
-  // ttf-parser, so the URL list intentionally targets `.ttf` files
-  // alongside the woff2 variants used for browser CSS.
-  const BUNDLED_FAMILY_SLUGS = [
-    'eb-garamond',
-    'source-serif-4',
-    'source-sans-3',
-    'lato',
-    'source-code-pro',
-    'courier-prime',
-  ] as const;
-
-  it('contains exactly 24 URLs (6 families × 4 variants)', () => {
-    expect(BUNDLED_TYPST_FONT_URLS).toHaveLength(24);
+/** A book that takes until somebody stops it. */
+function untilStopped(
+  _book: TypstBook,
+  _format: TypstFormat,
+  signal: AbortSignal
+): Promise<TypesetBook> {
+  return new Promise((_, reject) => {
+    signal.addEventListener('abort', () => reject(signal.reason as Error));
   });
-
-  it('every URL targets assets/fonts/ as a TTF file', () => {
-    for (const url of BUNDLED_TYPST_FONT_URLS) {
-      expect(url).toMatch(/^assets\/fonts\/[a-z0-9-]+\.ttf$/);
-    }
-  });
-
-  it('exposes 4 variants (regular + bold × normal + italic) per bundled family', () => {
-    for (const slug of BUNDLED_FAMILY_SLUGS) {
-      const variants = BUNDLED_TYPST_FONT_URLS.filter(u =>
-        u.includes(`/${slug}-latin-`)
-      );
-      expect(
-        variants,
-        `Family ${slug} should have 4 variants in BUNDLED_TYPST_FONT_URLS`
-      ).toHaveLength(4);
-      expect(variants).toContain(`assets/fonts/${slug}-latin-400-normal.ttf`);
-      expect(variants).toContain(`assets/fonts/${slug}-latin-400-italic.ttf`);
-      expect(variants).toContain(`assets/fonts/${slug}-latin-700-normal.ttf`);
-      expect(variants).toContain(`assets/fonts/${slug}-latin-700-italic.ttf`);
-    }
-  });
-});
+}

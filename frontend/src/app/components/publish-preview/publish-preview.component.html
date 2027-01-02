@@ -107,14 +107,10 @@
       </p>
     }
 
-    <!-- SVG preview (PDF) -->
-    @if (svgContent(); as svg) {
+    <!-- PDF preview -->
+    @if (book(); as book) {
       <div class="preview-scroll">
-        <div
-          class="preview-frame pdf-preview"
-          data-testid="pdf-preview-content">
-          <div [innerHTML]="svg"></div>
-        </div>
+        <app-book-pages [book]="book" data-testid="pdf-preview-content" />
       </div>
     }
 

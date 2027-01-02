@@ -6,6 +6,8 @@ import {
 } from '@models/publish-style';
 import { cssColorToHex } from '@utils/color';
 
+import { typstFonts } from './typst-fonts';
+
 const DEFAULT_COLOR = '#111111';
 
 /** Typst's names of the weights. `normal` is its `regular`. */
@@ -34,12 +36,12 @@ export function leadingOf(style: TextStyle): string {
   return `${Number((lineHeight - 1).toFixed(3))}em`;
 }
 
-/** The family of a font token, as a Typst list. */
+/** The family of a font token, and those that help it out. */
 export function typstFont(token: TextStyle['font']): string {
   const { typst } =
     PUBLISH_FONT_TOKENS[token ?? 'serifClassic'] ??
     PUBLISH_FONT_TOKENS.serifClassic;
-  return `("${typst}",)`;
+  return typstFonts(typst);
 }
 
 /** A colour of a plan. One that can't be read becomes the black of the text. */
@@ -75,10 +77,14 @@ export function typstTextArgs(style: TextStyle): string {
     .join(', ');
 }
 
-/** The side on which all lines of a style begin or end, if they have one. */
-export function sideOf(style: TextStyle): 'left' | 'center' | 'right' | null {
+/**
+ * The side on which all lines of a style begin or end, if they have one. What
+ * a style calls the left one is where a line begins, in every direction.
+ */
+export function sideOf(style: TextStyle): 'start' | 'center' | 'right' | null {
   switch (style.align) {
     case 'left':
+      return 'start';
     case 'center':
     case 'right':
       return style.align;

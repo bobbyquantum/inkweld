@@ -65,7 +65,8 @@ COPY frontend ./
 # explicitly (the same ones a developer's `bun install` runs), because the
 # build relies on their output:
 #   fetch-publish-fonts   -> public/assets/fonts/*.ttf, embedded into PDFs by
-#                            Typst; verified against scripts/font-digests.json
+#                            Typst; listed with their digests in
+#                            scripts/publish-fonts.json
 #   generate-font-licenses-> public/assets/fonts/LICENSE.txt, the OFL notice
 #                            the redistributed woff2/ttf faces require
 #   copy-changelog        -> public/assets/CHANGELOG.md for the in-app changelog

@@ -46,14 +46,11 @@ export interface PublishFontMapping {
  * Curated font tokens. Each maps to a CSS family chain (used by HTML/EPUB
  * preview and output) and a Typst family name (used by PDF output).
  *
- * All six families are shipped as bundled `@fontsource/*` packages
- * (latin charset, regular + bold + italic + bold-italic). Bundled families
- * are listed first in the CSS chain so output is consistent with the PDF;
- * system fallbacks remain so missing glyphs (CJK, etc.) still render.
- *
- * Typst font names match the bundled family exactly so the PDF compiler
- * resolves them via the preloaded woff2 assets (see `pdf-generator.service`
- * `initTypst()`).
+ * All six families come with the app, each regular, bold, italic and bold
+ * italic: for the screen as `@fontsource/*` packages, for PDFs as listed in
+ * `scripts/publish-fonts.json`. They come first in the CSS chain, so that a web
+ * page looks like the PDF. For letters that a family lacks, the system fonts
+ * follow in the chain, and other fonts of the app in a PDF (`typst-fonts.ts`).
  */
 export const PUBLISH_FONT_TOKENS: Record<PublishFontToken, PublishFontMapping> =
   {

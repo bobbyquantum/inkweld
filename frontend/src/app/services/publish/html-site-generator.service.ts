@@ -24,6 +24,7 @@ import { BehaviorSubject, type Observable } from 'rxjs';
 
 import { BookCoverService } from './book-cover.service';
 import { headingOver, withChapterHeading } from './chapter-heading';
+import { DocumentTextService } from './document-text.service';
 import {
   HtmlGeneratorService,
   type RenderedHeading,
@@ -163,6 +164,7 @@ export class HtmlSiteGeneratorService {
   private readonly projectStateService = inject(ProjectStateService);
   private readonly cssEmitter = inject(PublishCssEmitterService);
   private readonly html = inject(HtmlGeneratorService);
+  private readonly documentText = inject(DocumentTextService);
   private readonly localStorage = inject(LocalStorageService);
   private readonly bookCover = inject(BookCoverService);
 
@@ -213,6 +215,7 @@ export class HtmlSiteGeneratorService {
       // raise warnings (e.g. empty back matter) that must not be discarded.
       this.html.resetRenderState();
       this.html.typography = typographyLanguageFor(plan);
+      this.html.direction = await this.documentText.directionOf(plan);
       const elements = typesetElements(
         this.projectStateService.elements(),
         this.html.typography
@@ -569,7 +572,7 @@ export class HtmlSiteGeneratorService {
     const content = withChapterHeading(
       html,
       headingOver(html, heading, name),
-      text => this.html.escapeHtml(text)
+      text => this.html.textHtml(text)
     );
     return `<section class="ink-chapter">\n${content}\n</section>`;
   }
@@ -667,6 +670,7 @@ export class HtmlSiteGeneratorService {
     coverPath: string | undefined
   ): string {
     const esc = (s: string): string => this.html.escapeHtml(s);
+    const text = (s: string): string => this.html.textHtml(s);
     const m = plan.metadata;
     const parts: string[] = ['<section class="title-page ink-site-hero">'];
     if (coverPath) {
@@ -674,11 +678,11 @@ export class HtmlSiteGeneratorService {
         `<img src="${esc(coverPath)}" alt="Cover" class="cover-image" />`
       );
     }
-    parts.push(`<h1 class="title">${esc(m.title)}</h1>`);
-    if (m.subtitle) parts.push(`<p class="subtitle">${esc(m.subtitle)}</p>`);
-    if (m.author) parts.push(`<p class="author">${esc(m.author)}</p>`);
+    parts.push(`<h1 class="title">${text(m.title)}</h1>`);
+    if (m.subtitle) parts.push(`<p class="subtitle">${text(m.subtitle)}</p>`);
+    if (m.author) parts.push(`<p class="author">${text(m.author)}</p>`);
     if (m.description) {
-      parts.push(`<p class="ink-site-description">${esc(m.description)}</p>`);
+      parts.push(`<p class="ink-site-description">${text(m.description)}</p>`);
     }
     parts.push('</section>');
 
@@ -705,6 +709,7 @@ export class HtmlSiteGeneratorService {
     entryClass: string
   ): string {
     const esc = (s: string): string => this.html.escapeHtml(s);
+    const text = (s: string): string => this.html.textHtml(s);
     const lines: string[] = [`<ul class="${listClass}">`];
     let openGroup: string | undefined;
 
@@ -720,7 +725,7 @@ export class HtmlSiteGeneratorService {
         closeGroup();
         if (page.group !== undefined) {
           lines.push(
-            `<li class="ink-toc-folder ink-nav-group"><strong class="ink-nav-group-title">${esc(page.group)}</strong>`,
+            `<li class="ink-toc-folder ink-nav-group"><strong class="ink-nav-group-title">${text(page.group)}</strong>`,
             `<ul class="${listClass}">`
           );
           openGroup = page.group;
@@ -730,7 +735,7 @@ export class HtmlSiteGeneratorService {
       const currentAttr = isCurrent ? ' aria-current="page"' : '';
       const levelAttr = page.group !== undefined ? ' data-level="2"' : '';
       lines.push(
-        `<li class="${entryClass}"${levelAttr}><a href="${esc(page.slug)}.html"${currentAttr}>${esc(page.title)}</a></li>`
+        `<li class="${entryClass}"${levelAttr}><a href="${esc(page.slug)}.html"${currentAttr}>${text(page.title)}</a></li>`
       );
     }
     closeGroup();
@@ -775,6 +780,7 @@ export class HtmlSiteGeneratorService {
     body: string
   ): string {
     const esc = (s: string): string => this.html.escapeHtml(s);
+    const text = (s: string): string => this.html.textHtml(s);
     const m = plan.metadata;
     const siteTitle = m.title || 'Untitled';
     const pageTitle = page ? `${page.title} · ${siteTitle}` : siteTitle;
@@ -784,16 +790,16 @@ export class HtmlSiteGeneratorService {
     const pager: string[] = ['<footer class="ink-pager">'];
     pager.push(
       prev
-        ? `<a class="ink-pager-prev" rel="prev" href="${esc(prev.href)}"><span class="ink-pager-label">Previous</span><span class="ink-pager-title">${esc(prev.title)}</span></a>`
+        ? `<a class="ink-pager-prev" rel="prev" href="${esc(prev.href)}"><span class="ink-pager-label">Previous</span><span class="ink-pager-title">${text(prev.title)}</span></a>`
         : '<span class="ink-pager-prev ink-pager-empty"></span>',
       next
-        ? `<a class="ink-pager-next" rel="next" href="${esc(next.href)}"><span class="ink-pager-label">Next</span><span class="ink-pager-title">${esc(next.title)}</span></a>`
+        ? `<a class="ink-pager-next" rel="next" href="${esc(next.href)}"><span class="ink-pager-label">Next</span><span class="ink-pager-title">${text(next.title)}</span></a>`
         : '<span class="ink-pager-next ink-pager-empty"></span>',
       '</footer>'
     );
 
     const groupLabel = page?.group
-      ? `<p class="ink-page-group">${esc(page.group)}</p>\n`
+      ? `<p class="ink-page-group">${text(page.group)}</p>\n`
       : '';
     const outline = page
       ? this.renderPageOutline(page.headings ?? [], page.title)
@@ -802,13 +808,13 @@ export class HtmlSiteGeneratorService {
     const indexCurrent = page === null ? ' aria-current="page"' : '';
     const nav = [
       '<nav class="ink-site-nav" aria-label="Contents">',
-      `<a class="ink-site-nav-home" href="${INDEX_SLUG}.html"${indexCurrent}>${esc(siteTitle)}</a>`,
+      `<a class="ink-site-nav-home" href="${INDEX_SLUG}.html"${indexCurrent}>${text(siteTitle)}</a>`,
       this.renderPageList(pages, page, 'ink-nav-list', 'ink-nav-entry'),
       '</nav>',
     ].join('\n');
 
     return `<!DOCTYPE html>
-<html lang="${esc(m.language || 'en')}">
+<html lang="${esc(m.language || 'en')}"${this.html.bookDir}>
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -824,7 +830,7 @@ export class HtmlSiteGeneratorService {
 <input type="checkbox" id="ink-nav-toggle" class="ink-nav-toggle" aria-label="Toggle navigation">
 <header class="ink-site-header">
   <label for="ink-nav-toggle" class="ink-nav-button" aria-label="Toggle navigation">&#9776;</label>
-  <a class="ink-site-title" href="${INDEX_SLUG}.html">${esc(siteTitle)}</a>
+  <a class="ink-site-title" href="${INDEX_SLUG}.html">${text(siteTitle)}</a>
   <div class="ink-search" hidden>
     <input class="ink-search-input" type="search" placeholder="Search" aria-label="Search this site" autocomplete="off">
     <ul class="ink-search-results" role="listbox" hidden></ul>
@@ -872,7 +878,7 @@ ${pager.join('\n')}
     ];
     for (const h of entries) {
       lines.push(
-        `<li class="ink-page-toc-entry" data-level="${h.level}"><a href="#${esc(h.id)}">${esc(h.text)}</a></li>`
+        `<li class="ink-page-toc-entry" data-level="${h.level}"><a href="#${esc(h.id)}">${this.html.textHtml(h.text)}</a></li>`
       );
     }
     lines.push('</ul>', '</aside>');
@@ -951,11 +957,11 @@ body.ink-site {
   background: #fff;
 }
 .ink-site-header, .ink-site-nav, .ink-pager, .ink-page-toc, .ink-search-results {
-  text-align: left;
+  text-align: start;
   text-indent: 0;
   hyphens: manual;
 }
-.ink-nav-toggle { position: absolute; left: -9999px; }
+.ink-nav-toggle { position: absolute; inset-inline-start: -9999px; }
 .ink-nav-toggle:focus-visible + .ink-site-header .ink-nav-button {
   outline: 2px solid currentColor;
   outline-offset: 2px;
@@ -998,7 +1004,7 @@ body.ink-site {
   max-height: calc(100vh - 3rem);
   overflow-y: auto;
   padding: 1.25rem 1rem;
-  border-right: 1px solid #e3e3e3;
+  border-inline-end: 1px solid #e3e3e3;
   background: #fafafa;
   font-size: 0.92em;
 }
@@ -1010,7 +1016,7 @@ body.ink-site {
   color: inherit;
 }
 .ink-nav-list { list-style: none; margin: 0; padding: 0; }
-.ink-nav-list .ink-nav-list { padding-left: 0.85rem; margin-top: 0.15rem; }
+.ink-nav-list .ink-nav-list { padding-inline-start: 0.85rem; margin-top: 0.15rem; }
 .ink-nav-group { margin-top: 0.6rem; }
 .ink-nav-group-title {
   display: block;
@@ -1041,8 +1047,8 @@ body.ink-site {
 .ink-site-hero { text-align: center; }
 .ink-site-hero .cover-image { max-height: 60vh; margin-bottom: 1.5rem; }
 .ink-site-description { max-width: 40em; margin: 1rem auto 0; }
-.ink-toc-list { list-style: none; padding-left: 0; }
-.ink-toc-list .ink-toc-list { padding-left: 1.25rem; }
+.ink-toc-list { list-style: none; padding: 0; }
+.ink-toc-list .ink-toc-list { padding-inline-start: 1.25rem; }
 .ink-toc-entry a { text-decoration: none; color: inherit; }
 .ink-toc-entry a:hover { text-decoration: underline; }
 .ink-element-ref { border-bottom: 1px dotted currentColor; }
@@ -1062,7 +1068,7 @@ body.ink-site {
   text-decoration: none;
   color: inherit;
 }
-.ink-pager-next { margin-left: auto; text-align: right; }
+.ink-pager-next { margin-inline-start: auto; text-align: end; }
 .ink-pager-label {
   font-size: 0.75em;
   letter-spacing: 0.04em;
@@ -1087,7 +1093,8 @@ body.ink-site {
   flex: 0 0 220px;
   max-height: calc(100vh - 5rem);
   overflow-y: auto;
-  padding: 2rem 1rem 1rem 0;
+  padding-block: 2rem 1rem;
+  padding-inline-end: 1rem;
   font-size: 0.85em;
 }
 .ink-page-toc-title {
@@ -1097,19 +1104,19 @@ body.ink-site {
   text-transform: uppercase;
   color: #666;
 }
-.ink-page-toc-list { list-style: none; margin: 0; padding: 0; border-left: 2px solid #e3e3e3; }
+.ink-page-toc-list { list-style: none; margin: 0; padding: 0; border-inline-start: 2px solid #e3e3e3; }
 .ink-page-toc-entry a {
   display: block;
   padding: 0.2rem 0.75rem;
   text-decoration: none;
   color: inherit;
 }
-.ink-page-toc-entry[data-level="3"] a { padding-left: 1.5rem; }
+.ink-page-toc-entry[data-level="3"] a { padding-inline-start: 1.5rem; }
 .ink-page-toc-entry a:hover { text-decoration: underline; }
 @media (min-width: 1200px) {
   .ink-page-toc { display: block; }
 }
-.ink-search { position: relative; margin-left: auto; }
+.ink-search { position: relative; margin-inline-start: auto; }
 .ink-search-input {
   width: 14rem;
   max-width: 50vw;
@@ -1121,7 +1128,7 @@ body.ink-site {
 }
 .ink-search-results {
   position: absolute;
-  right: 0;
+  inset-inline-end: 0;
   top: calc(100% + 0.25rem);
   z-index: 20;
   width: 24rem;
@@ -1156,7 +1163,7 @@ body.ink-site {
     display: none;
     position: static;
     max-height: none;
-    border-right: none;
+    border-inline-end: none;
     border-bottom: 1px solid #e3e3e3;
   }
   .ink-nav-toggle:checked ~ .ink-site-layout .ink-site-nav { display: block; }
@@ -1238,8 +1245,8 @@ const SITE_SCRIPT_JS = `(function () {
       if (i === selected) li.setAttribute('aria-selected', 'true');
       var group = r.entry.group ? ' <span class="ink-search-result-group">\u00b7 ' + escapeHtml(r.entry.group) + '</span>' : '';
       li.innerHTML = '<a href="' + escapeHtml(r.entry.href) + '">' +
-        '<span class="ink-search-result-title">' + highlight(r.entry.title, terms) + group + '</span>' +
-        '<span class="ink-search-result-snippet">' + highlight(snippet(r.entry.text, terms), terms) + '</span></a>';
+        '<span class="ink-search-result-title"><bdi>' + highlight(r.entry.title, terms) + '</bdi>' + group + '</span>' +
+        '<span class="ink-search-result-snippet"><bdi>' + highlight(snippet(r.entry.text, terms), terms) + '</bdi></span></a>';
       list.appendChild(li);
     });
     list.hidden = false;

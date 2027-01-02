@@ -1,0 +1,98 @@
+{
+  "eb-garamond-latin-400-normal.ttf": {
+    "url": "https://fonts.gstatic.com/s/ebgaramond/v33/SlGDmQSNjdsmc35JDF1K5E55YMjF_7DPuGi-6_RkBI96.ttf",
+    "sha256": "86dd34f2c6e4e44974226940b7c8f3131f1f4f963a4728cb616729a795360320"
+  },
+  "eb-garamond-latin-400-italic.ttf": {
+    "url": "https://fonts.gstatic.com/s/ebgaramond/v33/SlGFmQSNjdsmc35JDF1K5GRwUjcdlttVFm-rI7e8QL99U60.ttf",
+    "sha256": "9720acd1d2f0673a575609c604aabee4de4a2824ce71c8734901cc92a6423585"
+  },
+  "eb-garamond-latin-700-normal.ttf": {
+    "url": "https://fonts.gstatic.com/s/ebgaramond/v33/SlGDmQSNjdsmc35JDF1K5E55YMjF_7DPuGi-DPNkBI96.ttf",
+    "sha256": "7a490c1332b83cefc351e1da5d4a8875752176552eabc70632c79d035abf33e9"
+  },
+  "eb-garamond-latin-700-italic.ttf": {
+    "url": "https://fonts.gstatic.com/s/ebgaramond/v33/SlGFmQSNjdsmc35JDF1K5GRwUjcdlttVFm-rI7dbR799U60.ttf",
+    "sha256": "bc63cc42023c3d5df452889e2e472b52d20182c74f4993e89a664ac655fbeba5"
+  },
+  "source-serif-4-latin-400-normal.ttf": {
+    "url": "https://fonts.gstatic.com/s/sourceserif4/v15/vEFy2_tTDB4M7-auWDN0ahZJW3IX2ih5nk3AucvUHf6OAVIJmeUDygwjihdqnhtdCw.ttf",
+    "sha256": "f157efa574855765c1eeb036dbd07724e27823fe82797dc1d0239dc2b24ddace"
+  },
+  "source-serif-4-latin-400-italic.ttf": {
+    "url": "https://fonts.gstatic.com/s/sourceserif4/v15/vEF02_tTDB4M7-auWDN0ahZJW1ge6NmXpVAHV83Bfb_US2D2QYxoUKIkn98pRl9tDMQH.ttf",
+    "sha256": "f1f1ae0b408225d2609889683e319208072c6b06c21ae6998967b6fe37e442ea"
+  },
+  "source-serif-4-latin-700-normal.ttf": {
+    "url": "https://fonts.gstatic.com/s/sourceserif4/v15/vEFy2_tTDB4M7-auWDN0ahZJW3IX2ih5nk3AucvUHf6OAVIJmeUDygwjivBtnhtdCw.ttf",
+    "sha256": "2c0a2d73b0a1cef20ace0239e60ca5529f5e272cf522b67272ce02f7557a501d"
+  },
+  "source-serif-4-latin-700-italic.ttf": {
+    "url": "https://fonts.gstatic.com/s/sourceserif4/v15/vEF02_tTDB4M7-auWDN0ahZJW1ge6NmXpVAHV83Bfb_US2D2QYxoUKIkn98poVhtDMQH.ttf",
+    "sha256": "5530cb30a08a24842897200e74c8acb71a9d7b91b490c4da8025b8ae149c6612"
+  },
+  "source-sans-3-latin-400-normal.ttf": {
+    "url": "https://fonts.gstatic.com/s/sourcesans3/v20/nwpBtKy2OAdR1K-IwhWudF-R9QMylBJAV3Bo8Ky462EK9C4.ttf",
+    "sha256": "e9b8d60552f5d7f73db07edd970b6b5fe314675419679bc6b217a4a07162eb7d"
+  },
+  "source-sans-3-latin-400-italic.ttf": {
+    "url": "https://fonts.gstatic.com/s/sourcesans3/v20/nwpDtKy2OAdR1K-IwhWudF-R3woAa8opPOrG97lwqLlOxCkSnw.ttf",
+    "sha256": "cfef2d6146203785507e57a461d35cc1ac37fa2ee4a0e83aa1f70288fe0b1759"
+  },
+  "source-sans-3-latin-700-normal.ttf": {
+    "url": "https://fonts.gstatic.com/s/sourcesans3/v20/nwpBtKy2OAdR1K-IwhWudF-R9QMylBJAV3Bo8Kxf7GEK9C4.ttf",
+    "sha256": "894e21880d705df6d8c6cdecae74080155abb24bdfdf7c9ff7541f295f9eef99"
+  },
+  "source-sans-3-latin-700-italic.ttf": {
+    "url": "https://fonts.gstatic.com/s/sourcesans3/v20/nwpDtKy2OAdR1K-IwhWudF-R3woAa8opPOrG97lwqF5JxCkSnw.ttf",
+    "sha256": "7ec15b21211c43051df73f1f8f031385c13150c7ab757928cae46ce083ba6a75"
+  },
+  "lato-latin-400-normal.ttf": {
+    "url": "https://fonts.gstatic.com/s/lato/v25/S6uyw4BMUTPHjx4wWw.ttf",
+    "sha256": "b6e055ad6056d64c89133fd73e9ee935c068d8bd3ac09366d5d99f9eee99e3f4"
+  },
+  "lato-latin-400-italic.ttf": {
+    "url": "https://fonts.gstatic.com/s/lato/v25/S6u8w4BMUTPHjxsAXC-v.ttf",
+    "sha256": "218f6f647f83ceec4b0995a5186404d9fc4a5fb5c535d0cdd016bf52afbb5e7e"
+  },
+  "lato-latin-700-normal.ttf": {
+    "url": "https://fonts.gstatic.com/s/lato/v25/S6u9w4BMUTPHh6UVSwiPHA.ttf",
+    "sha256": "7e15d8482756e9d79c5b14dde8cd92256fd2afe0307703d825d4e8178d416c41"
+  },
+  "lato-latin-700-italic.ttf": {
+    "url": "https://fonts.gstatic.com/s/lato/v25/S6u_w4BMUTPHjxsI5wq_Gwfo.ttf",
+    "sha256": "726beec7cd96f06f5b05b5af54d47321b6270f94e21f4a3bdc80cefc3b79ba69"
+  },
+  "source-code-pro-latin-400-normal.ttf": {
+    "url": "https://fonts.gstatic.com/s/sourcecodepro/v32/HI_diYsKILxRpg3hIP6sJ7fM7PqPMcMnZFqUwX28DMyQtMlrSQ.ttf",
+    "sha256": "f5e4062dc01ee7a0f2ad5674225f6de998ab9fe865e79a64e1d1b537db4e0830"
+  },
+  "source-code-pro-latin-400-italic.ttf": {
+    "url": "https://fonts.gstatic.com/s/sourcecodepro/v32/HI_jiYsKILxRpg3hIP6sJ7fM7PqlOPHYvDP_W9O7GQTTbI1bTl0d.ttf",
+    "sha256": "b1b09c0258002a1ba097a8dce3fc43a9871eca07625e5dab6644f9a28fa77c12"
+  },
+  "source-code-pro-latin-700-normal.ttf": {
+    "url": "https://fonts.gstatic.com/s/sourcecodepro/v32/HI_diYsKILxRpg3hIP6sJ7fM7PqPMcMnZFqUwX28DCuXtMlrSQ.ttf",
+    "sha256": "9118c56dc3c09f6cc904eb9499704a26f855af5f83a4f6ceea765aac5a9aa9e7"
+  },
+  "source-code-pro-latin-700-italic.ttf": {
+    "url": "https://fonts.gstatic.com/s/sourcecodepro/v32/HI_jiYsKILxRpg3hIP6sJ7fM7PqlOPHYvDP_W9O7GQTTi4pbTl0d.ttf",
+    "sha256": "d9fc596081b8de76754c2d7a79c0ead218193662dc4eae9315aad3af4ecd00b4"
+  },
+  "courier-prime-latin-400-normal.ttf": {
+    "url": "https://fonts.gstatic.com/s/courierprime/v11/u-450q2lgwslOqpF_6gQ8kELawFpXw.ttf",
+    "sha256": "32f7e8573b2eb7a823508074a8514c6e8c24498daba5d6e90e2010c65f457b14"
+  },
+  "courier-prime-latin-400-italic.ttf": {
+    "url": "https://fonts.gstatic.com/s/courierprime/v11/u-4n0q2lgwslOqpF_6gQ8kELawRZWMf_.ttf",
+    "sha256": "9c52021a77f7f059d2da9a7a1c9fb8fb40f6e90e7227be3f0ee43c73a91369a8"
+  },
+  "courier-prime-latin-700-normal.ttf": {
+    "url": "https://fonts.gstatic.com/s/courierprime/v11/u-4k0q2lgwslOqpF_6gQ8kELY7pMT-Dfrg.ttf",
+    "sha256": "2efc5b7bca6e52183140a354f91488b70ba0d6c4665a84fd745a3ee452110b18"
+  },
+  "courier-prime-latin-700-italic.ttf": {
+    "url": "https://fonts.gstatic.com/s/courierprime/v11/u-4i0q2lgwslOqpF_6gQ8kELawRR4-Lvqdnp.ttf",
+    "sha256": "663f2661bb4d11b2997b7b1ec7742586f1f846458deb0fd85c264cdca7c64760"
+  }
+}

@@ -28,6 +28,8 @@ server, not the service: a stubbed service goes stale when its API grows.
   real Material dialog. Pass the same size and `data` as the code that opens
   it; `app` takes the `storyApp` options.
 - `projectTab()` gives a project tab the full frame.
+- `storyBook()` (`story-book.ts`) is a typeset book to look at. The program that
+  makes PDFs isn't served to stories, so stand in for `PdfGeneratorService`.
 - Links lead to a blank page; the frame's address never changes.
 
 ## Conventions

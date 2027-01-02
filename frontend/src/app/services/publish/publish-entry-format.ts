@@ -1,8 +1,6 @@
-import {
-  type BackgroundSetting,
-  isBackgroundEmpty,
-} from '@models/element-appearance';
-import { adjustGradient, adjustHex } from '@utils/color';
+import { type BackgroundSetting } from '@models/element-appearance';
+import { normalizeHex } from '@utils/color';
+import { backgroundIn } from '@utils/theme-background';
 
 /**
  * Formatting shared by the PDF and HTML renderings of worldbuilding entries:
@@ -114,28 +112,22 @@ export type PrintBackground =
 
 /**
  * The background an entry shows in the light theme, which is what a printed
- * page (and the published HTML) uses. Auto mode lightens the chosen colour or
- * gradient exactly as the editor does (by the square of the intensity), so
- * the published entry matches what the author saw. Manual mode uses the
- * light value. Returns null when there is nothing to draw.
+ * page (and the published HTML) uses, so that it matches what the author sees
+ * there. Returns null when there is nothing to draw.
  */
 export function printBackground(
   setting: BackgroundSetting | undefined
 ): PrintBackground | null {
-  if (!setting || isBackgroundEmpty(setting)) return null;
-  const value =
-    setting.mode === 'manual' ? setting.light || setting.dark : setting.value;
-  if (!value) return null;
-  const raw = (setting.intensity ?? 25) / 100;
-  const amount = setting.mode === 'auto' ? raw * raw : 0;
+  const value = backgroundIn('light', setting);
+  if (!setting || !value) return null;
   switch (setting.type) {
     case 'color': {
-      const color = adjustHex(value, amount);
+      const color = normalizeHex(value);
       return color ? { type: 'color', color } : null;
     }
     case 'gradient':
       return /^linear-gradient\(/i.test(value.trim())
-        ? { type: 'gradient', css: adjustGradient(value, amount) }
+        ? { type: 'gradient', css: value }
         : null;
     case 'image':
       return { type: 'image', src: value };
@@ -207,5 +199,6 @@ export function typstLinearGradient(css: string): string | null {
     positioned ? `(rgb("${stop.color}"), ${stop.at}%)` : `rgb("${stop.color}")`
   );
   const angle = (((cssAngle - 90) % 360) + 360) % 360;
-  return `gradient.linear(${stops.join(', ')}, angle: ${angle}deg)`;
+  // Browsers mix two colours in this way, Typst has another one of its own.
+  return `gradient.linear(${stops.join(', ')}, space: rgb, angle: ${angle}deg)`;
 }

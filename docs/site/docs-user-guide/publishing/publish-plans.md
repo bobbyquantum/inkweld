@@ -140,6 +140,7 @@ Sharing isn't available:
 The **Preview** section renders the plan in your browser without saving a file:
 
 - The toolbar shows whether the preview is current or the plan has changed since it was rendered, plus the rendered word count (and page count for PDF)
+- A PDF is shown page by page, as it will be printed. Entries of a contents page lead to their page, as they do in the finished file. Only the pages around the one you are looking at are drawn, so your browser's own search finds nothing further away
 - For HTML, Website and EPUB formats, switch between **Phone**, **Tablet** and **Desktop** widths. (The Website export is one page per chapter; the preview shows the same content on a single page.)
 - Click **Refresh** to re-render after making changes
 

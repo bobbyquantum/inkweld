@@ -160,6 +160,9 @@
     "upToDate": "Preview is up to date",
     "pageCount": "{{count}} pages",
     "pageCountOne": "1 page",
+    "page": "Page {{page}}",
+    "goToPage": "Go to page {{page}}",
+    "pageFailed": "Page {{page}} couldn't be drawn.",
     "noteEpub": "EPUB readers apply their own fonts and page sizes; this preview shows the content as a single flowing page.",
     "noteSite": "The website export produces one page per chapter. This preview shows the same content as a single page."
   },
@@ -248,7 +251,15 @@
     "shareUpdateFailed": "Failed to update sharing",
     "existingTitle": "Published file",
     "warningsTitle": "Some things were left out or may look different",
-    "missingFonts": "Some fonts could not be loaded, so letters outside the Western European alphabets may be missing or shown as boxes. Check your connection, reload the page and publish again.",
+    "missingFonts": "Some fonts couldn't be loaded, so letters may look different or be shown as boxes: {{fonts}}. Check your connection and publish again.",
+    "missingSigns": "No font has these characters, so boxes stand in their place: {{signs}}",
+    "failed": {
+      "engine": "The part of Inkweld that makes PDFs couldn't be loaded. Check your connection, reload the page and try again.",
+      "fonts": "No font could be loaded, so there would be no text. Check your connection and try again.",
+      "pages": "This book has {{pages}} pages, more than one PDF can hold (about 1,900). Make two plans with half of the chapters each, or publish it as an EPUB.",
+      "size": "This book is too large for one PDF. Make two plans with half of the chapters each, or publish it as an EPUB.",
+      "markup": "This book couldn't be laid out: {{reason}}"
+    },
     "emptyMatter": "“{{name}}” has no text, so it was left out",
     "emptyDocument": "No text was found for “{{name}}”",
     "unreadableDocument": "“{{name}}” couldn't be read, so its text is missing",

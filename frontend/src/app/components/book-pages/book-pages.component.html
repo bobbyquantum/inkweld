@@ -1,0 +1,25 @@
+<!-- The shapes of the letters, which the pages refer to -->
+<svg class="letters" aria-hidden="true" [appDrawing]="book().letters"></svg>
+
+<ol class="pages">
+  @for (size of book().sizes; track $index) {
+    @let drawing = drawings().get($index);
+    @let page = { page: $index + 1 };
+    <li
+      #place
+      class="page"
+      tabindex="-1"
+      [attr.aria-label]="'publish.preview.page' | transloco: page"
+      [style.width.px]="size.width"
+      [style.aspect-ratio]="size.width / size.height"
+      data-testid="book-page">
+      @if (drawing) {
+        <div class="drawing" [appDrawing]="drawing"></div>
+      } @else if (drawing === null) {
+        <p>{{ 'publish.preview.pageFailed' | transloco: page }}</p>
+      } @else {
+        <p class="waiting">{{ 'publish.preview.page' | transloco: page }}</p>
+      }
+    </li>
+  }
+</ol>

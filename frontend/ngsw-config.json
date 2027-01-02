@@ -29,15 +29,16 @@
       "name": "fonts",
       "installMode": "prefetch",
       "resources": {
-        "files": ["/**/*.(otf|ttf|woff|woff2)"]
+        "files": ["/**/*.(otf|woff|woff2)"]
       }
     },
     {
       "name": "assets",
       "installMode": "lazy",
       "updateMode": "prefetch",
+      "cacheQueryOptions": { "ignoreSearch": true },
       "resources": {
-        "files": ["/**/*.(svg|cur|jpg|jpeg|png|apng|webp|avif|gif|wasm)"]
+        "files": ["/**/*.(svg|cur|jpg|jpeg|png|apng|webp|avif|gif|wasm|ttf)"]
       }
     },
     {

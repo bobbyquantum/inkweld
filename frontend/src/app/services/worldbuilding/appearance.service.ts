@@ -5,17 +5,16 @@ import {
   type AppearanceRegion,
   type BackgroundSetting,
   type BackgroundType,
-  isBackgroundEmpty,
 } from '@models/element-appearance';
 import { StorageContextService } from '@services/core/storage-context.service';
 import { LocalStorageService } from '@services/local/local-storage.service';
 import { ThemeService } from '@themes/theme.service';
-import { adjustGradient, adjustHex } from '@utils/color';
 import {
   mediaFilePath,
   mediaIdFromReference,
   safeMediaReferenceFilename,
 } from '@utils/media-reference';
+import { backgroundIn } from '@utils/theme-background';
 import { firstValueFrom, map } from 'rxjs';
 
 /**
@@ -162,30 +161,17 @@ export class AppearanceService {
     setting: BackgroundSetting | undefined,
     _region: AppearanceRegion
   ): ResolvedBackground | null {
-    if (!setting || isBackgroundEmpty(setting)) return null;
-
-    const value = this.pickValue(setting);
-    if (value === undefined || value === '') return null;
+    const dark = this.isDarkMode();
+    const value = backgroundIn(dark ? 'dark' : 'light', setting);
+    if (!setting || !value) return null;
 
     const type = setting.type;
-    if (type === 'color') {
-      return {
-        type,
-        background: this.adjustForTheme(setting, value, adjustHex),
-      };
-    }
-    if (type === 'gradient') {
-      return {
-        type,
-        background: this.adjustForTheme(setting, value, adjustGradient),
-      };
-    }
+    if (type !== 'image') return { type, background: value };
 
     // Image. In auto mode the single image is brightened in light theme and
     // darkened in dark theme so overlaid content stays legible. In manual
     // mode the author already chose theme-specific images, so no overlay.
     if (setting.mode === 'auto') {
-      const dark = this.isDarkMode();
       return {
         type,
         background: `url('${value}')`,
@@ -208,31 +194,5 @@ export class AppearanceService {
     const base = dark ? 0.25 : 0.2;
     const factor = (setting.intensity ?? 25) / 25;
     return Math.max(0, Math.min(0.6, base * factor));
-  }
-
-  /**
-   * In auto mode, lighten the value in light theme and darken it in dark theme
-   * by a fraction derived from `intensity` (0-100, power-curved). Manual mode
-   * returns the value unchanged.
-   */
-  private adjustForTheme(
-    setting: BackgroundSetting,
-    value: string,
-    adjust: (input: string, amount: number) => string | null
-  ): string {
-    if (setting.mode !== 'auto') return value;
-    const raw = (setting.intensity ?? 25) / 100;
-    const amount = (this.isDarkMode() ? -1 : 1) * raw * raw;
-    return adjust(value, amount) ?? value;
-  }
-
-  /**
-   * Select the active value based on mode + current theme.
-   */
-  private pickValue(setting: BackgroundSetting): string | undefined {
-    if (setting.mode === 'manual') {
-      return this.isDarkMode() ? setting.dark : setting.light;
-    }
-    return setting.value;
   }
 }

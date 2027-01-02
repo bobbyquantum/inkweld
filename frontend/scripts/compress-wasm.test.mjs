@@ -19,6 +19,11 @@ const WASM = Buffer.concat([
   Buffer.from([0x00, 0x61, 0x73, 0x6d]),
   Buffer.alloc(4096, 'compressible'),
 ]);
+const FONT_PATH = 'assets/fonts/lato-400-normal.ttf';
+const FONT = Buffer.concat([
+  Buffer.from([0x00, 0x01, 0x00, 0x00]),
+  Buffer.alloc(4096, 'letters'),
+]);
 const MAIN_JS = 'console.log("main");'.repeat(100);
 
 const sha1 = content => createHash('sha1').update(content).digest('hex');
@@ -38,7 +43,9 @@ describe('compress-wasm', () => {
   beforeEach(() => {
     dist = mkdtempSync(join(tmpdir(), 'compress-wasm-'));
     mkdirSync(join(dist, 'assets/wasm'), { recursive: true });
+    mkdirSync(join(dist, 'assets/fonts'), { recursive: true });
     writeFileSync(join(dist, WASM_PATH), WASM);
+    writeFileSync(join(dist, FONT_PATH), FONT);
     writeFileSync(join(dist, 'main.js'), MAIN_JS);
     writeFileSync(join(dist, 'index.html'), '<!doctype html>');
     writeFileSync(
@@ -48,6 +55,7 @@ describe('compress-wasm', () => {
           '/index.html': sha1('<!doctype html>'),
           '/main.js': sha1(MAIN_JS),
           [`/${WASM_PATH}`]: sha1(WASM),
+          [`/${FONT_PATH}`]: sha1(FONT),
         },
       })
     );
@@ -57,20 +65,29 @@ describe('compress-wasm', () => {
     rmSync(dist, { recursive: true, force: true });
   });
 
-  it('replaces WASM with its Brotli-compressed bytes', () => {
+  it.each([
+    ['WASM', WASM_PATH, WASM],
+    ['a font of PDFs', FONT_PATH, FONT],
+  ])('replaces %s with its Brotli-compressed bytes', (_name, path, plain) => {
     compress();
 
-    expect(read(WASM_PATH).equals(WASM)).toBe(false);
-    expect(brotliDecompressSync(read(WASM_PATH)).equals(WASM)).toBe(true);
-    expect(existsSync(join(dist, `${WASM_PATH}.br`))).toBe(false);
+    expect(read(path).equals(plain)).toBe(false);
+    expect(brotliDecompressSync(read(path)).equals(plain)).toBe(true);
+    expect(existsSync(join(dist, `${path}.br`))).toBe(false);
   });
 
-  it('keeps the WASM hash matching the decoded bytes the service worker sees', () => {
-    compress();
+  it.each([
+    ['WASM', WASM_PATH],
+    ['a font', FONT_PATH],
+  ])(
+    'keeps the hash of %s matching the decoded bytes the service worker sees',
+    (_name, path) => {
+      compress();
 
-    const decoded = brotliDecompressSync(read(WASM_PATH));
-    expect(readManifest().hashTable[`/${WASM_PATH}`]).toBe(sha1(decoded));
-  });
+      const decoded = brotliDecompressSync(read(path));
+      expect(readManifest().hashTable[`/${path}`]).toBe(sha1(decoded));
+    }
+  );
 
   it('removes the hash of index.html and leaves other hashes alone', () => {
     compress();
