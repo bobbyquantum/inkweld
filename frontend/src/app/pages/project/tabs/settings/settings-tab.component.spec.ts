@@ -1645,7 +1645,8 @@ describe('SettingsTabComponent', () => {
       vi.advanceTimersByTime(1000);
 
       // All of it is fetched anew after the reload, not only what is opened
-      expect(steps).toEqual(['testuser/test-project 123', 'db-one', 'db-two']);
+      const download = 'testuser/test-project 123';
+      expect(steps).toEqual([download, 'db-one', 'db-two', download]);
       expect(snackBar.open).toHaveBeenCalledWith(
         'Local data cleared. Reloading project...',
         'Close',

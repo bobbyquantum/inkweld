@@ -189,11 +189,12 @@ export class BackgroundSyncService implements OnDestroy {
    */
   private async resumeDownloads(): Promise<void> {
     if (!this.canSend()) return;
-    await this.activationService.initialize();
+    // Another window may have cancelled or finished some of them
+    await this.activationService.reload();
     const projects = this.activationService
       .copies()
-      .flatMap(({ projectKey, projectId, aside, isIncomplete }) =>
-        isIncomplete && projectId && !aside
+      .flatMap(({ projectKey, projectId, aside, incompleteSince }) =>
+        incompleteSince && projectId && !aside
           ? [{ id: projectId, ...addressOf(projectKey) }]
           : []
       );

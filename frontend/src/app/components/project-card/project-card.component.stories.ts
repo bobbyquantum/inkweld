@@ -1,17 +1,12 @@
 import { inject } from '@angular/core';
 import type { Project } from '@inkweld/index';
+import { SyncQueueService, SyncStage } from '@services/sync/sync-queue.service';
 import {
-  type ProjectSyncStatus,
-  SyncQueueService,
-  SyncStage,
-} from '@services/sync/sync-queue.service';
-import {
-  applicationConfig,
   componentWrapperDecorator,
   type Meta,
   type StoryObj,
 } from '@storybook/angular-vite';
-import { expect, screen, userEvent, waitFor } from 'storybook/test';
+import { expect, screen, spyOn, userEvent, waitFor } from 'storybook/test';
 
 import {
   API_PENDING,
@@ -56,19 +51,6 @@ const syncing = (answer: unknown) =>
       void inject(SyncQueueService).syncAllProjects([project]);
     }
   );
-
-/** What became of the last sync, without running one. */
-const synced = (status: ProjectSyncStatus) => [
-  applicationConfig({
-    providers: [
-      {
-        provide: SyncQueueService,
-        useValue: { getProjectStatus: () => status },
-      },
-    ],
-  }),
-  onServer(),
-];
 
 const meta: Meta<ProjectCardComponent> = {
   title: 'Components/Project Card',
@@ -147,10 +129,15 @@ export const SyncFailed: Story = {
 
 /** Some of it is missing on this device still. */
 export const SyncIncomplete: Story = {
-  decorators: synced({
-    stage: SyncStage.Failed,
-    unsynced: { documents: 12, files: 3 },
-  }),
+  decorators: [
+    onServer({}, () => {
+      // Documents come over a WebSocket, which a story can't answer
+      spyOn(inject(SyncQueueService), 'getProjectStatus').mockReturnValue({
+        stage: SyncStage.Failed,
+        unsynced: { documents: 12, files: 3 },
+      });
+    }),
+  ],
   play: async ({ canvas }) => {
     await expect(await canvas.findByTestId('sync-overlay')).toHaveTextContent(
       '12 documents not synced 3 files not synced'
@@ -160,5 +147,16 @@ export const SyncIncomplete: Story = {
 
 /** Cancelled by the user. */
 export const SyncCancelled: Story = {
-  decorators: synced({ stage: SyncStage.Failed, isCancelled: true }),
+  decorators: [
+    onServer({}, () => {
+      const queue = inject(SyncQueueService);
+      void queue.syncAllProjects([project]);
+      queue.cancelSync();
+    }),
+  ],
+  play: async ({ canvas }) => {
+    await expect(await canvas.findByTestId('sync-overlay')).toHaveClass(
+      'failed'
+    );
+  },
 };

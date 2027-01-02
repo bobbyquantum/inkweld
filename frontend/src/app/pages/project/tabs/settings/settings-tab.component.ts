@@ -813,6 +813,10 @@ export class SettingsTabComponent implements OnDestroy {
       // Separate databases, so the deletions are independent.
       await Promise.all(databases.map(dbName => this.deleteDatabase(dbName)));
 
+      // A sync that began before the last one was gone may have found all of
+      // them here still: its end isn't the end of this download.
+      await this.activation.beginDownload(addressKey(project), project.id);
+
       // Also clear media for this project
       // The media service stores in 'inkweld-media' with keys like 'projectKey:mediaId'
       // We'll let the project reload handle re-downloading

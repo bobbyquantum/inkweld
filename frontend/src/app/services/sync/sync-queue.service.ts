@@ -82,6 +82,8 @@ interface QueueEntry {
   readonly status: WritableSignal<ProjectSyncStatus>;
   /** When the copy that is synced was made here, if the browser can tell */
   copyMadeAt?: string;
+  /** The download that ends with this sync, if it isn't just an update */
+  incompleteSince?: string;
   /** It lacked something at the end of an earlier sync, and still does */
   readonly isLeftOver?: true;
 }
@@ -245,7 +247,10 @@ export class SyncQueueService {
     for (const { project, status } of unfinished) {
       status.set({ stage: SyncStage.Failed, isCancelled: true });
       // Or the app would go on with it at its next start
-      void this.activation.endDownload(this.addressOf(project));
+      void this.activation.endDownload(
+        this.addressOf(project),
+        this.copyOf(project)?.incompleteSince
+      );
     }
   }
 
@@ -313,7 +318,9 @@ export class SyncQueueService {
   private async syncProject(entry: QueueEntry): Promise<void> {
     const { project, status } = entry;
     const projectKey = this.addressOf(project);
-    entry.copyMadeAt = this.copyOf(project)?.activatedAt;
+    const copy = this.copyOf(project);
+    entry.copyMadeAt = copy?.activatedAt;
+    entry.incompleteSince = copy?.incompleteSince;
 
     let outcome: ProjectSyncStatus;
     try {
@@ -331,7 +338,7 @@ export class SyncQueueService {
 
     if (this.isWanted(entry)) {
       if (outcome.stage === SyncStage.Completed) {
-        await this.activation.endDownload(projectKey);
+        await this.activation.endDownload(projectKey, entry.incompleteSince);
       }
       status.set(outcome);
     } else if (this.copyOf(project)) {

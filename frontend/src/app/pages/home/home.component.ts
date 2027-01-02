@@ -218,6 +218,9 @@ export class HomeComponent implements OnInit, OnDestroy {
 
   private readonly ownList = signal<OwnList>('current');
 
+  /** The server didn't give the shared projects or invitations last time. */
+  private isCollaborationStale = false;
+
   protected user = this.userService.currentUser;
   /**
    * Show the loading state only while there is nothing to show yet. A refresh
@@ -425,7 +428,9 @@ export class HomeComponent implements OnInit, OnDestroy {
     let wasOnline = this.network.online();
     effect(() => {
       const online = this.network.online();
-      if (online && !wasOnline && untracked(this.ownList) !== 'current') {
+      const isStale =
+        this.isCollaborationStale || untracked(this.ownList) !== 'current';
+      if (online && !wasOnline && isStale) {
         untracked(() => void this.loadProjects());
       }
       wasOnline = online;
@@ -1224,7 +1229,9 @@ export class HomeComponent implements OnInit, OnDestroy {
         this.sharedProjects.refresh(),
       ]);
       this.pendingInvitations.set(invitations);
+      this.isCollaborationStale = false;
     } catch (error) {
+      this.isCollaborationStale = true;
       console.error('Failed to load collaboration data:', error);
     } finally {
       this.loadingInvitations.set(false);

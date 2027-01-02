@@ -432,6 +432,8 @@ describe('ProjectActivationService', () => {
       service
         .copies()
         .find(({ projectKey }) => projectKey === TEST_PROJECT_KEY);
+    const end = () =>
+      service.endDownload(TEST_PROJECT_KEY, record()?.incompleteSince);
 
     it('is noted until it has ended, also for the next session', async () => {
       await service.beginDownload(TEST_PROJECT_KEY, 'project-1');
@@ -444,12 +446,12 @@ describe('ProjectActivationService', () => {
       expect(record()).toMatchObject({
         projectId: 'project-1',
         notesEdits: true,
-        isIncomplete: true,
+        incompleteSince: expect.any(String),
       });
 
-      await service.endDownload(TEST_PROJECT_KEY);
+      await end();
       await service.reload();
-      expect(record()?.isIncomplete).toBeUndefined();
+      expect(record()?.incompleteSince).toBeUndefined();
       expect(record()?.projectId).toBe('project-1');
     });
 
@@ -459,7 +461,10 @@ describe('ProjectActivationService', () => {
 
       await service.beginDownload(TEST_PROJECT_KEY, 'local-1');
 
-      expect(record()).toEqual({ ...before, isIncomplete: true });
+      expect(record()).toEqual({
+        ...before,
+        incompleteSince: expect.any(String),
+      });
     });
 
     it('goes along to another address, where a copy may be already', async () => {
@@ -471,23 +476,39 @@ describe('ProjectActivationService', () => {
       const moved = { projectId: 'project-1' };
       await service.activateMoved(TEST_PROJECT_KEY, 'alice/new', moved);
       await service.activateMoved(TEST_PROJECT_KEY, 'alice/complete', moved);
-      expect(at('alice/new')?.isIncomplete).toBe(true);
-      expect(at('alice/complete')?.isIncomplete).toBe(true);
+      expect(at('alice/new')?.incompleteSince).toBeDefined();
+      expect(at('alice/complete')?.incompleteSince).toBeDefined();
 
       // What is missing there is still missing when a complete copy joins it
-      await service.endDownload(TEST_PROJECT_KEY);
+      await end();
       await service.activateMoved(TEST_PROJECT_KEY, 'alice/new', moved);
-      expect(at('alice/new')?.isIncomplete).toBe(true);
+      expect(at('alice/new')?.incompleteSince).toBeDefined();
     });
 
     it('ends without a word when none was noted', async () => {
       await service.activate(TEST_PROJECT_KEY, 'project-1');
       const store = vi.spyOn(storageService, 'update');
 
-      await service.endDownload(TEST_PROJECT_KEY);
-      await service.endDownload('alice/nothing-here');
+      await end();
+      await service.endDownload('alice/nothing-here', undefined);
 
       expect(store).not.toHaveBeenCalled();
+    });
+
+    it('goes on when an earlier one ends', async () => {
+      vi.useFakeTimers({ toFake: ['Date'], now: 1_000 });
+      try {
+        await service.beginDownload(TEST_PROJECT_KEY, 'project-1');
+        const earlier = record()?.incompleteSince;
+        vi.setSystemTime(2_000);
+        await service.beginDownload(TEST_PROJECT_KEY, 'project-1');
+
+        await service.endDownload(TEST_PROJECT_KEY, earlier);
+
+        expect(record()?.incompleteSince).toBe('1970-01-01T00:00:02.000Z');
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it('does not bring back what another window took off this device', async () => {
@@ -499,7 +520,7 @@ describe('ProjectActivationService', () => {
       });
       await storageService.delete(db, 'activations', TEST_PROJECT_KEY);
 
-      await service.endDownload(TEST_PROJECT_KEY);
+      await end();
 
       expect(service.isActivated(TEST_PROJECT_KEY)).toBe(false);
       await service.reload();
@@ -510,10 +531,8 @@ describe('ProjectActivationService', () => {
       await service.beginDownload(TEST_PROJECT_KEY, 'project-1');
       vi.spyOn(storageService, 'update').mockRejectedValue(new Error('Full'));
 
-      await expect(
-        service.endDownload(TEST_PROJECT_KEY)
-      ).resolves.toBeUndefined();
-      expect(record()?.isIncomplete).toBe(true);
+      await expect(end()).resolves.toBeUndefined();
+      expect(record()?.incompleteSince).toBeDefined();
     });
 
     it('cannot begin when that cannot be noted', async () => {

@@ -224,7 +224,8 @@ Device". `SyncQueueService` does it, one project after the other.
 - A download is marked with `ProjectActivationService.beginDownload()` **before**
   anything of it is asked for, also when the local copy is only replaced
   (`resetLocalData`). A mark that stays is why the app goes on with it later, so
-  only a complete sync or Cancel calls `endDownload()`.
+  only a complete sync or Cancel calls `endDownload()`, and only for the download
+  that it began with: a reset meanwhile asks for a new one.
 
 ## Before a book or an archive is made
 

@@ -73,6 +73,7 @@ describe('BackgroundSyncService', () => {
   const mockActivationService = {
     activate: vi.fn().mockResolvedValue(undefined),
     initialize: vi.fn().mockResolvedValue(undefined),
+    reload: vi.fn<ProjectActivationService['reload']>(),
     copies,
   };
 
@@ -757,7 +758,7 @@ describe('BackgroundSyncService', () => {
         projectKey: 'ada/half-here',
         projectId: 'p1',
         activatedAt: '2026-12-24T12:00:00.000Z',
-        isIncomplete: true,
+        incompleteSince: '2026-12-24T12:00:00.000Z',
       };
 
       it('go on once everything that waits here has been sent', async () => {
@@ -767,7 +768,7 @@ describe('BackgroundSyncService', () => {
           return Promise.resolve();
         });
         copies.set([
-          { ...incomplete, projectKey: 'ada/here', isIncomplete: undefined },
+          { ...incomplete, projectKey: 'ada/here', incompleteSince: undefined },
           incomplete,
           {
             ...incomplete,
@@ -789,7 +790,6 @@ describe('BackgroundSyncService', () => {
             [{ id: 'p1', username: 'ada', slug: 'half-here' }]
           )
         );
-        expect(mockActivationService.initialize).toHaveBeenCalled();
         expect(mockLoggerService.error).not.toHaveBeenCalled();
       });
 
@@ -807,8 +807,23 @@ describe('BackgroundSyncService', () => {
         await vi.waitFor(() => expect(sent()).toEqual(['ada/written']));
       });
 
+      it('stay as they are if another window has cancelled them', async () => {
+        copies.set([incomplete]);
+        mockActivationService.reload.mockImplementationOnce(() => {
+          copies.set([{ ...incomplete, incompleteSince: undefined }]);
+          return Promise.resolve();
+        });
+        const resume = vi.spyOn(service as any, 'resumeDownloads');
+
+        service.initialize();
+        await vi.waitFor(() => expect(resume).toHaveBeenCalled());
+        await resume.mock.results[0].value;
+
+        expect(mockSyncQueue.syncAllProjects).not.toHaveBeenCalled();
+      });
+
       it('are nothing to do when all of them are complete', async () => {
-        copies.set([{ ...incomplete, isIncomplete: undefined }]);
+        copies.set([{ ...incomplete, incompleteSince: undefined }]);
         const resume = vi.spyOn(service as any, 'resumeDownloads');
 
         service.initialize();

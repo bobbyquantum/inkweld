@@ -881,13 +881,16 @@ describe('SyncQueueService', () => {
 
     it('gives up downloads, or the next start would go on with them', async () => {
       const novel = project('p1', 'new');
-      onDevice(novel, { isIncomplete: true });
+      onDevice(novel, { incompleteSince: 'today' });
       void service.syncAllProjects([{ ...novel, slug: 'old' }]);
 
       service.cancelSync();
       await settled();
 
-      expect(activation.endDownload).toHaveBeenCalledExactlyOnceWith('ada/new');
+      expect(activation.endDownload).toHaveBeenCalledExactlyOnceWith(
+        'ada/new',
+        'today'
+      );
     });
 
     it('does nothing when nothing is synced', async () => {
@@ -904,12 +907,32 @@ describe('SyncQueueService', () => {
   describe('a download', () => {
     it('has ended when nothing is missing', async () => {
       const novel = project('novel');
-      onDevice(novel, { isIncomplete: true });
+      onDevice(novel, { incompleteSince: 'today' });
 
       await service.syncAllProjects([novel]);
 
       expect(activation.endDownload).toHaveBeenCalledExactlyOnceWith(
-        'ada/novel'
+        'ada/novel',
+        'today'
+      );
+    });
+
+    it('that is asked for during a sync does not end with it', async () => {
+      const novel = project('novel');
+      onDevice(novel);
+      media.checkSyncStatus.mockImplementation(() => {
+        copies.update(all =>
+          all.map(copy => ({ ...copy, incompleteSince: 'now' }))
+        );
+        return Promise.resolve({ needsDownload: 0 } as never);
+      });
+
+      await service.syncAllProjects([novel]);
+
+      expect(stageOf('novel')).toBe(SyncStage.Completed);
+      expect(activation.endDownload).toHaveBeenCalledExactlyOnceWith(
+        'ada/novel',
+        undefined
       );
     });
 
@@ -917,7 +940,7 @@ describe('SyncQueueService', () => {
       storeTree('novel', chapters(2));
       refused.add('ada:novel:ch-2');
       const novel = project('novel');
-      onDevice(novel, { isIncomplete: true });
+      onDevice(novel, { incompleteSince: 'today' });
 
       await service.syncAllProjects([novel]);
 

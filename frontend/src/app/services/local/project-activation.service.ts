@@ -280,21 +280,28 @@ export class ProjectActivationService {
     await this.store(projectKey, stored => ({
       ...(stored ?? this.newRecord(projectKey)),
       ...(isSharedId(projectId) && { projectId }),
-      isIncomplete: true,
+      incompleteSince: new Date().toISOString(),
     }));
   }
 
   /**
    * Nothing of a project is missing here any more, or it isn't to be
    * downloaded after all. Never rejects: at worst it is checked once more.
+   *
+   * @param since `incompleteSince` of the download that has ended. One that
+   * was asked for later, such as by a reset of the local data, goes on.
    */
-  async endDownload(projectKey: string): Promise<void> {
-    if (!this.records().get(projectKey)?.isIncomplete) return;
+  async endDownload(
+    projectKey: string,
+    since: string | undefined
+  ): Promise<void> {
+    if (!since) return;
     try {
-      // Another window may have taken the project off this device
-      await this.store(
-        projectKey,
-        stored => stored && { ...stored, isIncomplete: undefined }
+      // Another window may have taken the project off this device, or reset it
+      await this.store(projectKey, stored =>
+        stored?.incompleteSince === since
+          ? { ...stored, incompleteSince: undefined }
+          : stored
       );
     } catch {
       // Logged there
@@ -314,7 +321,7 @@ export class ProjectActivationService {
     { projectId, aside }: Pick<StoredActivation, 'projectId' | 'aside'>
   ): Promise<void> {
     if (!this.isActivationRequired()) return;
-    const { notesEdits, isIncomplete } = this.records().get(from) ?? {};
+    const { notesEdits, incompleteSince } = this.records().get(from) ?? {};
     await this.store(to, stored => ({
       ...(stored ?? this.newRecord(to)),
       projectId,
@@ -322,7 +329,7 @@ export class ProjectActivationService {
       movedFrom: from,
       isArriving: true,
       notesEdits: stored && !stored.notesEdits ? undefined : notesEdits,
-      isIncomplete: stored?.isIncomplete ?? isIncomplete,
+      incompleteSince: stored?.incompleteSince ?? incompleteSince,
     }));
   }
 

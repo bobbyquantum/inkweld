@@ -813,6 +813,26 @@ describe('HomeComponent', () => {
       await settle();
       expect(projectService.loadProjects).toHaveBeenCalledOnce();
     });
+
+    it('asks again once back online if only the shared ones are missing', async () => {
+      sharedProjects.refresh.mockRejectedValueOnce(new Error('offline'));
+      fixture.detectChanges();
+      await settle();
+      const reconnect = async () => {
+        networkOnline.set(false);
+        await settle();
+        sharedProjects.refresh.mockClear();
+        networkOnline.set(true);
+        await settle();
+      };
+
+      await reconnect();
+      expect(sharedProjects.refresh).toHaveBeenCalledOnce();
+
+      // It has them now
+      await reconnect();
+      expect(sharedProjects.refresh).not.toHaveBeenCalled();
+    });
   });
 
   describe('mobile search', () => {

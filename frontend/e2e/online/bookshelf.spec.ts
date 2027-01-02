@@ -148,7 +148,7 @@ test.describe('The bookshelf', () => {
       await page.goto('/');
       await expect(page.getByTestId('projects-error-state')).toBeVisible();
       isAway = false;
-      await page.getByRole('button', { name: 'Retry' }).click();
+      await page.getByTestId('projects-error-retry').click();
       await expect(card(page, 'Night Ferry')).toBeVisible();
     });
 

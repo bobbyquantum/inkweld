@@ -28,10 +28,10 @@ export interface ProjectCopy {
    */
   isArriving?: true;
   /**
-   * The project was to be downloaded, and some of it isn't here yet: the
-   * download is going on, or it was cut short and has to be finished.
+   * When it was asked to download the project, as long as some of it isn't
+   * here: the download is going on, or it was cut short and has to be finished.
    */
-  isIncomplete?: true;
+  incompleteSince?: string;
 }
 
 /** A copy of a project that isn't on the server any more. */
