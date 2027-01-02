@@ -106,7 +106,7 @@ Every text section gives you the same controls. Leave a control on **Inherit**, 
 | **Weight**                 | light / normal / medium / semibold / bold                       |
 | **Style**                  | normal / italic                                                 |
 | **Line height**            | Multiplier (1.0 = single, 1.5 = comfortable, 2.0 = double)      |
-| **Alignment**              | left / center / right / justify                                 |
+| **Alignment**              | left / center / right / justify; left is where a line begins    |
 | **Color**                  | Any hex color (e.g. `#111111`)                                  |
 | **First-line indent (em)** | Indent at the start of each paragraph; great for novels         |
 

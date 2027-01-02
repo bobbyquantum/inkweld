@@ -3,6 +3,7 @@ import { type CanvasObject } from '@models/canvas.model';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { translocoTestProvider } from '../../../../../../testing/transloco-test-provider';
+import { stubViewObservers } from '../../../../../../testing/view-observers';
 import { CanvasObjectListComponent } from './canvas-object-list.component';
 
 const placed = {
@@ -66,12 +67,7 @@ const strokes = (count: number) =>
   Array.from({ length: count }, (_, i) => stroke(`s${i + 1}`));
 
 /** Every observer that was made, the last one is the one in use. */
-const observers: {
-  tell: (seen: Element[], gone?: Element[]) => void;
-  observed: Element[];
-  options?: IntersectionObserverInit;
-  disconnected: boolean;
-}[] = [];
+let observers: ReturnType<typeof stubViewObservers>;
 
 function create(objects: CanvasObject[], selected: string[] = []) {
   TestBed.configureTestingModule({
@@ -109,38 +105,7 @@ const range = (from: number, to: number) =>
 
 describe('CanvasObjectListComponent', () => {
   beforeEach(() => {
-    observers.length = 0;
-    vi.stubGlobal(
-      'IntersectionObserver',
-      class {
-        private readonly record;
-
-        constructor(
-          callback: (entries: Partial<IntersectionObserverEntry>[]) => void,
-          options?: IntersectionObserverInit
-        ) {
-          this.record = {
-            tell: (seen: Element[], gone: Element[] = []) =>
-              callback([
-                ...seen.map(target => ({ target, isIntersecting: true })),
-                ...gone.map(target => ({ target, isIntersecting: false })),
-              ]),
-            observed: [] as Element[],
-            options,
-            disconnected: false,
-          };
-          observers.push(this.record);
-        }
-
-        observe(element: Element) {
-          this.record.observed.push(element);
-        }
-
-        disconnect() {
-          this.record.disconnected = true;
-        }
-      }
-    );
+    observers = stubViewObservers();
   });
 
   afterEach(() => vi.unstubAllGlobals());

@@ -3,6 +3,7 @@ import {
   type Meta,
   type StoryObj,
 } from '@storybook/angular-vite';
+import { expect, waitFor } from 'storybook/test';
 
 import {
   STORY_PROJECT_SLUG,
@@ -62,8 +63,34 @@ export const ReadOnly: Story = {
   args: { canWrite: false },
 };
 
-/** The panel on a phone. */
+/** On a phone the picture fills the panel's width, above the name. */
 export const Phone: Story = {
   globals: { viewport: { value: 'mobile2', isRotated: false } },
   decorators: [storyApp({ project: 'worldbuilding-demo' })],
+  play: async ({ canvas }) => {
+    const picture = await canvas.findByAltText('Elara Nightwhisper');
+    const panel = canvas.getByTestId('identity-panel');
+    await waitFor(() =>
+      expect(picture.getBoundingClientRect().width).toBeCloseTo(
+        panel.getBoundingClientRect().width,
+        0
+      )
+    );
+    await expect(picture.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+      canvas.getByText('Elara Nightwhisper').getBoundingClientRect().top
+    );
+  },
+};
+
+/** Without a picture a phone shows a small icon beside the name. */
+export const PhoneNoImage: Story = {
+  ...NoImage,
+  globals: { viewport: { value: 'mobile2', isRotated: false } },
+  play: async ({ canvas }) => {
+    const icon = await canvas.findByTestId('identity-icon-placeholder');
+    const name = canvas.getByText(/Lady of the Silver Moon/);
+    await expect(icon.getBoundingClientRect().right).toBeLessThanOrEqual(
+      name.getBoundingClientRect().left
+    );
+  },
 };

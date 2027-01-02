@@ -2,7 +2,8 @@
  * Compresses static assets with Brotli for deployment.
  *
  * 1. For WASM files: REPLACES the original with compressed version (for Cloudflare Pages 25MB limit).
- * 2. For other assets: Creates a .br sidecar file for servers that support pre-compressed assets.
+ * 2. For the fonts of PDFs (.ttf): the same, because a server would otherwise hold 40 MB of them.
+ * 3. For other assets: Creates a .br sidecar file for servers that support pre-compressed assets.
  *
  * Usage: node compress-wasm.js [dist directory, default ../dist/browser]
  */
@@ -23,6 +24,7 @@ const COMPRESS_EXTENSIONS = new Set([
   '.html',
   '.json',
   '.wasm',
+  '.ttf',
   '.svg',
   '.xml',
   '.webmanifest',
@@ -44,14 +46,27 @@ function findFiles(dir) {
   return results;
 }
 
+function compress(content, quality = zlib.constants.BROTLI_MAX_QUALITY) {
+  return zlib.brotliCompressSync(content, {
+    params: { [zlib.constants.BROTLI_PARAM_QUALITY]: quality },
+  });
+}
+
+// At the best quality, all of them together would take minutes.
+const FONT_QUALITY = 9;
+
 // ngsw.json keeps the hash ng build recorded for the uncompressed file. The file
 // is served with Content-Encoding: br, so the service worker hashes the decoded
 // bytes; a hash of the compressed bytes would fail that check, leaving the file
-// uncached and the service worker in degraded mode.
+// uncached and the service worker in degraded mode. The same goes for the fonts.
 function compressWasm(filePath, sizeMB, compressed) {
-  console.log(`\n${path.relative(DIST_DIR, filePath)}: ${sizeMB.toFixed(2)} MB`);
+  console.log(
+    `\n${path.relative(DIST_DIR, filePath)}: ${sizeMB.toFixed(2)} MB`
+  );
   if (sizeMB > SIZE_LIMIT_MB) {
-    console.log(`  ⚠️  Exceeds ${SIZE_LIMIT_MB}MB limit - REPLACING original...`);
+    console.log(
+      `  ⚠️  Exceeds ${SIZE_LIMIT_MB}MB limit - REPLACING original...`
+    );
   } else {
     console.log(`  ✓ Compressing in-place...`);
   }
@@ -76,6 +91,7 @@ function compressAssets() {
 
   let compressedCount = 0;
   let replacedCount = 0;
+  let fontCount = 0;
 
   for (const filePath of files) {
     const ext = path.extname(filePath).toLowerCase();
@@ -91,22 +107,17 @@ function compressAssets() {
     const sizeMB = stats.size / (1024 * 1024);
     const content = fs.readFileSync(filePath);
 
-    // Compress with Brotli
-    const compressed = zlib.brotliCompressSync(content, {
-      params: {
-        [zlib.constants.BROTLI_PARAM_QUALITY]:
-          zlib.constants.BROTLI_MAX_QUALITY,
-      },
-    });
-
     // If it's a WASM file, we REPLACE it in-place
     // This ensures we stay under Cloudflare's 25MB limit and simplifies headers
     if (ext === '.wasm') {
-      compressWasm(filePath, sizeMB, compressed);
+      compressWasm(filePath, sizeMB, compress(content));
       replacedCount++;
+    } else if (ext === '.ttf') {
+      fs.writeFileSync(filePath, compress(content, FONT_QUALITY));
+      fontCount++;
     } else {
       // Otherwise, create a .br sidecar file
-      fs.writeFileSync(`${filePath}.br`, compressed);
+      fs.writeFileSync(`${filePath}.br`, compress(content));
       compressedCount++;
     }
   }
@@ -135,10 +146,10 @@ function compressAssets() {
       fs.writeFileSync(NGSW_PATH, updatedNgswContent);
       console.log('\n✅ Updated ngsw.json');
 
-      const compressedNgsw = zlib.brotliCompressSync(Buffer.from(updatedNgswContent), {
-        params: { [zlib.constants.BROTLI_PARAM_QUALITY]: zlib.constants.BROTLI_MAX_QUALITY },
-      });
-      fs.writeFileSync(`${NGSW_PATH}.br`, compressedNgsw);
+      fs.writeFileSync(
+        `${NGSW_PATH}.br`,
+        compress(Buffer.from(updatedNgswContent))
+      );
     } catch (err) {
       console.error('❌ Failed to update ngsw.json or its .br sidecar:', err);
       process.exit(1);
@@ -148,6 +159,7 @@ function compressAssets() {
   console.log(`\n✅ Done!`);
   console.log(`   - Created ${compressedCount} .br sidecar files`);
   console.log(`   - Replaced ${replacedCount} large WASM files`);
+  console.log(`   - Replaced ${fontCount} fonts`);
 }
 
 compressAssets();

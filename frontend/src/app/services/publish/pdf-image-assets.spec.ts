@@ -109,7 +109,7 @@ describe('PdfImageAssets', () => {
   it('gives distinct images distinct paths', async () => {
     const assets = new PdfImageAssets(
       () => Promise.resolve(new Blob(['x'], { type: 'image/png' })),
-      () => Promise.resolve(),
+      vi.fn(),
       () => Promise.resolve(png())
     );
     const a = await assets.register('media:a');

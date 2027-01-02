@@ -24,6 +24,7 @@ import { LocalStorageService } from '../local/local-storage.service';
 import { MediaSyncService } from '../local/media-sync.service';
 import { DocumentService } from '../project/document.service';
 import { ProjectStateService } from '../project/project-state.service';
+import { DocumentTextService } from './document-text.service';
 import {
   escapeStyleElementText,
   HtmlGeneratorService,
@@ -192,6 +193,12 @@ describe('HtmlGeneratorService', () => {
   });
 
   describe('generateHtml', () => {
+    /** So that a document is read only when it is its turn. */
+    const giveBookADirection = () =>
+      vi
+        .spyOn(TestBed.inject(DocumentTextService), 'directionOf')
+        .mockResolvedValue('ltr');
+
     it('escapes the plan language in the html element', async () => {
       const plan: PublishPlan = {
         ...mockPlan,
@@ -246,6 +253,7 @@ describe('HtmlGeneratorService', () => {
     });
 
     it('stops within a folder when cancelled', async () => {
+      giveBookADirection();
       projectStateMock.elements.set([
         {
           ...mockElements[0],
@@ -279,6 +287,7 @@ describe('HtmlGeneratorService', () => {
     });
 
     it('stops before the next chapter when cancelled, and works again after', async () => {
+      giveBookADirection();
       const chapter = (id: string) => ({
         id,
         type: PublishPlanItemType.Element as const,

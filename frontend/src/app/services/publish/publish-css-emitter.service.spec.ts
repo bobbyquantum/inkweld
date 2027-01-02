@@ -77,7 +77,7 @@ describe('PublishCssEmitterService page columns', () => {
   it('never emits column rules into the EPUB stylesheet', () => {
     const styles = createDefaultPublishStyles();
     styles.page.columns = 2;
-    const css = service.emitEpubStylesheet(styles);
+    const css = service.emitEpubStylesheet(styles, 'ltr');
     expect(css).not.toContain('column-count');
     expect(css).not.toContain('.ink-columns');
   });
@@ -98,7 +98,7 @@ describe('PublishCssEmitterService page and entries', () => {
     expect(css).toContain(':root { color-scheme: light; }');
     expect(css).toContain('html { background: #ffffff; }');
     expect(
-      service.emitEpubStylesheet(createDefaultPublishStyles())
+      service.emitEpubStylesheet(createDefaultPublishStyles(), 'ltr')
     ).not.toContain('color-scheme');
   });
 
@@ -116,7 +116,7 @@ describe('PublishCssEmitterService page and entries', () => {
 
   it('sets entry text flush rather than indented and justified', () => {
     expect(service.emitHtmlStylesheet(createDefaultPublishStyles())).toContain(
-      '.ink-wb-entry-description, .ink-wb-long p, .ink-wb-long li { text-indent: 0; text-align: left; }'
+      '.ink-wb-entry-description, .ink-wb-long p, .ink-wb-long li { text-indent: 0; text-align: start; }'
     );
   });
 
@@ -136,6 +136,129 @@ describe('PublishCssEmitterService page and entries', () => {
       '.ink-wb-entry-header { border-bottom'
     );
   });
+});
+
+describe('PublishCssEmitterService sides', () => {
+  let service: PublishCssEmitterService;
+
+  beforeEach(() => {
+    TestBed.configureTestingModule({
+      providers: [provideZonelessChangeDetection(), PublishCssEmitterService],
+    });
+    service = TestBed.inject(PublishCssEmitterService);
+  });
+
+  function plan(): PublishStyles {
+    const styles = createDefaultPublishStyles();
+    styles.nodes.heading2 = { text: { align: 'left' } };
+    styles.nodes.heading3 = { text: { align: 'right' } };
+    styles.nodes.blockquote = { box: { marginLeft: 24, marginRight: 18 } };
+    styles.nodes.codeBlock = { box: { paddingLeft: 7, paddingRight: 5 } };
+    styles.structure.toc = { ...styles.structure.toc, indentPerLevel: 2 };
+    return styles;
+  }
+
+  /** The declarations of all rules for exactly this selector. */
+  function declarations(css: string, selector: string): string {
+    return css
+      .split('\n')
+      .filter(line => line.split(' {')[0].split(', ').includes(selector))
+      .map(line => line.slice(line.indexOf('{ ') + 2, line.lastIndexOf(' }')))
+      .join(' ');
+  }
+
+  it('follow each text of a web page, whichever way it is written', () => {
+    const css = service.emitHtmlStylesheet(plan());
+    const of = (selector: string) => declarations(css, selector);
+
+    expect(of('h2')).toContain('text-align: start;');
+    expect(of('h3')).toContain('text-align: right;');
+    expect(of('.ink-doc-blockquote')).toContain(
+      'margin-inline-start: 24pt; margin-inline-end: 18pt;'
+    );
+    expect(of('.ink-doc-code-block')).toContain(
+      'padding-inline-start: 7pt; padding-inline-end: 5pt;'
+    );
+    expect(of('.ink-toc-entry[data-level="2"]')).toBe(
+      'padding-inline-start: 2em;'
+    );
+    expect(of('.ink-doc-indent-2')).toBe('margin-inline-start: 4em;');
+    expect(of('.ink-doc-table-header')).toContain('text-align: start;');
+    expect(css).not.toMatch(/(?:margin|padding)-(?:left|right): \d/);
+    expect(css).not.toContain('[dir=');
+  });
+
+  it.each([
+    ['ltr', 'left', 'right'],
+    ['rtl', 'right', 'left'],
+  ] as const)(
+    'are those of the book in an e-book that is %s',
+    (direction, start, end) => {
+      const css = service.emitEpubStylesheet(plan(), direction);
+      const of = (selector: string) => declarations(css, selector);
+
+      // Old e-readers know no `start`, and go by the declaration before it.
+      expect(of('h2')).toContain(`text-align: ${start}; text-align: start;`);
+      expect(of('h3')).toContain('text-align: right;');
+      expect(of('.ink-doc-blockquote')).toContain(
+        `margin-${start}: 24pt; margin-${end}: 18pt;`
+      );
+      expect(of('.ink-doc-code-block')).toContain(
+        `padding-${start}: 7pt; padding-${end}: 5pt;`
+      );
+      expect(of('.ink-toc-entry[data-level="3"]')).toBe(
+        `padding-${start}: 4em;`
+      );
+      expect(of('.ink-doc-indent-2')).toBe(`margin-${start}: 4em;`);
+      expect(css).not.toContain('-inline-');
+    }
+  );
+
+  it.each([
+    ['ltr', 'left', 'right', 'rtl'],
+    ['rtl', 'right', 'left', 'ltr'],
+  ] as const)(
+    'change places where a block of an e-book that is %s runs the other way',
+    (direction, start, end, other) => {
+      const styles = plan();
+      styles.nodes.bulletList = { box: { marginLeft: 18 } };
+      styles.nodes.paragraph = { box: { marginLeft: 9, marginRight: 9 } };
+      const css = service.emitEpubStylesheet(styles, direction);
+      const turned = (selector: string) =>
+        declarations(css, `${selector}[dir="${other}"]`);
+
+      // The side that an e-reader indents is set back.
+      expect(turned('.ink-doc-indent-2')).toBe(
+        `margin-${start}: 0; margin-${end}: 4em;`
+      );
+      expect(turned('ul')).toBe(`margin-${start}: 0pt; margin-${end}: 18pt;`);
+      // The blank space beside the line of a quotation moves with it.
+      expect(turned('.ink-doc-blockquote')).toBe(
+        `margin-${start}: 18pt; margin-${end}: 24pt; ` +
+          `padding-${start}: 0pt; padding-${end}: 12pt;`
+      );
+      expect(turned('.ink-doc-code-block')).toBe(
+        `padding-${start}: 5pt; padding-${end}: 7pt;`
+      );
+      expect(turned('p')).toBe('');
+      // What only stands in such a block can be the one that turns back.
+      expect(css).not.toContain(`[dir="${other}"] .ink-`);
+    }
+  );
+
+  it.each(['ltr', 'rtl'] as const)(
+    'stay where the writer put a line of a book that is %s',
+    direction => {
+      const styles = createDefaultPublishStyles();
+      for (const css of [
+        service.emitHtmlStylesheet(styles),
+        service.emitEpubStylesheet(styles, direction),
+      ]) {
+        expect(css).toContain('.ink-doc-align-left { text-align: left; }');
+        expect(css).toContain('.ink-doc-align-right { text-align: right; }');
+      }
+    }
+  );
 });
 
 describe('PublishCssEmitterService untrusted plan values', () => {

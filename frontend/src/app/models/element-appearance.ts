@@ -49,15 +49,6 @@ export interface ElementAppearance {
   content?: BackgroundSetting;
 }
 
-/** Whether a background setting is empty (no value to render). */
-export function isBackgroundEmpty(setting?: BackgroundSetting): boolean {
-  if (!setting) return true;
-  if (setting.mode === 'manual') {
-    return !setting.light && !setting.dark;
-  }
-  return !setting.value;
-}
-
 /**
  * Sentinel written into the persistence payload to represent an explicit
  * delete of a region or value slot.

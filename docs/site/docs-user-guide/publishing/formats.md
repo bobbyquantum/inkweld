@@ -29,6 +29,12 @@ Print-ready document typeset with Typst, running in your browser. Suitable for p
 
 The table of contents lists each chapter by its title: the heading that the chapter begins with, or else the one that the plan prints above it, or else its name. Titles and headings are marked as such in the file, so its bookmarks lead to every chapter and a screen reader can go from one heading to the next.
 
+The header row of a table stays with the row below it and is printed again on every page that the table runs over. A word that is wider than its column is split.
+
+Text in other alphabets and scripts is printed too, among them Greek, Cyrillic, Arabic, Hebrew, Devanagari, Thai, Chinese, Japanese and Korean, as well as symbols and emoji, which are in black and white. If the font that you chose doesn't have a letter, it comes from another font that Inkweld brings along. Chinese, Japanese and Korean write some characters differently, so give a book in one of them its **Language** in the plan (`zh-Hans`, `zh-Hant`, `ja` or `ko`). If no font has a character, a box stands in its place, and the dialog names it after publishing.
+
+A PDF can have about 1,900 pages. Split a longer book into two plans, or publish it as an EPUB.
+
 ### HTML
 
 Single-file web output (shown in the format picker as **HTML (Single Page)**). Viewable in any browser. Includes embedded styling.
@@ -63,6 +69,12 @@ Each export includes:
 - **Document content** — The documents you added to the plan. JPEG, PNG and WebP photos in them don't say where they were taken. For other formats, see [Notes in photos](../media/library#notes-in-photos)
 - **Metadata** — Title, author, language, description
 
+### Languages written from right to left
+
+A book in Arabic, Hebrew, Persian, Urdu or another language that is written from right to left is laid out that way as an EPUB, a PDF, a web page and a website: lines begin on the right, lists and quotations move in from there, the columns of tables and the contents run the other way, and an e-reader turns the pages from right to left. Inkweld goes by the **Language** of the plan. If the plan names a language that is written from left to right, such as English in a new plan, most of the words in the book decide.
+
+A chapter, a paragraph, a list or a quotation in a language that runs the other way is turned on its own, such as an English quotation in a Hebrew book.
+
 ### Chapters without any text
 
 A chapter in which nothing is written yet shows its title or, if the plan prints no titles, its name. A scene or another document without any text is left out, except from an EPUB or a website, whose navigation names every document.
@@ -91,7 +103,7 @@ A small image, such as an ornament, stays in its line of text. A larger one stan
 Exports are generated entirely in your browser:
 
 - If you own the project and are connected to a server, the finished file is also uploaded there (private until you share it)
-- Works offline in every format, if the content is already on this device
+- Works offline in every format, if the content is already on this device. For PDFs, make one while you are connected first: Inkweld then downloads the program for it and the fonts that the book needs, and keeps them
 - Fast processing
 - Privacy preserved
 

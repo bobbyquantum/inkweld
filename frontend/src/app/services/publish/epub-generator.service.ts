@@ -8,6 +8,7 @@ import {
 } from '@models/publish-style';
 import { isPublishableByDefault } from '@models/scene-metadata';
 import JSZip from '@progress/jszip-esm';
+import { type TextDirection } from '@utils/text-direction';
 import { distantTarget } from '@utils/web-addresses';
 import { isWorldbuildingType } from '@utils/worldbuilding.utils';
 import { BehaviorSubject, type Observable, Subject } from 'rxjs';
@@ -40,6 +41,7 @@ import {
   headingOver,
   withChapterHeading,
 } from './chapter-heading';
+import { dirAttribute, isolatedHtml, ownDirection } from './direction-markup';
 import { DocumentTextService } from './document-text.service';
 import { keepEmptyLines } from './empty-lines';
 import {
@@ -51,7 +53,6 @@ import {
   escapeXml,
   firstHref,
   type FlatNavEntry,
-  isRtlLanguage,
   type NavNode,
   navTreeDepth,
   normalizeIsbn,
@@ -298,6 +299,8 @@ export class EpubGeneratorService {
   // Per-run state, reset at the start of each generation.
   /** Language to typeset quotes/dashes for, or null to leave text as typed. */
   private typography: string | null = null;
+  /** The direction in which the book is written. */
+  private direction: TextDirection = 'ltr';
   private coverImageData: { blob: Blob; mimeType: string } | null = null;
   private images: EpubImage[] = [];
   /** Image source string → packaged href (null when it could not load). */
@@ -364,6 +367,7 @@ export class EpubGeneratorService {
         completedItems: 0,
       });
 
+      this.direction = await this.documentText.directionOf(plan);
       const zip = new JSZip();
 
       // Add mimetype (must be first, uncompressed)
@@ -706,7 +710,7 @@ export class EpubGeneratorService {
     const body = withChapterHeading(
       text,
       headingOver(text, heading, rawTitle),
-      escapeXml
+      line => this.textHtml(line)
     );
     return {
       id: element.id,
@@ -878,6 +882,7 @@ export class EpubGeneratorService {
         name,
         typography: this.typography,
         headingLevel,
+        direction: this.direction,
         warnings: this.warnings,
       },
       async content => {
@@ -1054,6 +1059,8 @@ export class EpubGeneratorService {
       const id = this.recordHeading(Number(tagName[1]), node);
       attrs.unshift(` id="${id}"`);
     }
+    attrs.push(dirAttribute(node.dir));
+    inner = isolatedHtml(inner, node.textDir);
     return `<${tagName}${classAttr}${attrs.join('')}>${inner}</${tagName}>`;
   }
 
@@ -1342,7 +1349,7 @@ export class EpubGeneratorService {
     let markup: string;
     switch (item.style) {
       case SeparatorStyle.SceneBreak:
-        markup = `<p class="ink-scene-break" role="separator">${escapeXml(
+        markup = `<p class="ink-scene-break" role="separator">${this.textHtml(
           item.customText || options.sceneBreakText || '* * *'
         )}</p>`;
         break;
@@ -1411,9 +1418,10 @@ export class EpubGeneratorService {
     variant = ''
   ): string {
     const heading = content.heading
-      ? `<h2 class="ink-${part}-title">${escapeXml(content.heading)}</h2>\n`
+      ? `<h2 class="ink-${part}-title">${this.textHtml(content.heading)}</h2>\n`
       : '';
-    return `<div class="ink-${part}${variant}">\n${heading}${textToParagraphs(content.text)}\n</div>`;
+    const paragraphs = textToParagraphs(content.text, this.direction);
+    return `<div class="ink-${part}${variant}">\n${heading}${paragraphs}\n</div>`;
   }
 
   /**
@@ -1476,7 +1484,7 @@ export class EpubGeneratorService {
     const parts = [
       `<div class="ink-wb-section">`,
       ...(item.title
-        ? [`<h2 class="ink-wb-section-title">${escapeXml(item.title)}</h2>`]
+        ? [`<h2 class="ink-wb-section-title">${this.textHtml(item.title)}</h2>`]
         : []),
       ...rendered,
       '</div>',
@@ -1507,7 +1515,7 @@ export class EpubGeneratorService {
     const parts: string[] = [];
     parts.push(
       `<article class="ink-wb-entry ${layoutClass}${schemaClass}">`,
-      `<h3 class="ink-wb-entry-title">${escapeXml(entry.title)}</h3>`
+      `<h3 class="ink-wb-entry-title">${this.textHtml(entry.title)}</h3>`
     );
     if (entry.imageRef) {
       const href = await this.resolveImage(entry.imageRef);
@@ -1518,15 +1526,16 @@ export class EpubGeneratorService {
       }
     }
     if (entry.description) {
+      const dir = dirAttribute(ownDirection(entry.description, this.direction));
       parts.push(
-        `<p class="ink-wb-entry-description">${escapeXml(entry.description)}</p>`
+        `<p class="ink-wb-entry-description"${dir}>${escapeXml(entry.description)}</p>`
       );
     }
     // Sequential: images are packaged (and named) in reading order.
     await forEachSequential(entry.tabs, async tab => {
       parts.push(
         `<section class="ink-wb-tab" data-tab="${this.cssSafe(tab.key)}">`,
-        `<h4 class="ink-wb-tab-heading">${escapeXml(tab.label)}</h4>`,
+        `<h4 class="ink-wb-tab-heading">${this.textHtml(tab.label)}</h4>`,
         await this.renderWorldbuildingTabBody(entry, tab),
         '</section>'
       );
@@ -1558,8 +1567,8 @@ export class EpubGeneratorService {
     const parts = ['<dl class="ink-wb-fields">'];
     for (const f of tab.fields) {
       parts.push(
-        `<dt class="ink-wb-field-label">${escapeXml(f.label)}</dt>`,
-        `<dd class="ink-wb-field-value">${escapeXml(f.displayValue)}</dd>`
+        `<dt class="ink-wb-field-label">${this.textHtml(f.label)}</dt>`,
+        `<dd class="ink-wb-field-value">${this.textHtml(f.displayValue)}</dd>`
       );
     }
     parts.push('</dl>');
@@ -1847,9 +1856,8 @@ export class EpubGeneratorService {
       }
     }
     const spineItems = spineParts.join('\n');
-    const rtl = isRtlLanguage(language)
-      ? ' page-progression-direction="rtl"'
-      : '';
+    const rtl =
+      this.direction === 'rtl' ? ' page-progression-direction="rtl"' : '';
 
     return `<?xml version="1.0" encoding="UTF-8"?>
 <package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="BookId" xml:lang="${language}">
@@ -2081,8 +2089,8 @@ ${indent}</navPoint>`;
       nodes
         .map(node => {
           const label = node.href
-            ? `<a href="${node.href}">${escapeXml(node.title)}</a>`
-            : `<span>${escapeXml(node.title)}</span>`;
+            ? `<a href="${node.href}">${this.textHtml(node.title)}</a>`
+            : `<span>${this.textHtml(node.title)}</span>`;
           const hidden =
             node.depth + 1 >= visibleDepth && tocItem ? ' hidden=""' : '';
           const childItems = render(node.children, indent + '    ');
@@ -2103,7 +2111,7 @@ ${indent}</navPoint>`;
     // landmark may only lead to those
     if (tocItem) {
       landmarks.push(
-        `      <li><a epub:type="toc" href="nav.xhtml">${escapeXml(title)}</a></li>`
+        `      <li><a epub:type="toc" href="nav.xhtml">${this.textHtml(title)}</a></li>`
       );
     }
     const start = this.startOfContent(chapters);
@@ -2122,7 +2130,7 @@ ${indent}</navPoint>`;
 </head>
 <body epub:type="frontmatter">
   <nav epub:type="toc" id="toc" role="doc-toc">
-    <h1 class="ink-toc-title">${escapeXml(title)}</h1>
+    <h1 class="ink-toc-title">${this.textHtml(title)}</h1>
     <ol>
 ${render(toc, '      ')}
     </ol>
@@ -2141,8 +2149,9 @@ ${landmarks.join('\n')}
    * Generate stylesheet
    */
   private generateStylesheet(styles: PublishStyles): string {
+    const start = this.direction === 'rtl' ? 'right' : 'left';
     return [
-      this.cssEmitter.emitEpubStylesheet(styles),
+      this.cssEmitter.emitEpubStylesheet(styles, this.direction),
       // Structural rules the EPUB markup relies on regardless of styling.
       '.ink-doc-align-justify { text-align: justify; }',
       '.ink-doc-image { max-width: 100%; height: auto; }',
@@ -2150,8 +2159,8 @@ ${landmarks.join('\n')}
       'h1, h2, h3, h4, h5, h6 { page-break-after: avoid; page-break-inside: avoid; }',
       'table, tr, img { page-break-inside: avoid; }',
       '.ink-scene-break { text-align: center; text-indent: 0; }',
-      'nav#toc ol { list-style-type: none; padding-left: 0; }',
-      'nav#toc ol ol { padding-left: 1.5em; }',
+      'nav#toc ol { list-style-type: none; padding: 0; }',
+      `nav#toc ol ol { padding-${start}: 1.5em; }`,
       'nav#toc a { text-decoration: none; }',
     ].join('\n');
   }
@@ -2160,8 +2169,13 @@ ${landmarks.join('\n')}
   // Private Methods - Utilities
   // ─────────────────────────────────────────────────────────────────────────────
 
+  /** A text that stands on its own beside others, such as a title or a name. */
+  private textHtml(text: string): string {
+    return isolatedHtml(escapeXml(text), ownDirection(text, this.direction));
+  }
+
   private langAttrs(language: string): string {
-    const dir = isRtlLanguage(language) ? ' dir="rtl"' : '';
+    const dir = this.direction === 'rtl' ? dirAttribute('rtl') : '';
     return ` xml:lang="${language}" lang="${language}"${dir}`;
   }
 
@@ -2267,12 +2281,12 @@ ${chapter.body}
       seriesText += `, Book ${metadata.seriesNumber}`;
     }
     const series = seriesText
-      ? `\n  <p class="ink-frontmatter-series">${escapeXml(seriesText)}</p>`
+      ? `\n  <p class="ink-frontmatter-series">${this.textHtml(seriesText)}</p>`
       : '';
     return `<div class="ink-frontmatter ink-frontmatter-title">
-  <h1 class="ink-frontmatter-title-text">${escapeXml(metadata.title)}</h1>
-  ${metadata.subtitle ? `<p class="ink-frontmatter-subtitle">${escapeXml(metadata.subtitle)}</p>` : ''}
-  <p class="ink-frontmatter-author">${escapeXml(metadata.author)}</p>${series}
+  <h1 class="ink-frontmatter-title-text">${this.textHtml(metadata.title)}</h1>
+  ${metadata.subtitle ? `<p class="ink-frontmatter-subtitle">${this.textHtml(metadata.subtitle)}</p>` : ''}
+  <p class="ink-frontmatter-author">${this.textHtml(metadata.author)}</p>${series}
 </div>`;
   }
 
@@ -2282,7 +2296,9 @@ ${chapter.body}
   private generateCopyrightPage(metadata: PublishMetadata): string {
     return [
       '<div class="ink-frontmatter ink-frontmatter-copyright">',
-      ...copyrightLines(metadata).map(line => `  <p>${escapeXml(line)}</p>`),
+      ...copyrightLines(metadata).map(
+        line => `  <p>${this.textHtml(line)}</p>`
+      ),
       '</div>',
     ].join('\n');
   }
@@ -2402,4 +2418,6 @@ type ProseMirrorNode =
       text?: string;
       attrs?: Record<string, unknown>;
       content?: ProseMirrorNode[];
+      dir?: TextDirection;
+      textDir?: TextDirection;
     };

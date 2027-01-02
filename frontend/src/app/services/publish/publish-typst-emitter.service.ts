@@ -8,6 +8,7 @@ import {
   type PublishStyles,
   type TextStyle,
 } from '@models/publish-style';
+import { type TextDirection } from '@utils/text-direction';
 
 import {
   PublishStyleResolverService,
@@ -71,8 +72,13 @@ const COMMON_FUNCTIONS = [
   set par(justify: false, first-line-indent: 0pt)
   body
 })`,
+  // Text that is written the other way than what is around it.
+  `#let turned(dir, body) = {
+  set text(dir: dir)
+  body
+}`,
   // A line that the writer set to one side with the toolbar.
-  `#let doc-aligned(side, body) = align(side, par(justify: false, ..if side != left { (first-line-indent: 0pt) }, body))`,
+  `#let doc-aligned(side, begins: left, body) = align(side, par(justify: false, ..if side != begins { (first-line-indent: 0pt) }, body))`,
   // Empty lines that the writer left between two paragraphs.
   `#let empty-lines(count) = context v(count * (1em + par.leading) + par.spacing, weak: true)`,
 ];
@@ -94,9 +100,13 @@ export class PublishTypstEmitterService {
 
   /**
    * What the file says about the book. Typst divides words at the end of a line
-   * by the rules of its language.
+   * by the rules of its language. By its direction it puts everything that has
+   * a side on the right one: lines, lists, tables, the contents, the spine.
    */
-  emitDocumentInfo(metadata: PublishMetadata): string {
+  emitDocumentInfo(
+    metadata: PublishMetadata,
+    direction: TextDirection
+  ): string {
     const { title, author, description, keywords, language } = metadata;
     const properties = [
       ...Object.entries({ title, author, description })
@@ -107,6 +117,7 @@ export class PublishTypstEmitterService {
     return [
       `#set document(${properties.join(', ')})`,
       ...languageRules(language),
+      `#set text(dir: ${direction})`,
       '',
     ].join('\n');
   }
@@ -128,9 +139,7 @@ export class PublishTypstEmitterService {
       ...bodyRules(body),
       `#show raw: set text(font: ${typstFont(code.font ?? 'mono')}, size: ${CODE_SIZE})`,
       ...listRules(node, space),
-      `#show table: set block(${space.around({ marginTop: 11, marginBottom: 11 })})`,
-      // A cell is too narrow to stretch its lines to the same width.
-      `#show table: set par(justify: false, first-line-indent: 0pt)`,
+      ...tableRules(space),
       ...COMMON_FUNCTIONS,
       ...HEADING_LEVELS.map(level =>
         headingFunction(level, node(`heading${level}`), space)
@@ -273,7 +282,7 @@ function listRules(
   space: Space
 ): string[] {
   const between = space.below(node('listItem').box);
-  return (['bulletList', 'orderedList'] as const).flatMap(key => {
+  const rules = (['bulletList', 'orderedList'] as const).flatMap(key => {
     const box = node(key).box;
     const name = key === 'bulletList' ? 'list' : 'enum';
     return [
@@ -281,6 +290,83 @@ function listRules(
       `#show ${name}: set block(${space.around(box)})`,
     ];
   });
+  // Lists in lists take them in turns. Few fonts have what Typst would put there.
+  return ['#set list(marker: ([•], [–]))', ...rules];
+}
+
+/**
+ * A word that is wider than its column would be printed over the next one. It
+ * is split like at the end of a line, or in equal parts when that isn't
+ * enough. The space between two columns has room for the last letter or two,
+ * but Typst's better way of breaking lines would put such a word beside the
+ * one before it. Codes and addresses get no hyphens, which would change them.
+ * Arabic letters are joined, so they are left alone.
+ *
+ * Only words that could be too wide are measured: W is the widest letter, and
+ * those in a heading or in bold are not twice as wide as that of the text.
+ * Typst refuses a book with a paragraph in which one rule applies more than 512
+ * times, so this one takes a stretch of text as a whole and not each word.
+ * Making a pattern takes a while. Typst makes the same one only once when a
+ * function gives it.
+ */
+const SPLIT_WIDE_WORDS = String.raw`#let long-words(letters) = regex("[^\\s\\p{Arabic}]{" + str(letters) + ",}")
+
+#let stretches() = regex("\\S(.*\\S)?")
+
+#let code-signs() = regex("[\\d@/_]")
+
+#let split-wide-word(room, word) = {
+  let needed = measure(word).width
+  if needed <= room { return word }
+  let hyphen = if word.contains(code-signs()) { "" } else { "-" }
+  let split = text(hyphenate: hyphen != "", word)
+  if measure(width: room, split).width < room { return split }
+  let letters = word.clusters()
+  let parts = letters
+  for count in range(calc.ceil(needed / calc.max(room, 1pt)), letters.len()) {
+    parts = letters.chunks(calc.ceil(letters.len() / count)).map(part => part.join())
+    if parts.all(part => measure(part + hyphen).width <= room) { break }
+  }
+  parts.join(hyphen + linebreak())
+}
+
+#let split-wide-words(width, body) = context {
+  let room = width + 6pt
+  let letters = calc.max(2, calc.floor(room / (2 * measure([W]).width)))
+  set par(linebreaks: "simple")
+  show stretches(): stretch => context {
+    let words = stretch.text
+    let end = 0
+    for word in words.matches(long-words(letters)) {
+      words.slice(end, word.start)
+      split-wide-word(room, word.text)
+      end = word.end
+    }
+    words.slice(end)
+  }
+  body
+}`;
+
+/**
+ * The head of a table is kept with the row below it, and printed again on
+ * every page that the table runs over. Typst never splits a head and drops
+ * what the page has no room for, so one that may be higher than a third of a
+ * page is printed like the other rows. No column gets narrower than an equal
+ * share of the page, unless its cells need less.
+ */
+function tableRules(space: Space): string[] {
+  return [
+    `#set table(stroke: 0.5pt + gray, inset: 6pt)`,
+    SPLIT_WIDE_WORDS,
+    // A cell is too narrow to stretch its lines to the same width.
+    `#show table: set par(justify: false, first-line-indent: 0pt)`,
+    `#show table.cell: cell => layout(size => split-wide-words(size.width - 12pt, cell))`,
+    `#let doc-table(columns, head: (), ..cells) = block(width: 100%, ${space.around({ marginTop: 11, marginBottom: 11 })}, layout(size => {
+  let narrow = table(columns: (1fr,) * columns, ..head)
+  let repeats = head.len() > 0 and measure(width: size.width, narrow).height < size.height / 3
+  table(columns: columns, ..if repeats { (table.header(..head),) } else { head }, ..cells)
+}))`,
+  ];
 }
 
 function headingFunction(
@@ -295,7 +381,11 @@ function headingFunction(
   return `#let doc-heading-${level}(side: none, level: ${Math.min(level + 1, 6)}, body) = block(width: 100%, sticky: true, ${space.around(box)}, titled(level, body => { ${look} }, body))`;
 }
 
-/** The paragraphs in a quotation are set off from each other as in the text. */
+/**
+ * The paragraphs in a quotation are set off from each other as in the text. Its
+ * lines begin on the right in a book or a chapter that runs that way, and the
+ * two sides of its box go with them.
+ */
 function quoteFunction(
   { text, box }: ResolvedNodeStyle,
   body: ResolvedNodeStyle,
@@ -310,8 +400,11 @@ function quoteFunction(
       numberOr(text.firstLineIndent, 0) ||
       numberOr(body.text.firstLineIndent, 0),
   });
-  const inset = `(left: ${numberOr(box?.marginLeft, 0)}pt, right: ${numberOr(box?.marginRight, 0)}pt)`;
-  return `#let doc-blockquote(body) = block(width: 100%, inset: ${inset}, ${space.around(box)}, { ${rules.join('; ')}; body })`;
+  const [start, end] = [box?.marginLeft, box?.marginRight].map(
+    side => `${numberOr(side, 0)}pt`
+  );
+  const inset = `if begins == left { (left: ${start}, right: ${end}) } else { (right: ${start}, left: ${end}) }`;
+  return `#let doc-blockquote(begins: left, body) = block(width: 100%, inset: ${inset}, ${space.around(box)}, { ${rules.join('; ')}; body })`;
 }
 
 function codeBlockFunction(
@@ -436,25 +529,27 @@ function worldbuildingFunctions(
     // text does not run to the edge: a colour or gradient fill, or an
     // image cover-fitted behind it under a light veil (as the editor does)
     // so the text stays readable. An image panel is measured to size the
-    // image, so it is kept on one page. An entry too long for one, as a
-    // prose tab can make it, goes without the image: it would be cut off.
+    // image, so it is kept on one page. One that is too long for that has
+    // the image, as high as a page, behind its part of each page.
     `#let wb-entry(title, body, fill: none, bg-image: none) = {
+  let entry = wb-entry-body(title, body)
   let pad = (x: ${numberOr(box.paddingLeft, 12)}pt, y: ${numberOr(box.paddingTop, 8)}pt)
-  let panel = fill != none or bg-image != none
-  block(above: ${numberOr(box.marginTop, 12) + 6}pt, below: ${numberOr(box.marginBottom, 12)}pt, if bg-image != none {
+  let panel(fill) = block(width: 100%, fill: fill, inset: pad, radius: ${radius}, entry)
+  block(width: 100%, above: ${numberOr(box.marginTop, 12) + 6}pt, below: ${numberOr(box.marginBottom, 12)}pt, if bg-image != none {
     layout(size => {
-      let inner = block(width: size.width, inset: pad, wb-entry-body(title, body))
-      let h = measure(inner).height
-      if h > size.height { return inner }
-      block(breakable: false, radius: ${radius}, clip: true, {
-        place(image(bg-image, width: size.width, height: h, fit: "cover"))
-        place(rect(width: size.width, height: h, fill: white.transparentize(22%)))
-        inner
-      })
+      let inner = block(width: size.width, inset: pad, entry)
+      let height = measure(inner).height
+      let veiled(height) = {
+        place(image(bg-image, width: size.width, height: height, fit: "cover"))
+        place(rect(width: size.width, height: height, fill: white.transparentize(22%)))
+      }
+      if height > size.height {
+        panel(tiling(size: (size.width, size.height), veiled(size.height)))
+      } else {
+        block(breakable: false, radius: ${radius}, clip: true, veiled(height) + inner)
+      }
     })
-  } else {
-    block(width: 100%, fill: fill, inset: if panel { pad } else { 0pt }, radius: if panel { ${radius} } else { 0pt }, wb-entry-body(title, body))
-  })
+  } else if fill != none { panel(fill) } else { entry })
 }`,
     `#let wb-tab(title, body) = {
   block(width: 100%, sticky: true, above: 8pt, below: 4pt, titled(3, body => { ${typstLine(style.tabHeading, 'body')} }, title))
@@ -463,10 +558,17 @@ function worldbuildingFunctions(
     // The fields stand on the 12 columns of the schema's layout: each cell
     // holds a field's label above its value and spans the field's columns.
     `#let wb-fields(..cells) = grid(columns: (1fr,) * 12, column-gutter: 8pt, row-gutter: 7pt, ..cells)`,
-    // A cell is never split, so a label is not parted from its value.
-    `#let wb-cell(label, value) = block(width: 100%, breakable: false, {
-  block(width: 100%, below: 2pt, { ${typstLine(style.fieldLabel, 'label')} })
-  block(width: 100%, { ${typstTextRules(style.fieldValue, { gap: 3 }).join('; ')}; value })
-})`,
+    // A long value may run over to the next page. Its label stays with the
+    // first lines. Looking for words that are too wide for the cell takes
+    // time, so it is done on request.
+    `#let wb-cell(label, value, split: false) = {
+  let cell(label, value) = {
+    block(width: 100%, sticky: true, below: 2pt, { ${typstLine(style.fieldLabel, 'label')} })
+    block(width: 100%, { ${typstTextRules(style.fieldValue, { gap: 3 }).join('; ')}; value })
+  }
+  if split {
+    layout(size => cell(split-wide-words(size.width, label), split-wide-words(size.width, value)))
+  } else { cell(label, value) }
+}`,
   ];
 }

@@ -7,6 +7,7 @@ import {
   type PageStyle,
   type PublishStyles,
 } from '@models/publish-style';
+import { type TextDirection } from '@utils/text-direction';
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
@@ -71,10 +72,13 @@ describe('PublishTypstEmitterService', () => {
       author: 'Ann Author',
       language: 'en',
     };
+    const infoOf = (
+      changes: Partial<PublishMetadata>,
+      direction: TextDirection = 'ltr'
+    ) => service.emitDocumentInfo({ ...metadata, ...changes }, direction);
 
     it('names its title, its author and what it is about', () => {
-      const info = service.emitDocumentInfo({
-        ...metadata,
+      const info = infoOf({
         title: 'The "Inn" #1',
         description: 'A tale.',
         keywords: ['sea', 'inn'],
@@ -86,8 +90,7 @@ describe('PublishTypstEmitterService', () => {
     });
 
     it('leaves out what the plan does not say', () => {
-      const info = service.emitDocumentInfo({
-        ...metadata,
+      const info = infoOf({
         author: ' ',
         description: undefined,
         keywords: ['', 'sea'],
@@ -109,13 +112,21 @@ describe('PublishTypstEmitterService', () => {
       ['', []],
       [undefined, []],
     ])('sets a text in the language %s with %s', (language, expected) => {
-      const info = service.emitDocumentInfo({
-        ...metadata,
-        language: language as string,
-      });
+      const info = infoOf({ language: language });
 
-      expect(info.match(/#set text\(.*\)/g) ?? []).toEqual(expected);
+      expect(info.match(/#set text\((?:lang|region).*\)/g) ?? []).toEqual(
+        expected
+      );
     });
+
+    it.each(['ltr', 'rtl'] as const)(
+      'says that a book is written %s, whatever its language is',
+      direction => {
+        expect(infoOf({ language: 'en' }, direction)).toContain(
+          `\n#set text(dir: ${direction})\n`
+        );
+      }
+    );
   });
 
   describe('the pages', () => {
@@ -233,7 +244,7 @@ describe('PublishTypstEmitterService', () => {
         });
 
       expect(emit(change)).toMatch(
-        /\n#set text\(font: \("EB Garamond",\), size: 12pt,.* fill: rgb\("#abcdef"\)\)\n/
+        /\n#set text\(font: fonts\("EB Garamond"\), size: 12pt,.* fill: rgb\("#abcdef"\)\)\n/
       );
     });
 
@@ -261,8 +272,9 @@ describe('PublishTypstEmitterService', () => {
 
       expect(paragraph).toContain(indent);
       expect(paragraph).toContain(justify);
-      expect(emit(change).includes(`\n#set align(${align})\n`)).toBe(
-        align !== 'justify'
+      expect(emit(change).match(/\n#set align\((\w+)\)\n/)?.[1]).toBe(
+        // What a plan calls left is where the lines of a book begin.
+        { left: 'start', center: 'center', right: 'right' }[align as 'left']
       );
     });
 
@@ -276,14 +288,15 @@ describe('PublishTypstEmitterService', () => {
           styles.marks.code = { font };
         });
 
-      expect(raw()).toContain('font: ("Source Code Pro",)');
-      expect(raw('serifManuscript')).toContain('font: ("Courier Prime",)');
+      expect(raw()).toContain('font: fonts("Source Code Pro")');
+      expect(raw('serifManuscript')).toContain('font: fonts("Courier Prime")');
     });
   });
 
   describe('the parts of a chapter', () => {
     it.each([
       ...[1, 2, 3, 4, 5, 6].map(level => `doc-heading-${level}`),
+      'turned',
       'doc-aligned',
       'doc-blockquote',
       'doc-code-block',
@@ -300,6 +313,19 @@ describe('PublishTypstEmitterService', () => {
       'contents',
     ])('have the function %s, which the generators call', name => {
       expect(rule(`#let ${name}(`)).toBeDefined();
+    });
+
+    it('turn what is written the other way, with everything in it', () => {
+      expect(rule('#let turned(')).toBe(
+        '#let turned(dir, body) = {\n  set text(dir: dir)\n  body\n}'
+      );
+    });
+
+    it('indent a first line only on the side where lines begin', () => {
+      expect(rule('#let doc-aligned(')).toBe(
+        '#let doc-aligned(side, begins: left, body) = align(side, ' +
+          'par(justify: false, ..if side != begins { (first-line-indent: 0pt) }, body))'
+      );
     });
 
     it('sets a heading in its style, with its margins', () => {
@@ -326,7 +352,7 @@ describe('PublishTypstEmitterService', () => {
     });
 
     it('sets the paragraphs of a quotation apart as those of the text', () => {
-      const quote = rule('#let doc-blockquote(', styles => {
+      const change: Change = styles => {
         styles.baseText.firstLineIndent = 1.5;
         styles.nodes.paragraph = { box: { marginBottom: 8 } };
         styles.nodes.blockquote = {
@@ -338,9 +364,14 @@ describe('PublishTypstEmitterService', () => {
             marginRight: 18,
           },
         };
-      });
+      };
+      const quote = rule('#let doc-blockquote(', change);
 
-      expect(quote).toContain('inset: (left: 24pt, right: 18pt)');
+      // In a book or a chapter whose lines begin on the right, the two sides
+      // change places.
+      expect(quote).toContain(
+        'inset: if begins == left { (left: 24pt, right: 18pt) } else { (right: 24pt, left: 18pt) }'
+      );
       expect(quote).toContain('above: 10pt + 0.5em, below: 12pt + 0.5em');
       expect(quote).toContain('style: "italic"');
       expect(quote).toContain('spacing: 0.5em + 8pt');
@@ -359,7 +390,7 @@ describe('PublishTypstEmitterService', () => {
       expect(code).toContain('fill: rgb("#eeeeee"), inset: (x: 5pt, y: 3pt)');
       // Typst has letters of its own for code, unless a rule is made for it.
       expect(code).toContain(
-        'show raw: set text(font: ("Courier Prime",), size: 9pt)'
+        'show raw: set text(font: fonts("Courier Prime"), size: 9pt)'
       );
     });
 
@@ -372,7 +403,7 @@ describe('PublishTypstEmitterService', () => {
         styles.nodes.listItem = { box: { marginBottom: 3 } };
       };
 
-      expect(rule('#set list(', change)).toBe(
+      expect(rule('#set list(tight', change)).toBe(
         '#set list(tight: false, spacing: 3pt + 0.5em, indent: 20pt)'
       );
       expect(rule('#show list:', change)).toBe(
@@ -380,6 +411,54 @@ describe('PublishTypstEmitterService', () => {
       );
       expect(rule('#set enum(', change)).toContain('indent: 30pt');
       expect(rule('#show enum:', change)).toContain('above: 8pt + 0.5em');
+    });
+
+    it('marks the points of a list with signs that every font has', () => {
+      expect(rule('#set list(marker')).toBe('#set list(marker: ([•], [–]))');
+    });
+
+    it('repeats the head of a table that runs over a page', () => {
+      const table = rule('#let doc-table(');
+
+      expect(table).toContain('above: 11pt + 0.5em, below: 11pt + 0.5em');
+      expect(table).toContain('if repeats { (table.header(..head),) }');
+    });
+
+    it('does not repeat a head that may have no room on a page', () => {
+      // What it has no room for would be missing from the book.
+      const table = rule('#let doc-table(');
+
+      expect(table).toContain('table(columns: (1fr,) * columns, ..head)');
+      expect(table).toContain(
+        'measure(width: size.width, narrow).height < size.height / 3'
+      );
+    });
+
+    it('splits a word that is wider than its cell, which would run into the next', () => {
+      expect(rule('#show table.cell:')).toBe(
+        '#show table.cell: cell => layout(size => split-wide-words(size.width - 12pt, cell))'
+      );
+
+      const split = rule('#let split-wide-word(');
+      expect(split).toContain('if needed <= room { return word }');
+      expect(split).toContain('text(hyphenate: hyphen != "", word)');
+      // One without syllables: a name, a code, a word of another language.
+      expect(split).toContain('parts.join(hyphen + linebreak())');
+    });
+
+    it('changes no code or address by a hyphen', () => {
+      expect(rule('#let split-wide-word(')).toContain(
+        'if word.contains(code-signs()) { "" } else { "-" }'
+      );
+      expect(rule('#let code-signs()')).toContain(
+        String.raw`regex("[\\d@/_]")`
+      );
+    });
+
+    it('leaves Arabic words whole, whose letters are joined', () => {
+      expect(rule('#let long-words(')).toContain(
+        String.raw`"[^\\s\\p{Arabic}]{"`
+      );
     });
 
     it('stretches no lines in the narrow cells of a table', () => {
@@ -545,7 +624,10 @@ describe('PublishTypstEmitterService', () => {
 
       expect(entry).toContain('(title, body, fill: none, bg-image: none) = {');
       // A panel (fill or image) is padded; a plain entry is not.
-      expect(entry).toContain('inset: if panel { pad } else { 0pt }');
+      expect(entry).toContain('fill: fill, inset: pad, radius: 4pt, entry)');
+      expect(entry).toContain(
+        '} else if fill != none { panel(fill) } else { entry })'
+      );
       expect(entry).not.toContain('stroke:');
     });
 
@@ -553,11 +635,16 @@ describe('PublishTypstEmitterService', () => {
       const entry = rule('#let wb-entry(');
 
       expect(entry).toContain(
-        'place(image(bg-image, width: size.width, height: h, fit: "cover"))'
+        'place(image(bg-image, width: size.width, height: height, fit: "cover"))'
       );
       expect(entry).toContain('fill: white.transparentize(22%)');
-      // It would cut off an entry that is longer than a page.
-      expect(entry).toContain('if h > size.height { return inner }');
+    });
+
+    it('have their picture on every page that they are too long for', () => {
+      // A block that can't be split would cut them off.
+      expect(rule('#let wb-entry(')).toMatch(
+        /if height > size\.height {\n +panel\(tiling\(size: \(size\.width, size\.height\), veiled\(size\.height\)\)\)\n +} else {\n +block\(breakable: false/
+      );
     });
 
     it.each([
@@ -581,15 +668,25 @@ describe('PublishTypstEmitterService', () => {
       expect(rule('#let wb-fields(')).toContain('grid(columns: (1fr,) * 12, ');
     });
 
-    it('keep a label with its value, set in two styles', () => {
+    it('keep a label with the first lines of its value, set in two styles', () => {
       const cell = rule('#let wb-cell(', styles => {
         styles.worldbuilding.fieldLabel = { transform: 'uppercase' };
         styles.worldbuilding.fieldValue = { style: 'italic' };
       });
 
-      expect(cell).toContain('breakable: false');
+      // A value that can't be split would run off the page.
+      expect(cell).not.toContain('breakable: false');
       expect(cell).toMatch(
-        /upper\(label\) }\)\n.*style: "italic".*; value }\)/
+        /block\(width: 100%, sticky: true, .*upper\(label\) }\)\n.*style: "italic".*; value }\)/
+      );
+    });
+
+    it('split the wide words of a narrow field when they are asked to', () => {
+      const cell = rule('#let wb-cell(');
+
+      expect(cell).toContain('#let wb-cell(label, value, split: false) = {');
+      expect(cell).toContain(
+        'layout(size => cell(split-wide-words(size.width, label), split-wide-words(size.width, value)))'
       );
     });
   });

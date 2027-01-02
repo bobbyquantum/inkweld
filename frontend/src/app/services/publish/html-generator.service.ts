@@ -14,6 +14,7 @@ import {
 } from '@models/publish-style';
 import { isPublishableByDefault } from '@models/scene-metadata';
 import { trimHyphens } from '@utils/string-utils';
+import { type TextDirection } from '@utils/text-direction';
 import { linkTarget } from '@utils/web-addresses';
 import { isWorldbuildingType } from '@utils/worldbuilding.utils';
 import { BehaviorSubject, type Observable, Subject } from 'rxjs';
@@ -43,6 +44,7 @@ import {
   headingOver,
   withChapterHeading,
 } from './chapter-heading';
+import { dirAttribute, isolatedHtml, ownDirection } from './direction-markup';
 import { DocumentTextService } from './document-text.service';
 import { keepEmptyLines } from './empty-lines';
 import { IconSvgService } from './icon-svg.service';
@@ -293,6 +295,7 @@ export class HtmlGeneratorService {
 
       this.resetRenderState();
       this.typography = typographyLanguageFor(plan);
+      this.direction = await this.documentText.directionOf(plan);
 
       // Load cover if enabled. The service is shared by every project, so an
       // earlier export's cover must not carry over.
@@ -369,6 +372,9 @@ export class HtmlGeneratorService {
    */
   /** Language to typeset quotes/dashes for, or null to leave text as typed. */
   typography: string | null = null;
+
+  /** The direction in which the book is written. */
+  direction: TextDirection = 'ltr';
 
   resetRenderState(): void {
     this.resolvedImages.clear();
@@ -538,7 +544,7 @@ export class HtmlGeneratorService {
     const html = [
       `<section class="${className}">`,
       ...(content.heading
-        ? [`<h2 class="${part}-title">${this.escapeHtml(content.heading)}</h2>`]
+        ? [`<h2 class="${part}-title">${this.textHtml(content.heading)}</h2>`]
         : []),
       ...this.plainParagraphs(content.text),
       '</section>',
@@ -555,7 +561,7 @@ export class HtmlGeneratorService {
       .filter(Boolean)
       .map(
         paragraph =>
-          `<p>${paragraph
+          `<p${this.ownDir(paragraph)}>${paragraph
             .split('\n')
             .map(line => this.escapeHtml(line))
             .join('<br>')}</p>`
@@ -593,7 +599,7 @@ export class HtmlGeneratorService {
     parts.push(`<section class="ink-wb-section">`);
     if (item.title) {
       parts.push(
-        `<h2 class="ink-wb-section-title">${this.escapeHtml(item.title)}</h2>`
+        `<h2 class="ink-wb-section-title">${this.textHtml(item.title)}</h2>`
       );
     }
     await this.resolveIcons(entries);
@@ -694,34 +700,31 @@ export class HtmlGeneratorService {
       `<article class="${classes.join(' ')}" id="${anchor}"${styleAttr}>`,
       '<header class="ink-wb-entry-header">',
       this.renderIcon(entry.icon),
-      `<h3 class="ink-wb-entry-title">${esc(entry.title)}</h3>`
+      `<h3 class="ink-wb-entry-title">${this.textHtml(entry.title)}</h3>`
     );
     if (entry.schemaLabel) {
       parts.push(
-        `<span class="ink-wb-entry-schema">${esc(entry.schemaLabel)}</span>`
+        `<span class="ink-wb-entry-schema">${this.textHtml(entry.schemaLabel)}</span>`
       );
     }
     parts.push('</header>');
+    const description = entry.description
+      ? `<p class="ink-wb-entry-description"${this.ownDir(entry.description)}>${esc(entry.description)}</p>`
+      : '';
     // The image sits beside the description (centred on its own when there
     // is none), as in the PDF.
     if (imageHref) {
-      const introClass = entry.description
+      const introClass = description
         ? 'ink-wb-entry-intro'
         : 'ink-wb-entry-intro ink-wb-entry-intro-image-only';
       parts.push(
         `<div class="${introClass}">`,
         `<img class="ink-wb-entry-image" src="${esc(imageHref)}" alt="${esc(entry.title)}" loading="lazy" />`
       );
-      if (entry.description) {
-        parts.push(
-          `<p class="ink-wb-entry-description">${esc(entry.description)}</p>`
-        );
-      }
+      if (description) parts.push(description);
       parts.push('</div>');
-    } else if (entry.description) {
-      parts.push(
-        `<p class="ink-wb-entry-description">${esc(entry.description)}</p>`
-      );
+    } else if (description) {
+      parts.push(description);
     }
     // Sequential: headings take their anchors in the order they are read, and
     // images resolve into a shared cache.
@@ -730,7 +733,7 @@ export class HtmlGeneratorService {
       this.renderedHeadings.push({ level: 3, id: tabId, text: tab.label });
       parts.push(
         `<section class="ink-wb-tab" id="${tabId}" data-tab="${this.cssSafe(tab.key)}">`,
-        `<h4 class="ink-wb-tab-heading">${this.renderIcon(tab.icon)}${esc(tab.label)}</h4>`,
+        `<h4 class="ink-wb-tab-heading">${this.renderIcon(tab.icon)}${this.textHtml(tab.label)}</h4>`,
         await this.renderWorldbuildingTabBody(entry, tab),
         '</section>'
       );
@@ -793,14 +796,14 @@ export class HtmlGeneratorService {
       value = f.links
         .map(link => {
           const href = this.elementRefHref?.(link.id);
-          const name = esc(link.name);
+          const name = this.textHtml(link.name);
           return href
             ? `<a class="ink-mark-link ink-element-ref" href="${esc(href)}">${name}</a>`
             : name;
         })
         .join(', ');
     } else {
-      value = this.longTextHtml(f) ?? esc(f.displayValue);
+      value = this.longTextHtml(f) ?? this.textHtml(f.displayValue);
     }
     // Starts a new grid row even though it would fit on this one, so a run
     // of same-width fields (ability scores) stays together.
@@ -808,7 +811,7 @@ export class HtmlGeneratorService {
 
     return [
       `<div class="ink-wb-field${typeClass}${spanClass}${rowClass}">`,
-      `<dt class="ink-wb-field-label">${esc(f.label)}</dt>`,
+      `<dt class="ink-wb-field-label">${this.textHtml(f.label)}</dt>`,
       `<dd class="ink-wb-field-value">${value}</dd>`,
       '</div>',
     ].join('');
@@ -828,16 +831,16 @@ export class HtmlGeneratorService {
       if (line.kind === 'bullet') {
         if (!inList) out.push('<ul>');
         inList = true;
-        out.push(`<li>${esc(line.text)}</li>`);
+        out.push(`<li>${this.textHtml(line.text)}</li>`);
         continue;
       }
       if (inList) out.push('</ul>');
       inList = false;
-      out.push(
-        line.lead
-          ? `<p><strong><em>${esc(line.lead)}</em></strong> ${esc(line.text)}</p>`
-          : `<p>${esc(line.text)}</p>`
-      );
+      const lead = line.lead
+        ? `<strong><em>${esc(line.lead)}</em></strong> `
+        : '';
+      const dir = this.ownDir(`${line.lead ?? ''} ${line.text}`);
+      out.push(`<p${dir}>${lead}${esc(line.text)}</p>`);
     }
     if (inList) out.push('</ul>');
     return `<div class="ink-wb-long">${out.join('')}</div>`;
@@ -950,7 +953,7 @@ export class HtmlGeneratorService {
     const content = withChapterHeading(
       html,
       isChapter ? headingOver(html, heading, elemTitle) : heading,
-      text => this.escapeHtml(text)
+      text => this.textHtml(text)
     );
     const formattedTitle = this.formatChapterTitle(
       elemTitle,
@@ -983,7 +986,7 @@ export class HtmlGeneratorService {
       const anchor = this.uniqueHeadingId(element.name);
       this.renderedHeadings.push({ level: 1, id: anchor, text: element.name });
       parts.push(
-        `<h2 class="ink-wb-section-title" id="${anchor}">${this.escapeHtml(element.name)}</h2>`
+        `<h2 class="ink-wb-section-title" id="${anchor}">${this.textHtml(element.name)}</h2>`
       );
     }
     // Sequential: sections keep the project's reading order.
@@ -997,7 +1000,7 @@ export class HtmlGeneratorService {
         const content = withChapterHeading(
           await this.documentHtml(child.id, child.name),
           this.chapterHeading(child.name, 0, false, options),
-          text => this.escapeHtml(text)
+          text => this.textHtml(text)
         );
         const childAnchor = this.cssSafe(child.name);
         parts.push(
@@ -1021,7 +1024,7 @@ export class HtmlGeneratorService {
       case SeparatorStyle.PageBreak:
         return '<div class="ink-page-break"></div>';
       case SeparatorStyle.SceneBreak:
-        return `<div class="ink-scene-break">${this.escapeHtml(item.customText || options.sceneBreakText || '* * *')}</div>`;
+        return `<div class="ink-scene-break">${this.textHtml(item.customText || options.sceneBreakText || '* * *')}</div>`;
       case SeparatorStyle.ChapterBreak:
         return '<hr class="ink-chapter-break" />';
       default:
@@ -1061,16 +1064,14 @@ export class HtmlGeneratorService {
       );
     }
 
-    parts.push(`<h1 class="title">${this.escapeHtml(metadata.title)}</h1>`);
+    parts.push(`<h1 class="title">${this.textHtml(metadata.title)}</h1>`);
 
     if (metadata.subtitle) {
-      parts.push(
-        `<p class="subtitle">${this.escapeHtml(metadata.subtitle)}</p>`
-      );
+      parts.push(`<p class="subtitle">${this.textHtml(metadata.subtitle)}</p>`);
     }
 
     parts.push(
-      `<p class="author">${this.escapeHtml(metadata.author)}</p>`,
+      `<p class="author">${this.textHtml(metadata.author)}</p>`,
       '</section>'
     );
 
@@ -1081,9 +1082,7 @@ export class HtmlGeneratorService {
   generateCopyrightPage(metadata: PublishMetadata): string {
     return [
       '<section class="copyright">',
-      ...copyrightLines(metadata).map(
-        line => `<p>${this.escapeHtml(line)}</p>`
-      ),
+      ...copyrightLines(metadata).map(line => `<p>${this.textHtml(line)}</p>`),
       '</section>',
     ].join('\n');
   }
@@ -1118,6 +1117,7 @@ export class HtmlGeneratorService {
         name,
         typography: this.typography,
         headingLevel,
+        direction: this.direction,
         warnings: this.pendingWarnings,
       },
       async content => {
@@ -1244,7 +1244,10 @@ export class HtmlGeneratorService {
     const classAttr = classNames.length
       ? ` class="${classNames.join(' ')}"`
       : '';
-    return `<${tagName}${classAttr}${extraAttrs.join('')}>${childHtml}</${tagName}>`;
+    const attributes =
+      classAttr + extraAttrs.join('') + dirAttribute(node['dir']);
+    const inner = isolatedHtml(childHtml, node['textDir']);
+    return `<${tagName}${attributes}>${inner}</${tagName}>`;
   }
 
   /**
@@ -1542,7 +1545,7 @@ export class HtmlGeneratorService {
         ? `<div class="ink-columns">\n${content}\n</div>`
         : content;
     return `<!DOCTYPE html>
-<html lang="${this.escapeHtml(metadata.language || 'en')}">
+<html lang="${this.escapeHtml(metadata.language || 'en')}"${this.bookDir}>
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -1572,7 +1575,7 @@ ${body}
   ): string {
     const lines: string[] = [
       `<nav class="ink-toc">`,
-      `<h2 class="ink-toc-title">${this.escapeHtml(title)}</h2>`,
+      `<h2 class="ink-toc-title">${this.textHtml(title)}</h2>`,
       `<ul class="ink-toc-list">`,
     ];
     let chapterNumber = 0;
@@ -1605,7 +1608,7 @@ ${body}
       item.isChapter ?? false,
       plan.options
     );
-    const safe = this.escapeHtml(formattedTitle);
+    const safe = this.textHtml(formattedTitle);
     const anchor = isWorldbuildingType(element.type)
       ? this.inlineWbAnchor(element)
       : this.cssSafe(formattedTitle);
@@ -1639,7 +1642,7 @@ ${body}
         ? this.inlineWbAnchor(child)
         : this.cssSafe(child.name);
       lines.push(
-        `<li class="ink-toc-entry"><a href="#${anchor}">${this.escapeHtml(child.name)}</a></li>`
+        `<li class="ink-toc-entry"><a href="#${anchor}">${this.textHtml(child.name)}</a></li>`
       );
     }
     lines.push(`</ul>`);
@@ -1737,6 +1740,30 @@ ${body}
         tens[Math.floor(num / 10)] + (num % 10 > 0 ? '-' + words[num % 10] : '')
       );
     return String(num);
+  }
+
+  /**
+   * A text that stands on its own beside others, such as a title or a name.
+   * Shared with {@link HtmlSiteGeneratorService}.
+   */
+  textHtml(text: string): string {
+    return isolatedHtml(
+      this.escapeHtml(text),
+      ownDirection(text, this.direction)
+    );
+  }
+
+  /** The attribute of a paragraph that differs from the book. */
+  private ownDir(text: string): string {
+    return dirAttribute(ownDirection(text, this.direction));
+  }
+
+  /**
+   * The attribute of a whole page, left out for the direction that every page
+   * has anyway. Shared with {@link HtmlSiteGeneratorService}.
+   */
+  get bookDir(): string {
+    return this.direction === 'rtl' ? dirAttribute('rtl') : '';
   }
 
   /** Shared with {@link HtmlSiteGeneratorService}. */

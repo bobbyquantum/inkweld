@@ -42,6 +42,11 @@
   Content-Type: application/wasm
   Cache-Control: public, max-age=31536000, immutable
 
+# The fonts of PDFs are pre-compressed too (frontend/scripts/compress-wasm.js)
+/assets/fonts/*.ttf
+  Content-Encoding: br
+  Content-Type: font/ttf
+
 /*.js
   Cache-Control: public, max-age=31536000, immutable
 

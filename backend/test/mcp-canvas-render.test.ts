@@ -1662,15 +1662,15 @@ describe('the bundled fonts', () => {
     }
   });
 
-  it('holds exactly the files the frontend pins, so both sides draw the same', () => {
-    const digests = JSON.parse(
-      readFileSync(join(import.meta.dir, '../../frontend/scripts/font-digests.json'), 'utf8')
-    ) as Record<string, string>;
+  it('holds exactly the files that are pinned', () => {
+    const sources = JSON.parse(
+      readFileSync(join(import.meta.dir, '../scripts/canvas-fonts.json'), 'utf8')
+    ) as Record<string, { sha256: string }>;
     entries.forEach((entry, index) => {
       const family = entry.family.toLowerCase().replaceAll(' ', '-');
       const face = `${entry.bold ? 700 : 400}-${entry.italic ? 'italic' : 'normal'}`;
       const digest = createHash('sha256').update(faceBytes(index)).digest('hex');
-      expect(digest).toBe(digests[`${family}-latin-${face}.ttf`]);
+      expect(digest).toBe(sources[`${family}-latin-${face}.ttf`].sha256);
     });
   });
 

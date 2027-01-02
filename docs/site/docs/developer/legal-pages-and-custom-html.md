@@ -43,8 +43,8 @@ The policy is built in `backend/src/utils/csp.ts`.
 - `script-src` has `'unsafe-eval'` only because typst.ts' wasm-bindgen glue calls `new Function(...)`. Never add `'unsafe-inline'` to `script-src`.
 - The service worker caches `index.html` **with its headers** and refetches it only when its `ngsw.json` hash changes, so non-default CSP settings add an `<!-- inkweld-csp:… -->` comment (`cspSettingsComment`) to change the hash.
 
-## Compressed WASM
+## Compressed WASM and fonts
 
-`compress-wasm.js` Brotli-compresses every `.wasm` in place, so the server detects compressed WASM by its missing `\0asm` magic (`wasmContentEncoding`) rather than by file name. A browser that doesn't accept Brotli, which over plain http is every browser, gets the file decompressed (`assetResponse`).
+`compress-wasm.js` Brotli-compresses every `.wasm` and `.ttf` (the fonts of PDFs) in place, so the server recognises a compressed one by its first four bytes (`assetContentEncoding`) rather than by its name.
 
-Its hash in `ngsw.json` stays the one `ng build` recorded for the uncompressed file. The file is served with `Content-Encoding: br`, so the service worker hashes the decoded bytes. A hash of the compressed bytes fails that check, which leaves the WASM uncached (no PDF export offline) and puts the service worker in `EXISTING_CLIENTS_ONLY`, so new tabs can't open offline until it restarts.
+Its hash in `ngsw.json` stays the one `ng build` recorded for the uncompressed file. The file is served with `Content-Encoding: br`, so the service worker hashes the decoded bytes. A hash of the compressed bytes fails that check, which leaves the file uncached (no PDF export offline) and puts the service worker in `EXISTING_CLIENTS_ONLY`, so new tabs can't open offline until it restarts.

@@ -12,6 +12,7 @@ import {
   elementPlanItem,
   isPlannableType,
   overlapsPlan,
+  printedElements,
   uncoveredPlanItems,
 } from './plan-contents';
 
@@ -123,6 +124,41 @@ describe('plan contents', () => {
         elements
       );
       expect([...covered]).toEqual(['deleted']);
+    });
+  });
+
+  describe('printedElements', () => {
+    it('leaves out the notes of a folder, but not a note that is listed', () => {
+      const printed = printedElements(
+        withItems(
+          elementPlanItem('epilogue', Item),
+          elementPlanItem('front-matter', Item),
+          elementPlanItem('manuscript', Folder),
+          elementPlanItem('deleted', Item)
+        ),
+        elements
+      );
+      expect(printed.map(element => element.id)).toEqual([
+        'manuscript',
+        'part-1',
+        'scene-a',
+        'scene-b',
+        'front-matter',
+        'epilogue',
+      ]);
+    });
+
+    it('leaves out what no book has a page for', () => {
+      const listed = withItems(
+        elementPlanItem('maps', Folder),
+        elementPlanItem('characters', Folder)
+      );
+
+      expect(printedElements(listed, elements).map(({ id }) => id)).toEqual([
+        'maps',
+        'characters',
+        'hero',
+      ]);
     });
   });
 

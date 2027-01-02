@@ -5,8 +5,11 @@
  * Kept free of Angular dependencies so they can be tested directly.
  */
 
+import { type TextDirection } from '@utils/text-direction';
 import { formatUuid } from '@utils/web-crypto';
 import { digest as sha256 } from 'lib0/hash/sha256';
+
+import { dirAttribute, ownDirection } from './direction-markup';
 
 /**
  * Characters that are not allowed anywhere in an XML 1.0 document. A single
@@ -28,24 +31,6 @@ export function escapeXml(str: string): string {
     .replaceAll("'", '&#39;');
 }
 
-/** Primary language subtags written right-to-left. */
-const RTL_LANGUAGES = new Set([
-  'ar',
-  'arc',
-  'ckb',
-  'dv',
-  'fa',
-  'he',
-  'iw',
-  'ks',
-  'ku',
-  'ps',
-  'sd',
-  'ug',
-  'ur',
-  'yi',
-]);
-
 /**
  * Normalise a user-supplied language to a BCP 47 tag. EPUB requires a
  * well-formed tag in `dc:language` and `xml:lang`; anything else falls back
@@ -55,12 +40,6 @@ export function normalizeLanguage(language: string | undefined): string {
   const tag = (language ?? '').trim().replaceAll('_', '-');
   if (/^[a-z]{2,3}(?:-[a-z0-9]{1,8})*$/i.test(tag)) return tag;
   return 'en';
-}
-
-/** True when the language's primary subtag is written right-to-left. */
-export function isRtlLanguage(language: string): boolean {
-  const primary = language.split('-')[0].toLowerCase();
-  return RTL_LANGUAGES.has(primary);
 }
 
 /**
@@ -173,14 +152,16 @@ export function dataUrlToBlob(src: string): Blob | null {
  * frontmatter/backmatter) into escaped XHTML paragraphs. Blank lines separate
  * paragraphs; single newlines become line breaks.
  */
-export function textToParagraphs(text: string, className?: string): string {
-  const cls = className ? ` class="${className}"` : '';
+export function textToParagraphs(text: string, book: TextDirection): string {
   return text
     .replaceAll('\r\n', '\n')
     .split(/\n\s*\n/)
     .map(p => p.trim())
     .filter(Boolean)
-    .map(p => `<p${cls}>${p.split('\n').map(escapeXml).join('<br />')}</p>`)
+    .map(p => {
+      const dir = dirAttribute(ownDirection(p, book));
+      return `<p${dir}>${p.split('\n').map(escapeXml).join('<br />')}</p>`;
+    })
     .join('\n');
 }
 
