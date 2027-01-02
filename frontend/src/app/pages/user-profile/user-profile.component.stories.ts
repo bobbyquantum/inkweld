@@ -77,9 +77,9 @@ const EVENTS: UserActivityResponse = {
       userId: 'user-iris',
       username: 'iris',
       eventType: 'comment_thread_created',
-      entityId: 'chapter-2',
-      entityName: 'The Second Crossing',
-      metadata: null,
+      entityId: 'thread-1',
+      entityName: null,
+      metadata: { documentId: 'iris:night-ferry:chapter-2' },
       createdAt: Date.now() - 26 * HOUR,
       projectSlug: 'night-ferry',
       projectTitle: 'Night Ferry',
@@ -111,12 +111,16 @@ const OWN_PROFILE: UserProfile = {
       description:
         'A surveyor walks the old trade route to prove it never existed.',
       updatedDate: Date.now() - 2 * HOUR,
+      isPublic: true,
+      hasAccess: true,
     },
     {
       slug: 'harbour-notes',
       title: 'Harbour Notes',
       description: null,
       updatedDate: Date.now() - 90 * HOUR,
+      isPublic: false,
+      hasAccess: true,
     },
     {
       slug: 'tide-tables',
@@ -124,6 +128,8 @@ const OWN_PROFILE: UserProfile = {
       description:
         'Twelve linked stories, one for each month, all set on the same half mile of beach.',
       updatedDate: Date.now() - 900 * HOUR,
+      isPublic: false,
+      hasAccess: true,
     },
   ],
 };
@@ -135,6 +141,10 @@ const VISITOR_PROFILE: UserProfile = {
   bio: 'Night owl. Crime novels, mostly on trains.',
   isOwner: false,
   visibility: undefined,
+  projects: OWN_PROFILE.projects?.map(project => ({
+    ...project,
+    hasAccess: false,
+  })),
 };
 
 /** A banner needing no network: a dark sea under a low sun. */
@@ -214,7 +224,7 @@ export const Customised: Story = {
   ],
 };
 
-/** Someone else's profile. */
+/** Someone else's profile: of their projects only the public one can be opened. */
 export const Visitor: Story = {
   decorators: [
     visiting({

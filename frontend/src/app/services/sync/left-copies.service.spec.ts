@@ -31,12 +31,12 @@ import {
   type ProjectSyncState,
 } from '@services/local/project-sync.service';
 import { UnifiedProjectService } from '@services/local/unified-project.service';
-import { AUTO_SNAPSHOT_NAME_PREFIX } from '@services/project/auto-snapshot.service';
 import { ProjectService } from '@services/project/project.service';
 import { ProjectServiceError } from '@services/project/project-service-error';
 import { UnifiedSnapshotService } from '@services/project/unified-snapshot.service';
 import { PublishedFilesService } from '@services/publish/published-files.service';
 import { UnifiedUserService } from '@services/user/unified-user.service';
+import { AUTO_SNAPSHOT_NAME_PREFIX } from '@utils/auto-snapshot-name';
 import { NEVER, type Observable, of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 

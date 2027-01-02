@@ -1,6 +1,10 @@
 import { inject, Injectable, type OnDestroy } from '@angular/core';
 import { forEachSequential } from '@inkweld/async';
 import { type Project } from '@inkweld/index';
+import {
+  AUTO_SNAPSHOT_NAME_PREFIX,
+  isAutoSnapshotName,
+} from '@utils/auto-snapshot-name';
 import { type Subscription } from 'rxjs';
 
 import { LoggerService } from '../core/logger.service';
@@ -24,11 +28,6 @@ const AUTO_SNAPSHOT_THROTTLE_MS = 5 * 60 * 1000;
  * Oldest auto-snapshots beyond this limit are pruned automatically.
  */
 const MAX_AUTO_SNAPSHOTS_PER_DOC = 10;
-
-/**
- * Prefix used to identify auto-snapshots by name convention.
- */
-export const AUTO_SNAPSHOT_NAME_PREFIX = 'Auto-save —';
 
 /** How every auto-snapshot's description starts. */
 const AUTO_SNAPSHOT_DESCRIPTION_PREFIX = 'Automatic snapshot';
@@ -405,7 +404,7 @@ export class AutoSnapshotService implements OnDestroy {
    * Check if a snapshot is an auto-snapshot (by name convention).
    */
   static isAutoSnapshot(snapshot: { name: string }): boolean {
-    return snapshot.name.startsWith(AUTO_SNAPSHOT_NAME_PREFIX);
+    return isAutoSnapshotName(snapshot.name);
   }
 
   /**

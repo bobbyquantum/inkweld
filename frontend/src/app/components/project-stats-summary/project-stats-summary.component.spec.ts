@@ -1,4 +1,9 @@
-import { provideZonelessChangeDetection, signal } from '@angular/core';
+import {
+  computed,
+  provideZonelessChangeDetection,
+  type Signal,
+  signal,
+} from '@angular/core';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import type { ProjectStatsResponse } from '@models/writing-stats';
 import { LoggerService } from '@services/core/logger.service';
@@ -38,8 +43,12 @@ describe('ProjectStatsSummaryComponent', () => {
   let component: ProjectStatsSummaryComponent;
   let statsService: ReturnType<typeof mockDeep<WritingStatsService>>;
   let logger: ReturnType<typeof mockDeep<LoggerService>>;
-  let projectState: { project: ReturnType<typeof signal> };
+  let projectState: {
+    project: ReturnType<typeof signal<object | null>>;
+    projectKey: Signal<string | null>;
+  };
   let localMode: ReturnType<typeof signal<boolean>>;
+  let publicLink: ReturnType<typeof signal<boolean>>;
 
   const project = { id: 'p-1', username: 'alice', slug: 'my-book' };
 
@@ -51,8 +60,16 @@ describe('ProjectStatsSummaryComponent', () => {
   ) => {
     statsService = mockDeep<WritingStatsService>();
     logger = mockDeep<LoggerService>();
-    projectState = { project: signal(proj) };
+    const open = signal(proj);
+    projectState = {
+      project: open,
+      projectKey: computed(() => {
+        const key = open();
+        return key && `${key.username}/${key.slug}`;
+      }),
+    };
     localMode = signal(isLocal);
+    publicLink = signal(isPublic);
 
     if (stats instanceof Error) {
       statsService.getProjectStats.mockReturnValue(throwError(() => stats));
@@ -73,7 +90,7 @@ describe('ProjectStatsSummaryComponent', () => {
         },
         {
           provide: PublicProjectContextService,
-          useValue: { active: signal(isPublic) },
+          useValue: { active: publicLink },
         },
       ],
     }).compileComponents();
@@ -220,6 +237,45 @@ describe('ProjectStatsSummaryComponent', () => {
     );
   });
 
+  it("doesn't ask again when the project is pinned to or gets a new title", async () => {
+    await setup();
+    statsService.getProjectStats.mockClear();
+
+    projectState.project.set({ ...project, title: 'Another title' });
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(statsService.getProjectStats).not.toHaveBeenCalled();
+    expect(el('project-stats-summary')).toBeTruthy();
+  });
+
+  it.each([
+    [
+      'in the zone that the server counted by',
+      'Pacific/Auckland',
+      '2025-01-11',
+    ],
+    ['in UTC for an earlier server, which names none', undefined, '2025-01-10'],
+  ])('ends the sparkline today, %s', async (_what, timeZone, today) => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2025-01-10T15:00:00Z'));
+    const format = vi.spyOn(Intl, 'DateTimeFormat');
+    try {
+      const daily = [{ day: today, words: 500 }];
+      await setup(makeStats({ timeZone, daily, totalWords: 500 }));
+    } finally {
+      vi.useRealTimers();
+    }
+
+    const bars = (component as any).sparkline();
+    expect(bars.at(-1)).toMatchObject({ day: today, words: 500 });
+    // Also where the tests run in UTC themselves
+    expect(format).toHaveBeenCalledWith(
+      'en-CA',
+      expect.objectContaining({ timeZone: timeZone ?? 'UTC' })
+    );
+  });
+
   it('clears displayed stats when the active project is cleared', async () => {
     await setup();
     expect(el('project-stats-summary')).toBeTruthy();
@@ -261,11 +317,14 @@ describe('ProjectStatsSummaryComponent', () => {
     expect(el('project-stats-summary')).toBeFalsy();
   });
 
-  it('clears displayed stats when local mode becomes active', async () => {
+  it.each([
+    ['local mode becomes active', () => localMode],
+    ['the page becomes that of a public link', () => publicLink],
+  ])('clears displayed stats when %s', async (_what, turned) => {
     await setup();
     expect(el('project-stats-summary')).toBeTruthy();
 
-    localMode.set(true);
+    turned().set(true);
     fixture.detectChanges();
     await fixture.whenStable();
     fixture.detectChanges();
@@ -281,7 +340,7 @@ describe('ProjectStatsSummaryComponent', () => {
 });
 
 describe('buildSparkline', () => {
-  const today = new Date('2025-01-10T15:00:00Z');
+  const today = '2025-01-10';
 
   it('produces one zero-filled bar per day, oldest first, ending today', () => {
     const bars = buildSparkline(

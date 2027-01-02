@@ -731,13 +731,23 @@
           "updatedDate": {
             "type": "number",
             "description": "Unix ms"
+          },
+          "isPublic": {
+            "type": "boolean",
+            "description": "Whether everybody can read the project under its public link."
+          },
+          "hasAccess": {
+            "type": "boolean",
+            "description": "Whether the caller owns the project or works in it."
           }
         },
         "required": [
           "slug",
           "title",
           "description",
-          "updatedDate"
+          "updatedDate",
+          "isPublic",
+          "hasAccess"
         ]
       },
       "ProfileActivityYear": {
@@ -6164,7 +6174,7 @@
           "200": {
             "description": "User avatar",
             "content": {
-              "image/png": {
+              "image/*": {
                 "schema": {
                   "type": "string",
                   "format": "binary"
@@ -6249,17 +6259,16 @@
             }
           }
         }
-      }
-    },
-    "/api/v1/users/avatar/delete": {
-      "post": {
+      },
+      "delete": {
         "tags": [
           "Users"
         ],
         "operationId": "deleteUserAvatar",
+        "summary": "Delete the caller's avatar",
         "responses": {
           "200": {
-            "description": "Avatar deleted",
+            "description": "Avatar deleted, or there was none",
             "content": {
               "application/json": {
                 "schema": {
@@ -6279,7 +6288,7 @@
             }
           },
           "404": {
-            "description": "User or avatar not found",
+            "description": "User not found",
             "content": {
               "application/json": {
                 "schema": {

@@ -8,20 +8,24 @@
  *   GET /api/v1/stats/projects/:username/:slug
  *     -> Per-project summary: totals, daily series, contributor breakdown.
  *   GET /api/v1/stats/me
- *     -> Cross-project summary for the authenticated user across all
- *        projects they own or collaborate on.
+ *     -> What the authenticated user has written themselves, in all projects.
  *
- * The window is controlled by `?days=N` (default 30, max 365).
+ * The window is controlled by `?days=N` (default 30, max 365), today included.
+ * A day begins at midnight in the time zone of `?tz=Area/City`, as on the
+ * profile's activity grid. Without it, as older versions of the app ask, days
+ * are those of UTC. The answer names the zone.
  */
 
 import { OpenAPIHono } from '@hono/zod-openapi';
+import type { Context } from 'hono';
 import { requireAuth } from '../middleware/auth';
 import { projectService } from '../services/project.service';
 import { collaborationService } from '../services/collaboration.service';
-import { writingSessionService } from '../services/writing-session.service';
+import { type LastDays, writingSessionService } from '../services/writing-session.service';
 import { userService } from '../services/user.service';
 import { UnauthorizedError, ForbiddenError, NotFoundError } from '../errors';
 import { type AppContext } from '../types/context';
+import { isValidTimeZone } from '../utils/calendar-days';
 
 const statsRoutes = new OpenAPIHono<AppContext>();
 
@@ -32,6 +36,15 @@ function parseDays(raw: string | undefined): number {
   const n = raw ? Number.parseInt(raw, 10) : 30;
   if (!Number.isFinite(n) || n <= 0) return 30;
   return Math.min(n, 365);
+}
+
+/** The days that a request asks for. */
+function lastDays(c: Context<AppContext>): LastDays {
+  const tz = c.req.query('tz');
+  return {
+    count: parseDays(c.req.query('days')),
+    timeZone: isValidTimeZone(tz) ? tz : 'UTC',
+  };
 }
 
 statsRoutes.get('/projects/:username/:slug', async (c) => {
@@ -48,14 +61,12 @@ statsRoutes.get('/projects/:username/:slug', async (c) => {
     if (!access.canRead) throw new ForbiddenError();
   }
 
-  const days = parseDays(c.req.query('days'));
-  const sinceMs = Date.now() - days * 24 * 60 * 60 * 1000;
-
-  const [daily, contributors, totalWords] = await Promise.all([
-    writingSessionService.dailyWordsForProject(db, project.id, sinceMs),
-    writingSessionService.contributorTotalsForProject(db, project.id, sinceMs),
-    writingSessionService.totalWordsForProject(db, project.id, sinceMs),
-  ]);
+  const days = lastDays(c);
+  const { totalWords, daily, contributors } = await writingSessionService.writtenInProject(
+    db,
+    project.id,
+    days
+  );
 
   // Resolve contributor usernames for display. Best-effort — unknown users
   // simply fall through with their id as the label.
@@ -70,7 +81,8 @@ statsRoutes.get('/projects/:username/:slug', async (c) => {
 
   return c.json({
     projectId: project.id,
-    windowDays: days,
+    windowDays: days.count,
+    timeZone: days.timeZone,
     totalWords,
     daily,
     contributors: contributors.map((c) => ({
@@ -86,27 +98,10 @@ statsRoutes.get('/me', async (c) => {
   const user = c.get('user');
   if (!user) throw new UnauthorizedError();
 
-  // Build the set of project ids the user can see (owned + collaborated).
-  const [owned, collaborated] = await Promise.all([
-    projectService.findByUserId(db, user.id),
-    collaborationService.getCollaboratedProjects(db, user.id),
-  ]);
-  const projectIds = Array.from(
-    new Set<string>([...owned.map((p) => p.id), ...collaborated.map((p) => p.projectId)])
-  );
+  const days = lastDays(c);
+  const written = await writingSessionService.writtenByUser(db, user.id, days);
 
-  const days = parseDays(c.req.query('days'));
-  const sinceMs = Date.now() - days * 24 * 60 * 60 * 1000;
-
-  const daily = await writingSessionService.dailyWordsForProjects(db, projectIds, sinceMs);
-  const totalWords = daily.reduce((acc, d) => acc + d.words, 0);
-
-  return c.json({
-    windowDays: days,
-    projectCount: projectIds.length,
-    totalWords,
-    daily,
-  });
+  return c.json({ windowDays: days.count, timeZone: days.timeZone, ...written });
 });
 
 export default statsRoutes;

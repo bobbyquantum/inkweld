@@ -16,4 +16,12 @@ export interface ProfileProject {
    * Unix ms
    */
   updatedDate: number;
+  /**
+   * Whether everybody can read the project under its public link.
+   */
+  isPublic: boolean;
+  /**
+   * Whether the caller owns the project or works in it.
+   */
+  hasAccess: boolean;
 }

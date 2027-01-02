@@ -1,4 +1,8 @@
+import { parseProseAddress } from '@inkweld/project-library';
 import type { ProjectActivityEvent } from '@models/activity-event';
+import { snapshotElementId } from '@services/local/local-snapshot.service';
+
+import { isAutoSnapshotName } from './auto-snapshot-name';
 
 /**
  * Translate function shape expected by {@link describeActivityEvent}.
@@ -29,6 +33,45 @@ export interface ActivityDescriptionSegment {
 type DescribedEvent = Pick<ProjectActivityEvent, 'eventType' | 'entityName'> &
   Partial<Pick<ProjectActivityEvent, 'metadata'>>;
 
+/**
+ * The element that `event` is about. A comment and a snapshot have ids of
+ * their own; the text that they belong to stands in their metadata, as
+ * `username:slug:elementId`.
+ */
+export function elementIdOf(
+  event: Pick<ProjectActivityEvent, 'entityId' | 'metadata'>
+): string | null {
+  const text = event.metadata?.['documentId'];
+  if (typeof text !== 'string') return event.entityId;
+  return snapshotElementId(parseProseAddress(text).documentId);
+}
+
+/**
+ * The names that the sentence about `event` holds. A comment is stored without
+ * one and a snapshot with its own, so with the `element` whose text they
+ * belong to the sentence names that. The name that the app gives its automatic
+ * snapshots says no more.
+ */
+function resolveNames(
+  event: DescribedEvent,
+  element?: { name: string }
+): { entity: string; snapshot: string } {
+  const stored = event.entityName ?? '';
+  if (!element) return { entity: stored, snapshot: '' };
+  switch (event.eventType) {
+    case 'comment_thread_created':
+    case 'comment_reply_added':
+      return { entity: element.name, snapshot: '' };
+    case 'snapshot_created':
+      return {
+        entity: element.name,
+        snapshot: isAutoSnapshotName(stored) ? '' : stored,
+      };
+    default:
+      return { entity: stored, snapshot: '' };
+  }
+}
+
 /** Resolve the "who" display label shared by every description. */
 function resolveWho(
   event: Pick<ProjectActivityEvent, 'username' | 'actorLabel'>,
@@ -39,21 +82,25 @@ function resolveWho(
 
 /**
  * Determine which translation key describes `event`. Each event type has a
- * "named" variant (used when `entityName` is known) and a `*_generic`
+ * "named" variant (used when the entity's name is known) and a `*_generic`
  * fallback (used when it isn't). Events that don't reference a specific
  * entity (collaborator_joined, elements_reorganized) use a single key.
  */
-function resolveKey(event: DescribedEvent): string {
-  const name = event.entityName ?? '';
+function resolveKey(
+  event: DescribedEvent,
+  names: { entity: string; snapshot: string }
+): string {
   const named = (n: string, g: string) =>
-    name ? `${KEY_PREFIX}.${n}` : `${KEY_PREFIX}.${g}`;
+    names.entity ? `${KEY_PREFIX}.${n}` : `${KEY_PREFIX}.${g}`;
   const single = (k: string) => `${KEY_PREFIX}.${k}`;
 
   switch (event.eventType) {
     case 'document_edit':
       return named('document_edit', 'document_edit_generic');
     case 'snapshot_created':
-      return named('snapshot_created', 'snapshot_created_generic');
+      return names.snapshot
+        ? single('snapshot_created_named')
+        : named('snapshot_created', 'snapshot_created_generic');
     case 'comment_thread_created':
       return named('comment_thread_created', 'comment_thread_created_generic');
     case 'comment_reply_added':
@@ -115,57 +162,40 @@ function resolveKey(event: DescribedEvent): string {
  *
  * @param event - The activity event to describe.
  * @param t - Transloco-style translate function.
+ * @param element - The element that it is about (see {@link elementIdOf}),
+ *   when the caller knows it and it is still in the project.
  */
 export function describeActivityEventSegments(
   event: Pick<ProjectActivityEvent, 'username' | 'actorLabel'> & DescribedEvent,
-  t: ActivityTranslateFn
+  t: ActivityTranslateFn,
+  element?: { name: string }
 ): ActivityDescriptionSegment[] {
-  const who = resolveWho(event, t);
-  const entityName = event.entityName ?? '';
-  const key = resolveKey(event);
+  const names = resolveNames(event, element);
+  const placeholders: Record<string, ActivityDescriptionSegment> = {
+    who: { text: resolveWho(event, t), kind: 'who' },
+    name: { text: names.entity, kind: 'entity' },
+    snapshot: { text: names.snapshot, kind: 'text' },
+  };
 
-  // Swap both the resolved actor label and the entity name for distinct
-  // sentinels before translating, so we can deterministically recover the
-  // structured who/entity/text contract from the localized string regardless
-  // of where each placeholder appears in the translation.
-  const template = t(key, { who: WHO_MARKER, name: ENTITY_MARKER });
-
-  const segments: ActivityDescriptionSegment[] = [];
-  let cursor = 0;
-  let nextWho = template.indexOf(WHO_MARKER, cursor);
-  let nextEntity = template.indexOf(ENTITY_MARKER, cursor);
-
-  while (nextWho !== -1 || nextEntity !== -1) {
-    const takeWho =
-      nextEntity === -1 || (nextWho !== -1 && nextWho < nextEntity);
-    const marker = takeWho ? WHO_MARKER : ENTITY_MARKER;
-    const at = takeWho ? nextWho : nextEntity;
-
-    if (at > cursor) {
-      segments.push({ text: template.slice(cursor, at), kind: 'text' });
-    }
-    segments.push({
-      text: takeWho ? who : entityName,
-      kind: takeWho ? 'who' : 'entity',
-    });
-
-    cursor = at + marker.length;
-    nextWho = template.indexOf(WHO_MARKER, cursor);
-    nextEntity = template.indexOf(ENTITY_MARKER, cursor);
-  }
-
-  if (cursor < template.length) {
-    segments.push({ text: template.slice(cursor), kind: 'text' });
-  }
-
-  return segments;
+  // Each placeholder is translated as its own key between two marks, so that
+  // the sentence falls apart again into who, entity and text wherever the
+  // translation has put them: every second piece is a placeholder.
+  const sentence = t(
+    resolveKey(event, names),
+    Object.fromEntries(
+      Object.keys(placeholders).map(key => [key, `${MARK}${key}${MARK}`])
+    )
+  );
+  return sentence
+    .split(MARK)
+    .map((piece, index): ActivityDescriptionSegment =>
+      index % 2 === 1 ? placeholders[piece] : { text: piece, kind: 'text' }
+    )
+    .filter(({ text }) => text !== '');
 }
 
-/** Unique sentinel unlikely to collide with real translations. */
-const ENTITY_MARKER = '\u0000ENTITY\u0000';
-
-/** Unique sentinel for the resolved actor label, distinct from the entity. */
-const WHO_MARKER = '\u0000WHO\u0000';
+/** Stands around a placeholder's key; no translation has it. */
+const MARK = '\u0000';
 
 /**
  * Build a human-readable, localized description for a single activity event as

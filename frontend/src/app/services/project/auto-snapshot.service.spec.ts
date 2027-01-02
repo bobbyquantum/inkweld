@@ -6,15 +6,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
 import { type ProjectElement } from '../../models/project-element';
+import { AUTO_SNAPSHOT_NAME_PREFIX } from '../../utils/auto-snapshot-name';
 import { LoggerService } from '../core/logger.service';
 import { SettingsService } from '../core/settings.service';
 import { LocalSnapshotService } from '../local/local-snapshot.service';
 import { UserService } from '../user/user.service';
 import { WorldbuildingService } from '../worldbuilding/worldbuilding.service';
-import {
-  AUTO_SNAPSHOT_NAME_PREFIX,
-  AutoSnapshotService,
-} from './auto-snapshot.service';
+import { AutoSnapshotService } from './auto-snapshot.service';
 import { DocumentService } from './document.service';
 import { ProjectStateService } from './project-state.service';
 import { type AppTab, TabManagerService } from './tab-manager.service';

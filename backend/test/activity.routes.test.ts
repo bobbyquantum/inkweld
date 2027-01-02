@@ -25,6 +25,7 @@ interface ActivityEventDto {
 interface ActivityResponse {
   events: ActivityEventDto[];
   nextBefore: number | null;
+  nextBeforeId: string | null;
 }
 
 describe('Activity Routes', () => {
@@ -257,6 +258,27 @@ describe('Activity Routes', () => {
       expect(page2.events[0].createdAt).toBe(now - 2_000);
     });
 
+    it('says with which event to go on, so that none of one moment is left out', async () => {
+      const now = Date.now();
+      for (let i = 0; i < 5; i++) await seedEvent('element_created', now);
+      const shown: string[] = [];
+      const pageAfter = async (query: string): Promise<ActivityResponse> => {
+        const { json } = await ownerClient.request(
+          `/api/v1/activity/projects/${ownerUsername}/${projectSlug}?limit=2${query}`
+        );
+        const page = (await json()) as ActivityResponse;
+        shown.push(...page.events.map((event) => event.id));
+        return page;
+      };
+
+      const page1 = await pageAfter('');
+      expect(page1.nextBefore).toBe(now);
+      const page2 = await pageAfter(`&before=${page1.nextBefore}&beforeId=${page1.nextBeforeId}`);
+      const page3 = await pageAfter(`&before=${page2.nextBefore}&beforeId=${page2.nextBeforeId}`);
+      expect(new Set(shown).size).toBe(5);
+      expect(page3).toMatchObject({ nextBefore: null, nextBeforeId: null });
+    });
+
     it('returns empty events list for a project with no activity', async () => {
       const { json } = await ownerClient.request(
         `/api/v1/activity/projects/${ownerUsername}/${projectSlug}`
@@ -314,6 +336,23 @@ describe('Activity Routes', () => {
       const page2 = (await page2Json()) as ActivityResponse;
       expect(page2.events.length).toBeGreaterThan(0);
       expect(page2.events[0].createdAt).toBeLessThan(page1.nextBefore!);
+    });
+
+    it('goes on after the last event shown, also with others of the same moment', async () => {
+      const now = Date.now();
+      for (let i = 0; i < 3; i++) await seedEvent('element_created', now);
+
+      const page1 = (await (
+        await collabClient.request('/api/v1/activity/me?limit=2')
+      ).json()) as ActivityResponse;
+      const page2 = (await (
+        await collabClient.request(
+          `/api/v1/activity/me?limit=2&before=${page1.nextBefore}&beforeId=${page1.nextBeforeId}`
+        )
+      ).json()) as ActivityResponse;
+      expect(page2.events).toHaveLength(1);
+      expect(page1.events.map((event) => event.id)).not.toContain(page2.events[0].id);
+      expect(page2.events[0].projectOwnerUsername).toBe(ownerUsername);
     });
   });
 });

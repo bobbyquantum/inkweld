@@ -540,13 +540,14 @@ describe('LocalStorageService', () => {
       expect(retrieved).toBeDefined();
     });
 
-    it('should get user avatar URL', async () => {
+    it('should delete a user avatar', async () => {
       await service.saveUserAvatar(TEST_USERNAME, createTestBlob());
+      await service.saveUserAvatar('somebody-else', createTestBlob());
 
-      const url = await service.getUserAvatarUrl(TEST_USERNAME);
+      await service.deleteUserAvatar(TEST_USERNAME);
 
-      expect(url).not.toBeNull();
-      expect(url).toMatch(/^blob:/);
+      expect(await service.getUserAvatar(TEST_USERNAME)).toBeNull();
+      expect(await service.getUserAvatar('somebody-else')).not.toBeNull();
     });
   });
   describe('while browsing a public project', () => {

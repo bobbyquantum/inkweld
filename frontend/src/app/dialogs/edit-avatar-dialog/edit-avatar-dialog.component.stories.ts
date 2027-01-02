@@ -1,3 +1,5 @@
+import { inject } from '@angular/core';
+import { LocalStorageService } from '@services/local/local-storage.service';
 import { type Meta, type StoryObj } from '@storybook/angular-vite';
 import { expect, screen, userEvent, waitFor } from 'storybook/test';
 
@@ -23,13 +25,25 @@ async function portrait(): Promise<File> {
   });
 }
 
-const dialog = dialogStory(EditAvatarDialogComponent, {
-  disableClose: true,
-  width: '400px',
-});
+const config = { disableClose: true, width: '400px' };
+const dialog = dialogStory(EditAvatarDialogComponent, config);
 
 /** Before a picture is chosen. */
 export const Empty: Story = dialog;
+
+/** Somebody who has a picture can also go back to the pattern. */
+export const WithPicture: Story = {
+  ...dialogStory(EditAvatarDialogComponent, config, {
+    setup: async () => {
+      const storage = inject(LocalStorageService);
+      await storage.saveUserAvatar('ada', await portrait());
+    },
+  }),
+  play: async () => {
+    const remove = await screen.findByRole('button', { name: /Remove Image/ });
+    await expect(remove).toBeEnabled();
+  },
+};
 
 /** Cropping the chosen picture, with a preview of the result. */
 export const Cropping: Story = {

@@ -274,6 +274,7 @@
       "document_edit": "{{who}} edited {{name}}",
       "document_edit_generic": "{{who}} edited a document",
       "snapshot_created": "{{who}} saved a snapshot of {{name}}",
+      "snapshot_created_named": "{{who}} saved the snapshot \"{{snapshot}}\" of {{name}}",
       "snapshot_created_generic": "{{who}} saved a snapshot",
       "comment_thread_created": "{{who}} started a comment thread on {{name}}",
       "comment_thread_created_generic": "{{who}} started a comment thread",

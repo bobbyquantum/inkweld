@@ -28,11 +28,12 @@
 import { OpenAPIHono, createRoute, z } from '@hono/zod-openapi';
 import { bodyLimit } from 'hono/body-limit';
 import { optionalAuth, requireAuth } from '../middleware/auth';
-import { type AppContext } from '../types/context';
+import { type AppContext, type DatabaseInstance } from '../types/context';
 import { userService } from '../services/user.service';
 import { projectService } from '../services/project.service';
+import { collaborationService } from '../services/collaboration.service';
 import { resolveProfileAccess } from '../services/profile-visibility.service';
-import { profileActivityService, isValidTimeZone } from '../services/profile-activity.service';
+import { profileActivityService } from '../services/profile-activity.service';
 import { appearanceService, BACKGROUND_PRESET_IDS } from '../services/appearance.service';
 import { imageService, MAX_BACKGROUND_UPLOAD_BYTES } from '../services/image.service';
 import { getStorageService } from '../services/storage.service';
@@ -42,6 +43,7 @@ import {
   MessageResponseSchema,
   ProfileVisibilitySchema,
 } from '../schemas/common.schemas';
+import { dayIn, isValidTimeZone, yearOf } from '../utils/calendar-days';
 
 const profileRoutes = new OpenAPIHono<AppContext>();
 
@@ -79,6 +81,12 @@ const ProfileProjectSchema = z
     title: z.string(),
     description: z.string().nullable(),
     updatedDate: z.number().openapi({ description: 'Unix ms' }),
+    isPublic: z.boolean().openapi({
+      description: 'Whether everybody can read the project under its public link.',
+    }),
+    hasAccess: z.boolean().openapi({
+      description: 'Whether the caller owns the project or works in it.',
+    }),
   })
   .openapi('ProfileProject');
 
@@ -185,6 +193,30 @@ const getProfileRoute = createRoute({
   },
 });
 
+/**
+ * The projects of `ownerId`, and how `viewerId` can get to each: as one of its
+ * people, under its public link, or not at all.
+ */
+async function listedProjects(
+  db: DatabaseInstance,
+  ownerId: string,
+  viewerId: string | undefined
+): Promise<z.infer<typeof ProfileProjectSchema>[]> {
+  const [owned, shared] = await Promise.all([
+    projectService.findByUserId(db, ownerId),
+    viewerId ? collaborationService.getCollaboratedProjects(db, viewerId) : [],
+  ]);
+  const sharedIds = new Set(shared.map(({ projectId }) => projectId));
+  return owned.map((p) => ({
+    slug: p.slug,
+    title: p.title,
+    description: p.description ?? null,
+    updatedDate: p.updatedDate,
+    isPublic: p.isPublic,
+    hasAccess: viewerId === ownerId || sharedIds.has(p.id),
+  }));
+}
+
 profileRoutes.openapi(getProfileRoute, async (c) => {
   const db = c.get('db');
   const viewer = c.get('user');
@@ -203,12 +235,7 @@ profileRoutes.openapi(getProfileRoute, async (c) => {
   const showSettings = access.isOwner || !!viewer?.isAdmin;
   const background = await appearanceService.getProfileBackground(db, owner.id);
   const projects = access.sections.projects
-    ? (await projectService.findByUserId(db, owner.id)).map((p) => ({
-        slug: p.slug,
-        title: p.title,
-        description: p.description ?? null,
-        updatedDate: p.updatedDate,
-      }))
+    ? await listedProjects(db, owner.id, viewer?.id)
     : undefined;
 
   return c.json(
@@ -282,9 +309,7 @@ profileRoutes.openapi(getActivityRoute, async (c) => {
   }
 
   const timeZone = isValidTimeZone(tz) ? tz : 'UTC';
-  const currentYear = Number(
-    new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric' }).format(new Date())
-  );
+  const currentYear = yearOf(dayIn(timeZone)(Date.now()));
   let year = rawYear ? Number(rawYear) : currentYear;
   // Clamp to a sane range so a typo can't request the year 9999.
   if (year < 2000 || year > currentYear) year = currentYear;

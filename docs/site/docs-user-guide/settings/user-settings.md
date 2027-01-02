@@ -17,6 +17,8 @@ The **Account** tab holds your display name, email address and sign-in methods, 
 
 Every user has a profile page at `/<username>` showing their avatar, display name, a short **bio** (up to 500 characters), a [writing activity grid](../collaboration/activity-and-stats.md#profile-activity-grid) and a list of their projects. You decide who gets to see it.
 
+To change your avatar, click it on your own profile page and choose a picture, or click **Remove Image** to go back to the pattern that Inkweld draws from your username. With a server, your other devices and the people you work with see the change after a few minutes, the next time Inkweld shows your avatar to them.
+
 **Who can see your profile** has three levels:
 
 | Level                 | Who can open your profile page                                                                    |
@@ -28,7 +30,7 @@ Every user has a profile page at `/<username>` showing their avatar, display nam
 Below that, unless your profile is private, **What is shown on your profile** lets you set a separate level for each section:
 
 - **Writing activity** — the day-by-day grid, streaks and yearly totals
-- **Projects** — titles and descriptions of the projects you own (private by default, since project names can give away unpublished work)
+- **Projects** — titles and descriptions of the projects you own (private by default, since project names can give away unpublished work). A reader can open a project from there when they work in it, or when it has a [public link](../collaboration/sharing#public-project-link)
 
 A section can be _more_ private than your profile but never more public: if your profile is members-only, a "Public" section is still only visible to members. The pickers only offer levels that make sense for your current profile level, and narrowing your profile pulls any wider section down with it.
 

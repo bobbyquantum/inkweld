@@ -3,7 +3,11 @@ import * as bcrypt from 'bcryptjs';
 import { eq } from 'drizzle-orm';
 import { getDatabase } from '../src/db/index';
 import { projectCollaborators, projects, users } from '../src/db/schema/index';
-import { activityEvents, type ActivityEventType } from '../src/db/schema/activity-events';
+import {
+  ACTIVITY_EVENT_TYPES,
+  activityEvents,
+  type ActivityEventType,
+} from '../src/db/schema/activity-events';
 import { pathForLogging } from '../src/middleware/request-logger';
 import { RegisterRequestSchema } from '../src/schemas/auth.schemas';
 import { getStorageService } from '../src/services/storage.service';
@@ -95,30 +99,52 @@ describe('what the media routes serve', () => {
     expect((await owner.request(`${media}/${name}`)).response.status).toBe(404);
   });
 
-  it('leaves private events out of the public activity feed only', async () => {
-    const db = getDatabase();
-    const record = (eventType: ActivityEventType) => ({
-      id: crypto.randomUUID(),
-      projectId,
-      eventType,
-      entityId: 'file-id',
-      createdAt: Date.now(),
-    });
-    await db
+  it('shows readers of the public link only what was done to the project itself', async () => {
+    await getDatabase()
       .insert(activityEvents)
-      .values([
-        record('file_published'),
-        record('collaborator_invited'),
-        record('collaborator_removed'),
-        record('element_created'),
-      ]);
+      .values(
+        ACTIVITY_EVENT_TYPES.map((eventType) => ({
+          projectId,
+          eventType,
+          entityId: 'file-id',
+          createdAt: Date.now(),
+        }))
+      );
     const path = `/api/v1/activity/projects/${OWNER}/${SLUG}`;
-    const response = await fetch(`${baseUrl}${path}`, { headers: PUBLIC_VIEW });
-    const { events } = (await response.json()) as { events: { eventType: string }[] };
-    expect(events.map((event) => event.eventType)).toEqual(['element_created']);
+    const publicTypes = async (): Promise<ActivityEventType[]> => {
+      const response = await fetch(`${baseUrl}${path}`, { headers: PUBLIC_VIEW });
+      const { events } = (await response.json()) as { events: { eventType: ActivityEventType }[] };
+      return events.map((event) => event.eventType).toSorted();
+    };
+    // Not who was invited or joined, what was published, and how a snapshot is called
+    const shownTypes = [
+      'document_edit',
+      'element_created',
+      'element_deleted',
+      'element_renamed',
+      'element_tagged',
+      'elements_reorganized',
+      'relationship_created',
+      'relationship_deleted',
+      'worldbuilding_updated',
+    ];
+    expect(await publicTypes()).toEqual(shownTypes);
+
+    // Those about comments once the owner shares the comments too
+    await getDatabase()
+      .update(projects)
+      .set({ publicComments: true })
+      .where(eq(projects.id, projectId));
+    expect(await publicTypes()).toEqual([
+      'comment_reply_added',
+      'comment_thread_created',
+      ...shownTypes,
+    ]);
 
     const { json } = await viewer.request(path);
-    expect(((await json()) as { events: unknown[] }).events).toHaveLength(4);
+    expect(((await json()) as { events: unknown[] }).events).toHaveLength(
+      ACTIVITY_EVENT_TYPES.length
+    );
   });
 
   it('refuses a large body on the sign-in endpoints', async () => {

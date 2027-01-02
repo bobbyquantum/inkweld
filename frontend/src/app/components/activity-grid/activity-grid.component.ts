@@ -15,6 +15,7 @@ import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import type { ProfileActivityDay } from '@inkweld/model/profile-activity-day';
 import type { ProfileActivityYear } from '@inkweld/model/profile-activity-year';
 import { TranslocoModule } from '@jsverse/transloco';
+import { todayIn } from '@utils/calendar-days';
 
 /** One square in the grid. `day` is null for padding cells outside the year. */
 export interface GridCell {
@@ -77,23 +78,6 @@ export function levelFor(
   if (words <= thresholds[1]) return 2;
   if (words <= thresholds[2]) return 3;
   return 4;
-}
-
-/** Today as YYYY-MM-DD in `timeZone` (falls back to the browser zone). */
-export function todayIn(timeZone?: string): string {
-  const opts: Intl.DateTimeFormatOptions = {
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  };
-  let fmt: Intl.DateTimeFormat;
-  try {
-    fmt = new Intl.DateTimeFormat('en-CA', { ...opts, timeZone });
-  } catch {
-    fmt = new Intl.DateTimeFormat('en-CA', opts);
-  }
-  // en-CA formats as YYYY-MM-DD.
-  return fmt.format(new Date());
 }
 
 /**

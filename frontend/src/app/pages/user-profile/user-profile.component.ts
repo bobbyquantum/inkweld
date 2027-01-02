@@ -1,4 +1,5 @@
 import { BreakpointObserver, Breakpoints } from '@angular/cdk/layout';
+import { NgTemplateOutlet } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import {
   ChangeDetectionStrategy,
@@ -8,7 +9,6 @@ import {
   type OnDestroy,
   type OnInit,
   signal,
-  ViewChild,
 } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { MatDividerModule } from '@angular/material/divider';
@@ -34,6 +34,7 @@ import { isLocalOrCloudMode } from '@services/core/storage-context.service';
 import { UnifiedProjectService } from '@services/local/unified-project.service';
 import { UnifiedUserService } from '@services/user/unified-user.service';
 import { UserProfileService } from '@services/user/user-profile.service';
+import { publicProjectUrl } from '@utils/public-project-link';
 import { firstValueFrom, Subject, takeUntil } from 'rxjs';
 import { debounceTime } from 'rxjs/operators';
 
@@ -62,6 +63,7 @@ export type ProfileLoadState =
   selector: 'app-user-profile',
   imports: [
     AnimatedBackdropComponent,
+    NgTemplateOutlet,
     RouterModule,
     MatButtonModule,
     MatIconModule,
@@ -89,9 +91,6 @@ export class UserProfileComponent implements OnInit, OnDestroy {
   private readonly profileService = inject(UserProfileService);
   private readonly setupService = inject(SetupService);
   private readonly logger = inject(LoggerService);
-
-  @ViewChild(UserAvatarComponent)
-  private readonly avatarComponent?: UserAvatarComponent;
 
   readonly username = signal<string | null>(null);
   readonly profile = signal<UserProfile | null>(null);
@@ -231,7 +230,8 @@ export class UserProfileComponent implements OnInit, OnDestroy {
           username: current.username,
           name: current.name ?? null,
           bio: current.bio ?? null,
-          hasAvatar: current.hasAvatar ?? false,
+          // Not noted for somebody from before; the avatar looks itself
+          hasAvatar: current.hasAvatar ?? true,
           isOwner: true,
           // Personalisation needs a server; offline profiles stay plain.
           appearance: {
@@ -244,6 +244,8 @@ export class UserProfileComponent implements OnInit, OnDestroy {
             title: p.title,
             description: p.description ?? null,
             updatedDate: 0,
+            isPublic: false,
+            hasAccess: true,
           })),
         });
         this.loadState.set('ready');
@@ -282,9 +284,10 @@ export class UserProfileComponent implements OnInit, OnDestroy {
 
   openEditAvatarDialog(): void {
     void this.dialogGateway.openEditAvatarDialog().then(result => {
-      if (result) {
-        void this.avatarComponent?.loadAvatar();
-      }
+      if (!result) return;
+      // A first picture, or none any more
+      const hasAvatar = !!this.userService.currentUser().hasAvatar;
+      this.profile.update(profile => profile && { ...profile, hasAvatar });
     });
   }
 
@@ -315,6 +318,15 @@ export class UserProfileComponent implements OnInit, OnDestroy {
   /** Router link for a project card; only meaningful in server mode. */
   projectLink(slug: string): string[] {
     return ['/', this.profile()?.username ?? '', slug];
+  }
+
+  /** Where everybody reads a public project, whoever they are. */
+  publicLink(slug: string): string {
+    return publicProjectUrl(
+      this.profile()?.username ?? '',
+      slug,
+      this.setupService.getServerUrl() ?? ''
+    );
   }
 
   ngOnDestroy(): void {

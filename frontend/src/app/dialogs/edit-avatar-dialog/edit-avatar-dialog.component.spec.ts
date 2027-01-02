@@ -1,12 +1,9 @@
-import { provideZonelessChangeDetection } from '@angular/core';
+import { provideZonelessChangeDetection, signal } from '@angular/core';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { MatDialogRef } from '@angular/material/dialog';
-import { SetupService } from '@services/core/setup.service';
-import { LocalStorageService } from '@services/local/local-storage.service';
+import { ProfilePictureService } from '@services/user/profile-picture.service';
 import { UnifiedUserService } from '@services/user/unified-user.service';
-import { UserService } from '@services/user/user.service';
 import { type ImageCroppedEvent } from 'ngx-image-cropper';
-import { of, throwError } from 'rxjs';
 import { vi } from 'vitest';
 
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
@@ -15,44 +12,33 @@ import { EditAvatarDialogComponent } from './edit-avatar-dialog.component';
 describe('EditAvatarDialogComponent', () => {
   let component: EditAvatarDialogComponent;
   let fixture: ComponentFixture<EditAvatarDialogComponent>;
-  let userServiceMock: {
-    uploadAvatar: ReturnType<typeof vi.fn>;
-    setCurrentUser: ReturnType<typeof vi.fn>;
-  };
+  const address = signal<string | null | undefined>(null);
+  const addressOf = vi.fn<ProfilePictureService['addressOf']>();
+  const look = vi.fn<ProfilePictureService['look']>();
+  const change = vi.fn<ProfilePictureService['change']>();
   let dialogRefMock: { close: ReturnType<typeof vi.fn> };
-  let setupServiceMock: { getMode: ReturnType<typeof vi.fn> };
-  let localStorageMock: { saveUserAvatar: ReturnType<typeof vi.fn> };
-  let unifiedUserServiceMock: {
-    currentUser: ReturnType<typeof vi.fn>;
-    updateUser: ReturnType<typeof vi.fn>;
-  };
 
   beforeEach(async () => {
-    userServiceMock = {
-      uploadAvatar: vi.fn(),
-      setCurrentUser: vi.fn().mockResolvedValue(undefined),
-    };
+    vi.resetAllMocks();
+    address.set(null);
+    addressOf.mockReturnValue(address);
+    look.mockResolvedValue();
+    change.mockResolvedValue();
     dialogRefMock = { close: vi.fn() };
-    setupServiceMock = { getMode: vi.fn().mockReturnValue('server') };
-    localStorageMock = {
-      saveUserAvatar: vi.fn().mockResolvedValue(undefined),
-    };
-    unifiedUserServiceMock = {
-      currentUser: vi
-        .fn()
-        .mockReturnValue({ username: 'testuser', hasAvatar: false }),
-      updateUser: vi.fn().mockResolvedValue(undefined),
-    };
 
     await TestBed.configureTestingModule({
       imports: [translocoTestProvider(), EditAvatarDialogComponent],
       providers: [
         provideZonelessChangeDetection(),
-        { provide: UserService, useValue: userServiceMock },
+        {
+          provide: ProfilePictureService,
+          useValue: { addressOf, look, change },
+        },
         { provide: MatDialogRef, useValue: dialogRefMock },
-        { provide: SetupService, useValue: setupServiceMock },
-        { provide: LocalStorageService, useValue: localStorageMock },
-        { provide: UnifiedUserService, useValue: unifiedUserServiceMock },
+        {
+          provide: UnifiedUserService,
+          useValue: { currentUser: signal({ username: 'testuser' }) },
+        },
       ],
     }).compileComponents();
 
@@ -115,88 +101,108 @@ describe('EditAvatarDialogComponent', () => {
     expect(component.errorKey()).toBe('dialogs.baseImage.loadFailed');
   });
 
+  /** What the window says went wrong. */
+  const error = () =>
+    (fixture.nativeElement as HTMLElement).querySelector(
+      '[data-testid="edit-avatar-error"]'
+    )?.textContent;
+
   describe('submit', () => {
+    const blob = new Blob(['x'], { type: 'image/png' });
+
     it('should return early when no blob or fileName', async () => {
       await component.submit();
-      expect(userServiceMock.uploadAvatar).not.toHaveBeenCalled();
+      expect(change).not.toHaveBeenCalled();
     });
 
-    it('should upload avatar and close dialog on success in server mode', async () => {
-      const blob = new Blob([''], { type: 'image/png' });
+    it('should save the cropped picture and close', async () => {
       component.croppedBlob.set(blob);
       component.fileName.set('test.png');
-      setupServiceMock.getMode.mockReturnValue('server');
-      userServiceMock.uploadAvatar.mockReturnValue(of(null));
-
       await component.submit();
 
-      expect(userServiceMock.uploadAvatar).toHaveBeenCalledWith(
-        expect.any(File)
-      );
-      expect(localStorageMock.saveUserAvatar).toHaveBeenCalledWith(
-        'testuser',
-        blob
-      );
-      expect(dialogRefMock.close).toHaveBeenCalledWith(true);
-    });
-
-    it('should save to offline storage only in offline mode', async () => {
-      const blob = new Blob([''], { type: 'image/png' });
-      component.croppedBlob.set(blob);
-      component.fileName.set('test.png');
-      setupServiceMock.getMode.mockReturnValue('local');
-
-      await component.submit();
-
-      expect(userServiceMock.uploadAvatar).not.toHaveBeenCalled();
-      expect(localStorageMock.saveUserAvatar).toHaveBeenCalledWith(
-        'testuser',
-        blob
-      );
-      // The local user gets the avatar; the server user is left alone.
-      expect(unifiedUserServiceMock.updateUser).toHaveBeenCalledWith({
-        hasAvatar: true,
-      });
-      expect(userServiceMock.setCurrentUser).not.toHaveBeenCalled();
+      const [file] = change.mock.calls[0];
+      expect(file?.name).toBe('test.png');
+      expect(file?.type).toBe('image/png');
+      expect(file?.size).toBe(1);
       expect(dialogRefMock.close).toHaveBeenCalledWith(true);
     });
 
     it('should show an error and not close dialog on error', async () => {
-      const blob = new Blob([''], { type: 'image/png' });
       component.croppedBlob.set(blob);
       component.fileName.set('test.png');
-      setupServiceMock.getMode.mockReturnValue('server');
-      userServiceMock.uploadAvatar.mockReturnValue(
-        throwError(() => new Error('err'))
-      );
-
+      change.mockRejectedValue(new Error('err'));
       await component.submit();
 
       expect(component.errorKey()).toBe('settings.avatarDialog.uploadFailed');
       fixture.detectChanges();
-      expect(
-        fixture.nativeElement.querySelector('[data-testid="edit-avatar-error"]')
-          .textContent
-      ).toContain('Failed to upload the avatar.');
+      expect(error()).toContain('Failed to upload the avatar.');
       expect(dialogRefMock.close).not.toHaveBeenCalled();
     });
+  });
 
-    it('should show an error when no user is logged in', async () => {
-      const blob = new Blob([''], { type: 'image/png' });
-      component.croppedBlob.set(blob);
-      component.fileName.set('test.png');
-      setupServiceMock.getMode.mockReturnValue('server');
-      unifiedUserServiceMock.currentUser.mockReturnValue(null);
+  describe('remove', () => {
+    const button = () =>
+      (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>(
+        '[data-testid="edit-avatar-remove"]'
+      );
+    /** "Cancel" and "Save" */
+    const actions = () =>
+      Array.from(
+        (
+          fixture.nativeElement as HTMLElement
+        ).querySelectorAll<HTMLButtonElement>('[mat-dialog-actions] button')
+      );
 
-      await component.submit();
-
-      expect(component.errorKey()).toBe('settings.avatarDialog.uploadFailed');
+    it('is only offered to somebody who has a picture', () => {
       fixture.detectChanges();
-      expect(
-        fixture.nativeElement.querySelector('[data-testid="edit-avatar-error"]')
-          .textContent
-      ).toContain('Failed to upload the avatar.');
+      expect(look).toHaveBeenCalledWith('testuser');
+      expect(addressOf).toHaveBeenCalledWith('testuser');
+      expect(button()).toBeNull();
+
+      address.set('blob:me');
+      fixture.detectChanges();
+      expect(button()?.textContent).toContain('Remove Image');
+    });
+
+    it('removes the picture and closes', async () => {
+      let finish = (): void => {};
+      change.mockReturnValue(
+        new Promise(resolve => {
+          finish = () => resolve();
+        })
+      );
+      address.set('blob:me');
+      component.croppedBlob.set(new Blob(['x'], { type: 'image/png' }));
+      fixture.detectChanges();
+      button()!.click();
+      fixture.detectChanges();
+      expect(change).toHaveBeenCalledWith(null);
+      expect(button()?.disabled).toBe(true);
+      expect(button()?.textContent).toContain('Removing...');
+      expect(actions().map(action => action.disabled)).toEqual([true, true]);
       expect(dialogRefMock.close).not.toHaveBeenCalled();
+
+      finish();
+      await vi.waitFor(() =>
+        expect(dialogRefMock.close).toHaveBeenCalledWith(true)
+      );
+    });
+
+    it('says when that failed', async () => {
+      address.set('blob:me');
+      change.mockRejectedValue(new Error('err'));
+      await component.remove();
+      fixture.detectChanges();
+
+      expect(error()).toContain('Failed to remove the avatar.');
+      expect(button()?.disabled).toBe(false);
+      expect(dialogRefMock.close).not.toHaveBeenCalled();
+
+      // Gone as soon as it is tried again
+      change.mockReturnValue(new Promise(() => {}));
+      button()!.click();
+      fixture.detectChanges();
+      expect(error()).toBeUndefined();
     });
   });
 });

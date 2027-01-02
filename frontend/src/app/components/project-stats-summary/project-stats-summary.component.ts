@@ -6,6 +6,7 @@ import {
   effect,
   inject,
   signal,
+  untracked,
 } from '@angular/core';
 import { MatIconModule } from '@angular/material/icon';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
@@ -21,6 +22,7 @@ import { PublicProjectContextService } from '@services/core/public-project-conte
 import { StorageContextService } from '@services/core/storage-context.service';
 import { ProjectStateService } from '@services/project/project-state.service';
 import { WritingStatsService } from '@services/stats/writing-stats.service';
+import { addDays, todayIn } from '@utils/calendar-days';
 import { firstValueFrom } from 'rxjs';
 
 /** One bar in the daily sparkline; `words` is 0 for days with no output. */
@@ -109,11 +111,14 @@ export class ProjectStatsSummaryComponent {
   /**
    * Zero-filled daily series covering the whole window, oldest first. The
    * server only returns days with output, so gaps are filled here to keep
-   * the sparkline's horizontal axis uniform.
+   * the sparkline's horizontal axis uniform. An earlier server doesn't say
+   * whose days it counts by: those of UTC.
    */
-  protected readonly sparkline = computed<SparklineBar[]>(() =>
-    buildSparkline(this.stats()?.daily ?? [], this.windowDays, new Date())
-  );
+  protected readonly sparkline = computed<SparklineBar[]>(() => {
+    const stats = this.stats();
+    const today = todayIn(stats?.timeZone ?? 'UTC');
+    return buildSparkline(stats?.daily ?? [], this.windowDays, today);
+  });
 
   /** Contributors sorted by output, capped at {@link MAX_CONTRIBUTORS}. */
   protected readonly contributors = computed<ContributorShare[]>(() => {
@@ -141,12 +146,13 @@ export class ProjectStatsSummaryComponent {
     // Reload whenever the active project or storage mode changes. Every
     // transition goes through reload() so that an in-flight request for a
     // previous project (or from before local mode was selected) is
-    // invalidated rather than landing on the new state.
+    // invalidated rather than landing on the new state. The project object
+    // itself is replaced at every pin, new title or cover.
     effect(() => {
-      this.projectState.project();
+      this.projectState.projectKey();
       this.storageContext.isLocalMode();
       this.publicContext.active();
-      void this.reload();
+      untracked(() => void this.reload());
     });
   }
 
@@ -209,23 +215,18 @@ export class ProjectStatsSummaryComponent {
 
 /**
  * Build a zero-filled, oldest-first series of `windowDays` bars ending on
- * `today` (UTC, matching the server's ISO-date bucketing).
+ * `today` (YYYY-MM-DD, in the time zone of the server's days).
  */
 export function buildSparkline(
   daily: readonly DailyWordPoint[],
   windowDays: number,
-  today: Date
+  today: string
 ): SparklineBar[] {
   const byDay = new Map(daily.map(d => [d.day, d.words]));
   const max = Math.max(0, ...daily.map(d => d.words));
-  const end = Date.UTC(
-    today.getUTCFullYear(),
-    today.getUTCMonth(),
-    today.getUTCDate()
-  );
   const bars: SparklineBar[] = [];
   for (let i = windowDays - 1; i >= 0; i--) {
-    const day = new Date(end - i * 86_400_000).toISOString().slice(0, 10);
+    const day = addDays(today, -i);
     const words = byDay.get(day) ?? 0;
     bars.push({
       day,

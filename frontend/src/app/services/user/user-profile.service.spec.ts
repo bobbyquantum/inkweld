@@ -14,6 +14,7 @@ import {
 } from '@inkweld/model/profile-background-preset';
 import type { UserProfile } from '@inkweld/model/user-profile';
 import { SetupService } from '@services/core/setup.service';
+import { browserTimeZone } from '@utils/calendar-days';
 import { firstValueFrom } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
@@ -101,9 +102,7 @@ describe('UserProfileService', () => {
       r => r.url === 'https://srv/api/v1/users/alice/activity'
     );
     expect(req.request.params.has('year')).toBe(false);
-    expect(req.request.params.get('tz')).toBe(
-      UserProfileService.browserTimeZone() ?? null
-    );
+    expect(req.request.params.get('tz')).toBe(browserTimeZone() ?? null);
     req.flush({});
     return promise;
   });

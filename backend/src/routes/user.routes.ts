@@ -1,13 +1,14 @@
 import { OpenAPIHono, createRoute, z } from '@hono/zod-openapi';
 import { bodyLimit } from 'hono/body-limit';
+import { etag, RETAINED_304_HEADERS } from 'hono/etag';
 import { MAX_IMAGE_UPLOAD_BYTES, MULTIPART_OVERHEAD_BYTES } from '../utils/upload';
 import { requireAuth, optionalAuth } from '../middleware/auth';
 import { type AppContext } from '../types/context';
 import type { User } from '../db/schema';
 import { userService } from '../services/user.service';
 import { isSessionRevoked } from '../utils/session-validity';
-import { fileStorageService } from '../services/file-storage.service';
-import { imageService } from '../services/image.service';
+import { imageService, sniffImageType } from '../services/image.service';
+import { getStorageService } from '../services/storage.service';
 import { UserSchema, PaginatedUsersResponseSchema } from '../schemas/user.schemas';
 import {
   USERNAME_MAX_LENGTH,
@@ -61,6 +62,18 @@ userRoutes.use('/me/policy-acceptance', requireAuth);
 userRoutes.use(
   '/avatar',
   bodyLimit({ maxSize: MAX_IMAGE_UPLOAD_BYTES + MULTIPART_OVERHEAD_BYTES })
+);
+// The app asks again and again whether somebody has changed their picture; who
+// has the present one gets a short 304. That answer needs the CORS headers too.
+userRoutes.use(
+  '/:username/avatar',
+  etag({
+    retainedHeaders: [
+      ...RETAINED_304_HEADERS,
+      'access-control-allow-origin',
+      'access-control-allow-credentials',
+    ],
+  })
 );
 
 // The user directory (list + search) is for signed-in users: admins get full
@@ -821,7 +834,7 @@ const getAvatarRoute = createRoute({
   responses: {
     200: {
       content: {
-        'image/png': {
+        'image/*': {
           schema: {
             type: 'string',
             format: 'binary',
@@ -835,19 +848,18 @@ const getAvatarRoute = createRoute({
 });
 
 userRoutes.openapi(getAvatarRoute, async (c) => {
-  const username = c.req.param('username');
-
-  const hasAvatar = await fileStorageService.hasUserAvatar(username);
-  if (!hasAvatar) {
+  const stored = await getStorageService(c.get('storage')).getUserAvatar(c.req.param('username'));
+  if (!stored) {
     return c.json({ error: 'Avatar not found' }, 404);
   }
 
-  const buffer = await fileStorageService.getUserAvatar(username);
-  const uint8Array = new Uint8Array(buffer);
-
-  return c.body(uint8Array, 200, {
-    'Content-Type': 'image/png',
-    'Content-Length': buffer.length.toString(),
+  const bytes = new Uint8Array(stored);
+  return c.body(bytes, 200, {
+    // A PNG, except where pictures can't be converted (Workers)
+    'Content-Type': sniffImageType(Buffer.from(bytes)) ?? 'image/png',
+    'Content-Length': bytes.byteLength.toString(),
+    // It can be replaced or removed at any time
+    'Cache-Control': 'private, no-cache',
   });
 });
 
@@ -922,7 +934,7 @@ userRoutes.openapi(uploadAvatarRoute, async (c) => {
   }
 
   const processedAvatar = await imageService.processAvatar(buffer);
-  await fileStorageService.saveUserAvatar(user.username, processedAvatar);
+  await getStorageService(c.get('storage')).saveUserAvatar(user.username, processedAvatar);
   await userService.setHasAvatar(db, userId, true);
 
   return c.json({ message: 'Avatar uploaded successfully' }, 200);
@@ -930,10 +942,11 @@ userRoutes.openapi(uploadAvatarRoute, async (c) => {
 
 // Delete avatar route
 const deleteAvatarRoute = createRoute({
-  method: 'post',
-  path: '/avatar/delete',
+  method: 'delete',
+  path: '/avatar',
   tags: ['Users'],
   operationId: 'deleteUserAvatar',
+  summary: "Delete the caller's avatar",
   responses: {
     200: {
       content: {
@@ -941,10 +954,10 @@ const deleteAvatarRoute = createRoute({
           schema: MessageSchema,
         },
       },
-      description: 'Avatar deleted',
+      description: 'Avatar deleted, or there was none',
     },
     ...errorResponses.notAuthenticated,
-    404: errorResponse('User or avatar not found'),
+    ...errorResponses.notFound('User'),
   },
 });
 
@@ -962,12 +975,8 @@ userRoutes.openapi(deleteAvatarRoute, async (c) => {
     return c.json({ error: 'User not found' }, 404);
   }
 
-  const hasAvatar = await fileStorageService.hasUserAvatar(user.username);
-  if (!hasAvatar) {
-    return c.json({ error: 'Avatar not found' }, 404);
-  }
-
-  await fileStorageService.deleteUserAvatar(user.username);
+  // The picture first: it is served to everybody, whatever the flag says
+  await getStorageService(c.get('storage')).deleteUserAvatar(user.username);
   await userService.setHasAvatar(db, userId, false);
 
   return c.json({ message: 'Avatar deleted successfully' }, 200);

@@ -1,7 +1,8 @@
-import { eq, and, desc, gte, gt, lt, sql } from 'drizzle-orm';
+import { eq, and, gte, gt, lt, sql, type SQL } from 'drizzle-orm';
 import type { DatabaseInstance } from '../types/context';
 import type { D1DatabaseInstance } from '../db/d1';
-import { writingSessions, type WritingSession } from '../db/schema/writing-sessions';
+import { writingSessions } from '../db/schema/writing-sessions';
+import { addDays, DAY_MS, dayIn } from '../utils/calendar-days';
 import type { WritingStretch } from '../utils/word-ledger';
 import { activityService } from './activity.service';
 
@@ -11,6 +12,26 @@ export interface WrittenWords {
   elementId: string;
   userId: string;
   stretch: WritingStretch;
+}
+
+/** The last `count` days of the calendar in `timeZone`, today included. */
+export interface LastDays {
+  count: number;
+  timeZone: string;
+  now?: number;
+}
+
+export interface WrittenWordsByDay {
+  totalWords: number;
+  /** In the order of the calendar. Days without words are left out. */
+  daily: Array<{ day: string; words: number }>;
+}
+
+interface WrittenRow {
+  projectId: string;
+  userId: string;
+  day: string;
+  words: number;
 }
 
 /**
@@ -56,124 +77,62 @@ class WritingSessionService {
     });
   }
 
-  /**
-   * Aggregate per-day word totals (sum of positive `wordsDelta`) for a
-   * project over a sliding window. Returns an array sorted by day ascending
-   * with no gaps for missing days (caller can fill).
-   */
-  async dailyWordsForProject(
+  /** What was written in a project, day by day, and how much of it by whom. */
+  async writtenInProject(
     db: DatabaseInstance,
     projectId: string,
-    sinceMs: number
-  ): Promise<Array<{ day: string; words: number }>> {
-    const rows = await (db as D1DatabaseInstance)
-      .select({
-        sessionEnd: writingSessions.sessionEnd,
-        wordsDelta: writingSessions.wordsDelta,
-      })
-      .from(writingSessions)
-      .where(
-        and(
-          eq(writingSessions.projectId, projectId),
-          gte(writingSessions.sessionStart, sinceMs),
-          gt(writingSessions.wordsDelta, 0)
-        )
-      );
-
-    return aggregateDaily(rows);
+    lastDays: LastDays
+  ): Promise<WrittenWordsByDay & { contributors: Array<{ userId: string; words: number }> }> {
+    const rows = await this.rowsOf(db, eq(writingSessions.projectId, projectId), lastDays);
+    const words = sumBy(rows, (row) => row.userId);
+    return {
+      ...byDay(rows),
+      contributors: Array.from(words, ([userId, total]) => ({ userId, words: total })),
+    };
   }
 
   /**
-   * Daily totals across an arbitrary set of project IDs (used for the
-   * cross-project home dashboard).
+   * What somebody has written themselves, day by day, and in how many
+   * projects. What co-authors have written in the same projects is theirs.
    */
-  async dailyWordsForProjects(
+  async writtenByUser(
     db: DatabaseInstance,
-    projectIds: string[],
-    sinceMs: number
-  ): Promise<Array<{ day: string; words: number }>> {
-    if (projectIds.length === 0) return [];
-    const rows = await (db as D1DatabaseInstance)
-      .select({
-        sessionEnd: writingSessions.sessionEnd,
-        wordsDelta: writingSessions.wordsDelta,
-      })
-      .from(writingSessions)
-      .where(
-        and(
-          sql`${writingSessions.projectId} IN ${projectIds}`,
-          gte(writingSessions.sessionStart, sinceMs),
-          gt(writingSessions.wordsDelta, 0)
-        )
-      );
-
-    return aggregateDaily(rows);
+    userId: string,
+    lastDays: LastDays
+  ): Promise<WrittenWordsByDay & { projectCount: number }> {
+    const rows = await this.rowsOf(db, eq(writingSessions.userId, userId), lastDays);
+    return { ...byDay(rows), projectCount: new Set(rows.map((row) => row.projectId)).size };
   }
 
-  /**
-   * Per-user totals (positive deltas only) for a project over a window.
-   */
-  async contributorTotalsForProject(
+  /** The stretches of writing that brought words on one of the last days. */
+  private async rowsOf(
     db: DatabaseInstance,
-    projectId: string,
-    sinceMs: number
-  ): Promise<Array<{ userId: string; words: number }>> {
-    const rows = await (db as D1DatabaseInstance)
-      .select({
-        userId: writingSessions.userId,
-        wordsDelta: writingSessions.wordsDelta,
-      })
-      .from(writingSessions)
-      .where(
-        and(
-          eq(writingSessions.projectId, projectId),
-          gte(writingSessions.sessionStart, sinceMs),
-          gt(writingSessions.wordsDelta, 0)
-        )
-      );
-
-    const totals = new Map<string, number>();
-    for (const r of rows) {
-      totals.set(r.userId, (totals.get(r.userId) ?? 0) + (r.wordsDelta ?? 0));
-    }
-    return Array.from(totals.entries()).map(([userId, words]) => ({ userId, words }));
-  }
-
-  /**
-   * Total positive words written for a project since `sinceMs`.
-   */
-  async totalWordsForProject(
-    db: DatabaseInstance,
-    projectId: string,
-    sinceMs: number
-  ): Promise<number> {
-    const days = await this.dailyWordsForProject(db, projectId, sinceMs);
-    return days.reduce((acc, d) => acc + d.words, 0);
-  }
-
-  /**
-   * Find the most recent session-end timestamp for each project in the set,
-   * useful for ranking "most recently active" projects.
-   */
-  async lastActivityByProject(
-    db: DatabaseInstance,
-    projectIds: string[]
-  ): Promise<Map<string, number>> {
-    if (projectIds.length === 0) return new Map();
+    whose: SQL,
+    { count, timeZone, now = Date.now() }: LastDays
+  ): Promise<WrittenRow[]> {
+    const dayOf = dayIn(timeZone);
+    const firstDay = addDays(dayOf(now), 1 - count);
     const rows = await (db as D1DatabaseInstance)
       .select({
         projectId: writingSessions.projectId,
-        ts: sql<number>`MAX(COALESCE(${writingSessions.sessionEnd}, ${writingSessions.sessionStart}))`,
+        userId: writingSessions.userId,
+        sessionEnd: writingSessions.sessionEnd,
+        words: writingSessions.wordsDelta,
       })
       .from(writingSessions)
-      .where(sql`${writingSessions.projectId} IN ${projectIds}`)
-      .groupBy(writingSessions.projectId);
-
-    const map = new Map<string, number>();
-    for (const r of rows) {
-      if (r.ts) map.set(r.projectId, Number(r.ts));
-    }
-    return map;
+      .where(
+        and(
+          whose,
+          // A day more than needed, so that no zone cuts off the first one
+          gte(writingSessions.sessionStart, now - (count + 1) * DAY_MS),
+          gt(writingSessions.wordsDelta, 0)
+        )
+      );
+    return rows.flatMap(({ projectId, userId, sessionEnd, words }) => {
+      if (sessionEnd === null || words === null) return [];
+      const day = dayOf(sessionEnd);
+      return day < firstDay ? [] : [{ projectId, userId, day, words }];
+    });
   }
 
   /**
@@ -227,38 +186,27 @@ class WritingSessionService {
     if (!row || row.firstMs === null) return null;
     return { firstMs: Number(row.firstMs) };
   }
-
-  /** Most recent N sessions for a project (for an "active editors" indicator). */
-  recentSessionsForProject(
-    db: DatabaseInstance,
-    projectId: string,
-    limit = 20
-  ): Promise<WritingSession[]> {
-    return db
-      .select()
-      .from(writingSessions)
-      .where(eq(writingSessions.projectId, projectId))
-      .orderBy(desc(writingSessions.sessionStart))
-      .limit(limit);
-  }
 }
 
-/**
- * Bucket session rows into UTC day strings (YYYY-MM-DD), summing only
- * positive deltas. Sessions still open (sessionEnd null) are skipped.
- */
-function aggregateDaily(
-  rows: Array<{ sessionEnd: number | null; wordsDelta: number | null }>
-): Array<{ day: string; words: number }> {
-  const buckets = new Map<string, number>();
-  for (const r of rows) {
-    if (r.sessionEnd === null) continue;
-    const day = new Date(r.sessionEnd).toISOString().slice(0, 10);
-    buckets.set(day, (buckets.get(day) ?? 0) + (r.wordsDelta ?? 0));
+/** Adds up the words of the rows that `keyOf` puts together. */
+function sumBy(rows: WrittenRow[], keyOf: (row: WrittenRow) => string): Map<string, number> {
+  const sums = new Map<string, number>();
+  for (const row of rows) {
+    sums.set(keyOf(row), (sums.get(keyOf(row)) ?? 0) + row.words);
   }
-  return Array.from(buckets.entries())
-    .map(([day, words]) => ({ day, words }))
-    .sort((a, b) => a.day.localeCompare(b.day));
+  return sums;
+}
+
+function byDay(rows: WrittenRow[]): WrittenWordsByDay {
+  const daily = Array.from(
+    sumBy(rows, (row) => row.day),
+    ([day, words]) => ({ day, words })
+  );
+  daily.sort((a, b) => a.day.localeCompare(b.day));
+  return {
+    totalWords: daily.reduce((total, { words }) => total + words, 0),
+    daily,
+  };
 }
 
 export const writingSessionService = new WritingSessionService();

@@ -52,8 +52,8 @@ import { CoverSyncService } from '@services/sync/cover-sync.service';
 import { LeftCopiesService } from '@services/sync/left-copies.service';
 import { LocalCopyCheckService } from '@services/sync/local-copy-check.service';
 import { SyncQueueService } from '@services/sync/sync-queue.service';
+import { ProfilePictureService } from '@services/user/profile-picture.service';
 import { UnifiedUserService } from '@services/user/unified-user.service';
-import { UserService } from '@services/user/user.service';
 import { ThemeService } from '@themes/theme.service';
 import { firstValueFrom, of, Subject, throwError } from 'rxjs';
 import {
@@ -67,6 +67,7 @@ import {
 } from 'vitest';
 import { mock, type MockProxy } from 'vitest-mock-extended';
 
+import { NoProfilePictures } from '../../../testing/no-profile-pictures';
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
 import {
   HomeComponent,
@@ -79,7 +80,6 @@ describe('HomeComponent', () => {
   let fixture: ComponentFixture<HomeComponent>;
   let themeService: MockedObject<ThemeService>;
   let userService: MockedObject<UnifiedUserService>;
-  let avatarUserService: Partial<UserService>;
   let projectService: Partial<UnifiedProjectService>;
   let localStorageService: Partial<LocalStorageService>;
   let localProjectData: MockProxy<LocalProjectDataService>;
@@ -272,16 +272,8 @@ describe('HomeComponent', () => {
       declineInvitation: vi.fn().mockReturnValue(of({ message: 'declined' })),
     };
 
-    // Setup mock offline storage service (for UserAvatarComponent)
     localStorageService = {
-      getUserAvatarUrl: vi.fn().mockResolvedValue(undefined),
-      saveUserAvatar: vi.fn().mockResolvedValue(undefined),
       getMediaUrl: vi.fn().mockResolvedValue(undefined),
-    };
-
-    // Setup mock user service (for UserAvatarComponent avatar loading)
-    avatarUserService = {
-      getUserAvatar: vi.fn().mockReturnValue(of(new Blob())),
     };
 
     // Setup mock setup service (server mode by default for collaboration tests)
@@ -370,7 +362,7 @@ describe('HomeComponent', () => {
         { provide: DialogGatewayService, useValue: dialogGateway },
         { provide: LocalStorageService, useValue: localStorageService },
         { provide: LocalProjectDataService, useValue: localProjectData },
-        { provide: UserService, useValue: avatarUserService },
+        { provide: ProfilePictureService, useClass: NoProfilePictures },
         { provide: BreakpointObserver, useValue: breakpointObserver },
         { provide: HttpClient, useValue: httpClient },
         { provide: Router, useValue: router },

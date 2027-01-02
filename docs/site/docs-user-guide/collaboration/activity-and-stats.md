@@ -26,14 +26,15 @@ All the figures on this page come from one record of who has written how many wo
 - **What a connected AI tool writes belongs to nobody.** The [feed](#project-activity-tab) still shows what the tool has done.
 - **Deleting never lowers your figures.** Only words that you take out again soon after writing them, within a quarter of an hour or so, are left out.
 - **New words appear once you close the chapter**, and about every quarter of an hour while you go on writing.
+- **A day begins at midnight where you are**, in your browser's time zone. A late-night session lands on the day you actually wrote it. One that lasts past midnight is split where your words were last counted, so those from the minutes around midnight can land on the new day.
 
 ## Writing Statistics Widget
 
 A summary card appears on your own profile page (visit `/<your-username>`, e.g. by clicking your avatar). It shows, for the last 30 days:
 
-- **Words** — net positive words written across every project you contribute to
-- **Active days** — the number of distinct days that recorded any writing
-- **Projects** — how many projects you actively contributed to in the window
+- **Words** — what you have written yourself, in all projects that you own or work in. What co-authors write in them isn't added
+- **Active days** — the number of days on which you have written
+- **Projects** — in how many projects you have written in the window
 - **Best day** — your highest daily word count
 - **Recent activity** — the most recent events from any of your projects, each linking to the relevant project
 
@@ -48,11 +49,11 @@ Your profile page also shows a year-at-a-glance grid of your writing, one square
 - **Darker squares** mean more words. Shading is relative to your own year, so a light square on a prolific year may still be a good day.
 - **Hover a square** to see the exact word count and how many writing sessions it came from. A session lasts until you stop writing for half an hour.
 - **Pick a year** from the list beside the grid to look back at earlier years. The list runs from the first year you wrote in Inkweld to the current one.
-- **Active days**, **day streak** (consecutive days ending today or yesterday) and **longest streak** are summarised above the grid.
+- **Active days**, **day streak** (consecutive days ending today or yesterday) and **longest streak** are summarised above the grid. A streak that goes on over New Year counts in full.
 
 <ThemedImage src="/img/generated/profile-activity-grid" alt="Profile activity grid" />
 
-Days are counted in your browser's timezone, so a late-night session lands on the day you actually wrote it, and one that lasts past midnight counts for both days. Only words you personally wrote are counted, across every project you own or collaborate on — collaborators' words in your projects appear on _their_ grid, not yours.
+Only words you personally wrote are counted, across every project you own or collaborate on — collaborators' words in your projects appear on _their_ grid, not yours.
 
 Who can see the grid is up to you: see [Public profile](../settings/user-settings.md#public-profile).
 
@@ -99,7 +100,7 @@ The feed records:
 
 Five of these (items reorganized, tags updated, worldbuilding updated, relationship created and relationship deleted) are recorded only when the change is made through a connected AI tool over [MCP](../ai-mcp/mcp-clients). Edits you make by hand in the app do not add them to the feed.
 
-Each entry shows the actor, the affected entity, and a human-readable timestamp (with the exact time in a tooltip). What a connected AI tool has done stands under the name of the person who connected it. Older entries can be loaded on demand via the **Load more** button at the bottom of the feed.
+Each entry shows the actor, the affected entity, and a human-readable timestamp (with the exact time in a tooltip). A comment and a snapshot stand there with the document that they belong to. Click the name of a document or element to open it; what has been deleted since has no link. What a connected AI tool has done stands under the name of the person who connected it. Older entries can be loaded on demand via the **Load more** button at the bottom of the feed.
 
 ### Refreshing the feed
 

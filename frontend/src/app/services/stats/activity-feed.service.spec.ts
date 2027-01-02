@@ -97,11 +97,12 @@ describe('ActivityFeedService', () => {
       expect(result).toEqual(projectResponse);
     });
 
-    it('passes limit and before params when provided', async () => {
+    it('passes limit and the place of the next page when provided', async () => {
       const promise = firstValueFrom(
         service.getProjectActivity('alice', 'my-book', {
           limit: 25,
           before: 1_699_000_000_000,
+          beforeId: 'e-25',
         })
       );
 
@@ -110,6 +111,7 @@ describe('ActivityFeedService', () => {
       );
       expect(req.request.params.get('limit')).toBe('25');
       expect(req.request.params.get('before')).toBe('1699000000000');
+      expect(req.request.params.get('beforeId')).toBe('e-25');
       req.flush(projectResponse);
       await promise;
     });
@@ -123,6 +125,7 @@ describe('ActivityFeedService', () => {
       );
       expect(req.request.params.get('limit')).toBe('10');
       expect(req.request.params.has('before')).toBe(false);
+      expect(req.request.params.has('beforeId')).toBe(false);
       req.flush(projectResponse);
       await promise;
     });
@@ -161,15 +164,20 @@ describe('ActivityFeedService', () => {
       expect(result).toEqual(userResponse);
     });
 
-    it('passes limit and before params for pagination', async () => {
+    it('passes limit and the place of the next page', async () => {
       const promise = firstValueFrom(
-        service.getMyActivity({ limit: 8, before: 1_700_500_000_000 })
+        service.getMyActivity({
+          limit: 8,
+          before: 1_700_500_000_000,
+          beforeId: 'e-8',
+        })
       );
       const req = httpController.expectOne(
         r => r.url === '/api/v1/activity/me'
       );
       expect(req.request.params.get('limit')).toBe('8');
       expect(req.request.params.get('before')).toBe('1700500000000');
+      expect(req.request.params.get('beforeId')).toBe('e-8');
       req.flush(userResponse);
       await promise;
     });

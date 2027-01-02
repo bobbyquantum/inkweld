@@ -22,12 +22,13 @@ import {
   StorageContextService,
 } from '@services/core/storage-context.service';
 import { TutorialService } from '@services/core/tutorial.service';
+import { ProfilePictureService } from '@services/user/profile-picture.service';
 import { UnifiedUserService } from '@services/user/unified-user.service';
-import { UserService } from '@services/user/user.service';
 import { type ThemeOption, ThemeService } from '@themes/theme.service';
 import { of } from 'rxjs';
 import { type MockedObject, vi } from 'vitest';
 
+import { NoProfilePictures } from '../../../testing/no-profile-pictures';
 import { translocoTestProvider } from '../../../testing/transloco-test-provider';
 import { UserMenuComponent } from './user-menu.component';
 
@@ -167,17 +168,7 @@ describe('UserMenuComponent', () => {
         { provide: ActivatedRoute, useValue: activatedRouteMock },
         { provide: StorageContextService, useValue: storageContextMock },
         { provide: AuthTokenService, useValue: authTokenServiceMock },
-        // Mock UserService to prevent IndexedDB initialization in constructor
-        {
-          provide: UserService,
-          useValue: {
-            currentUser: signal(mockUser),
-            isLoading: signal(false),
-            isAuthenticated: signal(true),
-            initialized: signal(true),
-            error: signal(undefined),
-          },
-        },
+        { provide: ProfilePictureService, useClass: NoProfilePictures },
         // Mock AnnouncementService to prevent API calls
         {
           provide: AnnouncementService,

@@ -1,37 +1,26 @@
-<div class="avatar" [class]="size">
-  @if (isLoading()) {
+@let name = 'userAvatar' | transloco: { username: username() };
+<div class="avatar" [class]="size()">
+  @if (picture() === undefined) {
     <div class="skeleton"></div>
-  } @else if (error() || !avatarUrl()) {
-    @if (fallbackAvatarUrl()) {
-      <img
-        class="rounded-full"
-        [src]="fallbackAvatarUrl()!"
-        [alt]="avatarAlt"
-        [title]="avatarAlt" />
-    } @else {
-      <svg
-        class="rounded-full"
-        width="32"
-        height="32"
-        viewBox="0 0 32 32"
-        role="img"
-        xmlns="http://www.w3.org/2000/svg">
-        <title>{{ avatarAlt }}</title>
-        <rect width="32" height="32" fill="#f0f0f0" />
-        <path
-          d="M6 16 Q10 6 16 16 T26 16"
-          fill="none"
-          stroke="#666"
-          stroke-width="3"
-          stroke-linecap="round" />
-        <circle cx="10" cy="13" r="2" fill="#666" />
-      </svg>
-    }
+  } @else if (picture() || pattern(); as address) {
+    <img class="rounded-full" [src]="address" [alt]="name" [title]="name" />
   } @else {
-    <img
+    <svg
       class="rounded-full"
-      [src]="avatarUrl()!"
-      [alt]="avatarAlt"
-      [title]="avatarAlt" />
+      width="32"
+      height="32"
+      viewBox="0 0 32 32"
+      role="img"
+      xmlns="http://www.w3.org/2000/svg">
+      <title>{{ name }}</title>
+      <rect width="32" height="32" fill="#f0f0f0" />
+      <path
+        d="M6 16 Q10 6 16 16 T26 16"
+        fill="none"
+        stroke="#666"
+        stroke-width="3"
+        stroke-linecap="round" />
+      <circle cx="10" cy="13" r="2" fill="#666" />
+    </svg>
   }
 </div>

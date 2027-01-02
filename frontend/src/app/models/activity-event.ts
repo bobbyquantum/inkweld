@@ -59,13 +59,21 @@ export interface UserActivityEvent extends ProjectActivityEvent {
   projectOwnerUsername: string | null;
 }
 
-export interface ProjectActivityResponse {
-  events: ProjectActivityEvent[];
-  /** Cursor for the next page; null when there are no more events. */
+/** Where the next page of a feed begins. */
+interface FeedCursor {
+  /** When the last event of this page happened; null when there are no more. */
   nextBefore: number | null;
+  /**
+   * Which one it was, since others can be of the same moment. An earlier
+   * server doesn't say it, and its next page leaves those out.
+   */
+  nextBeforeId?: string | null;
 }
 
-export interface UserActivityResponse {
+export interface ProjectActivityResponse extends FeedCursor {
+  events: ProjectActivityEvent[];
+}
+
+export interface UserActivityResponse extends FeedCursor {
   events: UserActivityEvent[];
-  nextBefore: number | null;
 }

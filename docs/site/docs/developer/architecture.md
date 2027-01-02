@@ -108,8 +108,10 @@ default. While one is off, `requireProjectReadAuth` answers public reads of
 the comments toolbar, panel, highlights and popover or the Activity tab
 (`ProjectStateService.showComments` / `showActivity`). A shared activity feed
 leaves out comment events unless comments are shown too, because they carry a
-preview of the comment, and always leaves out published files and collaborator
-changes.
+preview of the comment. Of the other kinds of events it holds only those listed
+in `PUBLIC_EVENT_TYPES` (`activity.routes.ts`): published files, snapshots and
+collaborator changes stay with the people of the project, and so does a new
+kind until it is added to that list.
 
 A reader downloads the whole document, comment marks included, so a mark holds
 no author name or message text: only the thread's id, message count, resolved
